@@ -68,6 +68,7 @@ struct PlaybackChromeView: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
     @ObservedObject var playback: PlaybackStore
+    let settings: SettingsStore
     let viewModel: PlaybackViewModel
     let timeline: PlaybackTimelineInteractionStore
     let controls: PlaybackChromeControls
@@ -114,14 +115,17 @@ struct PlaybackChromeView: View {
             .padding(.horizontal, PlaybackChromeMetrics.chromeHorizontalPadding)
             .frame(height: PlaybackChromeMetrics.bottomControlsRowHeight)
             .padding(.bottom, PlaybackChromeMetrics.chromeBottomPadding)
-            .environment(\.workbenchAccessibilitySection, 2)
+            .environment(\.workbenchAccessibilityGroup, 1)
         }
+        .environment(\.workbenchAccessibilitySection, 2)
         .background(
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {}
         )
-        .padding(.top, PlaybackChromeMetrics.progressTopPadding)
+        .padding(.top, PlaybackChromeMetrics.timeButtonTopOverflow)
+        .playerInteractiveRegion()
+        .padding(.top, PlaybackChromeMetrics.progressTopPadding - PlaybackChromeMetrics.timeButtonTopOverflow)
         .background(
             Group {
                 if showsBackgroundGradient {
@@ -131,23 +135,42 @@ struct PlaybackChromeView: View {
         )
     }
 
-    @ViewBuilder
     private var scrubberRow: some View {
-        if isPlayerUIVisible {
-            GeometryReader { rowGeometry in
-                PlaybackProgressScrubberRow(
+        GeometryReader { rowGeometry in
+            HStack(spacing: 0) {
+                if isPlayerUIVisible {
+                    PlaybackProgressLeadingAndScrubber(
+                        viewModel: viewModel,
+                        timeline: timeline,
+                        scrubTimeStore: timeline.scrubTimeStore,
+                        windowWidth: rowGeometry.size.width
+                    )
+                    .padding(
+                        .trailing,
+                        PlaybackChromeMetrics.progressTimeGap - PlaybackChromeMetrics.timeButtonHorizontalPadding
+                    )
+                } else {
+                    Spacer(minLength: 0)
+                }
+
+                PlaybackRightTimeModeButton(
                     viewModel: viewModel,
-                    timeline: timeline,
-                    windowWidth: rowGeometry.size.width
+                    scrubTimeStore: timeline.scrubTimeStore,
+                    settings: settings,
+                    isPlayerUIVisible: isPlayerUIVisible,
+                    accessibilityLabel: L("playback.time_display_mode")
                 )
-                .padding(.horizontal, PlaybackChromeMetrics.progressRowHorizontalPadding)
-                .coordinateSpace(name: PlaybackProgressScrubber.windowCoordinateSpaceName)
             }
-            .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
-        } else {
-            Color.clear
-                .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
+            .frame(height: PlaybackChromeMetrics.progressHitAreaHeight, alignment: .center)
+            .padding(.leading, PlaybackChromeMetrics.progressRowHorizontalPadding)
+            .padding(
+                .trailing,
+                PlaybackChromeMetrics.progressRowHorizontalPadding - PlaybackChromeMetrics.timeButtonHorizontalPadding
+            )
+            .coordinateSpace(name: PlaybackProgressScrubber.windowCoordinateSpaceName)
         }
+        .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
+        .environment(\.workbenchAccessibilityGroup, 0)
     }
 
     private var previousTooltipLabel: String {
@@ -329,64 +352,154 @@ private struct PlaybackPlayPauseChromeButton: View {
     }
 }
 
-private struct PlaybackProgressScrubberRow: View {
+extension PlaybackChromeMetrics {
+    static func displayedSeconds(for rawTime: Double) -> Int {
+        let safeSeconds = rawTime.isFinite ? max(0, rawTime) : 0
+        return Int(safeSeconds.rounded(.down))
+    }
+
+    static func formattedRightTime(
+        currentSeconds: Int,
+        duration: Double,
+        showsRemainingTime: Bool
+    ) -> String {
+        let safeDuration = duration.isFinite ? max(0, duration) : 0
+        let totalSeconds = Int(safeDuration.rounded(.down))
+        if showsRemainingTime {
+            let remainingSeconds = max(0, totalSeconds - max(0, currentSeconds))
+            return "-\(MediaDetailFormatter.formattedDuration(seconds: remainingSeconds))"
+        }
+        return MediaDetailFormatter.formattedDuration(seconds: totalSeconds)
+    }
+}
+
+private struct PlaybackProgressLeadingAndScrubber: View {
     @ObservedObject var viewModel: PlaybackViewModel
     @ObservedObject var timeline: PlaybackTimelineInteractionStore
-    @ObservedObject private var scrubTimeStore: PlaybackTimelineScrubTimeStore
+    @ObservedObject var scrubTimeStore: PlaybackTimelineScrubTimeStore
     let windowWidth: CGFloat?
-
-    init(
-        viewModel: PlaybackViewModel,
-        timeline: PlaybackTimelineInteractionStore,
-        windowWidth: CGFloat? = nil
-    ) {
-        self.viewModel = viewModel
-        self.timeline = timeline
-        self.windowWidth = windowWidth
-        _scrubTimeStore = ObservedObject(wrappedValue: timeline.scrubTimeStore)
-    }
 
     var body: some View {
         HStack(spacing: PlaybackChromeMetrics.progressTimeGap) {
-            Text(MediaDetailFormatter.formattedDuration(seconds: displayedCurrentSeconds))
-                .font(.system(
-                    size: PlaybackChromeMetrics.timeFontSize,
-                    weight: .semibold,
-                    design: .monospaced
-                ))
-                .monospacedDigit()
-                .foregroundStyle(PlaybackTheme.textPrimary)
-                .fixedSize(horizontal: true, vertical: false)
+            Text(MediaDetailFormatter.formattedDuration(
+                seconds: PlaybackChromeMetrics.displayedSeconds(
+                    for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
+                )
+            ))
+            .font(.system(
+                size: PlaybackChromeMetrics.timeFontSize,
+                weight: .semibold,
+                design: .monospaced
+            ))
+            .monospacedDigit()
+            .foregroundStyle(PlaybackTheme.textPrimary)
+            .fixedSize(horizontal: true, vertical: false)
 
             PlaybackProgressScrubber(
                 viewModel: viewModel,
                 timeline: timeline,
                 windowWidth: windowWidth
             )
-
-            Text("-\(MediaDetailFormatter.formattedDuration(seconds: displayedRemainingSeconds))")
-                .font(.system(
-                    size: PlaybackChromeMetrics.timeFontSize,
-                    weight: .semibold,
-                    design: .monospaced
-                ))
-                .monospacedDigit()
-                .foregroundStyle(PlaybackTheme.textPrimary)
-                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
     }
+}
 
-    private var displayedCurrentSeconds: Int {
-        let raw = scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
-        let safeSeconds = raw.isFinite ? max(0, raw) : 0
-        return Int(safeSeconds.rounded(.down))
+private struct PlaybackRightTimeModeButton: View {
+    let viewModel: PlaybackViewModel
+    let scrubTimeStore: PlaybackTimelineScrubTimeStore
+    @ObservedObject var settings: SettingsStore
+    let isPlayerUIVisible: Bool
+    let accessibilityLabel: String
+
+    var body: some View {
+        let toggleTimeMode = { settings.showsPlayerRemainingTime.toggle() }
+        Button(action: toggleTimeMode) {
+            Group {
+                if isPlayerUIVisible {
+                    PlaybackRightTimeDisplayText(
+                        viewModel: viewModel,
+                        scrubTimeStore: scrubTimeStore,
+                        showsRemainingTime: settings.showsPlayerRemainingTime
+                    )
+                } else {
+                    Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
+                        currentSeconds: 0,
+                        duration: 0,
+                        showsRemainingTime: settings.showsPlayerRemainingTime
+                    ))
+                }
+            }
+            .font(.system(
+                size: PlaybackChromeMetrics.timeFontSize,
+                weight: .semibold,
+                design: .monospaced
+            ))
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, PlaybackChromeMetrics.timeButtonHorizontalPadding)
+            .frame(height: PlaybackChromeMetrics.timeButtonHeight)
+            .workbenchControlAccessibility(
+                nodeID: AccessibilityNodeID.playerTimeMode,
+                cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                isPlayerChrome: true,
+                onActivate: {
+                    toggleTimeMode()
+                    return true
+                }
+            )
+            .contentShape(
+                RoundedRectangle(
+                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    style: .continuous
+                )
+            )
+        }
+        .buttonStyle(PlaybackRightTimeModeButtonStyle())
+        .focusable(false)
+        .accessibilityLabel(accessibilityLabel)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(height: PlaybackChromeMetrics.progressHitAreaHeight, alignment: .center)
     }
+}
 
-    private var displayedRemainingSeconds: Int {
-        let safeDuration = viewModel.duration.isFinite ? max(0, viewModel.duration) : 0
-        let totalSeconds = Int(safeDuration.rounded(.down))
-        return max(0, totalSeconds - displayedCurrentSeconds)
+private struct PlaybackRightTimeDisplayText: View {
+    @ObservedObject var viewModel: PlaybackViewModel
+    @ObservedObject var scrubTimeStore: PlaybackTimelineScrubTimeStore
+    let showsRemainingTime: Bool
+
+    var body: some View {
+        let currentSeconds = PlaybackChromeMetrics.displayedSeconds(
+            for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
+        )
+        Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
+            currentSeconds: currentSeconds,
+            duration: viewModel.duration,
+            showsRemainingTime: showsRemainingTime
+        ))
+    }
+}
+
+private struct PlaybackRightTimeModeButtonStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fillColor = configuration.isPressed
+            ? PlaybackTheme.cueTogglePressedBackground
+            : (isHovered ? PlaybackTheme.cueToggleHoverBackground : Color.clear)
+        configuration.label
+            .foregroundStyle(PlaybackTheme.textPrimary)
+            .background(
+                RoundedRectangle(
+                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    style: .continuous
+                )
+                .fill(fillColor)
+            )
+            .cueSeekerInteractiveControl()
+            .onPointerHover { isHovered = $0 }
+            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
     }
 }
 
@@ -429,7 +542,6 @@ private struct PlaybackSpeedChromeButton: View {
         )
         .focusable(false)
         .accessibilityLabel(L("playback.speed"))
-        .playerInteractiveRegion()
         .fixedSize(horizontal: true, vertical: false)
         .frame(
             height: WorkbenchControlMetrics.redesignIconButtonSize,

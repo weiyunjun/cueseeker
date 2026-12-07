@@ -14,7 +14,51 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(!store.autoSwitchToNextCuesInPlaylistEnabled)
         #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
         #expect(!store.isCueQueueControlBarPinned)
+        #expect(!store.showsPlayerRemainingTime)
     }
+}
+
+@MainActor
+@Test
+func settingsStorePersistsPlayerRemainingTimeModeAcrossLaunches() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(!store.showsPlayerRemainingTime)
+
+        store.showsPlayerRemainingTime = true
+        let remainingReload = SettingsStore(userDefaults: userDefaults)
+        #expect(remainingReload.showsPlayerRemainingTime)
+
+        remainingReload.showsPlayerRemainingTime = false
+        let totalReload = SettingsStore(userDefaults: userDefaults)
+        #expect(!totalReload.showsPlayerRemainingTime)
+    }
+}
+
+@Test
+func playbackChromeRightTimeFormattingCoversTotalRemainingScrubAndNoDuration() {
+    #expect(PlaybackChromeMetrics.timeButtonHeight == 22)
+    #expect(PlaybackChromeMetrics.timeButtonHorizontalPadding == 6)
+    #expect(PlaybackChromeMetrics.timeButtonTopOverflow == 2)
+
+    // Total duration mode stays fixed regardless of playback or scrub position.
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 30, duration: 125.9, showsRemainingTime: false) == "02:05")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 110, duration: 125.9, showsRemainingTime: false) == "02:05")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 10, duration: 3661.4, showsRemainingTime: false) == "01:01:01")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 0, duration: 0, showsRemainingTime: false) == "00:00")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 0, duration: .nan, showsRemainingTime: false) == "00:00")
+
+    // Remaining time mode tracks current/scrub time and prefixes "-".
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 30, duration: 125.9, showsRemainingTime: true) == "-01:35")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 110, duration: 125.9, showsRemainingTime: true) == "-00:15")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 130, duration: 125.9, showsRemainingTime: true) == "-00:00")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 1, duration: 3661.4, showsRemainingTime: true) == "-01:01:00")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 0, duration: 0, showsRemainingTime: true) == "-00:00")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 0, duration: .infinity, showsRemainingTime: true) == "-00:00")
+
+    #expect(PlaybackChromeMetrics.displayedSeconds(for: 12.9) == 12)
+    #expect(PlaybackChromeMetrics.displayedSeconds(for: -4) == 0)
+    #expect(PlaybackChromeMetrics.displayedSeconds(for: .nan) == 0)
 }
 
 @MainActor

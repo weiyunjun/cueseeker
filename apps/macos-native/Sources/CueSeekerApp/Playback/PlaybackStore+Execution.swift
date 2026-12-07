@@ -104,31 +104,6 @@ extension PlaybackStore {
         return (codec, defaultAudioTrackIndex, expectedVideoSize)
     }
 
-    func resolvedStoredPlaybackDisplayTitle(
-        forVideoPath videoPath: String
-    ) -> String? {
-        let mediaPath = URL.fromMediaPath(videoPath).mediaPath
-        synchronizeCachedVideoPlaybackMetadataRevision()
-        if let cached = cachedVideoPlaybackMetadataByMediaPath[mediaPath],
-           cached.hasLoadedStoredDisplayTitle {
-            return cached.storedDisplayTitle
-        }
-        let storedDisplayTitle = (try? libraryDatabase?.displayTitle(
-            forVideoFile: URL.fromMediaPath(videoPath)
-        ))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if libraryDatabase != nil {
-            var entry = cachedVideoPlaybackMetadataByMediaPath[mediaPath]
-                ?? CachedVideoPlaybackMetadata(
-                    codec: nil,
-                    defaultAudioTrackIndex: 0
-                )
-            entry.storedDisplayTitle = storedDisplayTitle
-            entry.hasLoadedStoredDisplayTitle = true
-            cachedVideoPlaybackMetadataByMediaPath[mediaPath] = entry
-        }
-        return storedDisplayTitle
-    }
-
     /// The video's default audio track as set, counted from 0. The player
     /// falls back to the first track when the file does not have it.
     func defaultAudioTrackIndex(forVideoPath videoPath: String) -> Int {

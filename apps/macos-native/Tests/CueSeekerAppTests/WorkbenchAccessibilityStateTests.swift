@@ -293,17 +293,22 @@ struct WorkbenchAccessibilityStateTests {
         #expect(AccessibilityScope.commandPanel(.root).isPlayback && AccessibilityScope.commandPanel(.recentVideos).windowDomain == .mainDialog)
         #expect(!AccessibilityScope.workbench.isPlayback && !AccessibilityScope.dialog(.rename).isPlayback)
 
-        // L-07 Player Stage orders section 0 (Return < AppEntries), section 1 (CueQueue: Pin -> Auto Pause -> Auto Switch -> - -> +), section 2 (Chrome).
+        // L-07 Player Stage orders section 0 (Return < AppEntries), section 1 (CueQueue: Pin -> Auto Pause -> Auto Switch -> - -> +), section 2 (group 0 TimeMode -> group 1 Chrome controls).
         let playerItems: [AccessibilityGeometryItem] = [
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerFullscreen),
-                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                section: 2, containerID: nil, containerFrame: nil, group: 1,
                 frame: CGRect(x: 900, y: 660, width: 32, height: 32), subOrder: 0
             ),
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerPlayPause),
-                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                section: 2, containerID: nil, containerFrame: nil, group: 1,
                 frame: CGRect(x: 32, y: 660, width: 32, height: 32), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerTimeMode),
+                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 912, y: 626, width: 52, height: 22), subOrder: 0
             ),
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerAutoSwitchGapIncrease),
@@ -349,6 +354,7 @@ struct WorkbenchAccessibilityStateTests {
             AccessibilityNodeID.playerAutoSwitch,
             AccessibilityNodeID.playerAutoSwitchGapDecrease,
             AccessibilityNodeID.playerAutoSwitchGapIncrease,
+            AccessibilityNodeID.playerTimeMode,
             AccessibilityNodeID.playerPlayPause,
             AccessibilityNodeID.playerFullscreen,
         ])

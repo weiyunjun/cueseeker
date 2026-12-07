@@ -546,10 +546,17 @@ enum PlaybackChromeMetrics {
     static let progressTrackHeight: CGFloat = 3
     static let progressTrackHoverHeight: CGFloat = 6
     static let progressTimeCapsuleHeight: CGFloat = 22
+    /// --height-player-time-button: 22px
+    static let timeButtonHeight: CGFloat = 22
+    /// --padding-player-time-button-x: 6px
+    static let timeButtonHorizontalPadding: CGFloat = 6
+    static let timeButtonTopOverflow: CGFloat = max(
+        0,
+        (timeButtonHeight - progressHitAreaHeight) / 2
+    )
     static let progressThumbSize: CGFloat = 12
     static let windowControlButtonSize: CGFloat = 13
     static let windowControlGlyphSize: CGFloat = 7
-    static let topbarTitleMaxWidth: CGFloat = 520
     /// --duration-player-ui-idle-hide: 3s
     static let idleHideDuration: TimeInterval = 3
 

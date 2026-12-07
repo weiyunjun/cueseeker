@@ -252,6 +252,7 @@
 "playback.copy_screenshot" = "Copy screenshot";
 "playback.subtitles" = "Subtitles";
 "playback.speed" = "Playback speed";
+"playback.time_display_mode" = "Toggle time display";
 "playback.fullscreen" = "Fullscreen";
 "playback.more" = "More";
 "playback.more.audio_track" = "Audio Track";

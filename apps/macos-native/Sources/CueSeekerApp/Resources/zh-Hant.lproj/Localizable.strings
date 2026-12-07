@@ -252,6 +252,7 @@
 "playback.copy_screenshot" = "拷貝截圖";
 "playback.subtitles" = "字幕";
 "playback.speed" = "播放速度";
+"playback.time_display_mode" = "切換時間顯示";
 "playback.fullscreen" = "全螢幕";
 "playback.more" = "更多";
 "playback.more.audio_track" = "音軌";

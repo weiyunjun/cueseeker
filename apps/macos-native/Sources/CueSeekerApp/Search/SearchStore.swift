@@ -960,12 +960,17 @@ final class SearchStore: ObservableObject {
            !updatedContents.isEmpty {
             cueContentStore.install(updatedContents)
         }
-        if let selected = selectedSearchResult,
-           let updatedContent = cueContentStore.content(for: selected.entryID) {
-            selectedSearchResult = SubtitleSearchResult(
-                cueContent: updatedContent,
-                searchRank: searchRankByCueID[selected.entryID] ?? selected.searchRank
-            )
+        if let selected = selectedSearchResult {
+            let updatedContent = cueContentStore.content(for: selected.entryID)
+                ?? resolvedDatabaseURL.flatMap {
+                    try? CueContentDatabase(path: $0).cueContents(forCueIDs: [selected.entryID]).first
+                }
+            if let updatedContent {
+                selectedSearchResult = SubtitleSearchResult(
+                    cueContent: updatedContent,
+                    searchRank: searchRankByCueID[selected.entryID] ?? selected.searchRank
+                )
+            }
         }
         commitResultMutation {
             tableProjectionRevision &+= 1

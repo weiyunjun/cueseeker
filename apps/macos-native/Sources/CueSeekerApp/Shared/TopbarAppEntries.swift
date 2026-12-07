@@ -41,7 +41,6 @@ struct TopbarAppEntries: View {
                         _ = appState.presentPlaybackCommandPanel()
                     }
                 }
-                .playerInteractiveRegion()
             }
 
             TaskEntryButton(
@@ -77,7 +76,6 @@ struct TopbarAppEntries: View {
                     NotificationCenter.default.post(name: .cueSeekerShowSettings, object: nil)
                 }
             }
-            .playerInteractiveRegion()
         }
     }
 }

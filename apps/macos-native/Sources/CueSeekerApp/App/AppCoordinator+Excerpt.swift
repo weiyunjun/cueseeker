@@ -189,9 +189,9 @@ extension AppCoordinator {
 
         activePlaybackSource = .excerpt
         refreshPlaybackChromeSnapshot(
-            displayTitle: playbackDisplayTitle(
-                for: resolvedExcerpt,
-                providedDisplayTitle: displayTitle
+            displayTitle: playbackTopbarFileName(
+                forVideoPath: resolvedExcerpt.videoPath,
+                fallbackVideoName: resolvedExcerpt.videoName
             )
         )
         completePlaybackOpen(

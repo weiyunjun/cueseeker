@@ -33,8 +33,7 @@ struct LiquidGlassVideoTopBar: View {
                 leadingInset: 0,
                 trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
                 minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-                keepsCenterOnMidline: true,
-                centerMaxWidthCap: PlaybackChromeMetrics.topbarTitleMaxWidth
+                keepsCenterOnMidline: true
             ) {
                 PlaybackReturnButton(
                     iconColor: PlaybackTheme.textPrimary,
@@ -50,9 +49,8 @@ struct LiquidGlassVideoTopBar: View {
                     .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
                     .foregroundStyle(PlaybackTheme.textPrimary)
                     .lineLimit(1)
-                    // The title reads `name - sequence`; the ellipsis takes the
-                    // name so the sequence stays readable however narrow the
-                    // window is.
+                    // Middle truncation preserves both the leading name prefix
+                    // and the trailing episode/extension suffix on narrow windows.
                     .truncationMode(.middle)
                     .shadow(
                         color: PlaybackTheme.topbarTitleShadowColor,
@@ -83,5 +81,6 @@ struct LiquidGlassVideoTopBar: View {
             .environment(\.workbenchAccessibilitySection, 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .playerInteractiveRegion()
     }
 }

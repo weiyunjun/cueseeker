@@ -15,8 +15,9 @@ import SwiftUI
 /// inside the governed area.
 ///
 /// The idle countdown is a condition, not an event. It runs while the window
-/// has focus, the pointer is inside the player area and on no clickable
-/// control, no layer is open, no drag of the progress bar or the volume
+/// has focus, the pointer is inside the player area and outside the three
+/// Player UI panel regions (topbar, bottom control region, cue queue control
+/// bar), no layer is open, no drag of the progress bar or the volume
 /// slider is in progress, and there is still something to hide. Any change re-evaluates it; pointer movement restarts
 /// it. Clicks, the wheel and the keyboard are not movement.
 @MainActor
@@ -68,10 +69,6 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
             || topmostWindowNumberAtPoint == windowNumberBelowTarget
     }
 
-    private static let windowControlButtons: [NSWindow.ButtonType] = [
-        .closeButton, .miniaturizeButton, .zoomButton
-    ]
-
     private var idleTask: Task<Void, Never>?
     private var cursorHiddenByPlayer = false
     private var focusObservers: [NSObjectProtocol] = []
@@ -87,8 +84,8 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     private(set) var isAccessibilityFocused = false
     private var isDragging = false
     private var isPostResizeOuterGraceActive = false
-    /// The clickable controls of the Player UI, in the player area's
-    /// top-left-origin coordinates. The window controls are asked from AppKit.
+    /// The three Player UI panel regions (topbar, bottom control region, and
+    /// cue queue control bar), in the player area's top-left-origin coordinates.
     private var interactiveFrames: [CGRect] = []
 
     var isIdleCountdownRunning: Bool {
@@ -407,27 +404,15 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         )
     }
 
-    /// Clickable controls only: the shown Player UI's controls and the window
-    /// controls. A hidden control is not clickable.
+    /// Whether the pointer currently rests within any visible Player UI panel
+    /// region (topbar, bottom control region, or cue queue control bar).
     private var isPointerOnInteractiveControl: Bool {
-        if isPlayerUIVisible,
-           let point = pointerLocationInPlayerArea,
-           interactiveFrames.contains(where: { $0.contains(point) }) {
-            return true
-        }
-        guard let window = playerWindow else {
+        guard isPlayerUIVisible,
+              let point = pointerLocationInPlayerArea
+        else {
             return false
         }
-        let screenPoint = pointerScreenLocation()
-        return Self.windowControlButtons.contains { type in
-            guard let button = window.standardWindowButton(type),
-                  !button.isHiddenOrHasHiddenAncestor,
-                  let buttonWindow = button.window else {
-                return false
-            }
-            let frame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-            return frame.contains(screenPoint)
-        }
+        return interactiveFrames.contains(where: { $0.contains(point) })
     }
 
     // MARK: - Countdown

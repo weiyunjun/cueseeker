@@ -38,7 +38,6 @@ struct PlaybackReturnButton: View {
         )
         .accessibilityLabel(accessibilityLabel ?? L("playback.close_and_return"))
         .accessibilityIdentifier("playback-return")
-        .playerInteractiveRegion()
         .padding(.leading, leadingInset)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1

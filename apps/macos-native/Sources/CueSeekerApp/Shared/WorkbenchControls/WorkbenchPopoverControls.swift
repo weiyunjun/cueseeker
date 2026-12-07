@@ -747,7 +747,6 @@ struct WorkbenchPopoverConfiguration {
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     var selectablePositions: [Int] = []
     var initiallySuppressed: Bool = false
-    var marksPlayerInteractiveRegion: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
     var resolveWrappedSizeAndLayout: ((_ roomWidth: CGFloat, _ boundsHeight: CGFloat, _ anchorWidth: CGFloat) -> (size: CGSize, layout: WorkbenchPopoverLayout))? = nil
@@ -850,15 +849,6 @@ extension View {
             configuration: { _ in configuration() },
             content: { _, layout, highlight, dismiss in content(layout, highlight, dismiss) }
         )
-    }
-
-    @ViewBuilder
-    fileprivate func applyingPlayerInteractiveRegion(_ enabled: Bool) -> some View {
-        if enabled {
-            self.playerInteractiveRegion()
-        } else {
-            self
-        }
     }
 }
 
@@ -1058,7 +1048,6 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
             menuContent(active.item, active.layout, active.highlight, dismiss)
                 .background(MenuWheelSinkView())
                 .interfaceLayer(active.owner)
-                .applyingPlayerInteractiveRegion(active.config.marksPlayerInteractiveRegion)
                 .frame(width: active.menuFrame.width, height: active.menuFrame.height, alignment: .topLeading)
                 .offset(x: active.menuFrame.minX, y: active.menuFrame.minY)
 
@@ -1074,7 +1063,6 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                 .id(resolvedSubmenu.parent)
                 .background(MenuWheelSinkView())
                 .interfaceLayer(active.owner)
-                .applyingPlayerInteractiveRegion(active.config.marksPlayerInteractiveRegion)
                 .frame(width: resolvedSubmenu.frame.width, height: resolvedSubmenu.frame.height, alignment: .topLeading)
                 .offset(x: resolvedSubmenu.frame.minX, y: resolvedSubmenu.frame.minY)
             }

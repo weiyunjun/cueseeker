@@ -274,9 +274,9 @@ extension AppCoordinator {
         excerpt.selectedExcerpt = nil
         let navigationAvailability = library.libraryNavigationAvailability(for: video)
         setPlaybackChromeSnapshot(
-            displayTitle: playbackDisplayTitle(
-                for: video,
-                providedDisplayTitle: displayTitle
+            displayTitle: playbackTopbarFileName(
+                forVideoPath: video.videoPath,
+                fallbackVideoName: video.videoName
             ),
             canGoPrevious: navigationAvailability.previous,
             canGoNext: navigationAvailability.next

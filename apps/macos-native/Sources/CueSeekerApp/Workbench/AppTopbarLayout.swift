@@ -15,8 +15,7 @@ struct WorkbenchAdaptiveHeaderGeometry: Equatable {
         leadingInset: CGFloat,
         trailingInset: CGFloat,
         minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3,
-        keepsCenterOnMidline: Bool = false,
-        centerMaxWidthCap: CGFloat? = nil
+        keepsCenterOnMidline: Bool = false
     ) -> WorkbenchAdaptiveHeaderGeometry {
         let containerWidth = max(0, containerSize.width)
         let containerHeight = max(0, containerSize.height)
@@ -50,10 +49,7 @@ struct WorkbenchAdaptiveHeaderGeometry: Equatable {
                     trailingOccupiedWidth: trailingOccupiedWidth,
                     safetyGap: resolvedGap
                 )
-                let cappedCenterMaxWidth = centerMaxWidthCap.map {
-                    min(availableCenterWidth, max(0, $0))
-                } ?? availableCenterWidth
-                let resolvedCenterWidth = min(centerWidth, cappedCenterMaxWidth)
+                let resolvedCenterWidth = min(centerWidth, availableCenterWidth)
                 let centerMinX = (containerWidth - resolvedCenterWidth) / 2
                 let centerY = (containerHeight - centerNaturalSize.height) / 2
                 centerFrame = CGRect(
@@ -122,7 +118,6 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
     let trailingInset: CGFloat
     var minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     var keepsCenterOnMidline: Bool = false
-    var centerMaxWidthCap: CGFloat? = nil
     var dockedZoom: DockedZoomContext? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
@@ -155,7 +150,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
             leadingMinWidth: leadingMinWidth,
             centerNaturalSize: centerNaturalSize, trailingNaturalSize: trailingNaturalSize,
             leadingInset: resolvedLeadingInset, trailingInset: trailingInset,
-            minimumGap: minimumGap, keepsCenterOnMidline: keepsCenterOnMidline, centerMaxWidthCap: centerMaxWidthCap
+            minimumGap: minimumGap, keepsCenterOnMidline: keepsCenterOnMidline
         )
 
         let leadingFittedHeight = subviews[0].sizeThatFits(
@@ -185,7 +180,6 @@ struct WorkbenchAdaptiveHeaderBar<
     let trailingInset: CGFloat
     var minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     var keepsCenterOnMidline: Bool = false
-    var centerMaxWidthCap: CGFloat? = nil
     let leading: Leading
     let center: Center
     let trailing: Trailing
@@ -195,7 +189,6 @@ struct WorkbenchAdaptiveHeaderBar<
         trailingInset: CGFloat,
         minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3,
         keepsCenterOnMidline: Bool = false,
-        centerMaxWidthCap: CGFloat? = nil,
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder center: () -> Center,
         @ViewBuilder trailing: () -> Trailing
@@ -204,7 +197,6 @@ struct WorkbenchAdaptiveHeaderBar<
         self.trailingInset = trailingInset
         self.minimumGap = minimumGap
         self.keepsCenterOnMidline = keepsCenterOnMidline
-        self.centerMaxWidthCap = centerMaxWidthCap
         self.leading = leading()
         self.center = center()
         self.trailing = trailing()
@@ -215,8 +207,7 @@ struct WorkbenchAdaptiveHeaderBar<
             leadingInset: leadingInset,
             trailingInset: trailingInset,
             minimumGap: minimumGap,
-            keepsCenterOnMidline: keepsCenterOnMidline,
-            centerMaxWidthCap: centerMaxWidthCap
+            keepsCenterOnMidline: keepsCenterOnMidline
         ) {
             HStack(spacing: 0) {
                 leading

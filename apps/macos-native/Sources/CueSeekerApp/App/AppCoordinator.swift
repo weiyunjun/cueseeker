@@ -58,56 +58,19 @@ final class AppCoordinator: ObservableObject {
             ?? L("playback.no_video_selected")
     }
 
-    /// The player's title is the video's Display Title as the database holds
-    /// it. Nothing here looks at the disk, so a video or subtitle renamed or
-    /// moved outside the App keeps its title. See
-    /// `docs/human/requirements/20260921-Bug-Missing Files Treated As Missing
-    /// Database Records.md`.
-    func playbackDisplayTitle(
+    /// The player topbar shows the actual video filename (with extension) from
+    /// the recorded media path without touching disk, so external renames or
+    /// moves keep the recorded filename intact.
+    func playbackTopbarFileName(
         forVideoPath videoPath: String,
-        videoName: String,
-        knownDisplayTitles: [String?]
+        fallbackVideoName: String = ""
     ) -> String {
-        let storedDisplayTitle = playback.resolvedStoredPlaybackDisplayTitle(
-            forVideoPath: videoPath
-        )
-        return ([storedDisplayTitle] + knownDisplayTitles)
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-            ?? videoName
-    }
-
-    func playbackDisplayTitle(
-        for selectedLibraryVideo: LibraryVideo,
-        providedDisplayTitle: String? = nil
-    ) -> String {
-        playbackDisplayTitle(
-            forVideoPath: selectedLibraryVideo.videoPath,
-            videoName: selectedLibraryVideo.videoName,
-            knownDisplayTitles: [providedDisplayTitle]
-        )
-    }
-
-    func playbackDisplayTitle(
-        for selectedSearchResult: SubtitleSearchResult,
-        providedDisplayTitle: String? = nil
-    ) -> String {
-        playbackDisplayTitle(
-            forVideoPath: selectedSearchResult.videoPath,
-            videoName: selectedSearchResult.videoName,
-            knownDisplayTitles: [providedDisplayTitle, selectedSearchResult.displayTitle]
-        )
-    }
-
-    func playbackDisplayTitle(
-        for selectedExcerpt: Excerpt,
-        providedDisplayTitle: String? = nil
-    ) -> String {
-        playbackDisplayTitle(
-            forVideoPath: selectedExcerpt.videoPath,
-            videoName: selectedExcerpt.videoName,
-            knownDisplayTitles: [providedDisplayTitle, selectedExcerpt.displayTitle]
-        )
+        let trimmedPath = videoPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileName = trimmedPath.isEmpty
+            ? ""
+            : URL.fromMediaPath(trimmedPath).lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (!fileName.isEmpty && fileName != "/") ? fileName : fallbackVideoName
     }
 
     func setPlaybackChromeSnapshot(
@@ -1144,6 +1107,11 @@ final class AppCoordinator: ObservableObject {
         workbenchLayout.rewriteFolderPaths(plan.steps)
 
         settings.rewriteFacetFilterFolderPaths(plan.steps)
+        if let excerptCueID = excerpt.selectedPlaybackCueID,
+           let updated = try? cueContentDatabase?.cueContents(forCueIDs: [excerptCueID]),
+           !updated.isEmpty {
+            cueContent.install(updated)
+        }
         search.applyRename(plan.steps, databaseURL: databaseURL)
         settings.searchFacetFilter = search.searchFacetFilter
         excerpt.applyCompletedRename(
@@ -1162,5 +1130,47 @@ final class AppCoordinator: ObservableObject {
             break
         }
         library.reloadPresentationsAfterRename(under: indexing.selectedFolders)
+        let rewriteVideo: (LibraryVideo) -> LibraryVideo = { video in
+            let videoPath = LibraryRenamer.rewrittenPath(video.videoPath, steps: plan.steps)
+            let subtitlePath = LibraryRenamer.rewrittenPath(video.subtitlePath, steps: plan.steps)
+            guard videoPath != video.videoPath || subtitlePath != video.subtitlePath else { return video }
+            return LibraryVideo(
+                videoFileID: video.videoFileID,
+                subtitleFileID: video.subtitleFileID,
+                videoPath: videoPath,
+                videoName: self.playbackTopbarFileName(forVideoPath: videoPath, fallbackVideoName: video.videoName),
+                duration: video.duration,
+                subtitlePath: subtitlePath,
+                subtitleFormat: video.subtitleFormat
+            )
+        }
+        if let selectedVideo = library.selectedLibraryVideo {
+            library.selectedLibraryVideo = rewriteVideo(selectedVideo)
+        }
+        if !library.libraryPlaybackNavigationVideos.isEmpty {
+            library.libraryPlaybackNavigationVideos = library.libraryPlaybackNavigationVideos.map(rewriteVideo)
+        }
+        if case .library(let videoPath) = activePlaybackSource {
+            let rewritten = LibraryRenamer.rewrittenPath(videoPath, steps: plan.steps)
+            if rewritten != videoPath { activePlaybackSource = .library(videoPath: rewritten) }
+        }
+        if let subtitle = playback.playbackSubtitle {
+            let rewritten = LibraryRenamer.rewrittenPath(subtitle.subtitlePath, steps: plan.steps)
+            if rewritten != subtitle.subtitlePath {
+                playback.playbackSubtitle = VideoSubtitle(
+                    subtitleFileID: subtitle.subtitleFileID,
+                    subtitlePath: rewritten,
+                    format: subtitle.format
+                )
+            }
+        }
+        if let videoPath = currentPlaybackVideoPath {
+            refreshPlaybackChromeSnapshot(
+                displayTitle: playbackTopbarFileName(
+                    forVideoPath: videoPath,
+                    fallbackVideoName: currentPlaybackTitle
+                )
+            )
+        }
     }
 }

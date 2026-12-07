@@ -95,7 +95,6 @@ struct TaskEntryButton: View {
                 label: L("task.entry"),
                 shortcut: .action(.openTasks)
             )
-            .playerInteractiveRegion()
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)

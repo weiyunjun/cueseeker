@@ -256,8 +256,6 @@ final class PlaybackStore: ObservableObject {
         var defaultAudioTrackIndex: Int
         var expectedVideoSize: CGSize?
         var hasLoadedCodecAndAudioTrack = false
-        var storedDisplayTitle: String?
-        var hasLoadedStoredDisplayTitle = false
     }
 
     struct PrecheckedPlaybackMediaAvailability: Sendable {

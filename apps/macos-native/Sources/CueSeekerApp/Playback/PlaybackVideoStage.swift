@@ -102,6 +102,7 @@ struct PlaybackVideoStage: View {
 
                 PlaybackChromeView(
                     playback: playback,
+                    settings: settings,
                     viewModel: viewModel,
                     timeline: playback.timeline,
                     controls: .appState(
@@ -167,8 +168,9 @@ struct PlaybackVideoStage: View {
                 )
             }
         )
-        // The clickable controls report their frames: the pointer resting
-        // on one keeps the Player UI.
+        // The three Player UI panels (topbar, bottom control region, cue queue
+        // control bar) report their frames: resting over any of them holds the
+        // Player UI visible.
         .overlayPreferenceValue(PlayerInteractiveRegionKey.self) { anchors in
             if chrome.isPlayerUIVisible, !anchors.isEmpty {
                 GeometryReader { proxy in
@@ -297,7 +299,6 @@ struct PlaybackVideoStage: View {
                 boundary: .stageAboveAnchor(),
                 selectablePositions: Array(PlaybackViewModel.speedPresets.indices),
                 initiallySuppressed: true,
-                marksPlayerInteractiveRegion: true,
                 telemetry: ("player_speed_menu", "chrome_speed_button"),
                 onActivate: { position in
                     let presets = PlaybackViewModel.speedPresets
@@ -319,7 +320,6 @@ struct PlaybackVideoStage: View {
                 boundary: .stageAboveAnchor(),
                 selectablePositions: menu.selectablePositions,
                 initiallySuppressed: true,
-                marksPlayerInteractiveRegion: true,
                 telemetry: ("player_subtitle_menu", "chrome_subtitle_button"),
                 resolveWrappedSizeAndLayout: { roomWidth, boundsHeight, anchorWidth in
                     let dummyHighlight = MenuHighlightModel()
@@ -349,7 +349,6 @@ struct PlaybackVideoStage: View {
                 boundary: .stageAboveAnchor(),
                 selectablePositions: [PlaybackMoreSubmenu.audioTrack.rawValue],
                 initiallySuppressed: true,
-                marksPlayerInteractiveRegion: true,
                 telemetry: ("player_more_menu", "chrome_more_button"),
                 onDismiss: {
                     playback.closeMoreMenu()

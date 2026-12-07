@@ -22,7 +22,7 @@ func playbackChromeSnapshotUsesEntryMetadataAcrossSources() async throws {
         )
 
         app.openSearchResult(searchResult, displayTitle: "Search Row Title")
-        #expect(app.playback.chromeSnapshot.displayTitle == "Search Row Title")
+        #expect(app.playback.chromeSnapshot.displayTitle == "Search.mkv")
         #expect(app.playback.chromeSnapshot.hasPlaybackSelection)
 
         try indexFakeLibraryVideo(in: database, basename: "A")
@@ -35,10 +35,10 @@ func playbackChromeSnapshotUsesEntryMetadataAcrossSources() async throws {
             $0.videoPath == "/Media/B.mkv"
         })
 
-        // A video the database holds reads its own Display Title, whatever
-        // title the entry passes.
+        // The player topbar shows the recorded video filename (with extension)
+        // rather than any Display Title passed by the caller or stored in DB.
         app.openLibraryVideo(videoB, displayTitle: "Library Row Title")
-        #expect(app.playback.chromeSnapshot.displayTitle == "Media - 02")
+        #expect(app.playback.chromeSnapshot.displayTitle == "B.mkv")
         #expect(app.playback.chromeSnapshot.canGoPrevious)
         #expect(app.playback.chromeSnapshot.canGoNext)
 
@@ -64,9 +64,112 @@ func playbackChromeSnapshotUsesEntryMetadataAcrossSources() async throws {
             navigationCueIDs: [newerCueID, olderCueID],
             displayTitle: "Excerpt Row Title"
         )
-        #expect(app.playback.chromeSnapshot.displayTitle == "Media - 04")
+        #expect(app.playback.chromeSnapshot.displayTitle == "ExcerptNavigation-3000.mkv")
         #expect(app.playback.chromeSnapshot.canGoPrevious)
         #expect(!app.playback.chromeSnapshot.canGoNext)
+    }
+}
+
+@MainActor
+@Test
+func playbackTopbarFileNameDecodesRemotePathsUpdatesOnRenameAndHasNoFixedWidthCap() async throws {
+    try await withTemporaryNavigationApp { app, database in
+        #expect(
+            app.playbackTopbarFileName(
+                forVideoPath: "http://192.168.1.173:5244/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/%E7%AC%AC01%E9%9B%86%20EP01.mkv",
+                fallbackVideoName: "fallback.mkv"
+            ) == "第01集 EP01.mkv"
+        )
+        #expect(
+            app.playbackTopbarFileName(
+                forVideoPath: "   ",
+                fallbackVideoName: "fallback.mkv"
+            ) == "fallback.mkv"
+        )
+
+        try indexFakeLibraryVideo(in: database, basename: "Episode01")
+        app.library.libraryVideos = try #require(app.library.libraryDatabase).libraryVideos(
+            under: [URL(fileURLWithPath: "/Media")]
+        )
+        let video = try #require(app.library.libraryVideos.first {
+            $0.videoPath == "/Media/Episode01.mkv"
+        })
+        app.openLibraryVideo(video)
+        #expect(app.playback.chromeSnapshot.displayTitle == "Episode01.mkv")
+
+        let fileRenamePlan = LibraryRenamePlan(
+            request: .fileGroup(videoPath: "/Media/Episode01.mkv", newBaseName: "Episode01_Renamed"),
+            steps: [
+                LibraryRenameStep(
+                    oldPath: "/Media/Episode01.mkv",
+                    newPath: "/Media/Episode01_Renamed.mkv"
+                ),
+                LibraryRenameStep(
+                    oldPath: "/Media/Episode01.srt",
+                    newPath: "/Media/Episode01_Renamed.srt"
+                ),
+            ],
+            affectedFolderPaths: ["/Media"]
+        )
+        app.applyCompletedRename(fileRenamePlan)
+        #expect(app.library.selectedLibraryVideo?.videoPath == "/Media/Episode01_Renamed.mkv")
+        #expect(app.library.selectedLibraryVideo?.videoName == "Episode01_Renamed.mkv")
+        #expect(app.playback.chromeSnapshot.displayTitle == "Episode01_Renamed.mkv")
+
+        let tempMediaRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerTopbarRenameTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempMediaRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempMediaRoot) }
+
+        let oldSearchVideo = tempMediaRoot.appendingPathComponent("SearchOld.mkv")
+        let oldSearchSubtitle = tempMediaRoot.appendingPathComponent("SearchOld.srt")
+        try Data("video".utf8).write(to: oldSearchVideo)
+        try Data("1\n00:00:01,000 --> 00:00:02,000\nhello\n".utf8).write(to: oldSearchSubtitle)
+        _ = try SubtitleIndexer().index(folder: tempMediaRoot, into: database)
+        let searchPage = try SearchDatabase(path: database.path).searchPage("hello")
+        let searchResult = try #require(searchPage.results.first)
+        app.openSearchResult(searchResult)
+        #expect(app.playback.chromeSnapshot.displayTitle == "SearchOld.mkv")
+        let renamer = LibraryRenamer(database: database)
+        let searchRenamePlan = try renamer.checkConflicts(
+            .fileGroup(videoPath: oldSearchVideo.mediaPath, newBaseName: "SearchNew")
+        )
+        try renamer.perform(searchRenamePlan)
+        app.applyCompletedRename(searchRenamePlan)
+        #expect(
+            app.search.selectedSearchResult.map { URL.fromMediaPath($0.videoPath).lastPathComponent }
+                == "SearchNew.mkv"
+        )
+        #expect(app.playback.chromeSnapshot.displayTitle == "SearchNew.mkv")
+
+        // Wide topbar allows a 680px centered filename without truncating at the old 520px cap.
+        let wideGeometry = WorkbenchAdaptiveHeaderGeometry.resolve(
+            containerSize: CGSize(width: 1200, height: 45),
+            leadingNaturalSize: CGSize(width: 120, height: 32),
+            centerNaturalSize: CGSize(width: 680, height: 18),
+            trailingNaturalSize: CGSize(width: 110, height: 32),
+            leadingInset: 0,
+            trailingInset: 40,
+            minimumGap: 12,
+            keepsCenterOnMidline: true
+        )
+        #expect(wideGeometry.centerFrame.width == 680)
+        #expect(wideGeometry.centerFrame.midX == 600)
+
+        // Narrow topbar clamps centered title to barWidth - 2 * (max(leading, trailing) + gap).
+        let narrowGeometry = WorkbenchAdaptiveHeaderGeometry.resolve(
+            containerSize: CGSize(width: 700, height: 45),
+            leadingNaturalSize: CGSize(width: 120, height: 32),
+            centerNaturalSize: CGSize(width: 680, height: 18),
+            trailingNaturalSize: CGSize(width: 110, height: 32),
+            leadingInset: 0,
+            trailingInset: 40,
+            minimumGap: 12,
+            keepsCenterOnMidline: true
+        )
+        // max(120, 40 + 110) = 150; 700 - 2 * (150 + 12) = 376
+        #expect(narrowGeometry.centerFrame.width == 376)
+        #expect(narrowGeometry.centerFrame.midX == 350)
     }
 }
 

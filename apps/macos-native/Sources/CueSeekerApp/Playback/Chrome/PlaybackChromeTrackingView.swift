@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The frames of the Player UI's clickable controls, collected by the stage
-/// for `PlaybackChromeVisibilityModel`: the pointer resting on one keeps the
-/// Player UI and the pointer shown.
+/// The frames of the three Player UI panels (topbar, bottom control region, and
+/// cue queue control bar), collected by the stage for
+/// `PlaybackChromeVisibilityModel`: the pointer resting on one keeps the Player
+/// UI and the pointer shown.
 struct PlayerInteractiveRegionKey: PreferenceKey {
     static let defaultValue: [Anchor<CGRect>] = []
 
@@ -13,7 +14,7 @@ struct PlayerInteractiveRegionKey: PreferenceKey {
 }
 
 extension View {
-    /// Marks a clickable Player UI control.
+    /// Marks a Player UI panel region that suspends idle auto-hide while hovered.
     func playerInteractiveRegion() -> some View {
         anchorPreference(key: PlayerInteractiveRegionKey.self, value: .bounds) { [$0] }
     }

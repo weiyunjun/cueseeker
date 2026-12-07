@@ -326,7 +326,6 @@ struct PlaybackProgressScrubber: View {
             }
             .frame(height: PlaybackChromeMetrics.progressHitAreaHeight, alignment: .center)
             .contentShape(Rectangle())
-            .playerInteractiveRegion()
             .onPointerHoverLocation { location in
                 var nextHoverState = hoverState
                 nextHoverState.handlePointerHoverLocation(

@@ -256,9 +256,9 @@ extension AppCoordinator {
         excerpt.selectedExcerpt = nil
         library.selectedLibraryVideo = nil
         refreshPlaybackChromeSnapshot(
-            displayTitle: playbackDisplayTitle(
-                for: result,
-                providedDisplayTitle: displayTitle
+            displayTitle: playbackTopbarFileName(
+                forVideoPath: result.videoPath,
+                fallbackVideoName: result.videoName
             )
         )
         completePlaybackOpen(

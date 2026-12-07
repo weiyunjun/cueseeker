@@ -109,7 +109,6 @@ struct PlaybackVolumeControl: View {
                     : Color.clear
             )
         )
-        .playerInteractiveRegion()
         .onPointerHover { hovering in
             withAnimation(.easeInOut(duration: PlaybackChromeMetrics.volumeExpandDuration)) {
                 isHovered = hovering

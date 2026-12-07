@@ -107,6 +107,7 @@ enum AccessibilityNodeID {
     static let playerAutoSwitch = "player.cueQueue.autoSwitch"
     static let playerAutoSwitchGapDecrease = "player.cueQueue.gapDecrease"
     static let playerAutoSwitchGapIncrease = "player.cueQueue.gapIncrease"
+    static let playerTimeMode = "player.controls.timeMode"
     static let playerPlayPause = "player.controls.playPause"
     static let playerPrevious = "player.controls.previous"
     static let playerNext = "player.controls.next"

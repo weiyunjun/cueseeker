@@ -200,29 +200,6 @@ public final class LibraryDatabase: @unchecked Sendable {
         videoPlaybackOpenMetadata(forVideoPath: videoPath).codec
     }
 
-    /// The Display Title Index gave the video, read from the database only, so
-    /// a file renamed or moved outside the App keeps the title it had. A video
-    /// no subtitle matches any more has none.
-    public func displayTitle(forVideoFile videoFile: URL) throws -> String? {
-        let statement = try database.prepare(
-            """
-            SELECT vf.display_title
-            FROM video_files vf
-            WHERE vf.path = ?
-              AND EXISTS (
-                  SELECT 1
-                  FROM subtitle_video_matches m
-                  WHERE m.video_file_id = vf.id AND m.is_active = 1
-              );
-            """
-        )
-        try statement.bind(videoFile.mediaPath, at: 1)
-        guard try statement.step() else {
-            return nil
-        }
-        return statement.nullableStringColumn(0)
-    }
-
     public func videoSubtitles(forVideoFile videoFile: URL) throws -> VideoSubtitles? {
         let statement = try database.prepare(
             """
