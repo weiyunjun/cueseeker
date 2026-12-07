@@ -124,7 +124,7 @@ Toast、Tooltip、播放反馈与播放页报错条只有视觉，不接受输�
 # 7. 快捷键
 
 1. General（`Toggle Sidebar` 默认 `⌘B`、`Open Tasks` 默认 `T`、`Previous Tab` 默认 `Q`、`Next Tab` 默认 `E`、`Open Command Panel` 默认 `K`）、Playback 与 Playback Overlay & Command Panel（其中 `Export Collage` 默认 `S`）的快捷键均在 Settings / Shortcuts 修改；Esc、Tab、⌃⌘F，以及 General 与 Playback Overlay / Command Panel 中的回车与方向键不可修改。系统默认 `⌘.` 取消行为被拦截，不退出全屏也不穿透取消弹窗（用户主动绑定的自定义 `⌘.` 快捷键照常生效）。
-2. 快捷键支持单键，以及 ⌘、⌥、⌃、⇧ 的单修饰或多修饰组合键。纯修饰键、⌘Q、⌘,、⌘W、⌘M、⌘H 与 ⌘⌥H、⌃⌘F、Tab、非 Playback 分组的回车与方向键静默屏蔽，不录入也不报错。
+2. 快捷键支持单键，以及 ⌘、⌥、⌃、⇧ 的单修饰或多修饰组合键。纯修饰键、⌘Q、⌘,、⌘W、⌘M、⌘H 与 ⌘⌥H、⌃⌘F、Tab、非 Playback 分组的回车与方向键静默屏蔽，不录入也不报错。按住修饰键期间按下主键再松开主键时，当场视为该次组合键已松手，继续按住修饰键再次按下主键照常再次触发；松开组合键中的一个或多个键后，当前尚未松开的剩余按键按其绑定的功能照常生效（若剩余按键未绑定功能，立即视为已松手并维持系统默认提示音，窗口失焦同步解除一切按键按住态）。
 3. 冲突判定按实际共同生效界面精确比较：存在至少一个共同生效界面的两项使用相同键位时，该键对双方都不生效；实际生效界面完全不重叠的两项允许共用同一键位且不冲突（如 `Save to Excerpt List` 与 `Export Collage` 同为 `S`、`Previous Tab` 与 `Toggle Subtitles` 同为 `Q`）。
 4. 点击或在无障碍模式下按触发键激活 Shortcut Field 开始录入，它不获得输入焦点（未录制态正常参与无障碍遍历，按触发键退出无障碍并开始录入）。录入期间全局禁用无障碍，键盘只归 Shortcut Field，App 菜单的快捷键也不生效；Esc、点击 Shortcut Field 以外或离开 Settings 窗口时结束录入，键位不变。
 5. 顶栏与标签通用操作规则：`Toggle Sidebar` 仅在工作台生效；`Open Tasks` 在工作台、播放页与播放覆盖层生效且仅负责打开任务面板（已打开时再按不关闭，关闭仍用 `Esc`）；`Previous Tab` / `Next Tab` 在工作台 `Recent`、`Task` 面板与 `Playback Overlay` 位于最上层时循环切换顶部标签页（屏蔽长按连发）。工作台可编辑搜索框聚焦且无未上屏拼音时，纯单键、`⇧+单键` 及标准文本编辑组合键（`⌘A / ⌘C / ⌘V / ⌘X / ⌘Z / ⇧⌘Z`）归输入框，带 `⌘ / ⌃ / ⌥` 的非编辑快捷键（如 `⌘B`）直接生效。

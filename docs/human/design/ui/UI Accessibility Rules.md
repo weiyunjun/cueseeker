@@ -274,7 +274,7 @@
 1. **全局顺序**：**右侧顶栏（`L-02.1 Settings Topbar`）**（`Back` → `Forward`，禁用态跳过） → **左侧分类导航栏（`L-02.2 Settings Sidebar`）**（从上到下依次遍历全部 5 个分类项：`General` → `Play` → `Shortcuts` → `Subtitle` → `About`，含当前 `Selected` 项） → **右侧分类内容区（`L-02.3 Category Content`）**（按各分组卡片从上到下、每行控件从左到右依次遍历，禁用态跳过）。
 2. **各分类页右侧内容区遍历顺序**：
    - **`General` 页**：`Appearance` 分段控制器的 3 个选项（从左到右，含当前已选项） → `Show Cue Group` 开关 → `Language` 语言下拉按钮；
-   - **`Play` 页**：`Auto Pause` 开关 → `Auto Switch` 开关（禁用态跳过） → `Auto Switch Gap` 步进器（禁用态跳过；可用时依次为外围 → `−` → `+`，禁用按钮跳过） → `Seek Forward Interval` 步进器（依次为外围 → `−` → `+`，禁用按钮跳过） → `Seek Backward Interval` 步进器（依次为外围 → `−` → `+`，禁用按钮跳过） → `Default Current Cue` 下拉按钮 → `Decoder` 分段控制器的 2 个选项（从左到右，含当前已选项）；
+   - **`Play` 页**：`Auto Pause` 开关 → `Auto Switch` 开关（禁用态跳过） → `Auto Switch Gap` 步进器（禁用态跳过；可用时依次为外围 → `−` → `+`，禁用按钮跳过） → `Seek Forward Interval` 步进器（依次为外围 → `−` → `+`，禁用按钮跳过） → `Seek Backward Interval` 步进器（依次为外围 → `−` → `+`，禁用按钮跳过） → `Default Current Cue` 下拉按钮 → `Auto Play Next Video` 开关 → `Decoder` 分段控制器的 2 个选项（从左到右，含当前已选项）；
    - **`Shortcuts` 页（`L-02.4`）**：按从上到下、每行从左到右依次遍历恢复默认图标按钮（仅非默认键位行显示；触发恢复默认后该按钮消失并自动退出无障碍） → `Shortcut Field` 快捷键录制框（触发后立即退出无障碍并进入录制态）；
    - **`Subtitle` 页（`L-02.5`）**：按从上到下、从左到右依次遍历当前显示的各分组内控件（字体下拉按钮、各数字步进器［每个依次为外围 → `−` → `+`，禁用按钮跳过］、Bold / Italic 复选框、`Color Well` 色块触发按钮、分段控制器的各选项），最后选中右下角的 `Restore Defaults` 按钮（禁用态跳过）；
    - **`About` 页（`L-02.6`）**：`Software Update` 右侧操作按钮（`Checking…` 禁用态跳过；触发进入 `Checking…` 后自动退出无障碍） → `GitHub Repository` 链接热区。

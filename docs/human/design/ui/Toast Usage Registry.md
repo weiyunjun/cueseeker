@@ -400,12 +400,24 @@
 - 动画：None
 
 #### 快进 / 快退
-- 英文：+ {N}s / - {N}s
-- 简体中文：+ {N}秒 / - {N}秒
-- 繁体中文：+ {N}秒 / - {N}秒
+- 英文（第一行）：Forward {N}s / Backward {N}s
+- 简体中文（第一行）：快进 {N}秒 / 快退 {N}秒
+- 繁体中文（第一行）：快轉 {N}秒 / 倒轉 {N}秒
+- 第二行：<目标时间>/<视频总时长>（按当前视频总时长统一使用 `MM:SS` 或 `HH:MM:SS`，斜杠两侧无空格）
 - 图标：caretRight / caretLeft
-- 持续时间：1秒（松手后）
+- 持续时间：按住期间常显，松手后 1 秒
 - Scenario ID：playback.hud.seek
+- 出现位置：Player Top-Left
+- 动画：None
+
+#### 视频开头 / 末尾边界
+- 英文（第一行）：Already at Start of Video / Already at End of Video
+- 简体中文（第一行）：已经在视频开头 / 已经在视频末尾
+- 繁体中文（第一行）：已經在影片開頭 / 已經在影片結尾
+- 第二行：00:00/<视频总时长>（或 00:00:00/<视频总时长>）/ <视频总时长>/<视频总时长>
+- 图标：caretLeft / caretRight
+- 持续时间：按住期间常显，松手后 1 秒
+- Scenario ID：playback.hud.video_edge
 - 出现位置：Player Top-Left
 - 动画：None
 
@@ -439,32 +451,24 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 全屏切换
-- 英文：Enter Fullscreen / Exit Fullscreen
-- 简体中文：进入全屏 / 退出全屏
-- 繁体中文：進入全螢幕 / 退出全螢幕
-- 图标：无
-- 持续时间：1秒
-- Scenario ID：playback.hud.fullscreen
-- 出现位置：Player Top-Left
-- 动画：None
-
 #### 播放列表导航
-- 英文：Previous Result / Next Result / Previous Library Video / Next Library Video / Previous Excerpt / Next Excerpt
-- 简体中文：上一条结果 / 下一条结果 / 上一个媒体库视频 / 下一个媒体库视频 / 上一条摘录 / 下一条摘录
-- 繁体中文：上一筆結果 / 下一筆結果 / 上一部媒體庫影片 / 下一部媒體庫影片 / 上一條摘錄 / 下一條摘錄
+- 英文（第一行）：Previous Result / Next Result / Previous Video / Next Video / Previous Excerpt / Next Excerpt（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 简体中文（第一行）：上一条结果 / 下一条结果 / 上一个视频 / 下一个视频 / 上一条摘录 / 下一条摘录（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 繁体中文（第一行）：上一筆結果 / 下一筆結果 / 上一部影片 / 下一部影片 / 上一條摘錄 / 下一條摘錄（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 第二行：<当前序号>/<列表有效总数>（不带 `#` 前缀、无千分位逗号、斜杠两侧无空格）
 - 图标：caretLeft / caretRight
-- 持续时间：1秒
+- 持续时间：按住快捷键/手柄期间常显，松手后 1 秒（点击底栏按钮或台词自动切换为 1 秒）
 - Scenario ID：playback.hud.navigation
 - 出现位置：Player Top-Left
 - 动画：None
 
 #### 播放列表到达边界
-- 英文：Already at First Result / Already at Last Result / Already at First Video / Already at Last Video / Already at First Excerpt / Already at Last Excerpt
-- 简体中文：已经是第一条结果 / 已经是最后一条结果 / 已经是第一个视频 / 已经是最后一个视频 / 已经是第一条摘录 / 已经是最后一条摘录
-- 繁体中文：已經是第一筆結果 / 已經是最後一筆結果 / 已經是第一部影片 / 已經是最後一部影片 / 已經是第一條摘錄 / 已經是最後一條摘錄
+- 英文（第一行）：Already at First Result / Already at Last Result / Already at First Video / Already at Last Video / Already at First Excerpt / Already at Last Excerpt
+- 简体中文（第一行）：已经是第一条结果 / 已经是最后一条结果 / 已经是第一个视频 / 已经是最后一个视频 / 已经是第一条摘录 / 已经是最后一条摘录
+- 繁体中文（第一行）：已經是第一筆結果 / 已經是最後一筆結果 / 已經是第一部影片 / 已經是最後一部影片 / 已經是第一條摘錄 / 已經是最後一條摘錄
+- 第二行：1/<列表有效总数> / <列表有效总数>/<列表有效总数>
 - 图标：caretLeft / caretRight
-- 持续时间：1秒
+- 持续时间：按住快捷键/手柄期间常显，松手后 1 秒
 - Scenario ID：playback.hud.navigation_edge
 - 出现位置：Player Top-Left
 - 动画：None

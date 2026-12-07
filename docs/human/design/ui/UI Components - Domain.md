@@ -478,12 +478,12 @@
   - Track Color：`--color-playback-feedback-spinner-track`
   - Indicator Color：`--color-playback-feedback-spinner-indicator`
 - Label
-  - Presence：Required（加载态文案为 `Loading`）
+  - Presence：Required（加载态文案为 `Loading`；常规反馈与列表无可用项警告为单行，快进/快退与播放列表上一项/下一项切换及对应首尾边界反馈为上下两行，第二行与第一行保持相同字号、行高、字重、颜色及等宽数字）
   - Font Size：`--font-size-playback-feedback`
   - Line Height：`--line-height-playback-feedback`
   - Font Weight：`--font-weight-control`
   - Color：`--color-player-text-primary`
-  - 数字等宽；超出最大宽度换行，各行左对齐，不进入 Icon / Spinner 所占宽度
+  - 数字等宽；超出最大宽度换行，各行左边缘严格左对齐，不进入 Icon / Spinner 所占宽度
 
 ##### Motion
 
@@ -926,15 +926,19 @@
 
 ##### Anatomy
 
+- 统一时间格式（由当前视频总时长按秒向下取整是否达 `1` 小时统一决定，同步作用于左侧当前时间、右侧总时间/剩余时间、`C-12.4` 时间胶囊与 `C-09.5` 快进/快退第二行）：
+  - 总时长达 `1` 小时（`>= 3600` 秒）：全程补零 `HH:MM:SS`（不足 `1` 小时的进度显示 `00:MM:SS`，超百小时按实际小时位数补齐前导零）
+  - 总时长不到 `1` 小时（`< 3600` 秒），或 `No Duration` / 加载失败态：全程补零 `MM:SS`
 - Current Time（左侧只读当前时间）
-  - 格式：`MM:SS`（达 1 小时为 `HH:MM:SS`）
+  - 槽位与对齐：按当前视频时间格式最大字符宽度固定预留等宽槽位（`5` 或 `8+` 字符宽），槽位内**左对齐**（`No Duration` 或加载失败显示 `00:00`）
   - Font Design：Monospaced
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
 - Right Time Button（右侧时间模式切换按钮）
   - 模式与格式（跨应用重启本地持久化，默认**总时间**；不设 `Settings -> Play` 选项）：
-    - 总时间：`MM:SS`（达 1 小时为 `HH:MM:SS`；拖动进度条期间保持总时长不变；`No Duration` 或加载失败显示 `00:00`）
-    - 剩余时间：`-MM:SS`（达 1 小时为 `-HH:MM:SS`；拖动进度条期间随目标时间实时更新剩余秒数；`No Duration` 或加载失败显示 `-00:00`）
+    - 总时间：`MM:SS` 或 `HH:MM:SS`（拖动进度条期间保持总时长不变；`No Duration` 或加载失败显示 `00:00`）
+    - 剩余时间：`-MM:SS` 或 `-HH:MM:SS`（拖动进度条期间随目标时间实时更新剩余秒数；`No Duration` 或加载失败显示 `-00:00`）
+  - 槽位与对齐：按**「负号 + 当前视频时间格式最大字符宽度」**固定预留等宽槽位（`6` 或 `9+` 字符宽），槽位内**右对齐**（显示总时间时左侧留出 `1` 个等宽负号空位）；按钮点击热区及 `Hover` / `Pressed` 圆角底框完整包住整个固定预留槽位
   - Font Design：Monospaced
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
@@ -1009,7 +1013,8 @@
   - Background：`--color-player-menu-bg`
   - Radius：`--radius-field`
 - Time Label
-  - 格式：`MM:SS`（达 1 小时为 `HH:MM:SS`）
+  - 格式：随当前视频总时长统一为 `MM:SS` 或 `HH:MM:SS`（同 `C-12.2`）
+  - Font Design：Monospaced
   - Font Size：`--font-size-player-progress-time`
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
@@ -1103,7 +1108,7 @@
 ##### States
 
 - Default
-- Truncated：超出顶栏居中元素可用宽度时单行中间截断（`...`）
+- Truncated：超出顶栏居中元素可用宽度时，完整保留右侧 `1～2` 级保留后缀（按 [`../workbench/Library and File.md` §3.1](../workbench/Library%20and%20File.md) 与配对字幕提取公共名称与保留后缀；打开时视频已不在库则取最后 `1` 级扩展名兜底，播放中途离库保持已展示名称与拆分边界冻结），仅在左侧公共名称尾部以 `…` 单行省略（极端窄宽下连保留后缀自身都放不下时对整体做单行尾部省略兜底）
 
 ### C-12.7 Player Cue Queue Control Bar
 

@@ -110,8 +110,8 @@
 
 #### Sizes
 
-- Padding Inline：`--padding-player-chrome-x` + `--spacing-2`（右侧时间按钮圆角底框围绕文字向外侧外扩 `--padding-player-time-button-x` 与上下各 `2px`，保持右侧时间文字右边缘仍对齐 `32px` 边距，不挤压进度条宽度、不撑高 `18px` 进度条行）
-- Time to Scrubber Gap：`--spacing-3`（以时间文字边缘起算）
+- Padding Inline：`--padding-player-chrome-x` + `--spacing-2`（左侧当前时间左边缘对齐 `32px` 边距；右侧时间按钮圆角底框围绕完整固定预留时间槽位［含左侧预留负号位］向外侧外扩 `--padding-player-time-button-x` 与上下各 `2px`，保持右侧时间文字右边缘始终对齐 `32px` 边距，不撑高 `18px` 进度条行）
+- Time to Scrubber Gap：`--spacing-3`（以左右固定预留时间槽位内侧边缘起算，进度条轨道长度在播放推进及切换总时间/剩余时间前后恒定不变）
 - Hit Area Height：`--height-player-progress-hit-area`
 - Track Height：`--height-player-progress-track`
 - Hover Track Height：`--height-player-progress-track-hover`
@@ -135,8 +135,8 @@
 
 #### Timing
 
-- Duration：Playback Feedback / Duration
-- 列表中没有有效项时在播放器画面导航（上一个、下一个、视频播完自动播放下一个；台词队列 Auto Switch 无有效项时在自动暂停后静默停住，不弹出提示）：由 Playback Feedback 呈现（持续 1 秒），文案按来源为 `No Available Results`、`No Available Excerpts`、`No Available Videos`
+- Duration：Playback Feedback / Duration（按住播放页快进、快退、上一项、下一项快捷键或对应手柄输入期间暂停自动隐藏倒计时并保持双行反馈常显，直至松手后才开始 `1` 秒倒计时）
+- 列表中没有有效项时在播放器画面导航（上一个、下一个、视频播完自动播放下一个；台词队列 Auto Switch 无有效项时在自动暂停后静默停住，不弹出提示）：由 Playback Feedback 单行呈现（持续 1 秒），文案按来源为 `No Available Results`、`No Available Excerpts`、`No Available Videos`
 - 加载状态（Spinner + `Loading` 文案）：常规操作 HUD 优先级高于加载状态；无操作 HUD 时等待画面超过 `--delay-playback-loading-feedback` 仍未就绪则显示加载状态，有操作 HUD 时待操作 HUD 结束后再按 `--delay-playback-loading-feedback` 计时，超时仍未就绪才显示加载状态；画面就绪或加载失败时立即消失
 
 #### Components
