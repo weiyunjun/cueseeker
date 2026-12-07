@@ -41,6 +41,7 @@
 | `caret-down` | Regular | 已展开、下拉 | Library File Tree 展开态；File Info / 文件切换触发器，16px |
 | `sidebar-simple` | Regular | 折叠、展开 Sidebar | Sidebar Toggle |
 | `arrow-left` | Regular | 返回上一级 | Command Panel Secondary / Back Action |
+| `arrow-u-up-left` | Regular | 返回工作台 | Command Panel Root / Return to Workbench |
 | `arrow-right` | Regular | 送往列表 | 表格行菜单 / Save to Excerpt List、Move to、Duplicate to；Search / Excerpt Toolbar / Save to Excerpt List、Move to、Duplicate to |
 | `x` | Regular | 关闭、清除、移除 | Icon Button / Inline Clear；Icon Button / Dialog Close；Export to Anki Dialog / Card Item Remove，12px |
 | `check` | Regular | 已选 | Radio Menu Item |
@@ -100,9 +101,11 @@
 | `list-checks` | Regular | 选择模式 | 预留，暂无使用位置 |
 | `dots-six-vertical` | Regular | 拖拽手柄 | Export to Anki Dialog / Card Item Handle，12px |
 | `sign-out` | Regular | 退出选择 | Search / Excerpt Toolbar / Exit Selection |
+| `power` | Regular | 退出应用 | Command Panel Root / Exit CueSeeker |
 | `images-square` | Regular | 截图组 | 预留，暂无使用位置 |
 | `trash` | Regular | 删除 | Excerpt List 卡片与 Cover Summary 菜单 / Delete Excerpt List；Task Card / Delete Action |
-| `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Command Panel Root / Copy Current Cue；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
+| `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
+| `clipboard` | Regular | 粘贴 | Command Panel Root / Paste Current Cue |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
 | `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
 | `info` | Regular | 简介、详情、关于 | 媒体卡片、Library Cover Summary 与 File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |

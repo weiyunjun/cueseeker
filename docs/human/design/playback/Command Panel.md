@@ -1,7 +1,9 @@
 # 默认条目
-1. Copy Current Cue（存在可用台词时显示，复制当前台词并保持面板打开）
+1. Paste Current Cue（存在可用台词时显示，将当前台词按单行搜索框规则粘贴进顶部搜索框当前选区/光标处并将光标停在刚粘贴台词之后，列表选中归位至首项 `Search`，不修改系统剪贴板、不弹 Toast，保持面板打开）
 2. Recent Videos
 3. Recent Excerpt Lists
+4. Return to Workbench（关闭面板与播放页及下层已打开的 Playback Overlay，保存播放记录并返回进入播放前的工作台页面）
+5. Exit CueSeeker（保存播放记录并退出应用）
 
 # 搜索行为
 1. 在这个界面，使用 Deep Link（URL Scheme）调用搜索或者直接搜索，都会视为一次正式搜索。
