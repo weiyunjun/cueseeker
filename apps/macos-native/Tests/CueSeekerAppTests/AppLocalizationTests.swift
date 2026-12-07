@@ -219,6 +219,34 @@ struct AppLocalizationTests {
         #expect(zhHant["excerpt.delete_list"] == "刪除摘錄集")
     }
 
+    @Test
+    func commandPanelRootActionsTrilingualCopyAndRetiredKeysRemoved() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["playback.command_panel.paste_current_cue"] == "Paste Current Cue")
+        #expect(zhHans["playback.command_panel.paste_current_cue"] == "粘贴当前台词")
+        #expect(zhHant["playback.command_panel.paste_current_cue"] == "貼上目前台詞")
+
+        #expect(en["playback.command_panel.return_to_workbench"] == "Return to Workbench")
+        #expect(zhHans["playback.command_panel.return_to_workbench"] == "返回工作台")
+        #expect(zhHant["playback.command_panel.return_to_workbench"] == "返回工作台")
+
+        #expect(en["playback.command_panel.exit_cueseeker"] == "Exit CueSeeker")
+        #expect(zhHans["playback.command_panel.exit_cueseeker"] == "退出字幕求索")
+        #expect(zhHant["playback.command_panel.exit_cueseeker"] == "結束字幕求索")
+
+        #expect(en["menu.edit.paste"] == "Paste")
+        #expect(zhHans["menu.edit.paste"] == "粘贴")
+        #expect(zhHant["menu.edit.paste"] == "貼上")
+
+        for entries in [en, zhHans, zhHant] {
+            #expect(entries["playback.command_panel.copy_current_cue"] == nil)
+            #expect(entries["playback.copy"] == nil)
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

@@ -327,9 +327,10 @@
 "playback.result_count.other" = "%d 条结果";
 "playback.save_to_excerpt" = "保存到摘录集";
 "playback.command_panel.search_placeholder" = "搜索台词";
-"playback.command_panel.copy_current_cue" = "复制当前台词";
+"playback.command_panel.paste_current_cue" = "粘贴当前台词";
+"playback.command_panel.return_to_workbench" = "返回工作台";
+"playback.command_panel.exit_cueseeker" = "退出字幕求索";
 "playback.open" = "打开";
-"playback.copy" = "复制";
 "playback.back" = "返回";
 "playback.current.left_library" = "此字幕已不在媒体库中。";
 "playback.playlist.left_library" = "此播放列表中没有仍在媒体库中的项目。";

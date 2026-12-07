@@ -418,6 +418,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     private struct RegisteredTextInput {
         let ownerToken: ObjectIdentifier?
+        weak var host: (any WorkbenchAccessibilityTextInputHost)?
         let isEnabled: () -> Bool
         let setFocused: (_ focused: Bool, _ selectsAll: Bool) -> Void
         let isCurrentlyFocused: () -> Bool
@@ -1180,12 +1181,13 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     func registerTextInput(
         _ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier? = nil,
+        host: (any WorkbenchAccessibilityTextInputHost)? = nil,
         isEnabled: @escaping () -> Bool = { true },
         setFocused: @escaping (_ focused: Bool, _ selectsAll: Bool) -> Void,
         isCurrentlyFocused: @escaping () -> Bool
     ) {
         let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
-        textInputs[key] = RegisteredTextInput(ownerToken: ownerToken, isEnabled: isEnabled, setFocused: setFocused, isCurrentlyFocused: isCurrentlyFocused)
+        textInputs[key] = RegisteredTextInput(ownerToken: ownerToken, host: host, isEnabled: isEnabled, setFocused: setFocused, isCurrentlyFocused: isCurrentlyFocused)
         if let focusedID = focusedNodeID(in: scope), focusedID != nodeID {
             activeTextInputs.remove(key); pendingTextInputFocus.removeValue(forKey: key)
             if isCurrentlyFocused() { setFocused(false, false) }
@@ -1212,6 +1214,14 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     func isTextInputActive(_ nodeID: String, in scope: AccessibilityScope) -> Bool {
         let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
         return textInputs[key]?.isCurrentlyFocused() == true || activeTextInputs.contains(key)
+    }
+
+    func isTextInputRegistered(_ nodeID: String, in scope: AccessibilityScope) -> Bool {
+        textInputs[ScopedTextInputKey(scope: scope, nodeID: nodeID)] != nil
+    }
+
+    func textInputHost(_ nodeID: String, in scope: AccessibilityScope) -> (any WorkbenchAccessibilityTextInputHost)? {
+        textInputs[ScopedTextInputKey(scope: scope, nodeID: nodeID)]?.host
     }
 
     private static func matchesTextScope(_ scope: AccessibilityScope, dialogOnly: Bool) -> Bool {
@@ -1256,7 +1266,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             focusTextInput(
                 nodeID: AccessibilityNodeID.commandPanelSearchField,
                 in: .commandPanel(.root),
-                selectsAll: false
+                selectsAll: true
             )
         }
         return true

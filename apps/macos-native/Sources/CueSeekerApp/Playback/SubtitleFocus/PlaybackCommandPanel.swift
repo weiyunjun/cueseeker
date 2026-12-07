@@ -144,12 +144,18 @@ struct PlaybackCommandPanel: View {
                     appState
                         .submitPlaybackCommandPanelSearch()
                 },
-                onCopyCurrentCue: {
-                    playback
-                        .copyPlaybackCommandPanelCurrentCue()
+                onPasteCurrentCue: {
+                    appState
+                        .pastePlaybackCommandPanelCurrentCue()
                 },
                 onOpenPage: {
                     appState.presentPlaybackCommandPanelPage($0)
+                },
+                onReturnToWorkbench: {
+                    appState.returnToWorkbenchFromPlaybackCommandPanel()
+                },
+                onExitCueSeeker: {
+                    appState.exitCueSeekerFromPlaybackCommandPanel()
                 },
                 onClose: {
                     _ = playback.dismissPlaybackCommandPanelFromUser()
@@ -298,8 +304,10 @@ private struct PlaybackCommandPanelRoot: View {
     let onSelect: (Int) -> Void
     @Binding var query: String
     let onSubmitSearch: () -> Bool
-    let onCopyCurrentCue: () -> Bool
+    let onPasteCurrentCue: () -> Bool
     let onOpenPage: (PlaybackCommandPanelPage) -> Bool
+    let onReturnToWorkbench: () -> Bool
+    let onExitCueSeeker: () -> Bool
     let onClose: () -> Void
     let onOpenSelectedItem: () -> Void
     let onAccessibilitySelectOption: (Int) -> Void
@@ -310,6 +318,7 @@ private struct PlaybackCommandPanelRoot: View {
                 placeholder: L("playback.command_panel.search_placeholder"),
                 text: $query,
                 autofocus: true,
+                selectsAllOnAutofocus: true,
                 accessibilityNodeID: AccessibilityNodeID.commandPanelSearchField,
                 clearAccessibilityNodeID: AccessibilityNodeID.commandPanelSearchClear,
                 onSubmit: {
@@ -340,10 +349,10 @@ private struct PlaybackCommandPanelRoot: View {
                         ) {
                             _ = onSubmitSearch()
                         }
-                    case .copyCurrentCue:
+                    case .pasteCurrentCue:
                         PlaybackCommandPanelRootRow(
-                            icon: .copy,
-                            title: L("playback.command_panel.copy_current_cue"),
+                            icon: .clipboard,
+                            title: L("playback.command_panel.paste_current_cue"),
                             detail: presentation.currentCueText.map(
                                 SearchInputNormalizer.singleLine
                             ),
@@ -352,7 +361,7 @@ private struct PlaybackCommandPanelRoot: View {
                             allowsHover: allowsHover,
                             accessibilityNodeID: optionNodeID
                         ) {
-                            _ = onCopyCurrentCue()
+                            _ = onPasteCurrentCue()
                         }
                     case .recentVideos:
                         PlaybackCommandPanelRootRow(
@@ -378,6 +387,30 @@ private struct PlaybackCommandPanelRoot: View {
                         ) {
                             _ = onOpenPage(.recentExcerpts)
                         }
+                    case .returnToWorkbench:
+                        PlaybackCommandPanelRootRow(
+                            icon: .arrowUUpLeft,
+                            title: L("playback.command_panel.return_to_workbench"),
+                            detail: nil,
+                            trailingText: nil,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onReturnToWorkbench()
+                        }
+                    case .exitCueSeeker:
+                        PlaybackCommandPanelRootRow(
+                            icon: .power,
+                            title: L("playback.command_panel.exit_cueseeker"),
+                            detail: nil,
+                            trailingText: nil,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onExitCueSeeker()
+                        }
                     }
                 }
             }
@@ -402,8 +435,8 @@ private struct PlaybackCommandPanelRoot: View {
             PlaybackCommandPanelFooter(
                 status: nil,
                 primaryActionTitle: presentation.selectedRootOption
-                    == .copyCurrentCue
-                    ? L("playback.copy")
+                    == .pasteCurrentCue
+                    ? L("menu.edit.paste")
                     : L("playback.open"),
                 onClose: onClose,
                 onOpenSelectedItem: onOpenSelectedItem

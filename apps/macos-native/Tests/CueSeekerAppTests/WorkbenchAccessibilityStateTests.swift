@@ -858,7 +858,7 @@ struct WorkbenchAccessibilityStateTests {
         #expect(coordinator.exitAccessibilityFromUserEscape(in: .workbench))
         #expect(!workbenchSearchFocused)
 
-        // Command Panel Root returns plain end-caret focus to top search field from any root node
+        // Command Panel Root returns select-all focus to top search field from any root node
         let rootScope = AccessibilityScope.commandPanel(.root)
         var commandSearchFocused = true
         var commandSearchEvents: [(focused: Bool, selectsAll: Bool)] = []
@@ -887,7 +887,7 @@ struct WorkbenchAccessibilityStateTests {
             #expect(coordinator.exitAccessibilityFromUserEscape(in: rootScope))
             #expect(coordinator.mainFocus == nil)
             #expect(commandSearchFocused)
-            #expect(commandSearchEvents.last?.focused == true && commandSearchEvents.last?.selectsAll == false)
+            #expect(commandSearchEvents.last?.focused == true && commandSearchEvents.last?.selectsAll == true)
         }
     }
 }

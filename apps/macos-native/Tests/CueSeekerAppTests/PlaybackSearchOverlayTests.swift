@@ -162,21 +162,22 @@ func commandPanelPointerSelectionMovesTheRootHighlightWithinBounds() throws {
     #expect(app.presentPlaybackCommandPanel())
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
 
-    // An empty query leaves two rows: Recent Videos and Recent Excerpts.
-    app.playback.selectPlaybackCommandPanelItem(at: 1)
-    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
+    // An empty query with no current cue leaves four rows:
+    // Recent Videos, Recent Excerpt Lists, Return to Workbench, and Exit CueSeeker.
+    app.playback.selectPlaybackCommandPanelItem(at: 3)
+    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 3)
 
     // Out-of-range ordinals are ignored rather than clearing the highlight.
-    app.playback.selectPlaybackCommandPanelItem(at: 2)
-    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
+    app.playback.selectPlaybackCommandPanelItem(at: 4)
+    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 3)
     app.playback.selectPlaybackCommandPanelItem(at: -1)
-    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
+    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 3)
 
-    // A query adds the search row, so the third position becomes reachable.
+    // A query adds the search row, so the fifth position becomes reachable.
     app.updatePlaybackCommandPanelQuery("query")
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
-    app.playback.selectPlaybackCommandPanelItem(at: 2)
-    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 2)
+    app.playback.selectPlaybackCommandPanelItem(at: 4)
+    #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 4)
 }
 
 @MainActor

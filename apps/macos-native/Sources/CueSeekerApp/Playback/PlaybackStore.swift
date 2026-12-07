@@ -34,9 +34,11 @@ enum PlaybackCommandPanelPage: Equatable {
 
 enum PlaybackCommandPanelRootOption: Equatable {
     case search
-    case copyCurrentCue
+    case pasteCurrentCue
     case recentVideos
     case recentExcerpts
+    case returnToWorkbench
+    case exitCueSeeker
 }
 
 struct PlaybackCommandPanelPresentation: Equatable {
@@ -62,10 +64,12 @@ struct PlaybackCommandPanelPresentation: Equatable {
             options.append(.search)
         }
         if hasCurrentCue {
-            options.append(.copyCurrentCue)
+            options.append(.pasteCurrentCue)
         }
         options.append(.recentVideos)
         options.append(.recentExcerpts)
+        options.append(.returnToWorkbench)
+        options.append(.exitCueSeeker)
         return options
     }
 

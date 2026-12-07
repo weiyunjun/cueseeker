@@ -60,6 +60,7 @@ struct WorkbenchSearchField: View {
     let placeholder: String
     @Binding var text: String
     var autofocus: Bool
+    var selectsAllOnAutofocus: Bool
     var trailingStatusText: String?
     var accessibilityNodeID: String?
     var clearAccessibilityNodeID: String?
@@ -80,6 +81,7 @@ struct WorkbenchSearchField: View {
         placeholder: String,
         text: Binding<String>,
         autofocus: Bool = false,
+        selectsAllOnAutofocus: Bool = false,
         trailingStatusText: String? = nil,
         accessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchField,
         clearAccessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchClear,
@@ -91,6 +93,7 @@ struct WorkbenchSearchField: View {
         self.placeholder = placeholder
         _text = text
         self.autofocus = autofocus
+        self.selectsAllOnAutofocus = selectsAllOnAutofocus
         self.trailingStatusText = trailingStatusText
         self.accessibilityNodeID = accessibilityNodeID
         self.clearAccessibilityNodeID = clearAccessibilityNodeID
@@ -128,7 +131,7 @@ struct WorkbenchSearchField: View {
                     : WorkbenchRedesignColors.textDisabled,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                 autofocus: autofocus && !isAutofocusBlockedByScope,
-                selectsAllOnAutofocus: false,
+                selectsAllOnAutofocus: selectsAllOnAutofocus,
                 accessibilityLabel: placeholder,
                 maxCharacterCount: SearchInputNormalizer.maxSearchQueryCharacterCount,
                 onFocusChange: { focused in

@@ -14,6 +14,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case sidebarSimple = "sidebar-simple"
     case arrowLeft = "arrow-left"
     case arrowRight = "arrow-right"
+    case arrowUUpLeft = "arrow-u-up-left"
     case x = "x"
     case check = "check"
     case magnifyingGlass = "magnifying-glass"
@@ -55,6 +56,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case pencilSimple = "pencil-simple"
     case trash = "trash"
     case copy = "copy"
+    case clipboard = "clipboard"
     case export = "export"
     case linkSimple = "link-simple"
     case pushPin = "push-pin"
@@ -82,6 +84,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case keyboard = "keyboard"
     case fileArrowDown = "file-arrow-down"
     case signOut = "sign-out"
+    case power = "power"
     case ankiStar = "anki-star"
 
     var folderProtocolBadge: String? {

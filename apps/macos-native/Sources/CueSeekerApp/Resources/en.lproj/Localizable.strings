@@ -327,9 +327,10 @@
 "playback.result_count.other" = "%d results";
 "playback.save_to_excerpt" = "Save to Excerpt List";
 "playback.command_panel.search_placeholder" = "Search cues";
-"playback.command_panel.copy_current_cue" = "Copy Current Cue";
+"playback.command_panel.paste_current_cue" = "Paste Current Cue";
+"playback.command_panel.return_to_workbench" = "Return to Workbench";
+"playback.command_panel.exit_cueseeker" = "Exit CueSeeker";
 "playback.open" = "Open";
-"playback.copy" = "Copy";
 "playback.back" = "Back";
 "playback.current.left_library" = "This subtitle is no longer in the library.";
 "playback.playlist.left_library" = "No items in this playlist are in the library.";

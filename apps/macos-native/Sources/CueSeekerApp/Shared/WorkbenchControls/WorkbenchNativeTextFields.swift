@@ -1101,6 +1101,39 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         needsDisplay = true
     }
 
+    @discardableResult
+    func pasteTextAtSelection(_ rawText: String) -> Bool {
+        guard isEnabled && isEditable else {
+            return false
+        }
+        willInteractFromUserInput()
+        markIntentionalFocus()
+        if !isCurrentlyFocused {
+            _ = performAccessibilityFocus(selectsAll: true)
+        }
+        guard let editor = currentEditor() as? NSTextView else {
+            return false
+        }
+        if editor.hasMarkedText() {
+            WorkbenchSingleLineInputSupport.discardMarkedText(in: editor)
+        }
+        let affectedRange = editor.selectedRange()
+        if editor.shouldChangeText(in: affectedRange, replacementString: rawText) {
+            editor.replaceCharacters(in: affectedRange, with: rawText)
+            applyTextStyle(to: editor)
+            let cursorRange = NSRange(
+                location: affectedRange.location + (rawText as NSString).length,
+                length: 0
+            )
+            editor.setSelectedRange(cursorRange)
+            editor.scrollRangeToVisible(cursorRange)
+            editor.didChangeText()
+        }
+        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
+        needsDisplay = true
+        return true
+    }
+
     private func scheduleFocusSyncIfNeeded() {
         guard autofocusState.isPending, !isFocusSyncScheduled else {
             return

@@ -1692,23 +1692,6 @@ extension PlaybackStore {
     }
 
     @discardableResult
-    func copyPlaybackCommandPanelCurrentCue() -> Bool {
-        guard let presentation = commandPanelPresentation,
-              presentation.page == .root,
-              let cueText = presentation.currentCueText,
-              !cueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            return false
-        }
-        let copied = CueClipboard.copy(cueText, to: .general)
-        toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-        if workbenchAccessibility?.focusedPlaybackScope == .commandPanel(.root) {
-            _ = workbenchAccessibility?.exitAccessibilityFromUserEscape(in: .commandPanel(.root))
-        }
-        return true
-    }
-
-    @discardableResult
     func dismissPlaybackCommandPanelFromUser() -> Bool {
         let startedAt = DebugInteractionLatencyProbe.now()
         guard let presentation = dismissCommandPanel() else {

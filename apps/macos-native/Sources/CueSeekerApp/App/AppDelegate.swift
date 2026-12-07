@@ -294,30 +294,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     && !(wasSearchFocused && clickedInsideFocusedTextInput)
                 _ = appState.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
                 if shouldRestoreCommandPanelRootFocus {
-                    DispatchQueue.main.async { [appState, weak window] in
-                        MainActor.assumeIsolated {
-                            guard let window,
-                                  window.isKeyWindow,
-                                  appState.playback.commandPanelPresentation?.page == .root,
-                                  !appState.interfaceLayers.hasOpenDialog,
-                                  !appState.interfaceLayers.hasUncoveredOpenMenu,
-                                  !appState.workbenchAccessibility.isPlaybackActive
-                            else {
-                                return
+                    if wasSearchFocused {
+                        appState.workbenchAccessibility.focusTextInput(
+                            nodeID: AccessibilityNodeID.commandPanelSearchField,
+                            in: .commandPanel(.root),
+                            selectsAll: true
+                        )
+                    } else {
+                        DispatchQueue.main.async { [appState, weak window] in
+                            MainActor.assumeIsolated {
+                                guard let window,
+                                      window.isKeyWindow,
+                                      appState.playback.commandPanelPresentation?.page == .root,
+                                      !appState.interfaceLayers.hasOpenDialog,
+                                      !appState.interfaceLayers.hasUncoveredOpenMenu,
+                                      !appState.workbenchAccessibility.isPlaybackActive
+                                else {
+                                    return
+                                }
+                                if appState.workbenchAccessibility.isTextInputActive(
+                                    AccessibilityNodeID.commandPanelSearchField,
+                                    in: .commandPanel(.root)
+                                ) {
+                                    return
+                                }
+                                appState.workbenchAccessibility.focusTextInput(
+                                    nodeID: AccessibilityNodeID.commandPanelSearchField,
+                                    in: .commandPanel(.root),
+                                    selectsAll: true
+                                )
                             }
-                            if !wasSearchFocused,
-                               appState.workbenchAccessibility.isTextInputActive(
-                                   AccessibilityNodeID.commandPanelSearchField,
-                                   in: .commandPanel(.root)
-                               )
-                            {
-                                return
-                            }
-                            appState.workbenchAccessibility.focusTextInput(
-                                nodeID: AccessibilityNodeID.commandPanelSearchField,
-                                in: .commandPanel(.root),
-                                selectsAll: false
-                            )
                         }
                     }
                 }

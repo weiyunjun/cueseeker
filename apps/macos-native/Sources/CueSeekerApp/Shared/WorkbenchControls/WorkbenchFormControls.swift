@@ -125,6 +125,7 @@ extension WorkbenchAccessibilityCoordinator {
             nodeID,
             in: scope,
             ownerToken: ObjectIdentifier(host),
+            host: host,
             isEnabled: { isEnabled },
             setFocused: { [weak host] focused, selectsAll in
                 if focused {

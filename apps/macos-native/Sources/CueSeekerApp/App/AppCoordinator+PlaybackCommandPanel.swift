@@ -18,6 +18,7 @@ extension AppCoordinator {
         guard isPlaybackPageVisible else {
             return false
         }
+        let wasRootPresented = playback.commandPanelPresentation?.page == .root
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "command_panel",
             from: "closed",
@@ -53,7 +54,7 @@ extension AppCoordinator {
         ).isEmpty {
             updatePlaybackCommandPanelLiveSearchIfNeeded(presentation.query)
         }
-        preparePlaybackKeyboardFocus()
+        restoreCommandPanelRootSearchFocus(wasRootPresented: wasRootPresented)
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "command_panel")
         return true
     }
@@ -261,12 +262,16 @@ extension AppCoordinator {
                     query: presentation.query,
                     startsSearch: true
                 )
-            case .copyCurrentCue:
-                return playback.copyPlaybackCommandPanelCurrentCue()
+            case .pasteCurrentCue:
+                return pastePlaybackCommandPanelCurrentCue()
             case .recentVideos:
                 return presentPlaybackCommandPanelPage(.recentVideos)
             case .recentExcerpts:
                 return presentPlaybackCommandPanelPage(.recentExcerpts)
+            case .returnToWorkbench:
+                return returnToWorkbenchFromPlaybackCommandPanel()
+            case .exitCueSeeker:
+                return exitCueSeekerFromPlaybackCommandPanel()
             case nil:
                 return false
             }
@@ -474,9 +479,82 @@ extension AppCoordinator {
         updated.query = SearchInputNormalizer.searchQuery(search.searchQuery)
         updated.selectedOrdinal = 0
         playback.presentCommandPanel(updated)
-        preparePlaybackKeyboardFocus()
+        restoreCommandPanelRootSearchFocus(wasRootPresented: false)
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "command_panel")
         return true
+    }
+
+    @discardableResult
+    func pastePlaybackCommandPanelCurrentCue() -> Bool {
+        guard let presentation = playback.commandPanelPresentation,
+              presentation.page == .root,
+              let cueText = presentation.currentCueText,
+              !cueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return false
+        }
+        if workbenchAccessibility.focusedPlaybackScope == .commandPanel(.root) {
+            _ = workbenchAccessibility.exitAccessibilityFromUserEscape(in: .commandPanel(.root))
+        }
+        let pastedInMountedField = (
+            workbenchAccessibility.textInputHost(
+                AccessibilityNodeID.commandPanelSearchField,
+                in: .commandPanel(.root)
+            ) as? WorkbenchNativeSingleLineTextField
+        )?.pasteTextAtSelection(cueText) == true
+        if !pastedInMountedField {
+            updatePlaybackCommandPanelQuery(SearchInputNormalizer.searchQuery(cueText))
+        }
+        if var updated = playback.commandPanelPresentation,
+           updated.page == .root,
+           updated.selectedOrdinal != 0 {
+            updated.selectedOrdinal = 0
+            playback.presentCommandPanel(updated)
+        }
+        return true
+    }
+
+    @discardableResult
+    func returnToWorkbenchFromPlaybackCommandPanel() -> Bool {
+        guard playback.commandPanelPresentation?.page == .root else {
+            return false
+        }
+        workbenchLayout.clearSearchFocus()
+        stopPlayback()
+        playback.reconcileAccessibilityFocus()
+        reconcileWorkbenchAccessibilityFocus()
+        return true
+    }
+
+    @discardableResult
+    func exitCueSeekerFromPlaybackCommandPanel() -> Bool {
+        guard playback.commandPanelPresentation?.page == .root else {
+            return false
+        }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    private func restoreCommandPanelRootSearchFocus(wasRootPresented: Bool) {
+        if workbenchAccessibility.focusedPlaybackScope != nil {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: wasRootPresented)
+        }
+        if wasRootPresented || workbenchAccessibility.isTextInputRegistered(
+            AccessibilityNodeID.commandPanelSearchField,
+            in: .commandPanel(.root)
+        ) {
+            if workbenchLayout.isSearchFocused {
+                workbenchLayout.clearSearchFocus()
+            }
+            workbenchAccessibility.focusTextInput(
+                nodeID: AccessibilityNodeID.commandPanelSearchField,
+                in: .commandPanel(.root),
+                selectsAll: true
+            )
+        } else {
+            preparePlaybackKeyboardFocus()
+        }
+        playback.reconcileAccessibilityFocus()
     }
 
     @discardableResult

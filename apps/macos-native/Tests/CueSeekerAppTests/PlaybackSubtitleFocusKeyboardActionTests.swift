@@ -180,7 +180,7 @@ func playbackCommandPanelPersistsSearchQueryAndReusesValidSearchSnapshot() async
 
 @MainActor
 @Test
-func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() async throws {
+func playbackCommandPanelResolvesPasteCurrentCueAcrossPlaybackAndOverlayStates() async throws {
     try await withKeyboardActionApp { app, database in
         let source = keyboardActionSource()
         let libraryDatabase = try #require(app.library.libraryDatabase)
@@ -260,7 +260,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
         )
         #expect(
             app.playback.commandPanelPresentation?.rootOptions
-                == [.copyCurrentCue, .recentVideos, .recentExcerpts]
+                == [.pasteCurrentCue, .recentVideos, .recentExcerpts, .returnToWorkbench, .exitCueSeeker]
         )
         #expect(app.playback.dismissPlaybackCommandPanelFromUser())
 
@@ -354,7 +354,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
         #expect(app.playback.dismissPlaybackCommandPanelFromUser())
         #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
 
-        // Subtitle removed from database hides Copy Current Cue option.
+        // Subtitle removed from database hides Paste Current Cue option.
         try database.replaceEntries(
             subtitleFile: URL(fileURLWithPath: source.subtitlePath),
             videoFile: URL(fileURLWithPath: source.videoPath),
@@ -364,8 +364,146 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
         #expect(app.playback.commandPanelPresentation?.currentCueText == nil)
         #expect(
             app.playback.commandPanelPresentation?.rootOptions
-                == [.recentVideos, .recentExcerpts]
+                == [.recentVideos, .recentExcerpts, .returnToWorkbench, .exitCueSeeker]
         )
+    }
+}
+
+@MainActor
+@Test
+func playbackCommandPanelPasteCurrentCueUpdatesQueryResetsSelectionAndPreservesClipboard() async throws {
+    try await withKeyboardActionApp { app, _ in
+        let source = keyboardActionSource()
+        let libraryDatabase = try #require(app.library.libraryDatabase)
+        let recordedSubtitle = try #require(
+            try libraryDatabase.videoSubtitles(
+                forVideoFile: URL(fileURLWithPath: source.videoPath)
+            )?.subtitles.first
+        )
+        app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]
+        app.playback.playbackSubtitle = recordedSubtitle
+        app.playback.isPlaybackSurfaceExpanded = true
+
+        let sentinelClipboard = "unchanged-clipboard-\(UUID().uuidString)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(sentinelClipboard, forType: .string)
+
+        let session = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+                source: SubtitleFocusSourceIdentity(
+                    subtitleFileID: recordedSubtitle.subtitleFileID,
+                    videoPath: source.videoPath,
+                    subtitlePath: source.subtitlePath,
+                    subtitleFormat: source.subtitleFormat
+                ),
+                timestampMilliseconds: 12_500,
+                wasPlaying: false
+            )
+        ))
+        #expect(session.publishInitialSnapshot(
+            keyboardActionSnapshot(lines: ["line one", "line two"]),
+            token: session.token
+        ))
+
+        let rootScope = AccessibilityScope.commandPanel(.root)
+        var searchFocused = true
+        var searchFocusEvents: [(focused: Bool, selectsAll: Bool)] = []
+        app.workbenchAccessibility.registerTextInput(
+            AccessibilityNodeID.commandPanelSearchField,
+            in: rootScope,
+            setFocused: { focused, selectsAll in
+                searchFocused = focused
+                searchFocusEvents.append((focused, selectsAll))
+            },
+            isCurrentlyFocused: { searchFocused }
+        )
+
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(app.playback.commandPanelPresentation?.selectedRootOption == .pasteCurrentCue)
+
+        // Triggering Paste Current Cue under accessibility clears ring, restores select-all focus,
+        // normalizes multiline cue, resets selection to Search (0), leaves pasteboard untouched, and shows no toast.
+        app.workbenchAccessibility.setScopedFocus(
+            AccessibilityNodeID.commandPanelRootOption(0),
+            in: rootScope
+        )
+        #expect(!searchFocused)
+        #expect(app.openSelectedPlaybackCommandPanelItem())
+        #expect(app.workbenchAccessibility.mainFocus == nil)
+        #expect(searchFocused)
+        #expect(searchFocusEvents.last?.focused == true && searchFocusEvents.last?.selectsAll == true)
+        #expect(app.playback.commandPanelPresentation?.query == "line one line two")
+        #expect(app.search.searchQuery == "line one line two")
+        #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
+        #expect(app.playback.commandPanelPresentation?.selectedRootOption == .search)
+        #expect(NSPasteboard.general.string(forType: .string) == sentinelClipboard)
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // Even when query already matches the current cue and selection sits on Paste Current Cue (ordinal 1),
+        // triggering Paste Current Cue still resets selectedOrdinal back to 0 (Search).
+        app.playback.selectPlaybackCommandPanelItem(at: 1)
+        #expect(app.playback.commandPanelPresentation?.selectedRootOption == .pasteCurrentCue)
+        #expect(app.openSelectedPlaybackCommandPanelItem())
+        #expect(app.playback.commandPanelPresentation?.query == "line one line two")
+        #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
+        #expect(app.playback.commandPanelPresentation?.selectedRootOption == .search)
+        #expect(NSPasteboard.general.string(forType: .string) == sentinelClipboard)
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // Re-invoking Open Command Panel while already on .root with accessibility focus on a lower item
+        // clears accessibility focus and requests select-all focus on the search field.
+        searchFocusEvents.removeAll()
+        app.workbenchAccessibility.setScopedFocus(
+            AccessibilityNodeID.commandPanelRootOption(2),
+            in: rootScope
+        )
+        #expect(!searchFocused)
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(app.workbenchAccessibility.mainFocus == nil)
+        #expect(searchFocused)
+        #expect(searchFocusEvents.last?.focused == true && searchFocusEvents.last?.selectsAll == true)
+        #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
+
+        // Overlong current cue is silently truncated at 512 characters.
+        let overlongCue = String(repeating: "あ", count: 600)
+        if var presentation = app.playback.commandPanelPresentation {
+            presentation.currentCueText = overlongCue
+            app.playback.presentCommandPanel(presentation)
+        }
+        #expect(app.pastePlaybackCommandPanelCurrentCue())
+        #expect(app.playback.commandPanelPresentation?.query == String(repeating: "あ", count: 512))
+        #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
+    }
+}
+
+@MainActor
+@Test
+func playbackCommandPanelReturnToWorkbenchClosesPanelOverlayAndPreservesWorkbenchRoute() async throws {
+    try await withKeyboardActionApp { app, _ in
+        app.navigateWorkbench(to: .library, trigger: "test")
+        app.playback.isPlaybackSurfaceExpanded = true
+        let session = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: keyboardActionOpenSnapshot(wasPlaying: false)
+        ))
+        #expect(session.publishInitialSnapshot(
+            keyboardActionSnapshot(),
+            token: session.token
+        ))
+        #expect(app.presentPlaybackCommandPanel())
+        let options = try #require(app.playback.commandPanelPresentation?.rootOptions)
+        let returnOrdinal = try #require(options.firstIndex(of: .returnToWorkbench))
+        app.playback.selectPlaybackCommandPanelItem(at: returnOrdinal)
+        app.workbenchAccessibility.setScopedFocus(
+            AccessibilityNodeID.commandPanelRootOption(returnOrdinal),
+            in: .commandPanel(.root)
+        )
+
+        #expect(app.openSelectedPlaybackCommandPanelItem())
+        #expect(app.playback.commandPanelPresentation == nil)
+        #expect(app.playback.subtitleFocusSession == nil)
+        #expect(!app.playback.isPlaybackSurfaceExpanded)
+        #expect(app.workbenchAccessibility.mainFocus == nil)
+        #expect(app.workbenchLayout.currentRoute == .library)
     }
 }
 
