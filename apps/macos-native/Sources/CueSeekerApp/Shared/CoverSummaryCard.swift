@@ -402,10 +402,6 @@ struct CoverSummaryCard<Cover: View>: View {
                                 \.libraryCoverCornerRadius,
                                 resolvedForm.coverRadius
                             )
-                            .environment(
-                                \.libraryCoverDecodePlacement,
-                                .coverSummary
-                            )
 
                         if resolvedForm == .backdrop {
                             CoverSummaryBackdropScrim(

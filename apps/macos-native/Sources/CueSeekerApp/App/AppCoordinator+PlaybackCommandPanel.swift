@@ -560,11 +560,11 @@ extension AppCoordinator {
     @discardableResult
     func preparePlaybackCommandPanelPageForPresentation(
         _ page: PlaybackCommandPanelPage
-    ) async -> (dataReadyAt: UInt64, coverPrewarmMilliseconds: Double) {
+    ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
         let heldPage = playback.commandPanelHeldPage
         switch page {
         case .root, .searchResults:
-            return (DebugInteractionLatencyProbe.now(), 0)
+            return (DebugInteractionLatencyProbe.now(), .zero)
         case .recentVideos:
             if heldPage == nil {
                 if library.isCommandPanelRecentVideosLoading(
@@ -576,7 +576,7 @@ extension AppCoordinator {
                     await library.testRecentWatchingTask?.value
                 }
                 guard !Task.isCancelled else {
-                    return (DebugInteractionLatencyProbe.now(), 0)
+                    return (DebugInteractionLatencyProbe.now(), .zero)
                 }
                 if playback.commandPanelPresentation?.page == .recentVideos {
                     playback.synchronizePlaybackCommandPanelSelection()
@@ -590,7 +590,7 @@ extension AppCoordinator {
                     await excerpt.listOverviewTask?.value
                 }
                 guard !Task.isCancelled else {
-                    return (DebugInteractionLatencyProbe.now(), 0)
+                    return (DebugInteractionLatencyProbe.now(), .zero)
                 }
                 if playback.commandPanelPresentation?.page == .recentExcerpts {
                     playback.synchronizePlaybackCommandPanelSelection()
@@ -600,13 +600,13 @@ extension AppCoordinator {
 
         let dataReadyAt = DebugInteractionLatencyProbe.now()
         guard !Task.isCancelled else {
-            return (dataReadyAt, 0)
+            return (dataReadyAt, .zero)
         }
-        let keys = playback.firstScreenCommandPanelCoverKeys(for: page)
-        let prewarmMs = keys.isEmpty
-            ? 0
-            : await LibraryCoverImagePipeline.shared.prewarmVisibleCovers(gridKeys: keys)
-        return (dataReadyAt, prewarmMs)
+        let stats = await LibraryCoverImagePipeline.shared.prewarmVisibleCovers(
+            keys: playback.firstScreenCommandPanelCoverKeys(for: page),
+            domain: "command_panel"
+        )
+        return (dataReadyAt, stats)
     }
 
     private func preparePlaybackCommandPanelPresentation() -> Bool {

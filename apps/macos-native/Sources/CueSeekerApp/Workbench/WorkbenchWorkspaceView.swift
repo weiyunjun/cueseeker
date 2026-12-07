@@ -75,17 +75,6 @@ enum WorkbenchPresentedSurface: Equatable {
             return "excerpt_detail"
         }
     }
-
-    var coverSurfaceID: String {
-        switch self {
-        case .search, .recent, .libraryRoot, .file, .excerptOverview:
-            return diagnosticLabel
-        case .libraryFolder(let folderPath):
-            return "library_directory:\(folderPath)"
-        case .excerptList(let id):
-            return "excerpt_detail:\(id)"
-        }
-    }
 }
 
 private struct WorkbenchSurfacePreparationTrigger: Equatable {
@@ -171,8 +160,6 @@ struct WorkbenchWorkspaceView: View {
         _ = asyncPreparedRevision
         return transitionTracker.resolvedDestination(
             for: targetSurface,
-            domain: "workbench",
-            surfaceID: { $0.coverSurfaceID },
             isReady: appState.isWorkbenchSurfaceReadyForPresentation
         )
     }
@@ -226,7 +213,6 @@ struct WorkbenchWorkspaceView: View {
             scheduleSurfacePreparationIfNeeded(for: newTrigger)
         }
         .onChange(of: asyncPreparedRevision) { _ in
-            transitionTracker.commitPendingAsyncNavigation()
             guard activeSurface == targetSurface else {
                 return
             }
@@ -248,9 +234,9 @@ struct WorkbenchWorkspaceView: View {
             PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
             appState.interfaceLayers.setOpen(.playbackPage, isOpen)
             if isOpen {
-                DebugInteractionLatencyProbe.cancelActiveNavigationCoverBatch(domain: "workbench")
+                LibraryCoverImagePipeline.shared.cancelPrewarm(domain: "workbench")
             } else {
-                transitionTracker.advanceDecodeEpochAfterUncover()
+                LibraryCoverDecodeEpoch.next()
             }
         }
     }
@@ -266,8 +252,8 @@ struct WorkbenchWorkspaceView: View {
             readyTrigger: "surface_ready",
             asyncTrigger: "async_prepare",
             diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
-            surfaceID: { $0.coverSurfaceID },
             isReady: appState.isWorkbenchSurfaceReadyForPresentation,
+            cachedCoverStats: appState.cachedFirstScreenCoverStats,
             prepare: appState.prepareWorkbenchSurfaceForPresentation,
             onImmediateReady: {
                 DispatchQueue.main.async {
@@ -316,7 +302,6 @@ struct WorkbenchWorkspaceView: View {
                     workbenchSearchSurface
                 }
             }
-            .environment(\.libraryCoverDecodeBatch, transitionTracker.currentCoverBatch)
             #if DEBUG
             .environment(\.workbenchDiagnosticSurfaceLabel, surface.diagnosticLabel)
             #endif
@@ -356,10 +341,8 @@ struct WorkbenchWorkspaceView: View {
                     listID: listID,
                     isTableResponseActive: !playbackRouteVisibility.isPlaybackPageVisible
                 )
-                .environment(\.libraryCoverSurfaceID, "excerpt_detail:\(listID)")
             } else {
                 ExcerptListOverviewView()
-                    .environment(\.libraryCoverSurfaceID, "excerpt_overview")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -526,10 +509,10 @@ extension AppCoordinator {
     @discardableResult
     func prepareWorkbenchSurfaceForPresentation(
         _ surface: WorkbenchPresentedSurface
-    ) async -> (dataReadyAt: UInt64, coverPrewarmMilliseconds: Double) {
+    ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
         switch surface {
         case .search, .file:
-            return (DebugInteractionLatencyProbe.now(), 0)
+            return (DebugInteractionLatencyProbe.now(), .zero)
         case .excerptList, .excerptOverview:
             excerpt.refreshOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
@@ -564,15 +547,13 @@ extension AppCoordinator {
                 await library.completeLibraryTask?.value
             }
             guard !Task.isCancelled else {
-                return (DebugInteractionLatencyProbe.now(), 0)
+                return (DebugInteractionLatencyProbe.now(), .zero)
             }
             guard workbenchLayout.route.isHeld(.libraryFolder(folderPath: folderPath))
                     || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders),
-                  library.completeLibraryFolderSummaries.contains(where: {
-                      $0.folderPath == folderPath
-                  })
+                  library.completeLibraryFolderSummaries.contains(where: { $0.folderPath == folderPath })
             else {
-                return (DebugInteractionLatencyProbe.now(), 0)
+                return (DebugInteractionLatencyProbe.now(), .zero)
             }
             library.hydrateCompleteLibraryFolderDetailAsync(folderPath: folderPath)
             if library.completeLibraryFolderDetailsByPath[folderPath] == nil {
@@ -582,146 +563,87 @@ extension AppCoordinator {
 
         let dataReadyAt = DebugInteractionLatencyProbe.now()
         guard !Task.isCancelled else {
-            return (dataReadyAt, 0)
+            return (dataReadyAt, .zero)
         }
-        let targets = firstScreenCoverTargets(for: surface)
-        guard targets.coverSummaryKey != nil || !targets.gridKeys.isEmpty else {
-            return (dataReadyAt, 0)
-        }
-        let prewarmMs = await LibraryCoverImagePipeline.shared.prewarmVisibleCovers(
-            coverSummaryKey: targets.coverSummaryKey,
-            gridKeys: targets.gridKeys
+        let stats = await LibraryCoverImagePipeline.shared.prewarmVisibleCovers(
+            keys: firstScreenCoverKeys(for: surface),
+            domain: "workbench"
         )
-        return (dataReadyAt, prewarmMs)
+        return (dataReadyAt, stats)
+    }
+
+    func cachedFirstScreenCoverStats(
+        _ surface: WorkbenchPresentedSurface
+    ) -> LibraryCoverPrewarmStats {
+        LibraryCoverImagePipeline.shared.cachedPrewarmStats(for: firstScreenCoverKeys(for: surface))
     }
 
     private func areWorkbenchSurfaceCoversReady(
         _ surface: WorkbenchPresentedSurface
     ) -> Bool {
-        let targets = firstScreenCoverTargets(for: surface)
-        return LibraryCoverImagePipeline.shared.areCoversReady(
-            (targets.coverSummaryKey.map { [$0] } ?? []) + targets.gridKeys
-        )
+        LibraryCoverImagePipeline.shared.areCoversReady(firstScreenCoverKeys(for: surface))
     }
 
-    private func firstScreenCoverTargets(
+    private func firstScreenCoverKeys(
         for surface: WorkbenchPresentedSurface
-    ) -> (coverSummaryKey: LibraryCoverImageKey?, gridKeys: [LibraryCoverImageKey]) {
+    ) -> [LibraryCoverImageKey] {
         let windowSize = resolvedMainWindowSize
         let sidebarVisible = isWorkbenchDockedSidebarVisibleForPrewarm
         switch surface {
         case .search, .file:
-            return (nil, [])
+            return []
         case .recent(.videos):
-            return (
-                nil,
-                LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
-                    in: library.testRecentWatchingItems,
-                    timestamp: \.updatedAt,
-                    windowSize: windowSize,
-                    surface: .workbench,
-                    isWorkbenchDockedSidebarVisible: sidebarVisible,
-                    topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
-                ) {
-                    LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
-                }
-            )
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+                in: library.testRecentWatchingItems, timestamp: \.updatedAt,
+                windowSize: windowSize, surface: .workbench,
+                isWorkbenchDockedSidebarVisible: sidebarVisible,
+                topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
+            ) { LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision) }
         case .recent(.excerpts):
-            return (
-                nil,
-                LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
-                    in: excerpt.recentListSummaries,
-                    timestamp: \.list.recentPlayedAt,
-                    windowSize: windowSize,
-                    surface: .workbench,
-                    isWorkbenchDockedSidebarVisible: sidebarVisible,
-                    topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
-                ) {
-                    LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath)
-                }
-            )
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+                in: excerpt.recentListSummaries, timestamp: \.list.recentPlayedAt,
+                windowSize: windowSize, surface: .workbench,
+                isWorkbenchDockedSidebarVisible: sidebarVisible,
+                topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
+            ) { LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath) }
         case .libraryRoot:
-            return (
-                nil,
-                LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
-                    in: library.displayedCompleteLibraryFolderSummaries,
-                    windowSize: windowSize,
-                    surface: .workbench,
-                    isWorkbenchDockedSidebarVisible: sidebarVisible,
-                    topChromeHeight: Self.workbenchOverviewTopChromeHeight
-                ) {
-                    LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
-                }
-            )
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+                in: library.displayedCompleteLibraryFolderSummaries,
+                windowSize: windowSize, surface: .workbench,
+                isWorkbenchDockedSidebarVisible: sidebarVisible,
+                topChromeHeight: Self.workbenchOverviewTopChromeHeight
+            ) { LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision) }
         case .libraryFolder(let folderPath):
             let folder = library.completeLibraryFolderSummaries.first { $0.folderPath == folderPath }
-            let coverSummaryKey = LibraryCoverImageKey.current(
-                path: folder?.coverPath,
-                revision: folder?.coverRevision
-            )
+            var keys = LibraryCoverImageKey.current(path: folder?.coverPath, revision: folder?.coverRevision).map { [$0] } ?? []
             guard let detail = library.completeLibraryFolderDetailsByPath[folderPath],
-                  detail.folderPath == folderPath,
-                  !detail.videos.isEmpty
-            else {
-                return (coverSummaryKey, [])
-            }
+                  detail.folderPath == folderPath, !detail.videos.isEmpty else { return keys }
             let gridWidth = LibraryMediaCardGridLayout.containerWidth(
-                windowWidth: windowSize.width,
-                surface: .workbench,
-                isWorkbenchDockedSidebarVisible: sidebarVisible
-            )
-            let coverSummaryWidth = max(
-                0,
-                gridWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
+                windowWidth: windowSize.width, surface: .workbench, isWorkbenchDockedSidebarVisible: sidebarVisible
             )
             let topChromeHeight = WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                + CoverSummaryCardLayout.height(forCardWidth: coverSummaryWidth)
+                + CoverSummaryCardLayout.height(forCardWidth: max(0, gridWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2))
                 + WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-            let targetIndex: Int? = if let pending = library.pendingLibraryEpisodeScrollTarget,
-                                       pending.matches(folderPath: detail.folderPath) {
-                detail.videos.firstIndex {
-                    URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath
-                }
-            } else {
-                nil
+            let targetIndex: Int? = library.pendingLibraryEpisodeScrollTarget.flatMap { pending in
+                pending.matches(folderPath: detail.folderPath)
+                    ? detail.videos.firstIndex { URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath }
+                    : nil
             }
-            return (
-                coverSummaryKey,
-                LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
-                    in: detail.videos,
-                    windowSize: windowSize,
-                    surface: .workbench,
-                    isWorkbenchDockedSidebarVisible: sidebarVisible,
-                    topChromeHeight: topChromeHeight,
-                    targetIndex: targetIndex,
-                    alignsTargetToTop: true
-                ) {
-                    LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
-                }
-            )
+            keys.append(contentsOf: LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+                in: detail.videos, windowSize: windowSize, surface: .workbench,
+                isWorkbenchDockedSidebarVisible: sidebarVisible, topChromeHeight: topChromeHeight,
+                targetIndex: targetIndex, alignsTargetToTop: true
+            ) { LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision) })
+            return keys
         case .excerptOverview:
-            return (
-                nil,
-                LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
-                    in: excerpt.displayedListSummaries,
-                    windowSize: windowSize,
-                    surface: .workbench,
-                    isWorkbenchDockedSidebarVisible: sidebarVisible,
-                    topChromeHeight: Self.workbenchOverviewTopChromeHeight
-                ) {
-                    LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath)
-                }
-            )
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+                in: excerpt.displayedListSummaries, windowSize: windowSize, surface: .workbench,
+                isWorkbenchDockedSidebarVisible: sidebarVisible, topChromeHeight: Self.workbenchOverviewTopChromeHeight
+            ) { LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath) }
         case .excerptList(let listID):
             let summary = excerpt.listOverview.lists.first(where: { $0.id == listID })
                 ?? (excerpt.activeListID == listID ? excerpt.activeListSummary : nil)
-            return (
-                LibraryCoverImageKey.current(
-                    path: summary?.list.coverPath,
-                    revision: summary?.list.coverPath
-                ),
-                []
-            )
+            return LibraryCoverImageKey.current(path: summary?.list.coverPath, revision: summary?.list.coverPath).map { [$0] } ?? []
         }
     }
 

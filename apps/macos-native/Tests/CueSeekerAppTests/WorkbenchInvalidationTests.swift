@@ -6,7 +6,7 @@ import Testing
 import UniformTypeIdentifiers
 @testable import CueSeekerApp
 
-@Suite("Workbench Invalidation Handling")
+@Suite("Workbench Invalidation Handling", .serialized)
 struct WorkbenchInvalidationTests {
 
     @MainActor

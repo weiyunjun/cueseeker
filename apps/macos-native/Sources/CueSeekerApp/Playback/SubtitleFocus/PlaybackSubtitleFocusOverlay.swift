@@ -100,8 +100,6 @@ struct PlaybackOverlay: View {
         _ = asyncPreparedModuleRevision
         return moduleTransitionTracker.resolvedDestination(
             for: session.selectedModule,
-            domain: "playback_overlay",
-            surfaceID: { "playback_overlay_\($0.rawValue)" },
             isReady: isModuleReadyForPresentation
         )
     }
@@ -122,7 +120,6 @@ struct PlaybackOverlay: View {
                 .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
 
                 moduleContent
-                    .environment(\.libraryCoverDecodeBatch, moduleTransitionTracker.currentCoverBatch)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -134,9 +131,6 @@ struct PlaybackOverlay: View {
         }
         .onChange(of: session.selectedModule) { newModule in
             scheduleModulePreparationIfNeeded(for: newModule)
-        }
-        .onChange(of: asyncPreparedModuleRevision) { _ in
-            moduleTransitionTracker.commitPendingAsyncNavigation()
         }
         .onDisappear {
             moduleTransitionTracker.reset()
@@ -152,11 +146,15 @@ struct PlaybackOverlay: View {
             readyTrigger: "overlay_module_ready",
             asyncTrigger: "overlay_module_async_prepare",
             diagnosticLabel: session.diagnosticLabel,
-            surfaceID: { "playback_overlay_\($0.rawValue)" },
             isReady: isModuleReadyForPresentation,
+            cachedCoverStats: { destination in
+                destination == .playlist
+                    ? (session.libraryStore?.cachedFirstScreenCoverStats ?? .zero)
+                    : .zero
+            },
             prepare: { _ in
                 guard let libraryStore = session.libraryStore else {
-                    return (DebugInteractionLatencyProbe.now(), 0)
+                    return (DebugInteractionLatencyProbe.now(), .zero)
                 }
                 return await libraryStore.prepareForPresentation()
             },
@@ -200,7 +198,6 @@ struct PlaybackOverlay: View {
                     store: libraryStore,
                     onOpenEpisode: onOpenLibraryEpisode
                 )
-                .environment(\.libraryCoverSurfaceID, "playback_overlay_playlist")
             } else if let playlistWindow = session.playlistWindow {
                 PlaybackSubtitlePlaylist(
                     session: session,

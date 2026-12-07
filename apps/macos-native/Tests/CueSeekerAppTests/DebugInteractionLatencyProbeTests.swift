@@ -31,9 +31,6 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
 
         let start = DebugInteractionLatencyProbe.now()
         let batchID = UUID()
-        let syncSlot = UUID()
-        let asyncSlot1 = UUID()
-        let asyncSlot2 = UUID()
 
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "workbench",
@@ -47,44 +44,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             to: "library_directory",
             at: start + 2_000_000
         )
-        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(
-            domain: "workbench",
-            batchID: batchID,
-            surfaceID: "library_directory:/ShowA",
-            at: start + 4_000_000
-        )
-        // Outgoing cards from another surface in the same SwiftUI update pass must be ignored.
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-            batchID: batchID,
-            surfaceID: "library_overview",
-            slotID: UUID(),
-            isSyncHit: true
-        )
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-            batchID: batchID,
-            surfaceID: "library_directory:/ShowA",
-            slotID: syncSlot,
-            isSyncHit: true
-        )
-        // Re-evaluating the same slot on frame 0 is idempotent.
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-            batchID: batchID,
-            surfaceID: "library_directory:/ShowA",
-            slotID: syncSlot,
-            isSyncHit: true
-        )
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-            batchID: batchID,
-            surfaceID: "library_directory:/ShowA",
-            slotID: asyncSlot1,
-            isSyncHit: false
-        )
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-            batchID: batchID,
-            surfaceID: "library_directory:/ShowA",
-            slotID: asyncSlot2,
-            isSyncHit: false
-        )
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batchID)
         DebugInteractionLatencyProbe.recordNavigationPreparation(
             domain: "workbench",
             from: "library_overview",
@@ -92,9 +52,14 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             fallbackTrigger: "card_click",
             preparationStartedAt: start + 2_000_000,
             dataReadyAt: start + 5_000_000,
-            coverPrewarmMilliseconds: 14.25,
-            containerSwapAt: start + 6_000_000,
-            coverBatchID: batchID
+            coverStats: LibraryCoverPrewarmStats(
+                totalCount: 3,
+                syncHitCount: 1,
+                asyncPendingCount: 2,
+                elapsedMilliseconds: 40.25,
+                batchID: batchID
+            ),
+            containerSwapAt: start + 6_000_000
         )
 
         await fulfillment(of: [firstFrameExpectation], timeout: 1.0)
@@ -109,26 +74,15 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(firstFrame.fields["cover_total"], "3")
         XCTAssertEqual(firstFrame.fields["cover_sync_hit"], "1")
         XCTAssertEqual(firstFrame.fields["cover_async_pending"], "2")
-        XCTAssertEqual(firstFrame.fields["cover_prewarm_ms"], "14.25")
+        XCTAssertEqual(firstFrame.fields["cover_prewarm_ms"], "40.25")
         assertMemoryAndCoverCacheTelemetryFields(in: firstFrame.fields)
 
-        // Resolving only the first pending slot does not settle the batch yet.
-        let decode1At = DebugInteractionLatencyProbe.now()
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
             batchID: batchID,
-            slotID: asyncSlot1,
-            result: .decoded,
-            at: decode1At
-        )
-        XCTAssertEqual(events.count, 1)
-
-        // Resolving the final pending slot emits Phase 2.
-        let decode2At = decode1At + 12_000_000
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
-            batchID: batchID,
-            slotID: asyncSlot2,
-            result: .decoded,
-            at: decode2At
+            decoded: 2,
+            failed: 0,
+            cancelled: 0,
+            at: DebugInteractionLatencyProbe.now() + 12_000_000
         )
         await fulfillment(of: [coversSettledExpectation], timeout: 1.0)
         XCTAssertEqual(events.count, 2)
@@ -147,7 +101,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         assertMemoryAndCoverCacheTelemetryFields(in: settled.fields)
     }
 
-    func testNavigationTwoPhaseTelemetryCancelsOnDepartureAndSkipsPhaseTwoWhenFullyCached() async {
+    func testNavigationTwoPhaseTelemetryCancelsOnDepartureSkipsWhenCachedAndOrdersEarlySettle() async {
         let firstPageReady = expectation(description: "First page first-frame emitted")
         let firstPageCancelled = expectation(description: "First page covers cancelled on departure")
         let cachedReturnReady = expectation(description: "Cached return first-frame emitted")
@@ -173,13 +127,9 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             }
         }
 
-        // Scenario 1: Navigate away mid-decode -> emits Phase 2 cancelled with decoded + cancelled counts.
+        // Scenario 1: Cancelled post-timeout batch emits outcome=cancelled with decoded + cancelled counts.
         let t0 = DebugInteractionLatencyProbe.now()
         let batch1 = UUID()
-        let sync1 = UUID()
-        let pending1 = UUID()
-        let pending2 = UUID()
-        let pending3 = UUID()
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "workbench",
             from: "library_overview",
@@ -187,11 +137,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             trigger: "card_click",
             startedAt: t0
         )
-        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batch1, at: t0)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: sync1, isSyncHit: true)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending1, isSyncHit: false)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending2, isSyncHit: false)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending3, isSyncHit: false)
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batch1)
         DebugInteractionLatencyProbe.recordNavigationPreparation(
             domain: "workbench",
             from: "library_overview",
@@ -199,20 +145,25 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             fallbackTrigger: "card_click",
             preparationStartedAt: t0,
             dataReadyAt: t0 + 1_000_000,
-            containerSwapAt: t0 + 1_000_000,
-            coverBatchID: batch1
+            coverStats: LibraryCoverPrewarmStats(
+                totalCount: 4,
+                syncHitCount: 1,
+                asyncPendingCount: 3,
+                elapsedMilliseconds: 40.0,
+                batchID: batch1
+            ),
+            containerSwapAt: t0 + 1_000_000
         )
         await fulfillment(of: [firstPageReady], timeout: 1.0)
-
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
             batchID: batch1,
-            slotID: pending1,
-            result: .decoded
+            decoded: 1,
+            failed: 0,
+            cancelled: 2
         )
 
-        // Scenario 2: Immediate cached return cancels batch1 and emits ONLY Phase 1 (0 async pending).
+        // Scenario 2: Cached / in-budget return (asyncPendingCount == 0, batchID == nil) skips Phase 2.
         let t1 = DebugInteractionLatencyProbe.now()
-        let batch2 = UUID()
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "workbench",
             from: "library_directory",
@@ -220,9 +171,6 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             trigger: "history_back",
             startedAt: t1
         )
-        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batch2, at: t1)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch2, slotID: UUID(), isSyncHit: true)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch2, slotID: UUID(), isSyncHit: true)
         DebugInteractionLatencyProbe.recordNavigationPreparation(
             domain: "workbench",
             from: "library_directory",
@@ -230,8 +178,13 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             fallbackTrigger: "history_back",
             preparationStartedAt: t1,
             dataReadyAt: t1,
-            containerSwapAt: t1,
-            coverBatchID: batch2
+            coverStats: LibraryCoverPrewarmStats(
+                totalCount: 2,
+                syncHitCount: 2,
+                asyncPendingCount: 0,
+                elapsedMilliseconds: 0
+            ),
+            containerSwapAt: t1
         )
         await fulfillment(of: [firstPageCancelled, cachedReturnReady], timeout: 1.0)
 
@@ -253,10 +206,9 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             $0.message == "Workbench visible covers settled" && $0.fields["to"] == "library_overview"
         })
 
-        // Scenario 3: Async decode finishes BEFORE first-frame callback -> emits Phase 1 then Phase 2 in order.
+        // Scenario 3: Settlement arriving BEFORE first-frame callback emits Phase 1 then Phase 2 in strict order.
         let t2 = DebugInteractionLatencyProbe.now()
         let batch3 = UUID()
-        let fastSlot = UUID()
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "command_panel",
             from: "command_panel_root",
@@ -264,12 +216,12 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             trigger: "command_panel_page_select",
             startedAt: t2
         )
-        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "command_panel", batchID: batch3, at: t2)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch3, slotID: fastSlot, isSyncHit: false)
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "command_panel", batchID: batch3)
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
             batchID: batch3,
-            slotID: fastSlot,
-            result: .decoded,
+            decoded: 1,
+            failed: 0,
+            cancelled: 0,
             at: t2 + 1_000_000
         )
         DebugInteractionLatencyProbe.recordNavigationPreparation(
@@ -279,8 +231,14 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             fallbackTrigger: "command_panel_page_select",
             preparationStartedAt: t2,
             dataReadyAt: t2 + 500_000,
-            containerSwapAt: t2 + 500_000,
-            coverBatchID: batch3
+            coverStats: LibraryCoverPrewarmStats(
+                totalCount: 1,
+                syncHitCount: 0,
+                asyncPendingCount: 1,
+                elapsedMilliseconds: 40.0,
+                batchID: batch3
+            ),
+            containerSwapAt: t2 + 500_000
         )
         await fulfillment(of: [earlySettleFirstFrame, earlySettleCovers], timeout: 1.0)
         let cmdEvents = events.filter { $0.fields["domain"] == "command_panel" }

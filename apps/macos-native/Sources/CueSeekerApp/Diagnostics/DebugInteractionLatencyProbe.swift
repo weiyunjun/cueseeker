@@ -3,15 +3,24 @@ import CueSeekerCore
 import Darwin
 import Foundation
 
+struct LibraryCoverPrewarmStats: Equatable, Sendable {
+    static let zero = LibraryCoverPrewarmStats(
+        totalCount: 0,
+        syncHitCount: 0,
+        asyncPendingCount: 0,
+        elapsedMilliseconds: 0
+    )
+
+    let totalCount: Int
+    let syncHitCount: Int
+    let asyncPendingCount: Int
+    let elapsedMilliseconds: Double
+    var batchID: UUID? = nil
+}
+
 enum DebugInteractionLatencyProbe {
     static let slowMenuThresholdMilliseconds: Double = 100
     static let mainThreadStallThresholdMilliseconds: Double = 200
-
-    enum NavigationCoverSlotOutcome: Sendable {
-        case decoded
-        case failed
-        case cancelled
-    }
 
     struct LoggedEvent: Equatable, Sendable {
         let level: AppLogLevel
@@ -41,30 +50,15 @@ enum DebugInteractionLatencyProbe {
         let startFootprintBytes: UInt64
         var syncPrepMilliseconds: Double?
         var dataReadyMilliseconds: Double?
-        var coverPrewarmMilliseconds: Double = 0
-        var coverBatchID: UUID?
+        var coverStats: LibraryCoverPrewarmStats = .zero
         var containerWaitMilliseconds: Double?
     }
 
     private struct PendingNavigationCoverBatch {
         let domain: String
-        let batchID: UUID
-        let surfaceID: String?
-        var fromSurface: String = "none"
-        var toSurface: String = "none"
-        var trigger: String = "state_change"
-        var navigationStartedAt: UInt64 = 0
-        var startFootprintBytes: UInt64 = 0
+        var session: PendingNavigationSession?
         var firstFrameRecordedAt: UInt64?
-        var lastSlotResolvedAt: UInt64?
-        var isFirstFrameSealed: Bool = false
-        var syncHitSlots: Set<UUID> = []
-        var pendingSlots: Set<UUID> = []
-        var resolvedSlots: Set<UUID> = []
-        var initialAsyncPendingCount: Int = 0
-        var decodedCount: Int = 0
-        var failedCount: Int = 0
-        var cancelledCount: Int = 0
+        var settlement: (decoded: Int, failed: Int, cancelled: Int, settledAt: UInt64)?
     }
 
     private struct PendingMenuOpenSession {
@@ -176,7 +170,6 @@ enum DebugInteractionLatencyProbe {
         let lock = NSLock()
         var pendingNavigationsByDomain: [String: PendingNavigationSession] = [:]
         var coverBatchesByID: [UUID: PendingNavigationCoverBatch] = [:]
-        var activeCoverBatchIDByDomain: [String: UUID] = [:]
         var activeMenuContext: (
             menuID: String,
             trigger: String,
@@ -333,7 +326,6 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingNavigationsByDomain.removeAll()
         state.coverBatchesByID.removeAll()
-        state.activeCoverBatchIDByDomain.removeAll()
         state.activeMenuContext = nil
         state.pendingMenuSessionsByOwner.removeAll()
         state.inFlightMenuOpenOwners.removeAll()
@@ -580,7 +572,6 @@ enum DebugInteractionLatencyProbe {
         startedAt: UInt64 = now()
     ) {
         guard isEnabled else { return }
-        cancelActiveNavigationCoverBatch(domain: domain, at: startedAt)
         breadcrumb("nav:\(domain):\(trigger):\(fromSurface)->\(toSurface)")
         let startFootprintBytes = sampleMemoryFootprintBytes()
         let session = PendingNavigationSession(
@@ -600,135 +591,6 @@ enum DebugInteractionLatencyProbe {
             DebugGridScrollDiagnostics.beginWorkbenchNavigation()
         }
         #endif
-    }
-
-    static func prepareNavigationCoverBatch(
-        domain: String = "workbench",
-        batchID: UUID,
-        surfaceID: String? = nil,
-        at timestamp: UInt64 = now()
-    ) {
-        guard isEnabled else { return }
-        state.lock.lock()
-        let cancelledBatch = popCancelledCoverBatchLocked(domain: domain, excluding: batchID)
-        state.activeCoverBatchIDByDomain[domain] = batchID
-        if state.coverBatchesByID[batchID] == nil {
-            state.coverBatchesByID[batchID] = PendingNavigationCoverBatch(
-                domain: domain,
-                batchID: batchID,
-                surfaceID: surfaceID
-            )
-        }
-        state.lock.unlock()
-        if let cancelledBatch {
-            emitCoverBatchSettled(cancelledBatch, settledAt: timestamp)
-        }
-    }
-
-    static func recordNavigationCoverSlotPresented(
-        batchID: UUID,
-        surfaceID: String? = nil,
-        slotID: UUID,
-        isSyncHit: Bool
-    ) {
-        guard isEnabled else { return }
-        state.lock.lock()
-        if var batch = state.coverBatchesByID[batchID],
-           !batch.isFirstFrameSealed,
-           batch.surfaceID == nil || batch.surfaceID == surfaceID
-        {
-            if isSyncHit {
-                if !batch.pendingSlots.contains(slotID), !batch.resolvedSlots.contains(slotID) {
-                    batch.syncHitSlots.insert(slotID)
-                }
-            } else if !batch.syncHitSlots.contains(slotID), !batch.resolvedSlots.contains(slotID) {
-                if batch.pendingSlots.insert(slotID).inserted {
-                    batch.initialAsyncPendingCount += 1
-                }
-            }
-            state.coverBatchesByID[batchID] = batch
-        }
-        state.lock.unlock()
-    }
-
-    static func recordNavigationCoverSlotResolved(
-        batchID: UUID,
-        slotID: UUID,
-        result: NavigationCoverSlotOutcome,
-        at timestamp: UInt64 = now()
-    ) {
-        guard isEnabled else { return }
-        var settledBatch: PendingNavigationCoverBatch?
-        state.lock.lock()
-        if var batch = state.coverBatchesByID[batchID],
-           batch.pendingSlots.remove(slotID) != nil
-        {
-            batch.resolvedSlots.insert(slotID)
-            batch.lastSlotResolvedAt = max(batch.lastSlotResolvedAt ?? 0, timestamp)
-            switch result {
-            case .decoded:
-                batch.decodedCount += 1
-            case .failed:
-                batch.failedCount += 1
-            case .cancelled:
-                batch.cancelledCount += 1
-            }
-            if batch.isFirstFrameSealed, batch.pendingSlots.isEmpty {
-                removeCoverBatchLocked(domain: batch.domain, batchID: batchID)
-                settledBatch = batch
-            } else {
-                state.coverBatchesByID[batchID] = batch
-            }
-        }
-        state.lock.unlock()
-        if let settledBatch {
-            emitCoverBatchSettled(
-                settledBatch,
-                settledAt: settledBatch.lastSlotResolvedAt ?? timestamp
-            )
-        }
-    }
-
-    static func cancelActiveNavigationCoverBatch(
-        domain: String = "workbench",
-        at timestamp: UInt64 = now()
-    ) {
-        guard isEnabled else { return }
-        state.lock.lock()
-        let cancelledBatch = popCancelledCoverBatchLocked(domain: domain)
-        state.lock.unlock()
-        if let cancelledBatch {
-            emitCoverBatchSettled(cancelledBatch, settledAt: timestamp)
-        }
-    }
-
-    private static func popCancelledCoverBatchLocked(
-        domain: String,
-        excluding keptBatchID: UUID? = nil
-    ) -> PendingNavigationCoverBatch? {
-        guard let activeID = state.activeCoverBatchIDByDomain[domain],
-              activeID != keptBatchID
-        else {
-            return nil
-        }
-        state.activeCoverBatchIDByDomain.removeValue(forKey: domain)
-        guard var batch = state.coverBatchesByID.removeValue(forKey: activeID),
-              batch.isFirstFrameSealed,
-              batch.initialAsyncPendingCount > 0,
-              !batch.pendingSlots.isEmpty
-        else {
-            return nil
-        }
-        batch.cancelledCount += batch.pendingSlots.count
-        batch.pendingSlots.removeAll()
-        return batch
-    }
-
-    private static func removeCoverBatchLocked(domain: String, batchID: UUID) {
-        state.coverBatchesByID.removeValue(forKey: batchID)
-        if state.activeCoverBatchIDByDomain[domain] == batchID {
-            state.activeCoverBatchIDByDomain.removeValue(forKey: domain)
-        }
     }
 
     static func markNavigationSyncPrepFinished(
@@ -760,7 +622,6 @@ enum DebugInteractionLatencyProbe {
 
     static func cancelPendingNavigation(domain: String = "workbench") {
         guard isEnabled else { return }
-        cancelActiveNavigationCoverBatch(domain: domain)
         state.lock.lock()
         state.pendingNavigationsByDomain.removeValue(forKey: domain)
         state.lock.unlock()
@@ -771,6 +632,34 @@ enum DebugInteractionLatencyProbe {
         #endif
     }
 
+    static func prepareNavigationCoverBatch(domain: String = "workbench", batchID: UUID) {
+        guard isEnabled else { return }
+        state.lock.lock()
+        if state.coverBatchesByID[batchID] == nil {
+            state.coverBatchesByID[batchID] = PendingNavigationCoverBatch(domain: domain)
+        }
+        state.lock.unlock()
+    }
+
+    static func completeNavigationCoverBatch(
+        batchID: UUID, decoded: Int, failed: Int, cancelled: Int, at timestamp: UInt64 = now()
+    ) {
+        guard isEnabled else { return }
+        var settledBatch: PendingNavigationCoverBatch?
+        state.lock.lock()
+        if var batch = state.coverBatchesByID[batchID] {
+            batch.settlement = (decoded, failed, cancelled, timestamp)
+            if batch.firstFrameRecordedAt != nil {
+                state.coverBatchesByID.removeValue(forKey: batchID)
+                settledBatch = batch
+            } else {
+                state.coverBatchesByID[batchID] = batch
+            }
+        }
+        state.lock.unlock()
+        if let settledBatch { emitCoverBatchSettled(settledBatch) }
+    }
+
     static func recordNavigationPreparation(
         domain: String = "workbench",
         from fallbackFromSurface: String,
@@ -778,9 +667,8 @@ enum DebugInteractionLatencyProbe {
         fallbackTrigger: String = "state_change",
         preparationStartedAt: UInt64,
         dataReadyAt: UInt64,
-        coverPrewarmMilliseconds: Double = 0,
-        containerSwapAt: UInt64 = now(),
-        coverBatchID: UUID? = nil
+        coverStats: LibraryCoverPrewarmStats = .zero,
+        containerSwapAt: UInt64 = now()
     ) {
         guard isEnabled else { return }
         let fallbackFootprintBytes = sampleMemoryFootprintBytes()
@@ -800,6 +688,10 @@ enum DebugInteractionLatencyProbe {
             state.lock.unlock()
             return
         }
+        if let previousBatchID = activeSession.coverStats.batchID,
+           previousBatchID != coverStats.batchID {
+            state.coverBatchesByID.removeValue(forKey: previousBatchID)
+        }
         activeSession.toSurface = toSurface
         if activeSession.syncPrepMilliseconds == nil {
             activeSession.syncPrepMilliseconds = elapsedMilliseconds(
@@ -811,19 +703,15 @@ enum DebugInteractionLatencyProbe {
             since: activeSession.startedAt,
             now: dataReadyAt
         )
-        activeSession.coverPrewarmMilliseconds = max(0, coverPrewarmMilliseconds)
-        activeSession.coverBatchID = coverBatchID
+        activeSession.coverStats = coverStats
         activeSession.containerWaitMilliseconds = elapsedMilliseconds(
             since: activeSession.startedAt,
             now: containerSwapAt
         )
-        if let coverBatchID, var batch = state.coverBatchesByID[coverBatchID] {
-            batch.fromSurface = activeSession.fromSurface
-            batch.toSurface = activeSession.toSurface
-            batch.trigger = activeSession.trigger
-            batch.navigationStartedAt = activeSession.startedAt
-            batch.startFootprintBytes = activeSession.startFootprintBytes
-            state.coverBatchesByID[coverBatchID] = batch
+        if let batchID = coverStats.batchID, coverStats.asyncPendingCount > 0 {
+            var batch = state.coverBatchesByID[batchID] ?? PendingNavigationCoverBatch(domain: domain)
+            batch.session = activeSession
+            state.coverBatchesByID[batchID] = batch
         }
         let sessionID = activeSession.id
         state.pendingNavigationsByDomain[domain] = activeSession
@@ -846,10 +734,10 @@ enum DebugInteractionLatencyProbe {
         trigger: String,
         startedAt: UInt64? = nil,
         syncPrepFinishedAt: UInt64 = now(),
-        dataReadyAt: UInt64? = nil
+        dataReadyAt: UInt64? = nil,
+        coverStats: LibraryCoverPrewarmStats = .zero
     ) {
         guard isEnabled else { return }
-        cancelActiveNavigationCoverBatch(domain: domain, at: startedAt ?? syncPrepFinishedAt)
         state.lock.lock()
         let existing = state.pendingNavigationsByDomain.removeValue(forKey: domain)
         state.lock.unlock()
@@ -876,11 +764,9 @@ enum DebugInteractionLatencyProbe {
                 trigger: effectiveTrigger,
                 syncPrepMs: syncPrepMs,
                 dataReadyMs: dataReadyMs,
-                coverPrewarmMs: 0,
                 containerWaitMs: containerWaitMs,
                 firstFrameMs: elapsedMilliseconds(since: effectiveStart, now: finishTime),
-                syncHitCount: 0,
-                asyncPendingCount: 0,
+                coverStats: coverStats,
                 startFootprintBytes: startFootprintBytes
             )
         }
@@ -888,10 +774,7 @@ enum DebugInteractionLatencyProbe {
 
     private static func completeNavigationOnNextFrame(domain: String, sessionID: UUID) {
         let finishTime = now()
-        var syncHitCount = 0
-        var asyncPendingCount = 0
         var immediatelySettledBatch: PendingNavigationCoverBatch?
-
         state.lock.lock()
         guard let session = state.pendingNavigationsByDomain[domain],
               session.id == sessionID
@@ -900,17 +783,11 @@ enum DebugInteractionLatencyProbe {
             return
         }
         state.pendingNavigationsByDomain.removeValue(forKey: domain)
-        if let batchID = session.coverBatchID,
-           var batch = state.coverBatchesByID[batchID]
-        {
-            syncHitCount = batch.syncHitSlots.count
-            asyncPendingCount = batch.initialAsyncPendingCount
-            batch.isFirstFrameSealed = true
+        if let batchID = session.coverStats.batchID,
+           var batch = state.coverBatchesByID[batchID] {
             batch.firstFrameRecordedAt = finishTime
-            if asyncPendingCount == 0 {
-                removeCoverBatchLocked(domain: domain, batchID: batchID)
-            } else if batch.pendingSlots.isEmpty {
-                removeCoverBatchLocked(domain: domain, batchID: batchID)
+            if batch.settlement != nil {
+                state.coverBatchesByID.removeValue(forKey: batchID)
                 immediatelySettledBatch = batch
             } else {
                 state.coverBatchesByID[batchID] = batch
@@ -918,11 +795,8 @@ enum DebugInteractionLatencyProbe {
         }
         state.lock.unlock()
 
-        let firstFrameMs = elapsedMilliseconds(since: session.startedAt, now: finishTime)
         let syncPrepMs = session.syncPrepMilliseconds ?? 0
         let dataReadyMs = session.dataReadyMilliseconds ?? syncPrepMs
-        let containerWaitMs = session.containerWaitMilliseconds ?? dataReadyMs
-
         emitNavigationFirstFrame(
             domain: domain,
             from: session.fromSurface,
@@ -930,20 +804,11 @@ enum DebugInteractionLatencyProbe {
             trigger: session.trigger,
             syncPrepMs: syncPrepMs,
             dataReadyMs: dataReadyMs,
-            coverPrewarmMs: session.coverPrewarmMilliseconds,
-            containerWaitMs: containerWaitMs,
-            firstFrameMs: firstFrameMs,
-            syncHitCount: syncHitCount,
-            asyncPendingCount: asyncPendingCount,
+            containerWaitMs: session.containerWaitMilliseconds ?? dataReadyMs,
+            firstFrameMs: elapsedMilliseconds(since: session.startedAt, now: finishTime),
+            coverStats: session.coverStats,
             startFootprintBytes: session.startFootprintBytes
         )
-        if let immediatelySettledBatch {
-            let settledAt = max(
-                finishTime,
-                immediatelySettledBatch.lastSlotResolvedAt ?? finishTime
-            )
-            emitCoverBatchSettled(immediatelySettledBatch, settledAt: settledAt)
-        }
         #if DEBUG
         if domain == "workbench", effectiveBuildConfiguration == .debug {
             DebugGridScrollDiagnostics.startPostFirstFrameAftermathIfNeeded(
@@ -952,6 +817,9 @@ enum DebugInteractionLatencyProbe {
             )
         }
         #endif
+        if let immediatelySettledBatch {
+            emitCoverBatchSettled(immediatelySettledBatch)
+        }
     }
 
     private static func emitNavigationFirstFrame(
@@ -961,11 +829,9 @@ enum DebugInteractionLatencyProbe {
         trigger: String,
         syncPrepMs: Double,
         dataReadyMs: Double,
-        coverPrewarmMs: Double,
         containerWaitMs: Double,
         firstFrameMs: Double,
-        syncHitCount: Int,
-        asyncPendingCount: Int,
+        coverStats: LibraryCoverPrewarmStats,
         startFootprintBytes: UInt64
     ) {
         var fields: [(String, String)] = [
@@ -976,13 +842,13 @@ enum DebugInteractionLatencyProbe {
             ("trigger", trigger),
             ("sync_prep_ms", formatMilliseconds(syncPrepMs)),
             ("data_ready_ms", formatMilliseconds(dataReadyMs)),
-            ("cover_prewarm_ms", formatMilliseconds(coverPrewarmMs)),
+            ("cover_prewarm_ms", formatMilliseconds(coverStats.elapsedMilliseconds)),
             ("container_wait_ms", formatMilliseconds(containerWaitMs)),
             ("first_frame_ms", formatMilliseconds(firstFrameMs)),
             ("total_ms", formatMilliseconds(firstFrameMs)),
-            ("cover_total", "\(syncHitCount + asyncPendingCount)"),
-            ("cover_sync_hit", "\(syncHitCount)"),
-            ("cover_async_pending", "\(asyncPendingCount)")
+            ("cover_total", "\(coverStats.totalCount)"),
+            ("cover_sync_hit", "\(coverStats.syncHitCount)"),
+            ("cover_async_pending", "\(coverStats.asyncPendingCount)")
         ]
         #if DEBUG
         if domain == "workbench", effectiveBuildConfiguration == .debug {
@@ -992,60 +858,37 @@ enum DebugInteractionLatencyProbe {
         }
         #endif
         fields.append(contentsOf: memoryTelemetryFields(startFootprintBytes: startFootprintBytes))
-        emit(
-            domain: logDomain(forNavigationDomain: domain),
-            message: navigationMessage(forNavigationDomain: domain),
-            fields: fields
-        )
+        emit(domain: logDomain(forNavigationDomain: domain), message: navigationMessage(forNavigationDomain: domain), fields: fields)
     }
 
-    private static func emitCoverBatchSettled(
-        _ batch: PendingNavigationCoverBatch,
-        settledAt: UInt64
-    ) {
-        let firstFrameAt = batch.firstFrameRecordedAt ?? batch.navigationStartedAt
-        let effectiveSettledAt = max(firstFrameAt, settledAt)
-        let firstFrameMs = elapsedMilliseconds(since: batch.navigationStartedAt, now: firstFrameAt)
-        let afterFirstFrameMs = elapsedMilliseconds(since: firstFrameAt, now: effectiveSettledAt)
-        let totalSettleMs = elapsedMilliseconds(since: batch.navigationStartedAt, now: effectiveSettledAt)
-        let syncHitCount = batch.syncHitSlots.count
-        let totalCount = syncHitCount + batch.initialAsyncPendingCount
-        let outcome = batch.cancelledCount > 0 ? "cancelled" : "completed"
-
+    private static func emitCoverBatchSettled(_ batch: PendingNavigationCoverBatch) {
+        guard let session = batch.session, let settlement = batch.settlement else { return }
+        let firstFrameAt = batch.firstFrameRecordedAt ?? session.startedAt
+        let settledAt = max(firstFrameAt, settlement.settledAt)
+        let message: String = switch batch.domain {
+        case "playback_overlay": "Overlay visible covers settled"
+        case "command_panel": "Command panel visible covers settled"
+        default: "Workbench visible covers settled"
+        }
         var fields: [(String, String)] = [
             ("domain", batch.domain),
             ("phase", "visible_covers"),
-            ("from", batch.fromSurface),
-            ("to", batch.toSurface),
-            ("trigger", batch.trigger),
-            ("outcome", outcome),
-            ("first_frame_ms", formatMilliseconds(firstFrameMs)),
-            ("covers_after_first_frame_ms", formatMilliseconds(afterFirstFrameMs)),
-            ("covers_settle_ms", formatMilliseconds(totalSettleMs)),
-            ("cover_total", "\(totalCount)"),
-            ("cover_sync_hit", "\(syncHitCount)"),
-            ("cover_async_pending", "\(batch.initialAsyncPendingCount)"),
-            ("cover_decoded", "\(batch.decodedCount)"),
-            ("cover_failed", "\(batch.failedCount)"),
-            ("cover_cancelled", "\(batch.cancelledCount)")
+            ("from", session.fromSurface),
+            ("to", session.toSurface),
+            ("trigger", session.trigger),
+            ("outcome", settlement.cancelled > 0 ? "cancelled" : "completed"),
+            ("first_frame_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: firstFrameAt))),
+            ("covers_after_first_frame_ms", formatMilliseconds(elapsedMilliseconds(since: firstFrameAt, now: settledAt))),
+            ("covers_settle_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: settledAt))),
+            ("cover_total", "\(session.coverStats.totalCount)"),
+            ("cover_sync_hit", "\(session.coverStats.syncHitCount)"),
+            ("cover_async_pending", "\(session.coverStats.asyncPendingCount)"),
+            ("cover_decoded", "\(settlement.decoded)"),
+            ("cover_failed", "\(settlement.failed)"),
+            ("cover_cancelled", "\(settlement.cancelled)")
         ]
-        fields.append(contentsOf: memoryTelemetryFields(startFootprintBytes: batch.startFootprintBytes))
-        emit(
-            domain: logDomain(forNavigationDomain: batch.domain),
-            message: coverSettleMessage(forNavigationDomain: batch.domain),
-            fields: fields
-        )
-    }
-
-    private static func coverSettleMessage(forNavigationDomain domain: String) -> String {
-        switch domain {
-        case "playback_overlay":
-            return "Overlay visible covers settled"
-        case "command_panel":
-            return "Command panel visible covers settled"
-        default:
-            return "Workbench visible covers settled"
-        }
+        fields.append(contentsOf: memoryTelemetryFields(startFootprintBytes: session.startFootprintBytes))
+        emit(domain: logDomain(forNavigationDomain: batch.domain), message: message, fields: fields)
     }
 
     private static func logDomain(forNavigationDomain domain: String) -> AppLogCategory {

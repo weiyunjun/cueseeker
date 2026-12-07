@@ -56,10 +56,8 @@ struct WorkbenchLibraryView: View {
                     )
                     .workbenchScrollbarOverlay(detailScrollBridge)
                 }
-                .environment(\.libraryCoverSurfaceID, "library_directory:\(folderPath)")
             } else {
                 completeLibraryOverview
-                    .environment(\.libraryCoverSurfaceID, "library_overview")
             }
         }
         .background(WorkbenchRedesignColors.bgSurface)

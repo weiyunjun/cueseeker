@@ -1753,26 +1753,30 @@ extension PlaybackStore {
         case .root, .searchResults:
             return []
         case .recentVideos:
-            return LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
                 in: coordinator?.library.commandPanelRecentVideos(heldPage: commandPanelHeldPage) ?? [],
                 timestamp: \.updatedAt,
                 windowSize: windowSize,
                 surface: .commandPanel,
                 topChromeHeight: topChromeHeight
-            ) {
-                LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
-            }
+            ) { LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision) }
         case .recentExcerpts:
-            return LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
+            return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
                 in: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: commandPanelHeldPage) ?? [],
                 timestamp: \.list.recentPlayedAt,
                 windowSize: windowSize,
                 surface: .commandPanel,
                 topChromeHeight: topChromeHeight
-            ) {
-                LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath)
-            }
+            ) { LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath) }
         }
+    }
+
+    func cachedCommandPanelCoverStats(
+        for page: PlaybackCommandPanelPage
+    ) -> LibraryCoverPrewarmStats {
+        LibraryCoverImagePipeline.shared.cachedPrewarmStats(
+            for: firstScreenCommandPanelCoverKeys(for: page)
+        )
     }
 
     func isPlaybackCommandPanelPageReadyForPresentation(

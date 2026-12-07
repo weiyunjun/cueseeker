@@ -1062,117 +1062,53 @@ enum LibraryMediaCardGridLayout {
         return first <= lo - 1 ? first...(lo - 1) : nil
     }
 
-    static let defaultPrewarmWindowSize = CGSize(
-        width: AppShellLayout.defaultWindowWidth,
-        height: 720
-    )
+    static let defaultPrewarmWindowSize = CGSize(width: AppShellLayout.defaultWindowWidth, height: 720)
 
     static func firstScreenVisibleItemRange(
-        itemCount: Int,
-        sectionItemCounts: [Int] = [],
-        windowSize: CGSize,
-        surface: LibraryMediaCardGridSurface,
-        isWorkbenchDockedSidebarVisible: Bool = false,
-        topChromeHeight: CGFloat = 0,
-        targetIndex: Int? = nil,
-        alignsTargetToTop: Bool = true
+        itemCount: Int, sectionItemCounts: [Int] = [], windowSize: CGSize, surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool = false, topChromeHeight: CGFloat = 0,
+        targetIndex: Int? = nil, alignsTargetToTop: Bool = true
     ) -> ClosedRange<Int>? {
         guard itemCount > 0 else { return nil }
-        let resolvedSize = (windowSize.width.isFinite && windowSize.width > 0
-            && windowSize.height.isFinite && windowSize.height > 0)
-            ? windowSize
-            : defaultPrewarmWindowSize
-        let width = containerWidth(
-            windowWidth: resolvedSize.width,
-            surface: surface,
-            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible
-        )
+        let resolvedSize = (windowSize.width.isFinite && windowSize.width > 0 && windowSize.height.isFinite && windowSize.height > 0)
+            ? windowSize : defaultPrewarmWindowSize
+        let width = containerWidth(windowWidth: resolvedSize.width, surface: surface, isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible)
         let maxColumns = (surface == .workbench && isWorkbenchDockedSidebarVisible)
             ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
             : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
         let columns = gridColumnCount(containerWidth: width, maxColumns: maxColumns)
-        let viewportHeight = max(
-            0,
-            estimatedViewportHeight(windowHeight: resolvedSize.height, surface: surface)
-                - max(0, topChromeHeight)
-        )
+        let viewportHeight = max(0, estimatedViewportHeight(windowHeight: resolvedSize.height, surface: surface) - max(0, topChromeHeight))
         guard viewportHeight > 0 else { return nil }
-
         var minY: CGFloat = 0
         if let targetIndex, (0..<itemCount).contains(targetIndex) {
             let m = estimatedCardMetrics(columns: columns, containerWidth: width)
-            let totals = estimatedSectionHeight(
-                itemCount: itemCount,
-                sectionItemCounts: sectionItemCounts,
-                cols: m.cols,
-                cardHeight: m.minH,
-                headerHeight: 19,
-                targetIndex: targetIndex
-            )
+            let totals = estimatedSectionHeight(itemCount: itemCount, sectionItemCounts: sectionItemCounts, cols: m.cols, cardHeight: m.minH, headerHeight: 19, targetIndex: targetIndex)
             if let targetRowY = totals.targetRowY {
                 let maxOffset = max(0, totals.total - viewportHeight)
-                if alignsTargetToTop {
-                    minY = min(max(0, targetRowY), maxOffset)
-                } else if targetRowY + m.minH > viewportHeight {
-                    minY = min(max(0, targetRowY + m.minH - viewportHeight), maxOffset)
-                }
+                if alignsTargetToTop { minY = min(max(0, targetRowY), maxOffset) }
+                else if targetRowY + m.minH > viewportHeight { minY = min(max(0, targetRowY + m.minH - viewportHeight), maxOffset) }
             }
         }
         return activeItemRange(
-            itemCount: itemCount,
-            sectionItemCounts: sectionItemCounts,
-            columns: columns,
-            containerWidth: width,
-            viewportBand: LibraryGridViewportBand(minY: minY, maxY: minY + viewportHeight),
-            includesBuffer: false
+            itemCount: itemCount, sectionItemCounts: sectionItemCounts, columns: columns, containerWidth: width,
+            viewportBand: LibraryGridViewportBand(minY: minY, maxY: minY + viewportHeight), includesBuffer: false
         )
     }
 
     static func firstScreenVisibleCoverKeys<Item>(
-        in items: [Item],
-        sectionItemCounts: [Int] = [],
-        windowSize: CGSize,
-        surface: LibraryMediaCardGridSurface,
-        isWorkbenchDockedSidebarVisible: Bool = false,
-        topChromeHeight: CGFloat = 0,
-        targetIndex: Int? = nil,
-        alignsTargetToTop: Bool = true,
-        coverKey: (Item) -> LibraryCoverImageKey?
+        in items: [Item], timestamp: ((Item) -> String?)? = nil, windowSize: CGSize, surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool = false, topChromeHeight: CGFloat = 0,
+        targetIndex: Int? = nil, alignsTargetToTop: Bool = true, coverKey: (Item) -> LibraryCoverImageKey?
     ) -> [LibraryCoverImageKey] {
+        let (ordered, sectionCounts): ([Item], [Int]) = if let timestamp {
+            { let g = RecentTimeSection.group(items, timestamp: timestamp); return (g.flatMap(\.items), g.map(\.items.count)) }()
+        } else { (items, []) }
         guard let range = firstScreenVisibleItemRange(
-            itemCount: items.count,
-            sectionItemCounts: sectionItemCounts,
-            windowSize: windowSize,
-            surface: surface,
-            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            topChromeHeight: topChromeHeight,
-            targetIndex: targetIndex,
-            alignsTargetToTop: alignsTargetToTop
-        ) else {
-            return []
-        }
-        return items[range].compactMap(coverKey)
-    }
-
-    static func firstScreenVisibleRecentCoverKeys<Item>(
-        in items: [Item],
-        timestamp: (Item) -> String?,
-        windowSize: CGSize,
-        surface: LibraryMediaCardGridSurface,
-        isWorkbenchDockedSidebarVisible: Bool = false,
-        topChromeHeight: CGFloat = 0,
-        coverKey: (Item) -> LibraryCoverImageKey?
-    ) -> [LibraryCoverImageKey] {
-        let grouped = RecentTimeSection.group(items, timestamp: timestamp)
-        return firstScreenVisibleCoverKeys(
-            in: grouped.flatMap(\.items),
-            sectionItemCounts: grouped.map(\.items.count),
-            windowSize: windowSize,
-            surface: surface,
-            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            topChromeHeight: topChromeHeight,
-            coverKey: coverKey
-        )
+            itemCount: ordered.count, sectionItemCounts: sectionCounts, windowSize: windowSize, surface: surface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible, topChromeHeight: topChromeHeight,
+            targetIndex: targetIndex, alignsTargetToTop: alignsTargetToTop
+        ) else { return [] }
+        return ordered[range].compactMap(coverKey)
     }
 
     static func activeItemRange(
@@ -1576,7 +1512,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     #endif
     @State private var committedViewportState: CommittedViewportState?
     @State private var residencyBox = ResidencyBox()
-    @State private var gridDecodeEpochBox = LibraryCoverDecodeEpochBox()
     @State private var ownedScrollCoordinator = LibraryGridScrollCoordinator()
     private var scrollCoordinator: LibraryGridScrollCoordinator {
         injectedScrollCoordinator ?? ownedScrollCoordinator
@@ -1740,12 +1675,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             )
         }()
         let datasetIdentityToken = scrollCoordinator.datasetIdentityToken, datasetLayoutToken = scrollCoordinator.datasetLayoutToken
-        let _ = {
-            if let previousToken = gridDecodeEpochBox.lastDatasetToken, previousToken != datasetIdentityToken {
-                gridDecodeEpochBox.epoch = LibraryCoverDecodeEpoch.next()
-            }
-            gridDecodeEpochBox.lastDatasetToken = datasetIdentityToken
-        }()
         let sectionItemCounts = sections.map(\.itemCount)
         let isWindowed = usesRowWindowing, tracksViewport = items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit
         let activeRange: ClosedRange<Int>? = {
@@ -1809,22 +1738,17 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             }
             if isWindowed {
                 ForEach(windowedEntries(activeRange: activeRange)) { entry in
-                    content(entry.element)
-                        .layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
-                        .environment(\.libraryCoverDecodeOrder, entry.index)
+                    content(entry.element).layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
                 }
             } else {
-                ForEach(items.enumerated().map { IndexedEntry(index: $0.offset, element: $0.element) }) { entry in
-                    content(entry.element)
-                        .environment(
-                            \.isLibraryCoverDecodeActive,
-                            isParentCoverDecodeActive && (decodeActiveIDs.map { $0.contains(entry.element.id) || isPinnedItem(entry.element) } ?? true)
-                        )
-                        .environment(\.libraryCoverDecodeOrder, entry.index)
+                ForEach(items) { item in
+                    content(item).environment(
+                        \.isLibraryCoverDecodeActive,
+                        isParentCoverDecodeActive && (decodeActiveIDs.map { $0.contains(item.id) || isPinnedItem(item) } ?? true)
+                    )
                 }
             }
         }
-        .environment(\.libraryCoverDecodeGridEpoch, gridDecodeEpochBox)
         .workbenchTransitionLockedWidth(transitionLockedTitleWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -1832,7 +1756,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                 LibraryGridViewportObserver(coordinator: scrollCoordinator, config: viewportConfig, acceptedRange: activeRange) { newRange in
                     let currentRange = residencyBox.state.flatMap { $0.datasetToken == datasetIdentityToken ? $0.range : nil }
                     guard currentRange != newRange else { return }
-                    gridDecodeEpochBox.epoch = LibraryCoverDecodeEpoch.next()
+                    LibraryCoverDecodeEpoch.next()
                     #if DEBUG
                     if scrollCoordinator.debugIsGridDiagnosticsActive {
                         scrollCoordinator.debugEvalTracker.noteViewportBandChanged()

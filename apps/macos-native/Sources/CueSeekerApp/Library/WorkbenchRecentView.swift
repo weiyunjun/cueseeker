@@ -88,13 +88,11 @@ struct WorkbenchRecentView: View {
                     items: library.testRecentWatchingItems,
                     emptyMinHeight: emptyMinHeight
                 )
-                .environment(\.libraryCoverSurfaceID, "recent_videos")
             case .excerpts:
                 recentExcerptsContent(
                     excerpt.recentListSummaries,
                     emptyMinHeight: emptyMinHeight
                 )
-                .environment(\.libraryCoverSurfaceID, "recent_excerpts")
             }
         }
         .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)

@@ -478,7 +478,7 @@ func libraryCoverImagePipelineTracksFailedKeysWithoutMarkingCancelledRequestsFai
 }
 
 @Test
-func libraryCoverImagePipelinePrioritizesLatestEpochCoverSummaryAndReadingOrder() async throws {
+func libraryCoverImagePipelinePrioritizesLatestEpochPromotesCoalescedWaitersAndPurgesCancelled() async throws {
     let probe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
     defer { probe.release(16) }
     let pipeline = LibraryCoverImagePipeline(
@@ -488,160 +488,44 @@ func libraryCoverImagePipelinePrioritizesLatestEpochCoverSummaryAndReadingOrder(
 
     let blockerKey = coverPipelineKey("priority-blocker")
     let oldPageKey = coverPipelineKey("priority-old-page")
-    let newGrid2Key = coverPipelineKey("priority-new-grid-2")
-    let newGrid0Key = coverPipelineKey("priority-new-grid-0")
-    let newSummaryKey = coverPipelineKey("priority-new-summary")
-    let newGrid1Key = coverPipelineKey("priority-new-grid-1")
+    let promotedKey = coverPipelineKey("priority-promoted")
+    let newFirstKey = coverPipelineKey("priority-new-first")
+    let newSecondKey = coverPipelineKey("priority-new-second")
+    let cancelledKey = coverPipelineKey("priority-cancelled")
 
-    let blocker = Task {
-        try await pipeline.image(
-            for: blockerKey,
-            priority: LibraryCoverDecodePriority(epoch: 1, placement: .gridItem, order: 0)
-        )
-    }
-    try await waitForCoverPipelineCondition {
-        probe.snapshot().started == 1
-    }
+    let blocker = Task { try await pipeline.image(for: blockerKey, epoch: 1) }
+    try await waitForCoverPipelineCondition { probe.snapshot().started == 1 }
 
-    let oldPage = Task {
-        try await pipeline.image(
-            for: oldPageKey,
-            priority: LibraryCoverDecodePriority(epoch: 1, placement: .coverSummary, order: 0)
-        )
-    }
-    let newGrid2 = Task {
-        try await pipeline.image(
-            for: newGrid2Key,
-            priority: LibraryCoverDecodePriority(epoch: 2, placement: .gridItem, order: 2)
-        )
-    }
-    let newGrid0 = Task {
-        try await pipeline.image(
-            for: newGrid0Key,
-            priority: LibraryCoverDecodePriority(epoch: 2, placement: .gridItem, order: 0)
-        )
-    }
-    let newSummary = Task {
-        try await pipeline.image(
-            for: newSummaryKey,
-            priority: LibraryCoverDecodePriority(epoch: 2, placement: .coverSummary, order: 0)
-        )
-    }
-    let newGrid1 = Task {
-        try await pipeline.image(
-            for: newGrid1Key,
-            priority: LibraryCoverDecodePriority(epoch: 2, placement: .gridItem, order: 1)
-        )
-    }
+    let oldPage = Task { try await pipeline.image(for: oldPageKey, epoch: 1) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 1 }
+    let lowWaiter = Task { try await pipeline.image(for: promotedKey, epoch: 1) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 2 }
+    let newFirst = Task { try await pipeline.image(for: newFirstKey, epoch: 2) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 3 }
+    let newSecond = Task { try await pipeline.image(for: newSecondKey, epoch: 2) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 4 }
+    let cancelledWaiter = Task { try await pipeline.image(for: cancelledKey, epoch: 4) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 5 }
 
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).queuedDecodeCount == 5
-    }
+    // Coalescing an epoch-3 waiter onto promotedKey preempts epoch-2 and epoch-1 queued keys.
+    let promotedWaiter = Task { try await pipeline.image(for: promotedKey, epoch: 3) }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).waiterCount == 7 }
 
-    // Release one decode at a time so each dequeue picks deterministically by priority.
-    for expectedStarted in 2...6 {
-        probe.release(1)
-        try await waitForCoverPipelineCondition {
-            probe.snapshot().started == expectedStarted
-        }
-    }
-    probe.release(1)
-
-    for task in [blocker, oldPage, newGrid2, newGrid0, newSummary, newGrid1] {
-        #expect(try await task.value != nil)
-    }
-
-    #expect(
-        probe.startedKeys() == [
-            blockerKey,
-            newSummaryKey,
-            newGrid0Key,
-            newGrid1Key,
-            newGrid2Key,
-            oldPageKey
-        ]
-    )
-}
-
-@Test
-func libraryCoverImagePipelinePromotesCoalescedWaiterPriorityAndPurgesCancelledQueuedItems() async throws {
-    let probe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
-    defer { probe.release(16) }
-    let pipeline = LibraryCoverImagePipeline(
-        configuration: .init(costLimitBytes: 4_096, countLimit: 32, maxConcurrentDecodes: 1),
-        decoder: probe.decode
-    )
-
-    let blockerKey = coverPipelineKey("coalesce-blocker")
-    let promotedKey = coverPipelineKey("coalesce-promoted")
-    let midKey = coverPipelineKey("coalesce-mid")
-    let cancelledKey = coverPipelineKey("coalesce-cancelled")
-
-    let blocker = Task {
-        try await pipeline.image(
-            for: blockerKey,
-            priority: LibraryCoverDecodePriority(epoch: 1, placement: .gridItem, order: 0)
-        )
-    }
-    try await waitForCoverPipelineCondition {
-        probe.snapshot().started == 1
-    }
-
-    let lowWaiter = Task {
-        try await pipeline.image(
-            for: promotedKey,
-            priority: LibraryCoverDecodePriority(epoch: 1, placement: .gridItem, order: 5)
-        )
-    }
-    let midWaiter = Task {
-        try await pipeline.image(
-            for: midKey,
-            priority: LibraryCoverDecodePriority(epoch: 1, placement: .gridItem, order: 1)
-        )
-    }
-    let cancelledWaiter = Task {
-        try await pipeline.image(
-            for: cancelledKey,
-            priority: LibraryCoverDecodePriority(epoch: 3, placement: .coverSummary, order: 0)
-        )
-    }
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).queuedDecodeCount == 3
-    }
-
-    // Coalesce a higher-epoch Cover Summary waiter onto promotedKey so it preempts midKey.
-    let highWaiter = Task {
-        try await pipeline.image(
-            for: promotedKey,
-            priority: LibraryCoverDecodePriority(epoch: 2, placement: .coverSummary, order: 0)
-        )
-    }
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).waiterCount == 5
-    }
-
-    // Cancel the highest-priority queued request before it starts; it must leave the queue and never decode.
+    // Cancelling the highest-epoch queued key removes it before decode without marking it failed.
     cancelledWaiter.cancel()
     await expectCoverPipelineCancellation(cancelledWaiter)
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).queuedDecodeCount == 2
-    }
-    #expect(!pipeline.hasFailedDecode(for: cancelledKey))
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).queuedDecodeCount == 4 }
 
-    probe.release(1)
-    try await waitForCoverPipelineCondition {
-        probe.snapshot().started == 2
-    }
-    probe.release(1)
-    try await waitForCoverPipelineCondition {
-        probe.snapshot().started == 3
+    for expectedStarted in 2...5 {
+        probe.release(1)
+        try await waitForCoverPipelineCondition { probe.snapshot().started == expectedStarted }
     }
     probe.release(1)
 
-    for task in [blocker, lowWaiter, highWaiter, midWaiter] {
+    for task in [blocker, oldPage, lowWaiter, promotedWaiter, newFirst, newSecond] {
         #expect(try await task.value != nil)
     }
-    #expect(probe.startedKeys() == [blockerKey, promotedKey, midKey])
+    #expect(probe.startedKeys() == [blockerKey, promotedKey, newFirstKey, newSecondKey, oldPageKey])
     #expect(!pipeline.hasFailedDecode(for: cancelledKey))
 }
 
@@ -670,118 +554,77 @@ func libraryCoverImagePipelineTrimsOnMemoryPressureRetainingMostRecentFirstScree
 }
 
 @Test
-func libraryCoverImagePipelinePrewarmCompletesImmediatelyWithinBudgetAndPrioritizesCoverSummary() async throws {
-    let probe = try LibraryCoverPipelineDecodeProbe(cost: 16)
-    let pipeline = LibraryCoverImagePipeline(
+func libraryCoverImagePipelinePrewarmCompletesWithinBudgetAndHandsOffWithoutRestartOnTimeout() async throws {
+    let fastProbe = try LibraryCoverPipelineDecodeProbe(cost: 16)
+    let fastPipeline = LibraryCoverImagePipeline(
         configuration: .init(costLimitBytes: 4_096, countLimit: 32, maxConcurrentDecodes: 1),
-        decoder: probe.decode
+        decoder: fastProbe.decode
     )
     let summaryKey = coverPipelineKey("prewarm-summary")
     let grid0 = coverPipelineKey("prewarm-grid-0")
     let grid1 = coverPipelineKey("prewarm-grid-1")
     let grid2 = coverPipelineKey("prewarm-grid-2")
+    let keys = [summaryKey, grid0, grid1, grid2]
 
-    #expect(!pipeline.areCoversReady([summaryKey, grid0, grid1, grid2]))
-
-    let elapsedMs = await pipeline.prewarmVisibleCovers(
-        coverSummaryKey: summaryKey,
-        gridKeys: [grid0, grid1, grid2],
+    #expect(!fastPipeline.areCoversReady(keys))
+    let fastStats = await fastPipeline.prewarmVisibleCovers(
+        keys: keys,
         epoch: 10,
         budgetNanoseconds: 2_000_000_000
     )
-
-    #expect(elapsedMs < 500)
-    #expect(pipeline.areCoversReady([summaryKey, grid0, grid1, grid2]))
-    #expect(pipeline.cachedImage(for: summaryKey) != nil)
-    #expect(pipeline.cachedImage(for: grid0) != nil)
-    #expect(pipeline.cachedImage(for: grid1) != nil)
-    #expect(pipeline.cachedImage(for: grid2) != nil)
-    #expect(probe.startedKeys() == [summaryKey, grid0, grid1, grid2])
-
-    // Already-ready keys (cached or previously failed) return immediately with zero new decodes.
-    let repeatMs = await pipeline.prewarmVisibleCovers(
-        coverSummaryKey: summaryKey,
-        gridKeys: [grid0, grid1, grid2],
-        epoch: 11,
-        budgetNanoseconds: 2_000_000_000
-    )
-    #expect(repeatMs < 100)
-    #expect(probe.snapshot().started == 4)
+    #expect(fastStats.elapsedMilliseconds < 500)
+    #expect(fastStats.totalCount == 4)
+    #expect(fastStats.syncHitCount == 4)
+    #expect(fastStats.asyncPendingCount == 0)
+    #expect(fastStats.batchID == nil)
+    #expect(fastPipeline.areCoversReady(keys))
+    #expect(fastProbe.startedKeys() == keys)
 
     let failedKey = coverPipelineKey("prewarm-failed")
     let failingPipeline = LibraryCoverImagePipeline(
         configuration: .init(costLimitBytes: 1_024, countLimit: 8, maxConcurrentDecodes: 2),
         decoder: { _ in nil }
     )
-    #expect(!failingPipeline.areCoversReady([failedKey]))
-    _ = await failingPipeline.prewarmVisibleCovers(
-        gridKeys: [failedKey],
-        epoch: 12,
-        budgetNanoseconds: 2_000_000_000
-    )
+    _ = await failingPipeline.prewarmVisibleCovers(keys: [failedKey], epoch: 11, budgetNanoseconds: 2_000_000_000)
     #expect(failingPipeline.hasFailedDecode(for: failedKey))
     #expect(failingPipeline.areCoversReady([failedKey]))
-}
 
-@Test
-func libraryCoverImagePipelinePrewarmTimeoutKeepsActiveDecodesForLosslessHandoffAndDropsQueued() async throws {
-    let probe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
-    defer { probe.release(16) }
-    let pipeline = LibraryCoverImagePipeline(
+    // Timeout keeps active background prewarm decodes alive so mounting views coalesce with zero restart.
+    let slowProbe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
+    defer { slowProbe.release(16) }
+    let slowPipeline = LibraryCoverImagePipeline(
         configuration: .init(costLimitBytes: 4_096, countLimit: 32, maxConcurrentDecodes: 2),
-        decoder: probe.decode
+        decoder: slowProbe.decode
     )
-    let summaryKey = coverPipelineKey("handoff-summary")
-    let grid0 = coverPipelineKey("handoff-grid-0")
-    let grid1 = coverPipelineKey("handoff-grid-1")
-    let grid2 = coverPipelineKey("handoff-grid-2")
-
-    let elapsedMs = await pipeline.prewarmVisibleCovers(
-        coverSummaryKey: summaryKey,
-        gridKeys: [grid0, grid1, grid2],
+    let slowStats = await slowPipeline.prewarmVisibleCovers(
+        keys: keys,
+        domain: "workbench",
         epoch: 20,
         budgetNanoseconds: 30_000_000
     )
-    #expect(elapsedMs >= 15)
+    #expect(slowStats.totalCount == 4)
+    #expect(slowStats.syncHitCount == 0)
+    #expect(slowStats.asyncPendingCount == 4)
+    #expect(slowStats.batchID != nil)
+    #expect((await slowPipeline.diagnostics()).activeDecodeCount == 2)
 
-    // Budget expired: active decodes stay alive for lossless handoff; unstarted queued keys are dropped.
-    let afterTimeout = await pipeline.diagnostics()
-    #expect(afterTimeout.activeDecodeCount == 2)
-    #expect(afterTimeout.queuedDecodeCount == 0)
-    #expect(afterTimeout.waiterCount == 0)
-    #expect(probe.startedKeys() == [summaryKey, grid0])
+    let mountedSummaryTask = Task { try await slowPipeline.image(for: summaryKey, epoch: 21) }
+    try await waitForCoverPipelineCondition { (await slowPipeline.diagnostics()).waiterCount == 3 }
+    #expect(slowProbe.snapshot().started == 2)
 
-    // Mounting view attaches to summaryKey and coalesces onto the exact same in-flight decode (no restart).
-    let mountedSummaryTask = Task {
-        try await pipeline.image(
-            for: summaryKey,
-            priority: LibraryCoverDecodePriority(epoch: 21, placement: .coverSummary, order: 0)
-        )
-    }
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).waiterCount == 1
-    }
-    #expect(probe.snapshot().started == 2)
-
-    // Release both active decodes: summaryKey delivers to mounted waiter, and detached grid0 also populates cache.
-    probe.release(2)
+    slowProbe.release(4)
     #expect(try await mountedSummaryTask.value != nil)
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).activeDecodeCount == 0
+    try await waitForCoverPipelineCondition { slowPipeline.areCoversReady(keys) }
+    #expect(slowProbe.snapshot().started == 4)
+    for key in keys {
+        #expect(slowPipeline.cachedImage(for: key) != nil)
     }
-    #expect(probe.snapshot().started == 2)
-    #expect(pipeline.cachedImage(for: summaryKey) != nil)
-    #expect(pipeline.cachedImage(for: grid0) != nil)
-    #expect(pipeline.cachedImage(for: grid1) == nil)
-    #expect(pipeline.cachedImage(for: grid2) == nil)
-    #expect(!pipeline.hasFailedDecode(for: grid1))
-    #expect(!pipeline.hasFailedDecode(for: grid2))
 }
 
 @Test
-func libraryCoverImagePipelinePrewarmExternalCancellationCancelsActiveAndQueuedWithoutFailingKeys() async throws {
+func libraryCoverImagePipelinePrewarmCancellationAndDomainReplacementFreeSlotsWithoutFailingKeys() async throws {
     let probe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
-    defer { probe.release(8) }
+    defer { probe.release(16) }
     let pipeline = LibraryCoverImagePipeline(
         configuration: .init(costLimitBytes: 4_096, countLimit: 32, maxConcurrentDecodes: 1),
         decoder: probe.decode
@@ -791,66 +634,56 @@ func libraryCoverImagePipelinePrewarmExternalCancellationCancelsActiveAndQueuedW
 
     let prewarmTask = Task {
         await pipeline.prewarmVisibleCovers(
-            gridKeys: [activeKey, queuedKey],
+            keys: [activeKey, queuedKey],
+            domain: "workbench",
             epoch: 30,
             budgetNanoseconds: 5_000_000_000
         )
     }
-    try await waitForCoverPipelineCondition {
-        let diagnostics = await pipeline.diagnostics()
-        return probe.snapshot().started == 1
-            && diagnostics.activeDecodeCount == 1
-            && diagnostics.queuedDecodeCount == 1
-    }
+    try await waitForCoverPipelineCondition { probe.snapshot().started == 1 }
 
     prewarmTask.cancel()
     _ = await prewarmTask.value
-    try await waitForCoverPipelineCondition {
-        let diagnostics = await pipeline.diagnostics()
-        return diagnostics.queuedDecodeCount == 0 && diagnostics.waiterCount == 0
-    }
-
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).waiterCount == 0 }
     probe.release(1)
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).activeDecodeCount == 0
-    }
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).activeDecodeCount == 0 }
     #expect(probe.snapshot().started == 1)
     #expect(pipeline.cachedImage(for: activeKey) == nil)
-    #expect(pipeline.cachedImage(for: queuedKey) == nil)
     #expect(!pipeline.hasFailedDecode(for: activeKey))
     #expect(!pipeline.hasFailedDecode(for: queuedKey))
-}
 
-@Test
-func libraryCoverImagePipelineNewerPrewarmCancelsStaleDetachedHandoffs() async throws {
-    let probe = try LibraryCoverPipelineDecodeProbe(cost: 16, blocksUntilReleased: true)
-    defer { probe.release(8) }
-    let pipeline = LibraryCoverImagePipeline(
-        configuration: .init(costLimitBytes: 4_096, countLimit: 32, maxConcurrentDecodes: 2),
-        decoder: probe.decode
-    )
-    let oldKey = coverPipelineKey("stale-handoff-old")
-    let newKey = coverPipelineKey("stale-handoff-new")
-
-    _ = await pipeline.prewarmVisibleCovers(
-        gridKeys: [oldKey],
+    // Replacing or cancelling a domain's post-timeout handoff aborts abandoned keys without failing them.
+    let oldKey = coverPipelineKey("domain-old")
+    let newKey = coverPipelineKey("domain-new")
+    let oldStats = await pipeline.prewarmVisibleCovers(
+        keys: [oldKey],
+        domain: "workbench",
         epoch: 40,
         budgetNanoseconds: 25_000_000
     )
+    #expect(oldStats.asyncPendingCount == 1)
     #expect((await pipeline.diagnostics()).activeDecodeCount == 1)
 
-    // A newer navigation epoch prewarm cancels stale waiterless detached handoffs from older epochs.
-    _ = await pipeline.prewarmVisibleCovers(
-        gridKeys: [newKey],
-        epoch: 41,
-        budgetNanoseconds: 25_000_000
-    )
-    probe.release(2)
-    try await waitForCoverPipelineCondition {
-        (await pipeline.diagnostics()).activeDecodeCount == 0
-    }
+    pipeline.cancelPrewarm(domain: "workbench")
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).waiterCount == 0 }
+    probe.release(1)
+    try await waitForCoverPipelineCondition { (await pipeline.diagnostics()).activeDecodeCount == 0 }
     #expect(pipeline.cachedImage(for: oldKey) == nil)
     #expect(!pipeline.hasFailedDecode(for: oldKey))
+
+    let replacementTask = Task {
+        await pipeline.prewarmVisibleCovers(
+            keys: [newKey],
+            domain: "workbench",
+            epoch: 41,
+            budgetNanoseconds: 2_000_000_000
+        )
+    }
+    try await waitForCoverPipelineCondition { probe.snapshot().started == 3 }
+    probe.release(1)
+    let replacementStats = await replacementTask.value
+    #expect(replacementStats.syncHitCount == 1)
+    #expect(replacementStats.asyncPendingCount == 0)
     #expect(pipeline.cachedImage(for: newKey) != nil)
 }
 

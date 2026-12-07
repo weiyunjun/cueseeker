@@ -38,77 +38,23 @@ struct LibraryDecodedCoverImage: @unchecked Sendable {
     let cost: Int
 }
 
-struct LibraryCoverDecodePriority: Equatable, Sendable {
-    enum Placement: Int, Equatable, Sendable {
-        case coverSummary = 0
-        case gridItem = 1
-    }
-
-    let epoch: UInt64
-    let placement: Placement
-    let order: Int
-
-    static let `default` = LibraryCoverDecodePriority(
-        epoch: 0,
-        placement: .gridItem,
-        order: .max
-    )
-
-    init(
-        epoch: UInt64 = 0,
-        placement: Placement = .gridItem,
-        order: Int = 0
-    ) {
-        self.epoch = epoch
-        self.placement = placement
-        self.order = order
-    }
-
-    /// Returns `true` when `self` should be decoded ahead of `other`.
-    func precedes(_ other: Self) -> Bool {
-        if epoch != other.epoch {
-            return epoch > other.epoch
-        }
-        if placement != other.placement {
-            return placement.rawValue < other.placement.rawValue
-        }
-        return order < other.order
-    }
-}
-
 enum LibraryCoverDecodeEpoch {
-    private final class State: @unchecked Sendable {
-        let lock = NSLock()
-        var value: UInt64 = 0
-    }
-
-    private static let state = State()
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var value: UInt64 = 0
 
     static var current: UInt64 {
-        state.lock.lock()
-        defer { state.lock.unlock() }
-        return state.value
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 
     @discardableResult
     static func next() -> UInt64 {
-        state.lock.lock()
-        defer { state.lock.unlock() }
-        state.value &+= 1
-        return state.value
+        lock.lock()
+        defer { lock.unlock() }
+        value &+= 1
+        return value
     }
-}
-
-struct LibraryCoverDecodeBatch: Equatable, Sendable {
-    let batchID: UUID?
-    let epoch: UInt64
-    let surfaceID: String
-}
-
-@MainActor
-final class LibraryCoverDecodeEpochBox {
-    var epoch: UInt64 = 0
-    var lastDatasetToken: UInt64?
 }
 
 struct LibraryCoverImagePipelineConfiguration: Equatable, Sendable {
@@ -151,17 +97,28 @@ struct LibraryCoverImagePipelineDiagnostics: Equatable, Sendable {
 private final class LibraryCoverImageWaiterCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+}
 
-    func cancel() {
+private final class LibraryCoverOneShotLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signaled = false
+    private var continuation: CheckedContinuation<Void, Never>?
+    func wait(_ continuation: CheckedContinuation<Void, Never>) {
         lock.lock()
-        cancelled = true
+        if signaled { lock.unlock(); continuation.resume(); return }
+        self.continuation = continuation
         lock.unlock()
     }
-
-    var isCancelled: Bool {
+    func signal() {
         lock.lock()
-        defer { lock.unlock() }
-        return cancelled
+        guard !signaled else { lock.unlock(); return }
+        signaled = true
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume()
     }
 }
 
@@ -201,10 +158,16 @@ final class LibraryCoverImageMemoryCache: @unchecked Sendable {
         return failedKeys.contains(key)
     }
 
-    func isCoverReady(for key: LibraryCoverImageKey) -> Bool {
+    func isReadyForPresentation(for key: LibraryCoverImageKey) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return cache[key] != nil || failedKeys.contains(key)
+        if var entry = cache[key] {
+            accessClock &+= 1
+            entry.lastAccess = accessClock
+            cache[key] = entry
+            return true
+        }
+        return failedKeys.contains(key)
     }
 
     func recordFailedDecode(for key: LibraryCoverImageKey) {
@@ -341,15 +304,10 @@ actor LibraryCoverImagePipeline {
     )
 
     private struct InFlightRequest {
-        enum WaiterDelivery {
-            case image(CheckedContinuation<LibraryDecodedCoverImage?, Error>)
-            case prewarmBatch(UUID)
-        }
-
         struct Waiter {
-            let delivery: WaiterDelivery
+            let continuation: CheckedContinuation<LibraryDecodedCoverImage?, Error>
             let cancellation: LibraryCoverImageWaiterCancellation
-            let priority: LibraryCoverDecodePriority
+            let epoch: UInt64
             let enqueueSequence: UInt64
         }
 
@@ -357,47 +315,35 @@ actor LibraryCoverImagePipeline {
         var waiters: [UUID: Waiter]
         var decodeCancellation: LibraryCoverImageWaiterCancellation?
         var acceptsResult: Bool
-        var detachedHandoffEpoch: UInt64?
 
-        var highestLivePriority: (priority: LibraryCoverDecodePriority, sequence: UInt64)? {
+        var highestLiveRank: (epoch: UInt64, sequence: UInt64)? {
             waiters.values.reduce(into: nil) { best, waiter in
                 guard !waiter.cancellation.isCancelled else { return }
-                let candidate = (waiter.priority, waiter.enqueueSequence)
-                if let current = best {
-                    if Self.isHigherRank(candidate, than: current) {
-                        best = candidate
-                    }
-                } else {
+                let candidate = (waiter.epoch, waiter.enqueueSequence)
+                if best.map({ Self.isHigherRank(candidate, than: $0) }) ?? true {
                     best = candidate
                 }
             }
         }
 
         static func isHigherRank(
-            _ lhs: (priority: LibraryCoverDecodePriority, sequence: UInt64),
-            than rhs: (priority: LibraryCoverDecodePriority, sequence: UInt64)
+            _ lhs: (epoch: UInt64, sequence: UInt64),
+            than rhs: (epoch: UInt64, sequence: UInt64)
         ) -> Bool {
-            lhs.priority.precedes(rhs.priority)
-                || (lhs.priority == rhs.priority && lhs.sequence < rhs.sequence)
+            lhs.epoch > rhs.epoch || (lhs.epoch == rhs.epoch && lhs.sequence < rhs.sequence)
         }
-    }
-
-    private struct PrewarmBatch {
-        let epoch: UInt64
-        var remainingWaiterIDsByKey: [LibraryCoverImageKey: UUID]
-        var continuation: CheckedContinuation<Void, Never>?
-        var timeoutTask: Task<Void, Never>?
     }
 
     private let configuration: LibraryCoverImagePipelineConfiguration
     private let customDecoder: Decoder?
     private let memoryCache: LibraryCoverImageMemoryCache
+    private let prewarmLock = NSLock()
+    private nonisolated(unsafe) var activePrewarmsByDomain: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     nonisolated(unsafe) private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var requestGeneration: UInt64 = 0
     private var waiterSequence: UInt64 = 0
     private var inFlight: [LibraryCoverImageKey: InFlightRequest] = [:]
     private var pendingKeys: [LibraryCoverImageKey] = []
-    private var prewarmBatches: [UUID: PrewarmBatch] = [:]
     private var activeDecodeCount = 0
 
     init(
@@ -427,6 +373,11 @@ actor LibraryCoverImagePipeline {
 
     deinit {
         memoryPressureSource?.cancel()
+        prewarmLock.lock()
+        let tasks = activePrewarmsByDomain.values.map(\.task)
+        activePrewarmsByDomain.removeAll(keepingCapacity: false)
+        prewarmLock.unlock()
+        tasks.forEach { $0.cancel() }
     }
 
     nonisolated func handleMemoryPressure(isCritical: Bool = false) {
@@ -443,77 +394,127 @@ actor LibraryCoverImagePipeline {
         memoryCache.hasFailedDecode(for: key)
     }
 
-    nonisolated func areCoversReady(_ keys: [LibraryCoverImageKey]) -> Bool {
-        keys.allSatisfy { memoryCache.isCoverReady(for: $0) }
-    }
-
     nonisolated var memoryCacheUsageSnapshot: (totalCostBytes: Int, count: Int) {
         memoryCache.usageSnapshot
     }
 
+    nonisolated func areCoversReady(_ keys: [LibraryCoverImageKey]) -> Bool {
+        keys.allSatisfy { memoryCache.isReadyForPresentation(for: $0) }
+    }
+
+    nonisolated func cachedPrewarmStats(for keys: [LibraryCoverImageKey]) -> LibraryCoverPrewarmStats {
+        let uniqueKeys = Self.uniqueKeys(from: keys)
+        let hits = uniqueKeys.filter { memoryCache.isReadyForPresentation(for: $0) }.count
+        return LibraryCoverPrewarmStats(
+            totalCount: uniqueKeys.count,
+            syncHitCount: hits,
+            asyncPendingCount: max(0, uniqueKeys.count - hits),
+            elapsedMilliseconds: 0
+        )
+    }
+
+    nonisolated func cancelPrewarm(domain: String, matchingID: UUID? = nil) {
+        prewarmLock.lock()
+        let removed = (activePrewarmsByDomain[domain].flatMap { matchingID == nil || $0.id == matchingID ? activePrewarmsByDomain.removeValue(forKey: domain) : nil })
+        prewarmLock.unlock()
+        removed?.task.cancel()
+    }
+
     @discardableResult
-    func prewarmVisibleCovers(
-        coverSummaryKey: LibraryCoverImageKey? = nil,
-        gridKeys: [LibraryCoverImageKey],
+    nonisolated func prewarmVisibleCovers(
+        keys: [LibraryCoverImageKey],
+        domain: String? = nil,
         epoch: UInt64 = LibraryCoverDecodeEpoch.next(),
         budgetNanoseconds: UInt64 = defaultPrewarmBudgetNanoseconds
-    ) async -> Double {
+    ) async -> LibraryCoverPrewarmStats {
         let startedAt = DispatchTime.now().uptimeNanoseconds
-        cancelStaleDetachedHandoffs(beforeEpoch: epoch)
+        if let domain { cancelPrewarm(domain: domain) }
+        let uniqueKeys = Self.uniqueKeys(from: keys)
+        let missingKeys = uniqueKeys.filter { !memoryCache.isReadyForPresentation(for: $0) }
+        guard !missingKeys.isEmpty else {
+            return LibraryCoverPrewarmStats(totalCount: uniqueKeys.count, syncHitCount: uniqueKeys.count, asyncPendingCount: 0, elapsedMilliseconds: 0)
+        }
         guard !Task.isCancelled, budgetNanoseconds > 0 else {
-            return 0
-        }
-
-        var seen: Set<LibraryCoverImageKey> = []
-        var targets: [(key: LibraryCoverImageKey, priority: LibraryCoverDecodePriority)] = []
-        if let coverSummaryKey,
-           seen.insert(coverSummaryKey).inserted,
-           !memoryCache.isCoverReady(for: coverSummaryKey)
-        {
-            targets.append((
-                coverSummaryKey,
-                LibraryCoverDecodePriority(epoch: epoch, placement: .coverSummary, order: 0)
-            ))
-        }
-        for (index, key) in gridKeys.enumerated()
-        where seen.insert(key).inserted && !memoryCache.isCoverReady(for: key) {
-            targets.append((
-                key,
-                LibraryCoverDecodePriority(epoch: epoch, placement: .gridItem, order: index)
-            ))
-        }
-        guard !targets.isEmpty else {
-            return 0
+            return LibraryCoverPrewarmStats(totalCount: uniqueKeys.count, syncHitCount: uniqueKeys.count - missingKeys.count, asyncPendingCount: missingKeys.count, elapsedMilliseconds: 0)
         }
 
         let batchID = UUID()
-        let outerCancellation = LibraryCoverImageWaiterCancellation()
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                startPrewarmBatch(
-                    batchID: batchID,
-                    epoch: epoch,
-                    targets: targets,
-                    budgetNanoseconds: budgetNanoseconds,
-                    outerCancellation: outerCancellation,
-                    continuation: continuation
-                )
+        let latch = LibraryCoverOneShotLatch()
+        let workerCount = min(configuration.maxConcurrentDecodes, missingKeys.count)
+        let backgroundTask = Task(priority: .userInitiated) { [weak self] in
+            defer { latch.signal() }
+            guard let self else { return }
+            var nextIndex = 0
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<workerCount {
+                    let key = missingKeys[nextIndex]
+                    nextIndex += 1
+                    group.addTask(priority: .userInitiated) { _ = try? await self.image(for: key, epoch: epoch) }
+                }
+                while await group.next() != nil, nextIndex < missingKeys.count, !Task.isCancelled {
+                    let key = missingKeys[nextIndex]
+                    nextIndex += 1
+                    group.addTask(priority: .userInitiated) { _ = try? await self.image(for: key, epoch: epoch) }
+                }
             }
-        } onCancel: {
-            outerCancellation.cancel()
-            Task(priority: .userInitiated) {
-                await self.cancelPrewarmBatch(batchID: batchID)
+            if let domain {
+                self.prewarmLock.lock()
+                if self.activePrewarmsByDomain[domain]?.id == batchID { self.activePrewarmsByDomain.removeValue(forKey: domain) }
+                self.prewarmLock.unlock()
             }
         }
+        if let domain {
+            prewarmLock.lock()
+            let previous = activePrewarmsByDomain.updateValue((batchID, backgroundTask), forKey: domain)
+            prewarmLock.unlock()
+            previous?.task.cancel()
+        }
+
+        let cancelCurrent = {
+            if let domain { self.cancelPrewarm(domain: domain, matchingID: batchID) }
+            else { backgroundTask.cancel() }
+            latch.signal()
+        }
+        let timeoutTask = Task(priority: .userInitiated) {
+            try? await Task.sleep(nanoseconds: budgetNanoseconds)
+            if !Task.isCancelled { latch.signal() }
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { latch.wait($0) }
+        } onCancel: { cancelCurrent() }
+        timeoutTask.cancel()
+        guard !Task.isCancelled else { cancelCurrent(); return .zero }
 
         let finishedAt = DispatchTime.now().uptimeNanoseconds
-        guard finishedAt >= startedAt else { return 0 }
-        return Double(finishedAt - startedAt) / 1_000_000
+        let elapsedMs = finishedAt >= startedAt ? Double(finishedAt - startedAt) / 1_000_000 : 0
+        let remainingKeys = missingKeys.filter { !memoryCache.isReadyForPresentation(for: $0) }
+        if !remainingKeys.isEmpty, let domain {
+            DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: domain, batchID: batchID)
+            let memoryCache = self.memoryCache
+            Task(priority: .utility) {
+                await backgroundTask.value
+                let decoded = remainingKeys.filter { memoryCache.cachedImage(for: $0) != nil }.count
+                let failed = remainingKeys.filter { memoryCache.hasFailedDecode(for: $0) }.count
+                DebugInteractionLatencyProbe.completeNavigationCoverBatch(
+                    batchID: batchID,
+                    decoded: decoded,
+                    failed: failed,
+                    cancelled: max(0, remainingKeys.count - decoded - failed)
+                )
+            }
+        }
+        return LibraryCoverPrewarmStats(
+            totalCount: uniqueKeys.count,
+            syncHitCount: uniqueKeys.count - remainingKeys.count,
+            asyncPendingCount: remainingKeys.count,
+            elapsedMilliseconds: elapsedMs,
+            batchID: remainingKeys.isEmpty ? nil : batchID
+        )
     }
 
     func image(
         for key: LibraryCoverImageKey,
-        priority: LibraryCoverDecodePriority = .default
+        epoch: UInt64 = LibraryCoverDecodeEpoch.current
     ) async throws -> CGImage? {
         try Task.checkCancellation()
         if let decodedImage = cachedDecodedImage(for: key) {
@@ -533,7 +534,7 @@ actor LibraryCoverImagePipeline {
                     cancellation: cancellation,
                     waiterID: waiterID,
                     key: key,
-                    priority: priority
+                    epoch: epoch
                 )
             }
         } onCancel: {
@@ -563,32 +564,28 @@ actor LibraryCoverImagePipeline {
     func removeAll() {
         memoryCache.removeAll()
         pendingKeys.removeAll(keepingCapacity: false)
-        for key in Array(inFlight.keys) {
-            invalidateInFlightRequest(for: key)
-        }
+        for key in Array(inFlight.keys) { invalidateInFlightRequest(for: key) }
     }
 
     func remove(path: String) {
         memoryCache.remove(path: path)
         pendingKeys.removeAll { $0.path == path }
-        for key in inFlight.keys where key.path == path {
-            invalidateInFlightRequest(for: key)
-        }
+        for key in inFlight.keys where key.path == path { invalidateInFlightRequest(for: key) }
+    }
+
+    private static func uniqueKeys(from keys: [LibraryCoverImageKey]) -> [LibraryCoverImageKey] {
+        var seen: Set<LibraryCoverImageKey> = []
+        return keys.filter { seen.insert($0).inserted }
     }
 
     private func invalidateInFlightRequest(for key: LibraryCoverImageKey) {
-        guard var request = inFlight[key] else {
-            return
-        }
+        guard var request = inFlight[key] else { return }
         for waiter in request.waiters.values {
-            if case .image = waiter.delivery {
-                waiter.cancellation.cancel()
-            }
-            deliverCancelled(waiter, key: key)
+            waiter.cancellation.cancel()
+            waiter.continuation.resume(throwing: CancellationError())
         }
         request.waiters.removeAll(keepingCapacity: false)
         request.acceptsResult = false
-        request.detachedHandoffEpoch = nil
         if let decodeCancellation = request.decodeCancellation {
             decodeCancellation.cancel()
             inFlight[key] = request
@@ -597,198 +594,27 @@ actor LibraryCoverImagePipeline {
         }
     }
 
-    private func startPrewarmBatch(
-        batchID: UUID,
-        epoch: UInt64,
-        targets: [(key: LibraryCoverImageKey, priority: LibraryCoverDecodePriority)],
-        budgetNanoseconds: UInt64,
-        outerCancellation: LibraryCoverImageWaiterCancellation,
-        continuation: CheckedContinuation<Void, Never>
-    ) {
-        guard !outerCancellation.isCancelled else {
-            continuation.resume()
-            return
-        }
-
-        var remainingWaiterIDsByKey: [LibraryCoverImageKey: UUID] = [:]
-        remainingWaiterIDsByKey.reserveCapacity(targets.count)
-        for target in targets {
-            guard !memoryCache.isCoverReady(for: target.key) else {
-                continue
-            }
-            let waiterID = UUID()
-            waiterSequence &+= 1
-            let waiter = InFlightRequest.Waiter(
-                delivery: .prewarmBatch(batchID),
-                cancellation: outerCancellation,
-                priority: target.priority,
-                enqueueSequence: waiterSequence
-            )
-            if var request = inFlight[target.key] {
-                request.waiters[waiterID] = waiter
-                request.detachedHandoffEpoch = nil
-                inFlight[target.key] = request
-            } else {
-                requestGeneration &+= 1
-                inFlight[target.key] = InFlightRequest(
-                    generation: requestGeneration,
-                    waiters: [waiterID: waiter],
-                    decodeCancellation: nil,
-                    acceptsResult: true,
-                    detachedHandoffEpoch: nil
-                )
-                pendingKeys.append(target.key)
-            }
-            remainingWaiterIDsByKey[target.key] = waiterID
-        }
-
-        guard !remainingWaiterIDsByKey.isEmpty else {
-            continuation.resume()
-            return
-        }
-
-        let timeoutTask = Task(priority: .userInitiated) {
-            try? await Task.sleep(nanoseconds: budgetNanoseconds)
-            guard !Task.isCancelled else { return }
-            self.timeoutPrewarmBatch(batchID: batchID)
-        }
-        prewarmBatches[batchID] = PrewarmBatch(
-            epoch: epoch,
-            remainingWaiterIDsByKey: remainingWaiterIDsByKey,
-            continuation: continuation,
-            timeoutTask: timeoutTask
-        )
-        startPendingDecodesIfPossible()
-    }
-
-    private func notePrewarmKeyFinished(batchID: UUID, key: LibraryCoverImageKey) {
-        guard var batch = prewarmBatches[batchID] else {
-            return
-        }
-        batch.remainingWaiterIDsByKey.removeValue(forKey: key)
-        if batch.remainingWaiterIDsByKey.isEmpty {
-            prewarmBatches.removeValue(forKey: batchID)
-            batch.timeoutTask?.cancel()
-            batch.continuation?.resume()
-        } else {
-            prewarmBatches[batchID] = batch
-        }
-    }
-
-    private func timeoutPrewarmBatch(batchID: UUID) {
-        guard let batch = prewarmBatches.removeValue(forKey: batchID) else {
-            return
-        }
-        batch.timeoutTask?.cancel()
-        for (key, waiterID) in batch.remainingWaiterIDsByKey {
-            guard var request = inFlight[key],
-                  request.waiters.removeValue(forKey: waiterID) != nil
-            else {
-                continue
-            }
-            let hasLiveWaiters = request.waiters.values.contains { !$0.cancellation.isCancelled }
-            if hasLiveWaiters {
-                inFlight[key] = request
-            } else if request.decodeCancellation != nil {
-                // Keep active in-flight decode running so the mounting view coalesces seamlessly.
-                request.waiters.removeAll(keepingCapacity: false)
-                request.detachedHandoffEpoch = max(request.detachedHandoffEpoch ?? 0, batch.epoch)
-                inFlight[key] = request
-            } else {
-                inFlight.removeValue(forKey: key)
-                pendingKeys.removeAll { $0 == key }
-            }
-        }
-        batch.continuation?.resume()
-    }
-
-    private func cancelPrewarmBatch(batchID: UUID) {
-        guard let batch = prewarmBatches.removeValue(forKey: batchID) else {
-            return
-        }
-        batch.timeoutTask?.cancel()
-        for (key, waiterID) in batch.remainingWaiterIDsByKey {
-            cancelWaiter(waiterID: waiterID, key: key)
-        }
-        batch.continuation?.resume()
-    }
-
-    private func cancelStaleDetachedHandoffs(beforeEpoch epoch: UInt64) {
-        for key in Array(inFlight.keys) {
-            guard var request = inFlight[key],
-                  request.waiters.isEmpty,
-                  let detachedEpoch = request.detachedHandoffEpoch,
-                  detachedEpoch < epoch
-            else {
-                continue
-            }
-            request.acceptsResult = false
-            request.detachedHandoffEpoch = nil
-            if let decodeCancellation = request.decodeCancellation {
-                decodeCancellation.cancel()
-                inFlight[key] = request
-            } else {
-                inFlight.removeValue(forKey: key)
-            }
-        }
-    }
-
-    private func deliverResult(
-        _ decodedImage: LibraryDecodedCoverImage?,
-        to waiter: InFlightRequest.Waiter,
-        key: LibraryCoverImageKey
-    ) {
-        switch waiter.delivery {
-        case .image(let continuation):
-            continuation.resume(returning: decodedImage)
-        case .prewarmBatch(let batchID):
-            notePrewarmKeyFinished(batchID: batchID, key: key)
-        }
-    }
-
-    private func deliverCancelled(
-        _ waiter: InFlightRequest.Waiter,
-        key: LibraryCoverImageKey
-    ) {
-        switch waiter.delivery {
-        case .image(let continuation):
-            continuation.resume(throwing: CancellationError())
-        case .prewarmBatch(let batchID):
-            notePrewarmKeyFinished(batchID: batchID, key: key)
-        }
-    }
-
     private func registerWaiter(
         _ continuation: CheckedContinuation<LibraryDecodedCoverImage?, Error>,
         cancellation: LibraryCoverImageWaiterCancellation,
         waiterID: UUID,
         key: LibraryCoverImageKey,
-        priority: LibraryCoverDecodePriority
+        epoch: UInt64
     ) {
-        guard !cancellation.isCancelled else {
-            continuation.resume(throwing: CancellationError())
-            return
-        }
-        if let decodedImage = cachedDecodedImage(for: key) {
-            continuation.resume(returning: decodedImage)
-            return
-        }
-        if memoryCache.hasFailedDecode(for: key) {
-            continuation.resume(returning: nil)
-            return
-        }
+        guard !cancellation.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+        if let decodedImage = cachedDecodedImage(for: key) { continuation.resume(returning: decodedImage); return }
+        if memoryCache.hasFailedDecode(for: key) { continuation.resume(returning: nil); return }
 
         waiterSequence &+= 1
         let waiter = InFlightRequest.Waiter(
-            delivery: .image(continuation),
+            continuation: continuation,
             cancellation: cancellation,
-            priority: priority,
+            epoch: epoch,
             enqueueSequence: waiterSequence
         )
 
         if var request = inFlight[key] {
             request.waiters[waiterID] = waiter
-            request.detachedHandoffEpoch = nil
             inFlight[key] = request
             return
         }
@@ -798,8 +624,7 @@ actor LibraryCoverImagePipeline {
             generation: requestGeneration,
             waiters: [waiterID: waiter],
             decodeCancellation: nil,
-            acceptsResult: true,
-            detachedHandoffEpoch: nil
+            acceptsResult: true
         )
         pendingKeys.append(key)
         startPendingDecodesIfPossible()
@@ -812,7 +637,7 @@ actor LibraryCoverImagePipeline {
             return
         }
 
-        deliverCancelled(waiter, key: key)
+        waiter.continuation.resume(throwing: CancellationError())
         let hasLiveWaiters = request.waiters.values.contains { !$0.cancellation.isCancelled }
         guard !hasLiveWaiters else {
             inFlight[key] = request
@@ -820,10 +645,9 @@ actor LibraryCoverImagePipeline {
         }
 
         for remainingWaiter in request.waiters.values {
-            deliverCancelled(remainingWaiter, key: key)
+            remainingWaiter.continuation.resume(throwing: CancellationError())
         }
         request.waiters.removeAll(keepingCapacity: false)
-        request.detachedHandoffEpoch = nil
 
         if let decodeCancellation = request.decodeCancellation {
             request.acceptsResult = false
@@ -837,7 +661,7 @@ actor LibraryCoverImagePipeline {
 
     private func dequeueNextPendingKey() -> LibraryCoverImageKey? {
         var bestIndex: Int?
-        var bestRank: (priority: LibraryCoverDecodePriority, sequence: UInt64)?
+        var bestRank: (epoch: UInt64, sequence: UInt64)?
         var index = 0
 
         while index < pendingKeys.count {
@@ -847,14 +671,10 @@ actor LibraryCoverImagePipeline {
                 continue
             }
 
-            let cancelledIDs = request.waiters.compactMap { id, waiter in
-                waiter.cancellation.isCancelled ? id : nil
-            }
+            let cancelledIDs = request.waiters.compactMap { $0.value.cancellation.isCancelled ? $0.key : nil }
             if !cancelledIDs.isEmpty {
-                for cancelledID in cancelledIDs {
-                    if let cancelled = request.waiters.removeValue(forKey: cancelledID) {
-                        deliverCancelled(cancelled, key: key)
-                    }
+                for id in cancelledIDs {
+                    request.waiters.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
                 }
                 if request.waiters.isEmpty {
                     inFlight.removeValue(forKey: key)
@@ -864,28 +684,19 @@ actor LibraryCoverImagePipeline {
                 inFlight[key] = request
             }
 
-            guard let rank = request.highestLivePriority else {
+            guard let rank = request.highestLiveRank else {
                 inFlight.removeValue(forKey: key)
                 pendingKeys.remove(at: index)
                 continue
             }
-
-            if let currentBest = bestRank {
-                if InFlightRequest.isHigherRank(rank, than: currentBest) {
-                    bestRank = rank
-                    bestIndex = index
-                }
-            } else {
+            if bestRank.map({ InFlightRequest.isHigherRank(rank, than: $0) }) ?? true {
                 bestRank = rank
                 bestIndex = index
             }
             index += 1
         }
 
-        guard let bestIndex else {
-            return nil
-        }
-        return pendingKeys.remove(at: bestIndex)
+        return bestIndex.map { pendingKeys.remove(at: $0) }
     }
 
     private func startPendingDecodesIfPossible() {
@@ -949,7 +760,7 @@ actor LibraryCoverImagePipeline {
         let cancelledWaiters = request.waiters.filter { $0.value.cancellation.isCancelled }
         if request.acceptsResult && !wasCancelled {
             inFlight.removeValue(forKey: key)
-            if !liveWaiters.isEmpty || request.detachedHandoffEpoch != nil {
+            if !liveWaiters.isEmpty {
                 if let decodedImage {
                     insert(decodedImage, for: key)
                 } else {
@@ -957,26 +768,25 @@ actor LibraryCoverImagePipeline {
                 }
             }
             for waiter in liveWaiters.values {
-                deliverResult(decodedImage, to: waiter, key: key)
+                waiter.continuation.resume(returning: decodedImage)
             }
             for waiter in cancelledWaiters.values {
-                deliverCancelled(waiter, key: key)
+                waiter.continuation.resume(throwing: CancellationError())
             }
         } else if liveWaiters.isEmpty {
             inFlight.removeValue(forKey: key)
             for waiter in cancelledWaiters.values {
-                deliverCancelled(waiter, key: key)
+                waiter.continuation.resume(throwing: CancellationError())
             }
         } else {
             requestGeneration &+= 1
             request.generation = requestGeneration
             request.waiters = liveWaiters
             request.acceptsResult = true
-            request.detachedHandoffEpoch = nil
             inFlight[key] = request
             pendingKeys.append(key)
             for waiter in cancelledWaiters.values {
-                deliverCancelled(waiter, key: key)
+                waiter.continuation.resume(throwing: CancellationError())
             }
         }
 

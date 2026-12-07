@@ -245,60 +245,8 @@ struct LibraryCoverWithBadge: View {
     }
 }
 
-private struct LibraryCoverDecodeBatchKey: EnvironmentKey {
-    static let defaultValue: LibraryCoverDecodeBatch? = nil
-}
-
-private struct LibraryCoverSurfaceIDKey: EnvironmentKey {
-    static let defaultValue: String? = nil
-}
-
-private struct LibraryCoverDecodeGridEpochKey: EnvironmentKey {
-    static let defaultValue: LibraryCoverDecodeEpochBox? = nil
-}
-
-private struct LibraryCoverDecodePlacementKey: EnvironmentKey {
-    static let defaultValue: LibraryCoverDecodePriority.Placement = .gridItem
-}
-
-private struct LibraryCoverDecodeOrderKey: EnvironmentKey {
-    static let defaultValue: Int = 0
-}
-
-extension EnvironmentValues {
-    var libraryCoverDecodeBatch: LibraryCoverDecodeBatch? {
-        get { self[LibraryCoverDecodeBatchKey.self] }
-        set { self[LibraryCoverDecodeBatchKey.self] = newValue }
-    }
-
-    var libraryCoverSurfaceID: String? {
-        get { self[LibraryCoverSurfaceIDKey.self] }
-        set { self[LibraryCoverSurfaceIDKey.self] = newValue }
-    }
-
-    var libraryCoverDecodeGridEpoch: LibraryCoverDecodeEpochBox? {
-        get { self[LibraryCoverDecodeGridEpochKey.self] }
-        set { self[LibraryCoverDecodeGridEpochKey.self] = newValue }
-    }
-
-    var libraryCoverDecodePlacement: LibraryCoverDecodePriority.Placement {
-        get { self[LibraryCoverDecodePlacementKey.self] }
-        set { self[LibraryCoverDecodePlacementKey.self] = newValue }
-    }
-
-    var libraryCoverDecodeOrder: Int {
-        get { self[LibraryCoverDecodeOrderKey.self] }
-        set { self[LibraryCoverDecodeOrderKey.self] = newValue }
-    }
-}
-
 struct LibraryCachedCoverImage<Overlay: View>: View {
     @Environment(\.isLibraryCoverDecodeActive) private var isCoverDecodeActive
-    @Environment(\.libraryCoverDecodeBatch) private var decodeBatch
-    @Environment(\.libraryCoverSurfaceID) private var coverSurfaceID
-    @Environment(\.libraryCoverDecodeGridEpoch) private var gridEpochBox
-    @Environment(\.libraryCoverDecodePlacement) private var decodePlacement
-    @Environment(\.libraryCoverDecodeOrder) private var decodeOrder
     let coverPath: String?
     let coverRevision: String?
     var imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
@@ -309,8 +257,6 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     @State private var loadedImage: LoadedImage?
     @State private var activeRequestID: UUID?
     @State private var loadFailed = false
-    @State private var telemetrySlotID = UUID()
-    @State private var pendingTelemetryBatchID: UUID?
 
     private struct LoadedImage {
         let key: LibraryCoverImageKey
@@ -377,44 +323,16 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         return LibraryCoverImagePipeline.shared.hasFailedDecode(for: key)
     }
 
-    private var matchingDecodeBatch: LibraryCoverDecodeBatch? {
-        guard let decodeBatch,
-              let coverSurfaceID,
-              decodeBatch.surfaceID == coverSurfaceID
-        else {
-            return nil
-        }
-        return decodeBatch
-    }
-
     var body: some View {
-        let resolvedImage = currentImage
-        let decodeFailed = resolvedImage == nil && isDecodeFailed
-        let _ = {
-            guard isCoverDecodeActive,
-                  key != nil,
-                  let batchID = matchingDecodeBatch?.batchID,
-                  resolvedImage != nil || !decodeFailed
-            else {
-                return
-            }
-            DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
-                batchID: batchID,
-                surfaceID: coverSurfaceID,
-                slotID: telemetrySlotID,
-                isSyncHit: resolvedImage != nil
-            )
-        }()
-
         ZStack(alignment: .bottomLeading) {
-            if let resolvedImage {
+            if let currentImage {
                 LibraryCoverFillImage(
-                    image: resolvedImage,
+                    image: currentImage,
                     verticalAlignment: imageVerticalAlignment,
                     progressFraction: progressFraction
                 )
                 overlay
-            } else if key != nil && !decodeFailed {
+            } else if key != nil && !isDecodeFailed {
                 Color.clear
             } else {
                 defaultCover
@@ -427,11 +345,6 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         }
         .onDisappear {
             activeRequestID = nil
-            resolvePendingTelemetry(
-                batchID: pendingTelemetryBatchID ?? matchingDecodeBatch?.batchID,
-                result: .cancelled
-            )
-            pendingTelemetryBatchID = nil
         }
     }
 
@@ -440,34 +353,12 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     }
 
     @MainActor
-    private func resolvePendingTelemetry(
-        batchID: UUID?,
-        result: DebugInteractionLatencyProbe.NavigationCoverSlotOutcome
-    ) {
-        guard let targetBatchID = batchID ?? pendingTelemetryBatchID else {
-            return
-        }
-        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
-            batchID: targetBatchID,
-            slotID: telemetrySlotID,
-            result: result
-        )
-        if pendingTelemetryBatchID == targetBatchID {
-            pendingTelemetryBatchID = nil
-        }
-    }
-
-    @MainActor
     private func loadImage(
         for key: LibraryCoverImageKey?,
         isDecodeActive: Bool
     ) async {
-        let activeBatch = matchingDecodeBatch
-        let activeBatchID = activeBatch?.batchID
-
         guard let key else {
             activeRequestID = nil
-            resolvePendingTelemetry(batchID: pendingTelemetryBatchID, result: .cancelled)
             if loadedImage != nil {
                 loadedImage = nil
             }
@@ -481,7 +372,6 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             #if DEBUG
             DebugGridScrollDiagnostics.recordCoverCacheHit()
             #endif
-            resolvePendingTelemetry(batchID: activeBatchID, result: .decoded)
             if activeRequestID != nil {
                 activeRequestID = nil
             }
@@ -491,61 +381,23 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             return
         }
 
-        if LibraryCoverImagePipeline.shared.hasFailedDecode(for: key) {
-            resolvePendingTelemetry(batchID: activeBatchID, result: .failed)
-            if activeRequestID != nil {
-                activeRequestID = nil
-            }
-            if !loadFailed {
-                loadFailed = true
-            }
-            return
-        }
-
         guard isDecodeActive else {
             activeRequestID = nil
-            resolvePendingTelemetry(batchID: activeBatchID, result: .cancelled)
             return
         }
 
         let requestID = UUID()
         activeRequestID = requestID
-        pendingTelemetryBatchID = activeBatchID
 
         if loadedImage?.key != key {
             loadFailed = false
-        }
-
-        let priority: LibraryCoverDecodePriority
-        if let activeBatch {
-            let effectiveEpoch = max(activeBatch.epoch, gridEpochBox?.epoch ?? 0)
-            priority = LibraryCoverDecodePriority(
-                epoch: effectiveEpoch,
-                placement: decodePlacement,
-                order: decodeOrder
-            )
-        } else if coverSurfaceID == nil {
-            priority = LibraryCoverDecodePriority(
-                epoch: LibraryCoverDecodeEpoch.current,
-                placement: .coverSummary,
-                order: decodeOrder
-            )
-        } else {
-            priority = LibraryCoverDecodePriority(
-                epoch: gridEpochBox?.epoch ?? 0,
-                placement: decodePlacement,
-                order: decodeOrder
-            )
         }
 
         #if DEBUG
         DebugGridScrollDiagnostics.recordCoverDecodeStart()
         #endif
         do {
-            let image = try await LibraryCoverImagePipeline.shared.image(
-                for: key,
-                priority: priority
-            )
+            let image = try await LibraryCoverImagePipeline.shared.image(for: key)
             try Task.checkCancellation()
 
             guard activeRequestID == requestID else {
@@ -555,16 +407,11 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             if let image {
                 loadedImage = LoadedImage(key: key, image: image)
                 loadFailed = false
-                resolvePendingTelemetry(batchID: activeBatchID, result: .decoded)
             } else {
                 loadedImage = nil
                 loadFailed = true
-                resolvePendingTelemetry(batchID: activeBatchID, result: .failed)
             }
         } catch is CancellationError {
-            if activeRequestID == requestID {
-                resolvePendingTelemetry(batchID: activeBatchID, result: .cancelled)
-            }
             return
         } catch {
             guard activeRequestID == requestID else {
@@ -572,7 +419,6 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             }
             loadedImage = nil
             loadFailed = true
-            resolvePendingTelemetry(batchID: activeBatchID, result: .failed)
         }
     }
 }
