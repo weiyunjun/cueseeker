@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Darwin
 import ImageIO
 import Testing
 import UniformTypeIdentifiers
@@ -42,7 +43,6 @@ func appStartupDoesNotRunDatabaseMaintenanceWhenIdle() async throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
 
-    #expect(app.library.libraryDisplayRenditionTask == nil)
     #expect(try #require(app.search.database).searchResultCount("startup") == 1)
     #expect(app.indexing.databaseStorageStats == nil)
 }
@@ -105,11 +105,11 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
 
 @MainActor
 @Test
-func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async throws {
-    let suiteName = "CueSeekerLibraryDisplayBackfillTests-\(UUID().uuidString)"
+func libraryAndRecentStartupSkipDisplayCoverBackfillUnrelatedConnectionsAndQueries() async throws {
+    let suiteName = "CueSeekerLazyStartupTests-\(UUID().uuidString)"
     let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
     let fixtureRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("CueSeekerLibraryDisplayBackfillTests-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("CueSeekerLazyStartupTests-\(UUID().uuidString)", isDirectory: true)
     let mediaDirectory = fixtureRoot.appendingPathComponent("Media", isDirectory: true)
     let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
     let masterURL = fixtureRoot
@@ -127,20 +127,144 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
     )
     let subtitleURL = mediaDirectory.appendingPathComponent("Episode 1.srt")
     let videoURL = mediaDirectory.appendingPathComponent("Episode 1.mkv")
-    let missingMasterSubtitleURL = mediaDirectory.appendingPathComponent("Episode 2.srt")
-    let missingMasterVideoURL = mediaDirectory.appendingPathComponent("Episode 2.mkv")
     try Data("subtitle".utf8).write(to: subtitleURL)
     try Data("not-a-video".utf8).write(to: videoURL)
-    try Data("subtitle".utf8).write(to: missingMasterSubtitleURL)
-    try Data("not-a-video".utf8).write(to: missingMasterVideoURL)
     try writeStartupTestJPEG(width: 1_440, height: 1_080, to: masterURL)
-    let masterDataBefore = try Data(contentsOf: masterURL)
+
+    let candidateVideoFileID: Int64 = try {
+        try DatabaseBootstrap.prepare(at: databaseURL)
+        let preparedDatabase = try IndexingDatabase(path: databaseURL)
+        let preparedLibraryDatabase = try LibraryDatabase(path: databaseURL)
+        let preparedCoverDatabase = try LibraryCoverDatabase(path: databaseURL)
+        let preparedExcerptDatabase = try ExcerptDatabase(path: databaseURL)
+        try preparedDatabase.replaceEntries(
+            subtitleFile: subtitleURL,
+            videoFile: videoURL,
+            entries: [
+                SubtitleEntry(
+                    sequenceNumber: 1,
+                    startTimecode: "00:00:01,000",
+                    endTimecode: "00:00:02,000",
+                    startMilliseconds: 1_000,
+                    endMilliseconds: 2_000,
+                    text: "lazy startup search and excerpt line"
+                )
+            ]
+        )
+        try preparedLibraryDatabase.refreshPresentationAfterIndexedContentChange()
+        try preparedLibraryDatabase.upsertLibraryPlaybackHistory(
+            videoFile: videoURL,
+            positionMilliseconds: 1_000,
+            duration: 100
+        )
+        let candidate = try #require(
+            try preparedCoverDatabase.libraryCoverEligibleVideos(under: [mediaDirectory]).first
+        )
+        try preparedCoverDatabase.upsertLibraryVideoCover(
+            videoFileID: candidate.videoFileID,
+            masterCoverPath: masterURL.path,
+            sourceTimeMilliseconds: 1_000,
+            score: 80,
+            algorithmVersion: 1,
+            generatedFileSize: candidate.fileSize,
+            generatedDuration: candidate.duration,
+            status: .generated,
+            errorMessage: nil
+        )
+        _ = try preparedExcerptDatabase.createExcerptList(name: "Saved List")
+        return candidate.videoFileID
+    }()
+
+    userDefaults.set([mediaDirectory.path], forKey: "selectedFolderPaths")
+    _ = NSApplication.shared
+
+    for mode in [WorkbenchPanelMode.testLibrary, WorkbenchPanelMode.recentWatching] {
+        userDefaults.set(mode.rawValue, forKey: "workbenchPanelMode")
+        let baselineFDs = openFileDescriptorCount(for: databaseURL)
+        let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+
+        // Only TaskRecordDatabase + LibraryDatabase should be open at init (2 connections).
+        let startupFDs = openFileDescriptorCount(for: databaseURL) - baselineFDs
+        #expect(startupFDs == 2)
+        #expect(app.search.emptySearchFacetDistribution == nil)
+        #expect(!app.excerpt.hasLoadedListOverview)
+        #expect(app.excerpt.activeListID == nil)
+        #expect(app.excerpt.listOverviewTask == nil)
+        #expect(app.library.completeLibraryTask == nil)
+        #expect(app.library.testRecentWatchingTask == nil)
+
+        // Hydrating Recent and Library must NOT trigger legacy display cover backfill.
+        app.library.hydrateTestRecentWatchingAsync()
+        app.library.hydrateCompleteLibraryAsync()
+        await app.library.testRecentWatchingTask?.value
+        await app.library.completeLibraryTask?.value
+        #expect(app.library.testRecentWatchingItems.count == 1)
+        #expect(app.library.completeLibraryFolderSummaries.count == 1)
+        #expect(openFileDescriptorCount(for: databaseURL) - baselineFDs == 2)
+
+        // Pre-rename cover adoption skips in O(1) without opening ExcerptDatabase when Shiori dir is absent.
+        AppCoordinator.adoptPreRenameExcerptCoversIfNeeded(
+            coverDirectory: app.library.libraryCoverDirectory,
+            databaseURL: databaseURL,
+            isDatabaseBootstrapped: app.isDatabaseBootstrapped
+        )
+        #expect(openFileDescriptorCount(for: databaseURL) - baselineFDs == 2)
+
+        // On-demand access transparently opens each module's connection and preserves behavior.
+        #expect(
+            try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidateVideoFileID)?
+                .displayCoverPath == nil
+        )
+        #expect(try #require(app.search.database).searchResultCount("lazy") == 1)
+        app.navigateWorkbench(to: .search)
+        #expect(app.search.emptySearchFacetDistribution != nil)
+        await app.excerpt.listOverviewTask?.value
+        #expect(app.excerpt.hasLoadedListOverview)
+        #expect(app.excerpt.saveDestinations.map(\.title) == ["Saved List"])
+        #expect(app.library.indexedContentDatabase != nil)
+        #expect(app.playback.playbackSubtitleDatabase != nil)
+        #expect(app.cueContentDatabase != nil)
+        #expect(app.indexing.indexingDatabase != nil)
+        #expect(app.indexing.libraryDatabase != nil)
+        #expect(app.indexing.libraryCoverDatabase != nil)
+        #expect(app.playback.libraryDatabase != nil)
+    }
+}
+
+@MainActor
+@Test
+func earlyInitialLaunchPreparationReusesCompletedOrInFlightWorkAndCancelsOnURLScheme() async throws {
+    let suiteName = "CueSeekerEarlyLaunchPrepTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerEarlyLaunchPrepTests-\(UUID().uuidString)", isDirectory: true)
+    let mediaDirectory = fixtureRoot.appendingPathComponent("Media", isDirectory: true)
+    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+    let coverURL = fixtureRoot
+        .appendingPathComponent("Covers/Display/v1", isDirectory: true)
+        .appendingPathComponent("ep1.jpg")
+    defer {
+        DebugInteractionLatencyProbe.reset()
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+
+    try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+        at: coverURL.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+    )
+    let subtitleURL = mediaDirectory.appendingPathComponent("Episode 1.srt")
+    let videoURL = mediaDirectory.appendingPathComponent("Episode 1.mkv")
+    try Data("subtitle".utf8).write(to: subtitleURL)
+    try Data("not-a-video".utf8).write(to: videoURL)
+    try writeStartupTestJPEG(width: 512, height: 288, to: coverURL)
 
     try DatabaseBootstrap.prepare(at: databaseURL)
-    let preparedDatabase = try IndexingDatabase(path: databaseURL)
-    let preparedLibraryDatabase = try LibraryDatabase(path: databaseURL)
-    let preparedCoverDatabase = try LibraryCoverDatabase(path: databaseURL)
-    try preparedDatabase.replaceEntries(
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    let libraryDB = try LibraryDatabase(path: databaseURL)
+    let coverDB = try LibraryCoverDatabase(path: databaseURL)
+    try indexingDB.replaceEntries(
         subtitleFile: subtitleURL,
         videoFile: videoURL,
         entries: [
@@ -150,98 +274,118 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
                 endTimecode: "00:00:02,000",
                 startMilliseconds: 1_000,
                 endMilliseconds: 2_000,
-                text: "route display backfill"
+                text: "early launch reuse cue"
             )
         ]
     )
-    try preparedDatabase.replaceEntries(
-        subtitleFile: missingMasterSubtitleURL,
-        videoFile: missingMasterVideoURL,
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:01,000",
-                endTimecode: "00:00:02,000",
-                startMilliseconds: 1_000,
-                endMilliseconds: 2_000,
-                text: "missing master does not retrigger route backfill"
-            )
-        ]
-    )
-    try preparedLibraryDatabase.refreshPresentationAfterIndexedContentChange()
-    try preparedLibraryDatabase.upsertLibraryPlaybackHistory(
-        videoFile: videoURL,
-        positionMilliseconds: 1_000,
-        duration: 100
-    )
-    let candidates = try preparedCoverDatabase.libraryCoverEligibleVideos(under: [mediaDirectory])
-    let candidate = try #require(candidates.first { $0.videoPath == videoURL.path })
-    let missingMasterCandidate = try #require(
-        candidates.first { $0.videoPath == missingMasterVideoURL.path }
-    )
-    try preparedCoverDatabase.upsertLibraryVideoCover(
+    try libraryDB.refreshPresentationAfterIndexedContentChange()
+    let candidate = try #require(try coverDB.libraryCoverEligibleVideos(under: [mediaDirectory]).first)
+    try coverDB.upsertLibraryVideoCover(
         videoFileID: candidate.videoFileID,
-        masterCoverPath: masterURL.path,
+        masterCoverPath: coverURL.path,
+        displayCoverPath: coverURL.path,
+        displayProfileVersion: LibraryCoverDisplayProfileVersion.current,
         sourceTimeMilliseconds: 1_000,
-        score: 80,
+        score: 90,
         algorithmVersion: 1,
         generatedFileSize: candidate.fileSize,
         generatedDuration: candidate.duration,
         status: .generated,
         errorMessage: nil
     )
-    try preparedCoverDatabase.upsertLibraryVideoCover(
-        videoFileID: missingMasterCandidate.videoFileID,
-        masterCoverPath: fixtureRoot.appendingPathComponent("missing-master.jpg").path,
-        sourceTimeMilliseconds: 1_000,
-        score: 70,
-        algorithmVersion: 1,
-        generatedFileSize: missingMasterCandidate.fileSize,
-        generatedDuration: missingMasterCandidate.duration,
-        status: .generated,
-        errorMessage: nil
-    )
+    try libraryDB.refreshPresentationAfterIndexedContentChange()
+    await LibraryCoverImagePipeline.shared.removeAll()
+
     userDefaults.set([mediaDirectory.path], forKey: "selectedFolderPaths")
-
+    userDefaults.set(WorkbenchPanelMode.testLibrary.rawValue, forKey: "workbenchPanelMode")
     _ = NSApplication.shared
-    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    #expect(app.library.libraryDisplayRenditionTask == nil)
-    #expect(
-        try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)?
-            .displayCoverPath == nil
-    )
 
-    app.library.hydrateTestRecentWatchingAsync()
-    let backfillTask = try #require(app.library.libraryDisplayRenditionTask)
-    await backfillTask.value
-    await app.library.testRecentWatchingTask?.value
+    // 1. Initial window frame honors screen visibleFrame with minimum floor and falls back cleanly.
+    let screenFrame = AppDelegate.resolvedInitialMainWindowFrame(
+        visibleFrame: NSRect(x: 40, y: 20, width: 1_440, height: 900)
+    )
+    #expect(screenFrame == NSRect(x: 40, y: 20, width: 1_440, height: 900))
+    let clampedSmallFrame = AppDelegate.resolvedInitialMainWindowFrame(
+        visibleFrame: NSRect(x: 0, y: 0, width: 320, height: 240)
+    )
+    #expect(clampedSmallFrame.width == AppShellLayout.minimumWindowWidth)
+    #expect(clampedSmallFrame.height == AppShellLayout.minimumWindowHeight)
+    let fallbackFrame = AppDelegate.resolvedInitialMainWindowFrame(visibleFrame: nil)
+    #expect(fallbackFrame.size == NSSize(width: AppShellLayout.defaultWindowWidth, height: 720))
 
-    let storedCover = try #require(
-        try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)
-    )
-    let displayPath = try #require(storedCover.displayCoverPath)
-    #expect(storedCover.displayProfileVersion == LibraryCoverDisplayProfileVersion.current)
-    #expect(FileManager.default.fileExists(atPath: displayPath))
-    #expect(try Data(contentsOf: masterURL) == masterDataBefore)
-    #expect(app.library.testRecentWatchingItems.first?.coverPath == displayPath)
-    #expect(app.tasks.current.isEmpty)
-    #expect(app.library.libraryDisplayRenditionAttemptedScopeKey != nil)
-    #expect(
-        try app.library.libraryCoverDatabase?.libraryVideoCover(
-            forVideoFileID: missingMasterCandidate.videoFileID
-        )?.displayCoverPath == nil
-    )
+    // 2. Completed early launch prep makes surface immediately ready and fires first-screen settled hook.
+    let completedApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    var settledCallbackCount = 0
+    completedApp.onInitialFirstScreenSettled = {
+        settledCallbackCount += 1
+    }
+    completedApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
+    if case .inFlight(_, let task) = completedApp.initialLaunchPreparation { _ = await task.value }
+    #expect(completedApp.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+    #expect(completedApp.hasInitialLaunchPreparation(for: .libraryRoot))
 
-    let displayModificationDate = try #require(
-        try FileManager.default.attributesOfItem(atPath: displayPath)[.modificationDate] as? Date
+    let tracker = SurfacePresentationTransitionTracker<WorkbenchPresentedSurface>()
+    var immediateReadyCalled = false
+    tracker.schedulePreparationIfNeeded(
+        for: .libraryRoot,
+        domain: "workbench",
+        readyTrigger: "surface_ready",
+        asyncTrigger: "async_prepare",
+        diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
+        isReady: completedApp.isWorkbenchSurfaceReadyForPresentation,
+        cachedCoverStats: completedApp.cachedFirstScreenCoverStats,
+        preservesInFlightPrewarm: completedApp.hasInitialLaunchPreparation,
+        consumePreparedMetrics: completedApp.consumeCompletedInitialLaunchPreparation,
+        prepare: completedApp.prepareWorkbenchSurfaceForPresentation,
+        onImmediateReady: { immediateReadyCalled = true },
+        onPrepared: {},
+        onPresentationCommitted: { completedApp.notifyInitialFirstScreenCommitted(coverStats: $0) }
     )
-    app.library.hydrateTestRecentWatchingAsync()
-    #expect(app.library.libraryDisplayRenditionTask == nil)
-    await app.library.testRecentWatchingTask?.value
-    #expect(
-        try FileManager.default.attributesOfItem(atPath: displayPath)[.modificationDate] as? Date
-            == displayModificationDate
-    )
+    #expect(immediateReadyCalled)
+    #expect(!completedApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    try await Task.sleep(nanoseconds: 50_000_000)
+    #expect(settledCallbackCount == 1)
+
+    // 3. In-flight early launch prep is seamlessly reused without double hydration.
+    await LibraryCoverImagePipeline.shared.removeAll()
+    let inFlightApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    inFlightApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
+    #expect(inFlightApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    let adopted = await inFlightApp.prepareWorkbenchSurfaceForPresentation(.libraryRoot)
+    #expect(inFlightApp.library.completeLibraryRevision == 1)
+    #expect(adopted.coverStats.totalCount == 1)
+    #expect(!inFlightApp.hasInitialLaunchPreparation(for: .libraryRoot))
+
+    // 4. URL Scheme deep link cancels early launch prep and routes directly to target.
+    await LibraryCoverImagePipeline.shared.removeAll()
+    let deepLinkApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    deepLinkApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
+    #expect(deepLinkApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    deepLinkApp.handleURLSchemeURLString("cueseeker://search?q=reuse")
+    #expect(deepLinkApp.initialLaunchPreparation == nil)
+    #expect(!deepLinkApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    #expect(deepLinkApp.workbenchLayout.currentRoute == .search)
+    #expect(deepLinkApp.search.emptySearchFacetDistribution != nil)
+    await deepLinkApp.search.searchTask?.value
+    #expect(deepLinkApp.search.searchResults.count == 1)
+}
+
+private func openFileDescriptorCount(for fileURL: URL) -> Int {
+    let expectedPath = fileURL.standardizedFileURL.resolvingSymlinksInPath().path
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    var count = 0
+    for fd: Int32 in 0..<512 {
+        if fcntl(fd, F_GETPATH, &buffer) != -1 {
+            let path = URL(fileURLWithPath: String(cString: buffer))
+                .standardizedFileURL
+                .resolvingSymlinksInPath()
+                .path
+            if path == expectedPath {
+                count += 1
+            }
+        }
+    }
+    return count
 }
 
 @MainActor

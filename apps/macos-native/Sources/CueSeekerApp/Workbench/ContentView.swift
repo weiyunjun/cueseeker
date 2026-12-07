@@ -740,12 +740,6 @@ private struct AppSidebar: View {
                 .frame(width: WorkbenchControlMetrics.redesignControlBorderWidth)
                 .allowsHitTesting(false)
         }
-        // The Sidebar no longer lists the Excerpt lists, but this is still the
-        // earliest place the overview is loaded, and the Excerpt table's
-        // move-to-list destinations read it without loading it themselves.
-        .task {
-            appState.excerpt.loadListOverviewIfNeeded()
-        }
     }
 }
 

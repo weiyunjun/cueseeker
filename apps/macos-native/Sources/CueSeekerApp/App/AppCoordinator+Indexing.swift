@@ -412,7 +412,7 @@ extension AppCoordinator {
     }
 
     var canCompactDatabase: Bool {
-        indexingDatabase != nil
+        hasIndexingDatabase
             && !tasks.hasLibraryTask
             && !indexing.folderRemovalStatus.isRemoving
             && !indexing.databaseMaintenanceStatus.isCompacting

@@ -286,8 +286,7 @@ extension IndexingStore {
                 libraryDatabase: libraryDatabase,
                 coverDatabase: coverDatabase,
                 coverDirectory: store.libraryCoverDirectory,
-                displayRenditionCommitToken: store.coordinator?.library.libraryDisplayRenditionCommitGate.beginGeneration()
-                    ?? LibraryCoverDisplayRenditionCommitGate().beginGeneration(),
+                displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitGate().beginGeneration(),
                 remoteRouter: store.remoteRouter
             )
         }
@@ -430,7 +429,7 @@ extension IndexingStore {
     /// unfinished had indexed. Runs before any page is shown, so none sees it.
     @discardableResult
     func discardUnfinishedFolderAdditions(_ folders: [URL]) -> Bool {
-        guard let indexingDatabase, !folders.isEmpty else {
+        guard !folders.isEmpty, let indexingDatabase else {
             return false
         }
 

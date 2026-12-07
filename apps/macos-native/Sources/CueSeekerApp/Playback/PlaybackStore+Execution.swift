@@ -1297,6 +1297,7 @@ extension PlaybackStore {
             toast.show(PlaybackToastRequest.noSubtitle)
             return
         }
+        coordinator?.excerpt.loadListOverviewSynchronouslyIfNeeded()
         openExcerptDestinationMenu(
             PlaybackExcerptDestinationMenu(
                 surface: surface,

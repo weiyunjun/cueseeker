@@ -70,12 +70,15 @@ extension AppCoordinator {
                 return
             }
 
+            cancelInitialLaunchPreparation()
             cancelPendingURLSchemeCueLookup()
             AppLogger.shared.info(
                 .system,
                 "URL scheme command received",
                 fields: [("kind", "search"), AppLogger.queryLogField(value: keyword)]
             )
+            search.ensureEmptySearchFacetDistributionLoaded()
+            excerpt.loadListOverviewIfNeeded()
             search.updateSearchFacetFilter(settings.searchFacetFilter)
             search.updateSearchSortOrder(settings.searchSortOrder)
             search.updateActiveFilterSet(SubtitleSearchFilterSet())
@@ -91,6 +94,7 @@ extension AppCoordinator {
                 return
             }
 
+            cancelInitialLaunchPreparation()
             cancelPendingURLSchemeCueLookup()
             AppLogger.shared.info(.system, "URL scheme command received", details: "kind=cue cue_id=\(cueID)")
             let intent = URLSchemeCuePlaybackIntent(id: UUID(), cueID: cueID, onPresentationReady: onPresentationReady)

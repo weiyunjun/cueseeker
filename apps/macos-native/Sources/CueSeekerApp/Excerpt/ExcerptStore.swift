@@ -15,7 +15,12 @@ final class ExcerptStore: ObservableObject {
     let cueContentStore: CueContentStore
     let userDefaults: UserDefaults
     let databaseURL: URL?
-    let database: ExcerptDatabase?
+    private var _database: ExcerptDatabase?
+    private let allowsLazyDatabaseOpen: Bool
+    var database: ExcerptDatabase? {
+        if _database == nil, allowsLazyDatabaseOpen, let databaseURL { _database = try? ExcerptDatabase(path: databaseURL) }
+        return _database
+    }
     let coverStorage: ExcerptListCoverStorage
     private static let overviewSortOrderUserDefaultsKey = "excerpt_overview_sort_order"
     private var cueContentChangesCancellable: AnyCancellable?
@@ -230,6 +235,7 @@ final class ExcerptStore: ObservableObject {
         userDefaults: UserDefaults? = nil,
         databaseURL: URL? = nil,
         database: ExcerptDatabase? = nil,
+        allowsLazyDatabaseOpen: Bool = false,
         coverStorage: ExcerptListCoverStorage? = nil
     ) {
         let resolvedCueContentStore = cueContentStore ?? CueContentStore()
@@ -240,7 +246,8 @@ final class ExcerptStore: ObservableObject {
         self.cueContentStore = resolvedCueContentStore
         self.userDefaults = resolvedUserDefaults
         self.databaseURL = databaseURL
-        self.database = database
+        self._database = database
+        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
         self.coverStorage = coverStorage ?? ExcerptListCoverStorage(coverDirectory: defaultCoverDir)
         let savedOverviewSortOrder = resolvedUserDefaults.string(
             forKey: Self.overviewSortOrderUserDefaultsKey

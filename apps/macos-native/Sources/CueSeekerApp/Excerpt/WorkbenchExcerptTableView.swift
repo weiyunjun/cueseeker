@@ -179,6 +179,8 @@ private struct WorkbenchExcerptTableContent: View {
             }
         }
         .onAppear {
+            appState.search.ensureEmptySearchFacetDistributionLoaded()
+            excerptStore.loadListOverviewIfNeeded()
             restoreExcerptFacetFilter()
             excerptStore.setTableProjectionResponseActive(allowsTableResponse)
             prepareViewportRestoration()
@@ -541,6 +543,7 @@ private struct WorkbenchExcerptTableContent: View {
     /// The dialog starts from the list's saved selection, and Show hands its
     /// selection back through the same path a changed selection always took.
     private func openFilterDialog() {
+        appState.search.ensureEmptySearchFacetDistributionLoaded()
         excerptStore.refreshOnReappearanceIfNeeded()
         restoreExcerptFacetFilter()
         let filter = excerptStore.activeListID.map {

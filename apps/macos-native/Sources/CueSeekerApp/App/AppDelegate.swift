@@ -23,19 +23,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let appState = AppCoordinator()
     private var controllerInputMonitor: GameControllerInputMonitor?
     private var pendingURLSchemeString: String?
+    private var initialMainWindowFrame: NSRect?
+    private var hasScheduledDeferredStartupTasks = false
 #if DEBUG
     private var debugE2EController: DebugE2EController?
 #endif
 
+    static func resolvedInitialMainWindowFrame(visibleFrame: NSRect? = NSScreen.main?.visibleFrame) -> NSRect {
+        let minW = AppShellLayout.minimumWindowWidth, minH = AppShellLayout.minimumWindowHeight
+        guard let v = visibleFrame, v.width.isFinite, v.width > 0, v.height.isFinite, v.height > 0 else {
+            return NSRect(x: 0, y: 0, width: max(minW, AppShellLayout.defaultWindowWidth), height: max(minH, 720))
+        }
+        return NSRect(x: v.origin.x, y: v.origin.y, width: max(minW, v.width), height: max(minH, v.height))
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        AppLogger.shared.performStartupMaintenance()
         NSAppleEventManager.shared().setEventHandler(
-            self,
-            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
-            forEventClass: AEEventClass(kInternetEventClass),
-            andEventID: AEEventID(kAEGetURL)
+            self, andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
         )
+        let targetFrame = Self.resolvedInitialMainWindowFrame()
+        initialMainWindowFrame = targetFrame
+        appState.onInitialFirstScreenSettled = { [weak self] in self?.scheduleDeferredStartupTasksIfNeeded() }
+        appState.beginInitialLaunchPreparation(windowSize: targetFrame.size)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -82,10 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !launchesFromPendingURLScheme {
             presentMainWindow()
         }
-        DispatchQueue.main.async { [weak self, appState] in
-            appState.playback.ensurePlayerInitialized()
-            _ = appState.playback.player?.renderView
-            PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
+        DispatchQueue.main.async { [weak self] in
             guard let self,
                   let targetWindow = self.pendingForegroundWindow,
                   targetWindow.isVisible,
@@ -196,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         guard window != nil else {
             pendingURLSchemeString = urlString
+            appState.cancelInitialLaunchPreparation()
             return
         }
         executeURLScheme(urlString)
@@ -212,6 +221,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func executeURLScheme(_ urlString: String) {
         appState.handleURLSchemeURLString(urlString) { [weak self] in
             self?.presentMainWindow()
+            if self?.appState.isPlaybackPageVisible == true {
+                DispatchQueue.main.async { [weak self] in self?.scheduleDeferredStartupTasksIfNeeded() }
+            }
+        }
+    }
+
+    private func scheduleDeferredStartupTasksIfNeeded() {
+        guard !hasScheduledDeferredStartupTasks else { return }
+        hasScheduledDeferredStartupTasks = true
+        let (appState, coverDir, dbURL, bootstrapped) = (
+            self.appState, appState.library.libraryCoverDirectory, appState.databaseURL, appState.isDatabaseBootstrapped
+        )
+        Task.detached(priority: .utility) {
+            AppLogger.shared.performStartupMaintenance()
+            AppCoordinator.adoptPreRenameExcerptCoversIfNeeded(coverDirectory: coverDir, databaseURL: dbURL, isDatabaseBootstrapped: bootstrapped)
+            PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
+            await MainActor.run {
+                appState.playback.ensurePlayerInitialized()
+                _ = appState.playback.player?.renderView
+            }
         }
     }
 
@@ -275,11 +304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .environmentObject(appState.filterDialog)
             .environmentObject(appState.workbenchAccessibility)
 
+        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        let visibleFrame = NSScreen.main?.visibleFrame
+        let targetFrame = initialMainWindowFrame ?? Self.resolvedInitialMainWindowFrame(visibleFrame: visibleFrame)
+        initialMainWindowFrame = nil
+        _ = appState.workbenchLayout.syncCompactWindow(width: targetFrame.width, collapsesSidebar: true)
         let window = CueSeekerMainWindow(
-            contentRect: NSRect(x: 0, y: 0, width: AppShellLayout.defaultWindowWidth, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+            contentRect: NSWindow.contentRect(forFrameRect: targetFrame, styleMask: styleMask),
+            styleMask: styleMask, backing: .buffered, defer: false
         )
         window.onMouseDownClearAccessibility = { [appState, weak window] clickedInsideFocusedTextInput in
             MainActor.assumeIsolated {
@@ -430,7 +462,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.minSize = minSize
         window.minFullScreenContentSize = minSize
         window.delegate = self
-        window.center()
+        if visibleFrame != nil {
+            window.setFrame(targetFrame, display: false)
+        } else {
+            window.center()
+        }
         // Measured and placed before the content view is hosted: the top bar
         // reads the window controls' width on its first layout, and a reading
         // taken later would not reach a layout that never changes again.
@@ -447,16 +483,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         window.contentView = hostingView
 
-        if let screen = window.screen ?? NSScreen.main {
-            window.setFrame(screen.visibleFrame, display: true)
-        }
         #if DEBUG
         DebugFPSHUDView.attachIfRequested(to: window)
         #endif
-        _ = appState.workbenchLayout.syncCompactWindow(
-            width: window.frame.width,
-            collapsesSidebar: true
-        )
         refreshSettledWindowSizeSnapshot(for: window)
 
         self.window = window

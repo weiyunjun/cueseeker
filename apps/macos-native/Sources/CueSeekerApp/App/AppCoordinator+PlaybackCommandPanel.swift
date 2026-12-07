@@ -33,6 +33,7 @@ extension AppCoordinator {
         guard var presentation = playback.commandPanelPresentation else {
             return false
         }
+        excerpt.loadListOverviewIfNeeded()
         presentation.page = .root
         presentation.query = SearchInputNormalizer.searchQuery(search.searchQuery)
         presentation.selectedOrdinal = 0
@@ -84,6 +85,8 @@ extension AppCoordinator {
         guard preparePlaybackCommandPanelPresentation() else {
             return false
         }
+        search.ensureEmptySearchFacetDistributionLoaded()
+        excerpt.loadListOverviewIfNeeded()
 
         let matchesCurrentSnapshotQuery = previousPage == .root
             && search.searchQuery.trimmingCharacters(

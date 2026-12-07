@@ -1,5 +1,7 @@
 import AppKit
 
+DebugInteractionLatencyProbe.recordProcessLaunchStart()
+
 // Only one instance per build environment may index its database. A second
 // launch in the same environment hands the user back to the running instance.
 let instanceLock: SingleInstanceGuard.LockHandle?

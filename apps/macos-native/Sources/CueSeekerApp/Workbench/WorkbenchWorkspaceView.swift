@@ -254,6 +254,8 @@ struct WorkbenchWorkspaceView: View {
             diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
             isReady: appState.isWorkbenchSurfaceReadyForPresentation,
             cachedCoverStats: appState.cachedFirstScreenCoverStats,
+            preservesInFlightPrewarm: appState.hasInitialLaunchPreparation,
+            consumePreparedMetrics: appState.consumeCompletedInitialLaunchPreparation,
             prepare: appState.prepareWorkbenchSurfaceForPresentation,
             onImmediateReady: {
                 DispatchQueue.main.async {
@@ -264,6 +266,9 @@ struct WorkbenchWorkspaceView: View {
             },
             onPrepared: {
                 asyncPreparedRevision &+= 1
+            },
+            onPresentationCommitted: { coverStats in
+                appState.notifyInitialFirstScreenCommitted(coverStats: coverStats)
             }
         )
     }
@@ -427,12 +432,69 @@ extension AppCoordinator {
     var resolvedMainWindowSize: CGSize {
         let candidate = interfaceLayers.window?.contentView?.bounds.size
             ?? interfaceLayers.window?.frame.size
+            ?? initialLaunchWindowSize
         if let candidate,
            candidate.width.isFinite, candidate.width > 0,
            candidate.height.isFinite, candidate.height > 0 {
             return candidate
         }
         return LibraryMediaCardGridLayout.defaultPrewarmWindowSize
+    }
+
+    func beginInitialLaunchPreparation(windowSize: CGSize, launchStartedAt: UInt64? = nil) {
+        guard startupError == nil else { return }
+        initialLaunchWindowSize = windowSize
+        _ = workbenchLayout.syncCompactWindow(width: windowSize.width, collapsesSidebar: true)
+        let surface = WorkbenchPresentedSurface.current(from: workbenchLayout.route)
+        let startedAt = launchStartedAt ?? DebugInteractionLatencyProbe.processLaunchStartedAt ?? DebugInteractionLatencyProbe.now()
+        DebugInteractionLatencyProbe.beginNavigation(domain: "workbench", from: "launch", to: surface.diagnosticLabel, trigger: "app_launch", startedAt: startedAt)
+        DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "workbench", to: surface.diagnosticLabel)
+        guard !isWorkbenchSurfaceReadyForPresentation(surface) else { return }
+        if case .inFlight(_, let previous) = initialLaunchPreparation { previous.cancel() }
+        let task = Task<(dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)?, Never> { @MainActor [weak self] in
+            guard let self else { return nil }
+            let metrics = await self.executeWorkbenchSurfacePreparation(surface)
+            guard !Task.isCancelled, case .inFlight(surface, _) = self.initialLaunchPreparation else { return nil }
+            self.initialLaunchPreparation = .completed(surface, dataReadyAt: metrics.dataReadyAt, coverStats: metrics.coverStats)
+            return metrics
+        }
+        initialLaunchPreparation = .inFlight(surface, task)
+    }
+
+    func cancelInitialLaunchPreparation() {
+        guard let previous = initialLaunchPreparation else { return }
+        initialLaunchPreparation = nil
+        if case .inFlight(_, let task) = previous { task.cancel() }
+        LibraryCoverImagePipeline.shared.cancelPrewarm(domain: "workbench")
+        library.cancelDatabaseReadTasksBeforeIndexing()
+        if !excerpt.hasLoadedListOverview { excerpt.listOverviewTask?.cancel(); excerpt.listOverviewTask = nil }
+        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "workbench")
+    }
+
+    func hasInitialLaunchPreparation(for surface: WorkbenchPresentedSurface) -> Bool {
+        switch initialLaunchPreparation {
+        case .inFlight(surface, _), .completed(surface, _, _): return true
+        default: return false
+        }
+    }
+
+    func consumeCompletedInitialLaunchPreparation(
+        for surface: WorkbenchPresentedSurface
+    ) -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)? {
+        guard case .completed(surface, let dataReadyAt, let coverStats) = initialLaunchPreparation else { return nil }
+        initialLaunchPreparation = nil
+        return (dataReadyAt, coverStats)
+    }
+
+    func notifyInitialFirstScreenCommitted(coverStats: LibraryCoverPrewarmStats) {
+        guard let callback = onInitialFirstScreenSettled else { return }
+        onInitialFirstScreenSettled = nil
+        let trigger = { DispatchQueue.main.async { MainActor.assumeIsolated { callback() } } }
+        if coverStats.asyncPendingCount > 0, let batchID = coverStats.batchID {
+            DispatchQueue.main.async { DebugInteractionLatencyProbe.whenNavigationCoverBatchSettles(batchID: batchID, perform: trigger) }
+        } else {
+            trigger()
+        }
     }
 
     private var isWorkbenchDockedSidebarVisibleForPrewarm: Bool {
@@ -448,6 +510,7 @@ extension AppCoordinator {
     func isWorkbenchSurfaceReadyForPresentation(
         _ surface: WorkbenchPresentedSurface
     ) -> Bool {
+        if case .completed(surface, _, _) = initialLaunchPreparation { return true }
         switch surface {
         case .search, .file:
             return true
@@ -508,6 +571,25 @@ extension AppCoordinator {
 
     @discardableResult
     func prepareWorkbenchSurfaceForPresentation(
+        _ surface: WorkbenchPresentedSurface
+    ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
+        if let completed = consumeCompletedInitialLaunchPreparation(for: surface) { return completed }
+        if case .inFlight(surface, let inFlightTask) = initialLaunchPreparation {
+            let result = await withTaskCancellationHandler {
+                await inFlightTask.value
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.cancelInitialLaunchPreparation() }
+            }
+            if let result {
+                _ = consumeCompletedInitialLaunchPreparation(for: surface)
+                return result
+            }
+            guard !Task.isCancelled else { return (DebugInteractionLatencyProbe.now(), .zero) }
+        }
+        return await executeWorkbenchSurfacePreparation(surface)
+    }
+
+    private func executeWorkbenchSurfacePreparation(
         _ surface: WorkbenchPresentedSurface
     ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
         switch surface {

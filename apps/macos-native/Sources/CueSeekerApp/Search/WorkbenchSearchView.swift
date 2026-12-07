@@ -180,6 +180,8 @@ struct WorkbenchSearchView: View {
             }
         }
         .onAppear {
+            search.ensureEmptySearchFacetDistributionLoaded()
+            excerptStore.loadListOverviewIfNeeded()
             search.setTableProjectionResponseActive(allowsTableResponse)
             let persistedFacetFilter = search.normalizedFacetFilter(
                 settingsStore.searchFacetFilter
@@ -303,6 +305,7 @@ struct WorkbenchSearchView: View {
             appState.unfreezeNoFolderWorkbenchSurfaceIfNeeded(for: .search)
             return
         }
+        search.ensureEmptySearchFacetDistributionLoaded()
         let binding = searchFacetFilterBinding
         filterDialog.session = CueFacetFilterDialogSession(
             source: .search,

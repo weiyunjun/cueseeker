@@ -43,7 +43,12 @@ final class SearchStore: ObservableObject {
     private let cueContentStore: CueContentStore
     private var cueContentChangesCancellable: AnyCancellable?
     let databaseURL: URL?
-    let database: SearchDatabase?
+    private var _database: SearchDatabase?
+    private let allowsLazyDatabaseOpen: Bool
+    var database: SearchDatabase? {
+        if _database == nil, allowsLazyDatabaseOpen, let databaseURL { _database = try? SearchDatabase(path: databaseURL) }
+        return _database
+    }
     private(set) var searchTask: Task<Void, Never>?
     private(set) var navigationTask: Task<Void, Never>?
     private(set) var resultListGeneration: UInt64 = 0
@@ -98,13 +103,17 @@ final class SearchStore: ObservableObject {
     init(
         cueContentStore: CueContentStore? = nil,
         databaseURL: URL? = nil,
-        database: SearchDatabase? = nil
+        database: SearchDatabase? = nil,
+        allowsLazyDatabaseOpen: Bool = false
     ) {
         let resolvedCueContentStore = cueContentStore ?? CueContentStore()
         self.cueContentStore = resolvedCueContentStore
         self.databaseURL = databaseURL
-        self.database = database
-        emptySearchFacetDistribution = try? database?.cueFacetDistribution()
+        self._database = database
+        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
+        if let database {
+            emptySearchFacetDistribution = try? database.cueFacetDistribution()
+        }
         tableRowStore = TableSandboxRowModelStore()
         cueContentChangesCancellable = resolvedCueContentStore.changes.sink {
             [weak self] change in
@@ -521,6 +530,10 @@ final class SearchStore: ObservableObject {
 
     func clearPendingReappearanceRefresh() {
         pendingReappearanceRefreshMode = .none
+    }
+
+    func ensureEmptySearchFacetDistributionLoaded() {
+        if emptySearchFacetDistribution == nil { reloadEmptySearchFacetDistribution() }
     }
 
     func reloadEmptySearchFacetDistribution() {

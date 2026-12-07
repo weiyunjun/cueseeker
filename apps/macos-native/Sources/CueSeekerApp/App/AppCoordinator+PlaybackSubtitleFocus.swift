@@ -85,6 +85,7 @@ extension AppCoordinator {
             libraryStore?.invalidate()
             return false
         }
+        excerpt.loadListOverviewIfNeeded()
         playback.clearError(on: .notInLibrary)
 
         guard suspendPlaybackForModalPresentation(

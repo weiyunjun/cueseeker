@@ -170,6 +170,9 @@ enum DebugInteractionLatencyProbe {
         let lock = NSLock()
         var pendingNavigationsByDomain: [String: PendingNavigationSession] = [:]
         var coverBatchesByID: [UUID: PendingNavigationCoverBatch] = [:]
+        var coverBatchWaitersByID: [UUID: @Sendable () -> Void] = [:]
+        var recentlySettledCoverBatchIDs: Set<UUID> = []
+        var processLaunchStartedAt: UInt64?
         var activeMenuContext: (
             menuID: String,
             trigger: String,
@@ -236,6 +239,11 @@ enum DebugInteractionLatencyProbe {
     static func now() -> UInt64 {
         DispatchTime.now().uptimeNanoseconds
     }
+
+    static func recordProcessLaunchStart(at timestamp: UInt64 = now()) {
+        state.lock.withLock { if state.processLaunchStartedAt == nil { state.processLaunchStartedAt = timestamp } }
+    }
+    static var processLaunchStartedAt: UInt64? { state.lock.withLock { state.processLaunchStartedAt } }
 
     static func elapsedMilliseconds(since start: UInt64, now end: UInt64 = now()) -> Double {
         guard end >= start else { return 0 }
@@ -326,6 +334,9 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingNavigationsByDomain.removeAll()
         state.coverBatchesByID.removeAll()
+        state.coverBatchWaitersByID.removeAll()
+        state.recentlySettledCoverBatchIDs.removeAll()
+        state.processLaunchStartedAt = nil
         state.activeMenuContext = nil
         state.pendingMenuSessionsByOwner.removeAll()
         state.inFlightMenuOpenOwners.removeAll()
@@ -641,9 +652,25 @@ enum DebugInteractionLatencyProbe {
         state.lock.unlock()
     }
 
+    static func whenNavigationCoverBatchSettles(batchID: UUID, perform: @escaping @Sendable () -> Void) {
+        let alreadySettled = state.lock.withLock {
+            if state.recentlySettledCoverBatchIDs.remove(batchID) != nil { return true }
+            state.coverBatchWaitersByID[batchID] = perform
+            return false
+        }
+        if alreadySettled { perform() }
+    }
+
     static func completeNavigationCoverBatch(
         batchID: UUID, decoded: Int, failed: Int, cancelled: Int, at timestamp: UInt64 = now()
     ) {
+        let waiter: (@Sendable () -> Void)? = state.lock.withLock {
+            if let registered = state.coverBatchWaitersByID.removeValue(forKey: batchID) { return registered }
+            if state.recentlySettledCoverBatchIDs.count >= 16 { state.recentlySettledCoverBatchIDs.removeAll() }
+            state.recentlySettledCoverBatchIDs.insert(batchID)
+            return nil
+        }
+        waiter?()
         guard isEnabled else { return }
         var settledBatch: PendingNavigationCoverBatch?
         state.lock.lock()

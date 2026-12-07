@@ -270,7 +270,6 @@ extension LibraryStore {
     }
 
     func hydrateRecentWatchingAsync() {
-        ensureLibraryDisplayRenditionsAsync()
         if selectedFolders.isEmpty {
             if recentWatchingStatus != .idle || !recentWatchingItems.isEmpty {
                 refreshRecentWatching(force: true)
@@ -287,7 +286,6 @@ extension LibraryStore {
     }
 
     func hydrateTestRecentWatchingAsync() {
-        ensureLibraryDisplayRenditionsAsync()
         if selectedFolders.isEmpty {
             if testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty {
                 refreshTestRecentWatching()
@@ -304,7 +302,6 @@ extension LibraryStore {
     }
 
     func hydrateCompleteLibraryAsync() {
-        ensureLibraryDisplayRenditionsAsync()
         if selectedFolders.isEmpty {
             if completeLibraryStatus != .idle
                 || !completeLibraryFolderSummaries.isEmpty
@@ -320,106 +317,6 @@ extension LibraryStore {
             return
         }
         refreshCompleteLibrary(force: true)
-    }
-
-    func ensureLibraryDisplayRenditionsAsync() {
-        let folders = selectedFolders
-        let isIndexingBusy = coordinator.map {
-            $0.indexing.indexingStatus.isIndexing
-                || $0.indexing.folderRemovalStatus.isRemoving
-                || $0.indexing.databaseMaintenanceStatus.isCompacting
-        } ?? false
-        guard !folders.isEmpty,
-              let database = libraryCoverDatabase,
-              !isIndexingBusy
-        else {
-            return
-        }
-
-        let scopeKey = libraryDisplayRenditionScopeKey(for: folders)
-        guard libraryDisplayRenditionAttemptedScopeKey != scopeKey,
-              libraryDisplayRenditionTask == nil
-        else {
-            return
-        }
-
-        let commitToken = libraryDisplayRenditionCommitGate.beginGeneration()
-        libraryDisplayRenditionGeneration += 1
-        let generation = libraryDisplayRenditionGeneration
-        let coverDirectory = libraryCoverDirectory
-        libraryDisplayRenditionTask = Task { [weak self] in
-            let worker = Task.detached(priority: .utility) {
-                try await LibraryCoverDisplayRenditionIndexer(
-                    configuration: .init(
-                        coverDirectory: coverDirectory,
-                        maxConcurrentRenditions: 4,
-                        commitToken: commitToken
-                    )
-                ).backfillDisplayRenditions(under: folders, into: database)
-            }
-
-            do {
-                let result = try await withTaskCancellationHandler {
-                    try await worker.value
-                } onCancel: {
-                    worker.cancel()
-                }
-
-                guard let self,
-                      !Task.isCancelled,
-                      self.libraryDisplayRenditionGeneration == generation
-                else {
-                    return
-                }
-                self.libraryDisplayRenditionTask = nil
-                self.libraryDisplayRenditionAttemptedScopeKey = scopeKey
-                let presentationChangeCount = result.generatedDisplayCoverCount
-                    + result.clearedInvalidDisplayCoverCount
-                guard presentationChangeCount > 0 else {
-                    return
-                }
-                if self.recentWatchingStatus != .idle {
-                    self.refreshRecentWatching(preservesExistingSnapshot: true)
-                }
-                if self.testRecentWatchingStatus != .idle {
-                    self.refreshTestRecentWatching(preservesExistingSnapshot: true)
-                }
-                if self.completeLibraryStatus != .idle {
-                    self.refreshCompleteLibrary(preservesExistingSnapshot: true)
-                }
-            } catch {
-                guard let self,
-                      self.libraryDisplayRenditionGeneration == generation
-                else {
-                    return
-                }
-                self.libraryDisplayRenditionTask = nil
-                guard !(error is CancellationError) else {
-                    return
-                }
-                AppLogger.shared.warn(
-                    .database,
-                    "Failed to backfill Library display renditions",
-                    details: "error=\"\(error.localizedDescription)\""
-                )
-            }
-        }
-    }
-
-    func cancelLibraryDisplayRenditionTask() {
-        libraryDisplayRenditionTask?.cancel()
-        libraryDisplayRenditionCommitGate.invalidateCurrentGeneration()
-        libraryDisplayRenditionGeneration += 1
-        libraryDisplayRenditionTask = nil
-        libraryDisplayRenditionAttemptedScopeKey = nil
-    }
-
-    func libraryDisplayRenditionScopeKey(for folders: [URL]) -> String {
-        let paths = folders
-            .map(\.mediaPath)
-            .sorted()
-            .joined(separator: "\n")
-        return "v\(LibraryCoverDisplayProfile.current.version)\n\(paths)"
     }
 
     func refreshRecentWatching(
@@ -1211,7 +1108,6 @@ extension LibraryStore {
     /// Cancels in-flight library read tasks and resets `.loading` states
     /// before indexing, removal, or database compaction runs.
     func cancelDatabaseReadTasksBeforeIndexing() {
-        cancelLibraryDisplayRenditionTask()
         libraryTask?.cancel()
         libraryTask = nil
         recentWatchingTask?.cancel()

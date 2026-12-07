@@ -30,14 +30,21 @@ struct LibraryWatchStateSnapshot: Sendable {
 }
 
 final class LibraryPlaybackHistoryWriter: @unchecked Sendable {
-    let database: LibraryDatabase?
+    private var _database: LibraryDatabase?
+    private let databaseURL: URL?
     let queue = DispatchQueue(
         label: "app.cueseeker.library-playback-history",
         qos: .userInitiated
     )
 
-    init(database: LibraryDatabase?) {
-        self.database = database
+    init(database: LibraryDatabase?, databaseURL: URL? = nil) {
+        self._database = database
+        self.databaseURL = databaseURL
+    }
+
+    private func resolvedDatabase() -> LibraryDatabase? {
+        if _database == nil, let databaseURL { _database = try? LibraryDatabase(path: databaseURL) }
+        return _database
     }
 
     func save(_ snapshot: LibraryPlaybackHistorySnapshot) {
@@ -57,7 +64,7 @@ final class LibraryPlaybackHistoryWriter: @unchecked Sendable {
     }
 
     func write(_ snapshot: LibraryPlaybackHistorySnapshot) {
-        guard let database else {
+        guard let database = resolvedDatabase() else {
             return
         }
 
@@ -85,7 +92,7 @@ final class LibraryPlaybackHistoryWriter: @unchecked Sendable {
     }
 
     private func setWatchStates(_ snapshots: [LibraryWatchStateSnapshot]) {
-        guard let database else {
+        guard let database = resolvedDatabase() else {
             return
         }
 

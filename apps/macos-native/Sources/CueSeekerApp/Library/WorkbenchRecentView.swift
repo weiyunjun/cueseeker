@@ -64,9 +64,9 @@ struct WorkbenchRecentView: View {
             excerpt.refreshOnReappearanceIfNeeded()
             appState.refreshRecentOnReappearanceIfNeeded()
         }
-        .task {
-            library.hydrateTestRecentWatchingAsync()
-            excerpt.loadListOverviewIfNeeded()
+        .task(id: activeSection) {
+            if activeSection == .videos { library.hydrateTestRecentWatchingAsync() }
+            else { excerpt.loadListOverviewIfNeeded() }
         }
         .onAppear {
             appState.refreshRecentOnReappearanceIfNeeded()

@@ -21,6 +21,10 @@ actor ExcerptListCoverStorage {
     /// where `remove(path:)` will not touch them. Each one is copied into the
     /// current folder and its list points at the copy; the old folder stays for
     /// the owner to delete. A cover already copied is not copied again.
+    static func hasPreRenameCoversDirectory(in coverDirectory: URL, fileManager: FileManager = .default) -> Bool {
+        fileManager.fileExists(atPath: displayDirectory(in: coverDirectory, folder: "Shiori").standardizedFileURL.path)
+    }
+
     static func adoptPreRenameCovers(
         coverDirectory: URL,
         database: ExcerptDatabase,
@@ -28,6 +32,7 @@ actor ExcerptListCoverStorage {
     ) throws {
         let preRenameDirectory = displayDirectory(in: coverDirectory, folder: "Shiori")
             .standardizedFileURL
+        guard fileManager.fileExists(atPath: preRenameDirectory.path) else { return }
         let currentDirectory = displayDirectory(in: coverDirectory, folder: "Excerpt")
         for list in try database.excerptLists() {
             guard let coverPath = list.coverPath else {

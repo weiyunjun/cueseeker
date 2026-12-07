@@ -26,7 +26,6 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
 
         app.library.hydrateLibraryAsync()
         app.library.hydrateRecentWatchingAsync()
-        let displayBackfillTask = try #require(app.library.libraryDisplayRenditionTask)
         app.library.hydrateTestRecentWatchingAsync()
         app.library.hydrateCompleteLibraryAsync()
 
@@ -34,7 +33,6 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
         await app.library.recentWatchingTask?.value
         await app.library.testRecentWatchingTask?.value
         await app.library.completeLibraryTask?.value
-        await displayBackfillTask.value
 
         #expect(app.library.libraryStatus == .completed)
         #expect(app.library.recentWatchingStatus == .completed)

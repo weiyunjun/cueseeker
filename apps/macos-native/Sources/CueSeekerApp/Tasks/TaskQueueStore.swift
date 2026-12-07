@@ -1385,15 +1385,18 @@ extension TaskRecord {
 extension TaskQueueStore {
     func configureAnkiExport(
         settings: SettingsStore,
-        libraryDatabase: LibraryDatabase?,
-        cueContentDatabase: CueContentDatabase?
+        libraryDatabase: @escaping @MainActor () -> LibraryDatabase?,
+        cueContentDatabase: @escaping @MainActor () -> CueContentDatabase?
     ) {
         ankiExportSettings = settings
         runExport = { items, options, destinationURL, onItemExported in
+            let (resolvedLibraryDatabase, resolvedCueContentDatabase) = await MainActor.run {
+                (libraryDatabase(), cueContentDatabase())
+            }
             let resolvedItems = AnkiPackageExporter.resolveDefaultAudioTracks(
                 in: items,
-                using: libraryDatabase,
-                cueContentDatabase: cueContentDatabase
+                using: resolvedLibraryDatabase,
+                cueContentDatabase: resolvedCueContentDatabase
             )
             try await TaskQueueStore.ankiExportRunner(
                 resolvedItems,

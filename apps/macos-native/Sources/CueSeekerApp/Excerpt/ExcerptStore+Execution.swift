@@ -18,6 +18,18 @@ extension ExcerptStore {
         reloadListOverview()
     }
 
+    func loadListOverviewSynchronouslyIfNeeded() {
+        guard !hasLoadedListOverview, let database else { return }
+        listOverviewTask?.cancel()
+        listOverviewTask = nil
+        do {
+            installListOverview(try database.excerptListOverview())
+            installRecentListSummaries(try database.recentExcerptListSummaries())
+        } catch {
+            AppLogger.shared.error(.database, "Failed to load Excerpt list overview", fields: [("error", error.localizedDescription)])
+        }
+    }
+
     func reloadListOverview() {
         listOverviewTask?.cancel()
         guard let databaseURL else {

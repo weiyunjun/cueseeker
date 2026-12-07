@@ -23,6 +23,7 @@ extension AppCoordinator {
     /// when they exist (requirement 4.4); otherwise it searches again with the
     /// new filter, so the first page and every later row are already filtered.
     func openSearchFacetFilterDialog() {
+        search.ensureEmptySearchFacetDistributionLoaded()
         filterDialog.session = CueFacetFilterDialogSession(
             source: .search,
             filter: search.searchFacetFilter,
@@ -33,6 +34,7 @@ extension AppCoordinator {
     }
 
     func applySearchFacetFilter(_ filter: CueFacetFilter) {
+        search.ensureEmptySearchFacetDistributionLoaded()
         let normalizedFilter = search.normalizedFacetFilter(filter)
         if workbenchLayout.route.heldNoFolderSurface == .search,
            indexing.selectedFolders.isEmpty,

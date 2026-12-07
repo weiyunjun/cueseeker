@@ -179,11 +179,38 @@ struct EpisodeScrollTarget: Equatable, Sendable {
 @MainActor
 final class LibraryStore: ObservableObject {
     let userDefaults: UserDefaults
+    let databaseURL: URL?
+    private let allowsLazyDatabaseOpen: Bool
     var libraryCoverDirectory: URL
-    var libraryDatabase: LibraryDatabase?
-    var indexedContentDatabase: IndexedContentDatabase?
-    var libraryCoverDatabase: LibraryCoverDatabase?
-    var libraryUserCoverService: LibraryUserCoverService?
+    private var _libraryDatabase: LibraryDatabase?
+    private var _indexedContentDatabase: IndexedContentDatabase?
+    private var _libraryCoverDatabase: LibraryCoverDatabase?
+    private var _libraryUserCoverService: LibraryUserCoverService?
+    private func lazyOpen<T>(_ storage: inout T?, _ open: (URL) throws -> T) -> T? {
+        if storage == nil, allowsLazyDatabaseOpen, let databaseURL { storage = try? open(databaseURL) }
+        return storage
+    }
+    var libraryDatabase: LibraryDatabase? {
+        get { lazyOpen(&_libraryDatabase) { try LibraryDatabase(path: $0) } }
+        set { _libraryDatabase = newValue }
+    }
+    var indexedContentDatabase: IndexedContentDatabase? {
+        get { lazyOpen(&_indexedContentDatabase) { try IndexedContentDatabase(path: $0) } }
+        set { _indexedContentDatabase = newValue }
+    }
+    var libraryCoverDatabase: LibraryCoverDatabase? {
+        get { lazyOpen(&_libraryCoverDatabase) { try LibraryCoverDatabase(path: $0) } }
+        set { _libraryCoverDatabase = newValue }
+    }
+    var libraryUserCoverService: LibraryUserCoverService? {
+        get {
+            if _libraryUserCoverService == nil, let db = libraryCoverDatabase {
+                _libraryUserCoverService = LibraryUserCoverService(database: db, coverDirectory: libraryCoverDirectory)
+            }
+            return _libraryUserCoverService
+        }
+        set { _libraryUserCoverService = newValue }
+    }
     var libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter
     var recentNeedsReloadAfterIndexedMutation = false
     var libraryNeedsReloadAfterIndexedMutation = false
@@ -197,10 +224,6 @@ final class LibraryStore: ObservableObject {
     var completeLibraryFolderDetailGeneration: UInt64 = 0
     var fileSubfolderTasks: [String: Task<Void, Never>] = [:]
     var fileObjectTasks: [String: Task<Void, Never>] = [:]
-    let libraryDisplayRenditionCommitGate: LibraryCoverDisplayRenditionCommitGate = LibraryCoverDisplayRenditionCommitGate()
-    var libraryDisplayRenditionTask: Task<Void, Never>?
-    var libraryDisplayRenditionAttemptedScopeKey: String?
-    var libraryDisplayRenditionGeneration = 0
     var libraryCoverImportTask: Task<Void, Never>?
     var libraryCoverSaveTask: Task<Void, Never>?
     var libraryPlaybackHistoryTask: Task<Void, Never>?
@@ -211,6 +234,8 @@ final class LibraryStore: ObservableObject {
 
     init(
         userDefaults: UserDefaults? = nil,
+        databaseURL: URL? = nil,
+        allowsLazyDatabaseOpen: Bool = false,
         libraryCoverDirectory: URL = FileManager.default.temporaryDirectory,
         libraryDatabase: LibraryDatabase? = nil,
         indexedContentDatabase: IndexedContentDatabase? = nil,
@@ -220,11 +245,13 @@ final class LibraryStore: ObservableObject {
     ) {
         let resolvedUserDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
         self.userDefaults = resolvedUserDefaults
+        self.databaseURL = databaseURL
+        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
         self.libraryCoverDirectory = libraryCoverDirectory
-        self.libraryDatabase = libraryDatabase
-        self.indexedContentDatabase = indexedContentDatabase
-        self.libraryCoverDatabase = libraryCoverDatabase
-        self.libraryUserCoverService = libraryUserCoverService
+        self._libraryDatabase = libraryDatabase
+        self._indexedContentDatabase = indexedContentDatabase
+        self._libraryCoverDatabase = libraryCoverDatabase
+        self._libraryUserCoverService = libraryUserCoverService
         self.libraryPlaybackHistoryWriter = libraryPlaybackHistoryWriter
         let savedSortOrder = resolvedUserDefaults.string(forKey: Self.sortOrderUserDefaultsKey)
         self.sortOrder = savedSortOrder.flatMap(LibrarySortOrder.init(rawValue:)) ?? .default

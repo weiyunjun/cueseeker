@@ -34,10 +34,34 @@ final class AppCoordinator: ObservableObject {
     private var interfaceLayerCancellables: Set<AnyCancellable> = []
 
     let databaseURL: URL
-    var indexingDatabase: IndexingDatabase?
-    let cueContentDatabase: CueContentDatabase?
+    let isDatabaseBootstrapped: Bool
+    private var _indexingDatabase: IndexingDatabase?
+    private var canLazyOpenIndexingDatabase: Bool
+    var indexingDatabase: IndexingDatabase? {
+        get {
+            if _indexingDatabase == nil, canLazyOpenIndexingDatabase { _indexingDatabase = try? IndexingDatabase(path: databaseURL) }
+            return _indexingDatabase
+        }
+        set {
+            _indexingDatabase = newValue
+            if newValue == nil { canLazyOpenIndexingDatabase = false }
+        }
+    }
+    var hasIndexingDatabase: Bool { _indexingDatabase != nil || canLazyOpenIndexingDatabase }
+    private var _cueContentDatabase: CueContentDatabase?
+    var cueContentDatabase: CueContentDatabase? {
+        if _cueContentDatabase == nil, isDatabaseBootstrapped { _cueContentDatabase = try? CueContentDatabase(path: databaseURL) }
+        return _cueContentDatabase
+    }
     let taskRecordDatabase: TaskRecordDatabase?
     let workbenchLayout: WorkbenchLayoutState
+    enum InitialLaunchPreparationState {
+        case inFlight(WorkbenchPresentedSurface, Task<(dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)?, Never>)
+        case completed(WorkbenchPresentedSurface, dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)
+    }
+    var initialLaunchWindowSize: CGSize?
+    var initialLaunchPreparation: InitialLaunchPreparationState?
+    var onInitialFirstScreenSettled: (@MainActor () -> Void)?
 
     var hasPlaybackSelection: Bool {
         currentPlaybackVideoPath != nil
@@ -361,23 +385,11 @@ final class AppCoordinator: ObservableObject {
         self.indexing = indexing
         let cueContentStore = CueContentStore()
         cueContent = cueContentStore
-        playback = PlaybackStore(
-            userDefaults: userDefaults,
-            databaseURL: resolvedDatabaseURL,
-            interfaceLayers: interfaceLayers,
-            toast: toast
-        )
 
-        var openedDatabase: IndexingDatabase?
         var openedSearchDatabase: SearchDatabase?
-        var openedPlaybackSubtitleDatabase: PlaybackSubtitleDatabase?
-        var openedCueContentDatabase: CueContentDatabase?
         var openedLibraryDatabase: LibraryDatabase?
-        var openedIndexedContentDatabase: IndexedContentDatabase?
-        var openedLibraryCoverDatabase: LibraryCoverDatabase?
         var openedExcerptDatabase: ExcerptDatabase?
         var openedTaskRecordDatabase: TaskRecordDatabase?
-        var openedLibraryPlaybackHistoryDatabase: LibraryDatabase?
         var initialError: Error?
         do {
             try Self.prepareDatabaseDirectory(for: self.databaseURL)
@@ -385,69 +397,54 @@ final class AppCoordinator: ObservableObject {
             if bootstrapResult.didCreateSchema {
                 workbenchLayout.resetInitialRouteToFile()
             }
-            let database = try IndexingDatabase(path: self.databaseURL)
-            openedDatabase = database
-            openedSearchDatabase = try SearchDatabase(path: self.databaseURL)
-            openedPlaybackSubtitleDatabase = try PlaybackSubtitleDatabase(path: self.databaseURL)
-            openedCueContentDatabase = try CueContentDatabase(path: self.databaseURL)
-            openedLibraryDatabase = try LibraryDatabase(path: self.databaseURL)
-            openedLibraryPlaybackHistoryDatabase = try? LibraryDatabase(path: self.databaseURL)
-            openedIndexedContentDatabase = try IndexedContentDatabase(path: self.databaseURL)
-            openedLibraryCoverDatabase = try LibraryCoverDatabase(path: self.databaseURL)
-            openedExcerptDatabase = try ExcerptDatabase(path: self.databaseURL)
             openedTaskRecordDatabase = try TaskRecordDatabase(path: self.databaseURL)
+            switch workbenchLayout.panelMode {
+            case .testLibrary, .recentWatching:
+                openedLibraryDatabase = try LibraryDatabase(path: self.databaseURL)
+            case .search:
+                openedSearchDatabase = try SearchDatabase(path: self.databaseURL)
+            case .excerpt:
+                openedExcerptDatabase = try ExcerptDatabase(path: self.databaseURL)
+            case .file:
+                break
+            }
             initialError = nil
         } catch {
-            openedDatabase = nil
             openedSearchDatabase = nil
-            openedPlaybackSubtitleDatabase = nil
-            openedCueContentDatabase = nil
             openedLibraryDatabase = nil
-            openedLibraryPlaybackHistoryDatabase = nil
-            openedIndexedContentDatabase = nil
-            openedLibraryCoverDatabase = nil
             openedExcerptDatabase = nil
             openedTaskRecordDatabase = nil
             initialError = error
         }
-        if let openedExcerptDatabase {
-            do {
-                try ExcerptListCoverStorage.adoptPreRenameCovers(
-                    coverDirectory: resolvedLibraryCoverDirectory,
-                    database: openedExcerptDatabase
-                )
-            } catch {
-                AppLogger.shared.warn(
-                    .database,
-                    "Failed to adopt pre-rename Excerpt list covers",
-                    details: "error=\"\(error.localizedDescription)\""
-                )
-            }
-        }
 
-        self.indexingDatabase = openedDatabase
+        let isDatabaseBootstrapped = initialError == nil
+        self.isDatabaseBootstrapped = isDatabaseBootstrapped
+        self.canLazyOpenIndexingDatabase = isDatabaseBootstrapped
+
+        playback = PlaybackStore(
+            userDefaults: userDefaults,
+            databaseURL: resolvedDatabaseURL,
+            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
+            interfaceLayers: interfaceLayers,
+            toast: toast
+        )
         search = SearchStore(
             databaseURL: resolvedDatabaseURL,
-            database: openedSearchDatabase
+            database: openedSearchDatabase,
+            allowsLazyDatabaseOpen: isDatabaseBootstrapped
         )
         search.updateSearchFacetFilter(settings.searchFacetFilter)
         search.updateSearchSortOrder(settings.searchSortOrder)
         _ = search.updateFolderScope(indexing.selectedFolders)
-        self.cueContentDatabase = openedCueContentDatabase
         library = LibraryStore(
             userDefaults: userDefaults,
+            databaseURL: resolvedDatabaseURL,
+            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
             libraryCoverDirectory: resolvedLibraryCoverDirectory,
             libraryDatabase: openedLibraryDatabase,
-            indexedContentDatabase: openedIndexedContentDatabase,
-            libraryCoverDatabase: openedLibraryCoverDatabase,
-            libraryUserCoverService: openedLibraryCoverDatabase.map { database in
-                LibraryUserCoverService(
-                    database: database,
-                    coverDirectory: resolvedLibraryCoverDirectory
-                )
-            },
             libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter(
-                database: openedLibraryPlaybackHistoryDatabase ?? openedLibraryDatabase
+                database: nil,
+                databaseURL: isDatabaseBootstrapped ? resolvedDatabaseURL : nil
             )
         )
         excerpt = ExcerptStore(
@@ -455,6 +452,7 @@ final class AppCoordinator: ObservableObject {
             userDefaults: userDefaults,
             databaseURL: resolvedDatabaseURL,
             database: openedExcerptDatabase,
+            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
             coverStorage: ExcerptListCoverStorage(
                 coverDirectory: resolvedLibraryCoverDirectory
             )
@@ -462,9 +460,6 @@ final class AppCoordinator: ObservableObject {
         self.taskRecordDatabase = openedTaskRecordDatabase
         self.tasks = TaskQueueStore(database: openedTaskRecordDatabase)
         indexing.coordinator = self
-        indexing.indexingDatabase = openedDatabase
-        indexing.libraryDatabase = openedLibraryDatabase
-        indexing.libraryCoverDatabase = openedLibraryCoverDatabase
         indexing.libraryCoverDirectory = resolvedLibraryCoverDirectory
         indexing.databaseURL = resolvedDatabaseURL
         indexing.remoteRouter = remoteRouter
@@ -502,15 +497,13 @@ final class AppCoordinator: ObservableObject {
         excerpt.toast = toast
 
         playback.coordinator = self
-        playback.libraryDatabase = openedLibraryDatabase
-        playback.playbackSubtitleDatabase = openedPlaybackSubtitleDatabase
         playback.settings = settings
         playback.workbenchLayout = workbenchLayout
         playback.workbenchAccessibility = workbenchAccessibility
         tasks.configureAnkiExport(
             settings: settings,
-            libraryDatabase: openedLibraryDatabase,
-            cueContentDatabase: openedCueContentDatabase
+            libraryDatabase: { [weak self] in self?.library.libraryDatabase },
+            cueContentDatabase: { [weak self] in self?.cueContentDatabase }
         )
         tasks.runRename = { [weak indexing] request, onStage in
             try await IndexingStore.runRename(request, onStage: onStage, store: indexing)
@@ -536,20 +529,6 @@ final class AppCoordinator: ObservableObject {
             return
         }
 
-        guard openedDatabase != nil else {
-            return
-        }
-
-        let initialExcerptListID = try? openedExcerptDatabase?.firstExcerptListID()
-        excerpt.setActiveListID(initialExcerptListID)
-        if let initialExcerptListID {
-            excerpt.updateTableFacetFilter(
-                settings.excerptFacetFilter(forListID: initialExcerptListID)
-            )
-            excerpt.updateTableSortOrder(
-                settings.excerptSortOrder(forListID: initialExcerptListID)
-            )
-        }
         excerpt.setRecentSaveListID(settings.recentExcerptSaveListID)
         if indexing.discardUnfinishedFolderAdditions(tasks.loadPersistedRecords()) {
             search.reloadEmptySearchFacetDistribution()
@@ -753,6 +732,7 @@ final class AppCoordinator: ObservableObject {
         guard previousRoute != route else {
             return
         }
+        cancelInitialLaunchPreparation()
         let fromLabel = previousRoute.diagnosticLabel(
             recentSection: workbenchLayout.selectedRecentSection,
             fileSection: workbenchLayout.selectedFileSection
@@ -833,6 +813,7 @@ final class AppCoordinator: ObservableObject {
         guard workbenchLayout.route.canGoBack else {
             return
         }
+        cancelInitialLaunchPreparation()
         library.pendingLibraryEpisodeScrollTarget = nil
         library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute
@@ -875,6 +856,7 @@ final class AppCoordinator: ObservableObject {
         guard workbenchLayout.route.canGoForward else {
             return
         }
+        cancelInitialLaunchPreparation()
         library.pendingLibraryEpisodeScrollTarget = nil
         library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute
@@ -954,6 +936,8 @@ final class AppCoordinator: ObservableObject {
             else {
                 return
             }
+            search.ensureEmptySearchFacetDistributionLoaded()
+            excerpt.loadListOverviewIfNeeded()
             let listTitle = excerpt.listOverview.lists.first(where: { $0.id == id })?.list.name
                 ?? (try? excerpt.database?.excerptList(id: id))?.name
                 ?? ""
@@ -975,6 +959,8 @@ final class AppCoordinator: ObservableObject {
         case .file, .fileFolder, .fileFiles:
             library.refreshFileOnReappearanceIfNeeded()
         case .search:
+            search.ensureEmptySearchFacetDistributionLoaded()
+            excerpt.loadListOverviewIfNeeded()
             refreshSearchOnReappearanceIfNeeded()
         case .libraryFolder:
             break
@@ -1067,6 +1053,17 @@ final class AppCoordinator: ObservableObject {
             at: databaseURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+    }
+
+    nonisolated static func adoptPreRenameExcerptCoversIfNeeded(
+        coverDirectory: URL, databaseURL: URL, isDatabaseBootstrapped: Bool
+    ) {
+        guard isDatabaseBootstrapped, ExcerptListCoverStorage.hasPreRenameCoversDirectory(in: coverDirectory) else { return }
+        do {
+            try ExcerptListCoverStorage.adoptPreRenameCovers(coverDirectory: coverDirectory, database: try ExcerptDatabase(path: databaseURL))
+        } catch {
+            AppLogger.shared.warn(.database, "Failed to adopt pre-rename Excerpt list covers", details: "error=\"\(error.localizedDescription)\"")
+        }
     }
 
     // MARK: - No-Folder Onboarding & File Empty State

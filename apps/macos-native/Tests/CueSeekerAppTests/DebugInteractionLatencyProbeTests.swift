@@ -250,6 +250,111 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(cmdEvents[1].fields["cover_decoded"], "1")
     }
 
+    func testColdStartNavigationMeasuresFromProcessLaunchStartAndNotifiesCoverBatchSettleInRelease() async {
+        let firstFrameExpectation = expectation(description: "Cold-start first-frame log emitted")
+        let coversSettledExpectation = expectation(description: "Cold-start visible covers settled log emitted")
+        var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
+
+        DebugInteractionLatencyProbe.setEventObserver { event in
+            events.append(event)
+            if event.message == "Workbench navigation completed" {
+                firstFrameExpectation.fulfill()
+            } else if event.message == "Workbench visible covers settled" {
+                coversSettledExpectation.fulfill()
+            }
+        }
+
+        let now = DebugInteractionLatencyProbe.now()
+        let processStart = now > 120_000_000 ? now - 120_000_000 : 0
+        DebugInteractionLatencyProbe.recordProcessLaunchStart(at: processStart)
+        DebugInteractionLatencyProbe.recordProcessLaunchStart(at: processStart + 999_000_000)
+        XCTAssertEqual(DebugInteractionLatencyProbe.processLaunchStartedAt, processStart)
+
+        let batchID = UUID()
+        DebugInteractionLatencyProbe.beginNavigation(
+            domain: "workbench",
+            from: "launch",
+            to: "library_overview",
+            trigger: "app_launch",
+            startedAt: processStart
+        )
+        DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(
+            domain: "workbench",
+            to: "library_overview",
+            at: processStart + 20_000_000
+        )
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batchID)
+        DebugInteractionLatencyProbe.recordNavigationPreparation(
+            domain: "workbench",
+            from: "none",
+            to: "library_overview",
+            fallbackTrigger: "surface_ready",
+            preparationStartedAt: processStart + 50_000_000,
+            dataReadyAt: processStart + 35_000_000,
+            coverStats: LibraryCoverPrewarmStats(
+                totalCount: 4,
+                syncHitCount: 2,
+                asyncPendingCount: 2,
+                elapsedMilliseconds: 40.0,
+                batchID: batchID
+            ),
+            containerSwapAt: processStart + 75_000_000
+        )
+
+        await fulfillment(of: [firstFrameExpectation], timeout: 1.0)
+        let firstFrame = try? XCTUnwrap(events.first { $0.message == "Workbench navigation completed" })
+        XCTAssertEqual(firstFrame?.fields["from"], "launch")
+        XCTAssertEqual(firstFrame?.fields["to"], "library_overview")
+        XCTAssertEqual(firstFrame?.fields["trigger"], "app_launch")
+        XCTAssertEqual(firstFrame?.fields["sync_prep_ms"], "20.00")
+        XCTAssertEqual(firstFrame?.fields["data_ready_ms"], "35.00")
+        XCTAssertEqual(firstFrame?.fields["cover_prewarm_ms"], "40.00")
+        XCTAssertEqual(firstFrame?.fields["container_wait_ms"], "75.00")
+        XCTAssertGreaterThanOrEqual(Double(firstFrame?.fields["first_frame_ms"] ?? "0") ?? 0, 120.0)
+
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
+            batchID: batchID,
+            decoded: 2,
+            failed: 0,
+            cancelled: 0,
+            at: DebugInteractionLatencyProbe.now() + 10_000_000
+        )
+        await fulfillment(of: [coversSettledExpectation], timeout: 1.0)
+        let settled = try? XCTUnwrap(events.first { $0.message == "Workbench visible covers settled" })
+        XCTAssertEqual(settled?.fields["from"], "launch")
+        XCTAssertEqual(settled?.fields["trigger"], "app_launch")
+        XCTAssertGreaterThanOrEqual(Double(settled?.fields["covers_settle_ms"] ?? "0") ?? 0, 120.0)
+
+        // Release builds (isEnabled == false) must still notify cover-batch settlement waiters.
+        DebugInteractionLatencyProbe.setBuildConfigurationOverride(.release)
+        XCTAssertFalse(DebugInteractionLatencyProbe.isEnabled)
+        let preRegisteredBatch = UUID()
+        let preRegisteredExpectation = expectation(description: "Release pre-registered cover batch waiter fires")
+        DebugInteractionLatencyProbe.whenNavigationCoverBatchSettles(batchID: preRegisteredBatch) {
+            preRegisteredExpectation.fulfill()
+        }
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
+            batchID: preRegisteredBatch,
+            decoded: 1,
+            failed: 0,
+            cancelled: 0
+        )
+        await fulfillment(of: [preRegisteredExpectation], timeout: 1.0)
+
+        let alreadySettledBatch = UUID()
+        let alreadySettledExpectation = expectation(description: "Release post-settled cover batch waiter fires")
+        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
+            batchID: alreadySettledBatch,
+            decoded: 1,
+            failed: 0,
+            cancelled: 0
+        )
+        DebugInteractionLatencyProbe.whenNavigationCoverBatchSettles(batchID: alreadySettledBatch) {
+            alreadySettledExpectation.fulfill()
+        }
+        await fulfillment(of: [alreadySettledExpectation], timeout: 1.0)
+    }
+
     func testMenuOpenAndItemActionEmitStructuredDebugLogs() async {
         let openExpectation = expectation(description: "Menu open log emitted")
         let actionExpectation = expectation(description: "Menu action log emitted")
