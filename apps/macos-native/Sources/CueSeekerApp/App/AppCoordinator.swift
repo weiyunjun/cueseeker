@@ -265,10 +265,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    func goPrevious(withinHoldFreeze: Bool = false) {
-        if !withinHoldFreeze {
-            playback.cancelHoldFreezeSession()
-        }
+    func goPrevious() {
         switch activePlaybackSource {
         case .search:
             openAdjacentSearchResult(.previous)
@@ -297,10 +294,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    func goNext(withinHoldFreeze: Bool = false) {
-        if !withinHoldFreeze {
-            playback.cancelHoldFreezeSession()
-        }
+    func goNext() {
         switch activePlaybackSource {
         case .search:
             openAdjacentSearchResult(.next)

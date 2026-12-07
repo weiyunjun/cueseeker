@@ -58,6 +58,7 @@ struct TopbarAppEntries: View {
                 accessibilityNodeID: taskNodeID
             ) {
                 appState.performUserInitiatedAppCommand {
+                    appState.endPlaybackHoldFreezeSession()
                     appState.tasks.openPanel()
                 }
             }

@@ -325,6 +325,180 @@ func playbackHoldFreezeComboKeyStateMatchesRemainingHeldShortcuts() {
 
 @MainActor
 @Test
+func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() throws {
+    let tempRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerHoldFreezeSettlementTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let app = AppCoordinator(
+            userDefaults: userDefaults,
+            databaseURL: tempRoot.appendingPathComponent("index.sqlite")
+        )
+        app.playback.ensurePlayerInitialized()
+        guard let viewModel = app.playback.playbackViewModel else {
+            Issue.record("Expected initialized PlaybackViewModel")
+            return
+        }
+
+        let video1 = LibraryVideo(
+            videoFileID: 1,
+            subtitleFileID: 101,
+            videoPath: "/Media/Show/EP01.mkv",
+            videoName: "EP01.mkv",
+            duration: 120.0,
+            subtitlePath: "/Media/Show/EP01.srt",
+            subtitleFormat: .srt
+        )
+        let video2 = LibraryVideo(
+            videoFileID: 2,
+            subtitleFileID: 102,
+            videoPath: "/Media/Show/EP02.mkv",
+            videoName: "EP02.mkv",
+            duration: 120.0,
+            subtitlePath: "/Media/Show/EP02.srt",
+            subtitleFormat: .srt
+        )
+        app.library.libraryPlaybackNavigationVideos = [video1, video2]
+        app.library.selectedLibraryVideo = video1
+        app.activePlaybackSource = .library(videoPath: video1.videoPath)
+        app.playback.playbackSubtitle = VideoSubtitle(
+            subtitleFileID: 101,
+            subtitlePath: video1.subtitlePath,
+            format: .srt
+        )
+        app.playback.isPlaybackSurfaceExpanded = true
+        viewModel.duration = 120.0
+        @MainActor func setPlaybackTime(_ seconds: Double) {
+            viewModel.preparePresentationTransition(to: seconds)
+            viewModel.bindPendingPresentation(to: 1)
+            viewModel.cancelPendingPresentation()
+        }
+
+        let initializedPlayer = app.playback.player
+
+        // 1. Mid-video hold-freeze -> Command Panel preserves resume intent and resumes on dismiss.
+        setPlaybackTime(30.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+        #expect(app.playback.isHoldFreezeActive)
+        #expect(!viewModel.isPlaying)
+        #expect(viewModel.isFeedbackAutoHideSuspended)
+
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(!app.playback.isHoldFreezeActive)
+        #expect(!viewModel.isFeedbackAutoHideSuspended)
+        #expect(!viewModel.isPlaying)
+        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == true)
+
+        app.playback.player = nil
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.playbackStatus == .playing)
+
+        // 2. Last-video end hold-freeze -> Command Panel does NOT restart from 00:00 on dismiss.
+        app.playback.player = initializedPlayer
+        app.library.selectedLibraryVideo = video2
+        app.activePlaybackSource = .library(videoPath: video2.videoPath)
+        app.settings.autoPlayNextVideoEnabled = true
+        setPlaybackTime(120.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(!app.playback.isHoldFreezeActive)
+        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == false)
+
+        app.playback.player = nil
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.playbackStatus == .paused)
+        #expect(viewModel.currentTime == 120.0)
+
+        // 3. Non-last-video end hold-freeze with Auto Play Next Video -> stays paused while open, switches on dismiss.
+        app.playback.player = initializedPlayer
+        app.library.selectedLibraryVideo = video1
+        app.activePlaybackSource = .library(videoPath: video1.videoPath)
+        setPlaybackTime(120.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == true)
+        #expect(app.library.selectedLibraryVideo?.videoPath == video1.videoPath)
+
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.library.selectedLibraryVideo?.videoPath == video2.videoPath)
+        app.playback.cancelPendingPlaybackOpenTask()
+        viewModel.cancelPendingPresentation()
+        app.currentPlaybackItemLeftLibrary = false
+
+        // 4. Mid-video hold-freeze (playing, and paused + switched) -> Playback Overlay preserves resume on dismiss.
+        app.playback.player = initializedPlayer
+        app.library.selectedLibraryVideo = video1
+        app.activePlaybackSource = .library(videoPath: video1.videoPath)
+        viewModel.duration = 120.0
+        setPlaybackTime(40.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+
+        #expect(app.openPlaybackSubtitleFocusFromUser())
+        #expect(!app.playback.isHoldFreezeActive)
+        #expect(!viewModel.isFeedbackAutoHideSuspended)
+        #expect(app.playback.subtitleFocusSession?.openSnapshot.wasPlaying == true)
+
+        app.playback.player = nil
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
+        #expect(app.playback.playbackStatus == .playing)
+
+        // Paused before A/D switch -> switched item still records wasPlaying == true for Playback Overlay.
+        app.playback.player = initializedPlayer
+        viewModel.isPlaying = false
+        app.playback.playbackStatus = .paused
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+        app.playback.markHoldFreezeSwitchedItem()
+        #expect(app.openPlaybackSubtitleFocusFromUser())
+        #expect(app.playback.subtitleFocusSession?.openSnapshot.wasPlaying == true)
+        app.playback.player = nil
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
+        #expect(app.playback.playbackStatus == .playing)
+
+        // 5. Task Panel (non-pausing) -> settles hold-freeze immediately upon opening.
+        setPlaybackTime(45.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+        #expect(!viewModel.isPlaying)
+        #expect(app.playback.playbackStatus == .paused)
+
+        #expect(app.openTasksFromShortcut())
+        #expect(app.tasks.isPanelOpen)
+        #expect(!app.playback.isHoldFreezeActive)
+        #expect(!viewModel.isFeedbackAutoHideSuspended)
+        #expect(viewModel.isPlaying)
+        #expect(app.playback.playbackStatus == .playing)
+        app.tasks.closePanel()
+
+        // 6. Anti-regression: togglePlaybackFromUser() during hold-freeze toggles from frozen paused state to playing with Play HUD.
+        setPlaybackTime(50.0)
+        viewModel.isPlaying = true
+        app.playback.playbackStatus = .playing
+        app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
+        #expect(!viewModel.isPlaying)
+
+        app.togglePlaybackFromUser()
+        #expect(!app.playback.isHoldFreezeActive)
+        #expect(!viewModel.isFeedbackAutoHideSuspended)
+        #expect(app.playback.playbackStatus == .playing)
+        #expect(viewModel.feedback?.icon == .play)
+    }
+}
+
+@MainActor
+@Test
 func playbackNavigationFeedbackTracksTwoLineProgressAndConsecutiveMultipliers() {
     defer { AppLocalization.apply(.english) }
     AppLocalization.apply(.english)

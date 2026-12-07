@@ -121,6 +121,7 @@ extension AppCoordinator {
         else {
             return false
         }
+        endPlaybackHoldFreezeSession()
         performUserInitiatedAppCommand {
             tasks.openPanel()
         }

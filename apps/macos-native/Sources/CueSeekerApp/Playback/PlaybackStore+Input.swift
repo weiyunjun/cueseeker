@@ -835,17 +835,16 @@ extension PlaybackStore {
         switch playbackShortcut {
         case .openTasks:
             if !isRepeat {
-                cancelHoldFreezeSession()
                 _ = coordinator?.openTasksFromShortcut()
             }
             return true
         case .previous:
             coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
-            coordinator?.goPrevious(withinHoldFreeze: true)
+            coordinator?.goPrevious()
             return true
         case .next:
             coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
-            coordinator?.goNext(withinHoldFreeze: true)
+            coordinator?.goNext()
             return true
         case .toggleSubtitles:
             viewModel.toggleSubtitles()

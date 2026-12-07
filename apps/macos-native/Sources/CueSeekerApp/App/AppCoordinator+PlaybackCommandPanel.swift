@@ -617,7 +617,7 @@ extension AppCoordinator {
         if playback.commandPanelPresentation != nil {
             return true
         }
-        let wasPlaying = playback.playbackViewModel?.isPlaying == true
+        let wasPlaying = consumePlaybackHoldFreezeForModalPresentation()
         guard suspendPlaybackForModalPresentation(
             wasPlaying: wasPlaying
         ) else {

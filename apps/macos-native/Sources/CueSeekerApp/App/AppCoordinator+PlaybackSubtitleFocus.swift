@@ -49,10 +49,11 @@ extension AppCoordinator {
             .completeLibraryFolderDetailsByPath[folderPath]?
             .videos
             .first { $0.videoPath == source.videoPath }
+        let wasPlaying = consumePlaybackHoldFreezeForModalPresentation()
         let openSnapshot = PlaybackSubtitleFocusOpenSnapshot(
             source: source,
             timestampMilliseconds: timestampMilliseconds,
-            wasPlaying: playbackViewModel.isPlaying,
+            wasPlaying: wasPlaying,
             videoPresentation: cachedVideoPresentation ?? (
                 try? library.libraryDatabase?
                     .completeLibraryFolderDetail(folderPath: folderPath)?

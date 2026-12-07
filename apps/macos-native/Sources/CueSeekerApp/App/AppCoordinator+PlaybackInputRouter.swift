@@ -246,6 +246,24 @@ extension AppCoordinator {
         if !session.includesKeyboard { endPlaybackHoldFreezeSession() }
     }
 
+    func consumePlaybackHoldFreezeForModalPresentation() -> Bool {
+        guard let session = playback.holdFreezeSession else {
+            return playback.playbackViewModel?.isPlaying == true
+        }
+        playback.cancelHoldFreezeSession()
+        guard session.hasSwitchedItem || session.wasPlaying else { return false }
+        guard let viewModel = playback.playbackViewModel,
+              !viewModel.isOpeningNewVideo,
+              isCurrentPlaybackAtVideoEnd()
+        else { return true }
+        if case .library(let videoPath) = activePlaybackSource,
+           library.selectedLibraryVideo?.videoPath == videoPath,
+           !currentPlaybackItemLeftLibrary {
+            persistNaturallyCompletedLibraryPlayback(videoPath: videoPath, preservesPendingPresentation: true)
+        }
+        return resolvedPlaybackResumeAction() == .playNextVideo
+    }
+
     func endPlaybackHoldFreezeSession() {
         guard let session = playback.holdFreezeSession else { return }
         playback.holdFreezeSession = nil

@@ -378,9 +378,6 @@ final class PlaybackStore: ObservableObject {
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {
         didSet {
-            if subtitleFocusSession != nil {
-                cancelHoldFreezeSession()
-            }
             guard (subtitleFocusSession != nil) != (oldValue != nil) else {
                 return
             }
@@ -404,9 +401,6 @@ final class PlaybackStore: ObservableObject {
     @Published private(set) var commandPanelPresentation:
         PlaybackCommandPanelPresentation? {
         didSet {
-            if commandPanelPresentation != nil {
-                cancelHoldFreezeSession()
-            }
             if let page = commandPanelPresentation?.page,
                let previousPage = oldValue?.page,
                page != previousPage {

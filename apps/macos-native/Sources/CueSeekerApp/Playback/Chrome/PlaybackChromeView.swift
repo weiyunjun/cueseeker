@@ -31,10 +31,10 @@ extension PlaybackChromeControls {
         PlaybackChromeControls(
             isVideoPlaylist: snapshot.isVideoPlaylist,
             canGoPrevious: snapshot.canGoPrevious,
-            goPrevious: { appState.goPrevious() },
+            goPrevious: { appState.playback.cancelHoldFreezeSession(); appState.goPrevious() },
             togglePlayPause: appState.togglePlaybackFromUser,
             canGoNext: snapshot.canGoNext,
-            goNext: { appState.goNext() },
+            goNext: { appState.playback.cancelHoldFreezeSession(); appState.goNext() },
             openPlaybackOverlay: { _ = appState.openPlaybackSubtitleFocusFromUser() },
             repeatCurrentCue: { _ = appState.playback.repeatCurrentPlaylistCue() },
             isFullscreen: isFullscreen,
@@ -451,20 +451,11 @@ private struct PlaybackRightTimeModeButton: View {
                         showsRemainingTime: settings.showsPlayerRemainingTime
                     )
                 } else {
-                    ZStack(alignment: .trailing) {
-                        Text(verbatim: MediaDetailFormatter.playbackTimeSlotPlaceholder(
-                            videoDurationSeconds: 0,
-                            includesNegativeSign: true
-                        ))
-                        .hidden()
-                        .accessibilityHidden(true)
-
-                        Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
-                            currentSeconds: 0,
-                            duration: 0,
-                            showsRemainingTime: settings.showsPlayerRemainingTime
-                        ))
-                    }
+                    PlaybackRightTimeDisplayText.slot(
+                        currentSeconds: 0,
+                        duration: 0,
+                        showsRemainingTime: settings.showsPlayerRemainingTime
+                    )
                 }
             }
             .font(.system(
@@ -511,13 +502,20 @@ private struct PlaybackRightTimeDisplayText: View {
     let showsRemainingTime: Bool
 
     var body: some View {
-        let durationSeconds = PlaybackChromeMetrics.displayedSeconds(for: viewModel.duration)
-        let currentSeconds = PlaybackChromeMetrics.displayedSeconds(
-            for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
+        Self.slot(
+            currentSeconds: PlaybackChromeMetrics.displayedSeconds(
+                for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
+            ),
+            duration: viewModel.duration,
+            showsRemainingTime: showsRemainingTime
         )
+    }
+
+    @ViewBuilder
+    static func slot(currentSeconds: Int, duration: Double, showsRemainingTime: Bool) -> some View {
         ZStack(alignment: .trailing) {
             Text(verbatim: MediaDetailFormatter.playbackTimeSlotPlaceholder(
-                videoDurationSeconds: durationSeconds,
+                videoDurationSeconds: PlaybackChromeMetrics.displayedSeconds(for: duration),
                 includesNegativeSign: true
             ))
             .hidden()
@@ -525,7 +523,7 @@ private struct PlaybackRightTimeDisplayText: View {
 
             Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
                 currentSeconds: currentSeconds,
-                duration: viewModel.duration,
+                duration: duration,
                 showsRemainingTime: showsRemainingTime
             ))
         }
