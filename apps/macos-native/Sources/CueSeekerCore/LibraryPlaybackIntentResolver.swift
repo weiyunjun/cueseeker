@@ -3,6 +3,13 @@ public enum LibraryPlaybackCompletionAction: Equatable, Sendable {
     case playNextVideo
 }
 
+public enum PlaybackResumeAtEndAction: Equatable, Sendable {
+    case resumeNormalPlayback
+    case playNextVideo
+    case restartFromBeginning
+    case remainPausedAtEnd
+}
+
 public enum LibraryPlaybackIntentResolver {
     public static func startPositionMilliseconds(
         history: LibraryPlaybackHistory?
@@ -31,19 +38,11 @@ public enum LibraryPlaybackIntentResolver {
             : positionMilliseconds
     }
 
-    public static func completionAction(
-        hasNextVideo: Bool
-    ) -> LibraryPlaybackCompletionAction {
-        hasNextVideo ? .playNextVideo : .remainAtEnd
-    }
-
-    public static func shouldRestartFromBeginningOnPlay(
-        hasNextVideo: Bool,
+    public static func isAtVideoEnd(
         currentTime: Double,
         duration: Double?
     ) -> Bool {
-        guard completionAction(hasNextVideo: hasNextVideo) == .remainAtEnd,
-              currentTime.isFinite,
+        guard currentTime.isFinite,
               let duration,
               duration.isFinite,
               duration > 0
@@ -60,6 +59,44 @@ public enum LibraryPlaybackIntentResolver {
         }
 
         return positionMilliseconds >= durationMilliseconds
+    }
+
+    public static func completionAction(
+        hasNextVideo: Bool,
+        autoPlayNextVideoEnabled: Bool = true
+    ) -> LibraryPlaybackCompletionAction {
+        (autoPlayNextVideoEnabled && hasNextVideo) ? .playNextVideo : .remainAtEnd
+    }
+
+    public static func shouldRestartFromBeginningOnPlay(
+        hasNextVideo: Bool,
+        autoPlayNextVideoEnabled: Bool = true,
+        currentTime: Double,
+        duration: Double?
+    ) -> Bool {
+        resumeAction(
+            isVideoPlaylist: true,
+            hasNextVideo: hasNextVideo,
+            autoPlayNextVideoEnabled: autoPlayNextVideoEnabled,
+            currentTime: currentTime,
+            duration: duration
+        ) == .restartFromBeginning
+    }
+
+    public static func resumeAction(
+        isVideoPlaylist: Bool,
+        hasNextVideo: Bool,
+        autoPlayNextVideoEnabled: Bool,
+        currentTime: Double,
+        duration: Double?
+    ) -> PlaybackResumeAtEndAction {
+        guard isAtVideoEnd(currentTime: currentTime, duration: duration) else {
+            return .resumeNormalPlayback
+        }
+        guard isVideoPlaylist, autoPlayNextVideoEnabled else {
+            return .remainPausedAtEnd
+        }
+        return hasNextVideo ? .playNextVideo : .restartFromBeginning
     }
 
     public static func shouldMarkPlaybackCompleted(

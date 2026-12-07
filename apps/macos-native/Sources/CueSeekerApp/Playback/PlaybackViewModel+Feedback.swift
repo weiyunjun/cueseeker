@@ -7,6 +7,18 @@ enum ExcerptFeedbackState {
     case unavailable
 }
 
+enum PlaybackNavigationFeedbackKind: Equatable {
+    case search
+    case video
+    case excerpt
+}
+
+struct PlaybackNavigationFeedbackSession: Equatable {
+    let kind: PlaybackNavigationFeedbackKind
+    let direction: SearchResultNavigationDirection
+    var count: Int
+}
+
 struct PlaybackFeedback: Identifiable, Equatable {
     private static let loadingID = UUID()
 
@@ -15,19 +27,22 @@ struct PlaybackFeedback: Identifiable, Equatable {
     let iconWeight: AppIconWeight?
     let showsSpinner: Bool
     let text: String?
+    let secondaryText: String?
 
     init(
         id: UUID = UUID(),
         icon: AppIcon? = nil,
         iconWeight: AppIconWeight? = nil,
         showsSpinner: Bool = false,
-        text: String?
+        text: String?,
+        secondaryText: String? = nil
     ) {
         self.id = id
         self.icon = icon
         self.iconWeight = iconWeight
         self.showsSpinner = showsSpinner
         self.text = text
+        self.secondaryText = secondaryText
     }
 
     static var loading: PlaybackFeedback {
@@ -186,33 +201,134 @@ extension PlaybackViewModel {
         )
     }
 
-    func showSearchNavigationFeedback(
+    static func formattedPlaylistNavigationProgress(
+        position: Int?,
+        totalCount: Int?
+    ) -> String? {
+        guard let position, let totalCount, position > 0, totalCount > 0 else {
+            return nil
+        }
+        return "\(min(position, totalCount))/\(totalCount)"
+    }
+
+    static func navigationFeedbackPrimaryText(
+        kind: PlaybackNavigationFeedbackKind,
         direction: SearchResultNavigationDirection,
-        hasResult: Bool
+        hasResult: Bool,
+        consecutiveCount: Int
+    ) -> String {
+        switch (kind, direction, hasResult) {
+        case (.search, .previous, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.previous_result.multiple", consecutiveCount)
+                : L("playback.hud.previous_result")
+        case (.search, .next, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.next_result.multiple", consecutiveCount)
+                : L("playback.hud.next_result")
+        case (.search, .previous, false):
+            return L("playback.hud.first_result")
+        case (.search, .next, false):
+            return L("playback.hud.last_result")
+        case (.video, .previous, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.previous_video.multiple", consecutiveCount)
+                : L("playback.hud.previous_video")
+        case (.video, .next, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.next_video.multiple", consecutiveCount)
+                : L("playback.hud.next_video")
+        case (.video, .previous, false):
+            return L("playback.hud.first_video")
+        case (.video, .next, false):
+            return L("playback.hud.last_video")
+        case (.excerpt, .previous, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.previous_excerpt.multiple", consecutiveCount)
+                : L("playback.hud.previous_excerpt")
+        case (.excerpt, .next, true):
+            return consecutiveCount >= 2
+                ? L("playback.hud.next_excerpt.multiple", consecutiveCount)
+                : L("playback.hud.next_excerpt")
+        case (.excerpt, .previous, false):
+            return L("playback.hud.first_excerpt")
+        case (.excerpt, .next, false):
+            return L("playback.hud.last_excerpt")
+        }
+    }
+
+    private func showNavigationFeedback(
+        kind: PlaybackNavigationFeedbackKind,
+        direction: SearchResultNavigationDirection,
+        hasResult: Bool,
+        position: Int?,
+        totalCount: Int?
     ) {
+        let consecutiveCount: Int
+        if hasResult {
+            if let activeSession = activeNavigationFeedbackSession,
+               activeSession.kind == kind,
+               activeSession.direction == direction {
+                consecutiveCount = activeSession.count + 1
+            } else {
+                consecutiveCount = 1
+            }
+        } else {
+            consecutiveCount = 0
+        }
+
         showFeedback(
             PlaybackFeedback(
                 icon: direction == .previous ? .caretLeft : .caretRight,
-                text: hasResult
-                    ? (direction == .previous ? L("playback.hud.previous_result") : L("playback.hud.next_result"))
-                    : (direction == .previous ? L("playback.hud.first_result") : L("playback.hud.last_result"))
+                text: Self.navigationFeedbackPrimaryText(
+                    kind: kind,
+                    direction: direction,
+                    hasResult: hasResult,
+                    consecutiveCount: consecutiveCount
+                ),
+                secondaryText: Self.formattedPlaylistNavigationProgress(
+                    position: position,
+                    totalCount: totalCount
+                )
             ),
-            durationMilliseconds: 1_000
+            durationMilliseconds: 1_000,
+            navigationSession: hasResult
+                ? PlaybackNavigationFeedbackSession(
+                    kind: kind,
+                    direction: direction,
+                    count: consecutiveCount
+                )
+                : nil
+        )
+    }
+
+    func showSearchNavigationFeedback(
+        direction: SearchResultNavigationDirection,
+        hasResult: Bool,
+        position: Int? = nil,
+        totalCount: Int? = nil
+    ) {
+        showNavigationFeedback(
+            kind: .search,
+            direction: direction,
+            hasResult: hasResult,
+            position: position,
+            totalCount: totalCount
         )
     }
 
     func showLibraryNavigationFeedback(
         direction: SearchResultNavigationDirection,
-        hasResult: Bool
+        hasResult: Bool,
+        position: Int? = nil,
+        totalCount: Int? = nil
     ) {
-        showFeedback(
-            PlaybackFeedback(
-                icon: direction == .previous ? .caretLeft : .caretRight,
-                text: hasResult
-                    ? (direction == .previous ? L("playback.hud.previous_library_video") : L("playback.hud.next_library_video"))
-                    : (direction == .previous ? L("playback.hud.first_video") : L("playback.hud.last_video"))
-            ),
-            durationMilliseconds: 1_000
+        showNavigationFeedback(
+            kind: .video,
+            direction: direction,
+            hasResult: hasResult,
+            position: position,
+            totalCount: totalCount
         )
     }
 
@@ -245,25 +361,16 @@ extension PlaybackViewModel {
 
     func showExcerptNavigationFeedback(
         direction: SearchResultNavigationDirection,
-        hasResult: Bool
+        hasResult: Bool,
+        position: Int? = nil,
+        totalCount: Int? = nil
     ) {
-        showFeedback(
-            PlaybackFeedback(
-                icon: direction == .previous ? .caretLeft : .caretRight,
-                text: hasResult
-                    ? (direction == .previous ? L("playback.hud.previous_excerpt") : L("playback.hud.next_excerpt"))
-                    : (direction == .previous ? L("playback.hud.first_excerpt") : L("playback.hud.last_excerpt"))
-            ),
-            durationMilliseconds: 1_000
-        )
-    }
-
-    func showFullscreenFeedback(enteringFullscreen: Bool) {
-        showFeedback(
-            PlaybackFeedback(
-                text: enteringFullscreen ? L("playback.hud.enter_fullscreen") : L("playback.hud.exit_fullscreen")
-            ),
-            durationMilliseconds: 1_000
+        showNavigationFeedback(
+            kind: .excerpt,
+            direction: direction,
+            hasResult: hasResult,
+            position: position,
+            totalCount: totalCount
         )
     }
 
@@ -314,26 +421,43 @@ extension PlaybackViewModel {
         )
     }
 
+    func clearFeedback() {
+        feedbackClearTask?.cancel()
+        feedbackClearTask = nil
+        feedback = nil
+        activeSeekFeedbackRound = nil
+        activeNavigationFeedbackSession = nil
+        scheduleLoadingFeedback(reset: true)
+    }
+
+    private func clearFeedbackIfMatching(_ feedbackID: UUID) {
+        guard feedback?.id == feedbackID else {
+            return
+        }
+        feedback = nil
+        activeSeekFeedbackRound = nil
+        activeNavigationFeedbackSession = nil
+        scheduleLoadingFeedback(reset: true)
+    }
+
     func showFeedback(
         _ nextFeedback: PlaybackFeedback,
-        durationMilliseconds: UInt64 = 1_000
+        durationMilliseconds: UInt64 = 1_000,
+        seekRound: SeekFeedbackRound? = nil,
+        navigationSession: PlaybackNavigationFeedbackSession? = nil
     ) {
+        activeSeekFeedbackRound = seekRound
+        activeNavigationFeedbackSession = navigationSession
         feedback = nextFeedback
         cancelLoadingFeedback()
         feedbackClearTask?.cancel()
-        feedbackClearTask = Task { @MainActor [weak self] in
-            await Task.yield()
+        let feedbackID = nextFeedback.id
+        feedbackClearTask = Task.detached(priority: .userInitiated) { [weak self] in
             try? await Task.sleep(nanoseconds: durationMilliseconds * 1_000_000)
             guard !Task.isCancelled else {
                 return
             }
-            guard let self, self.feedback?.id == nextFeedback.id else {
-                return
-            }
-            self.feedback = nil
-            self.accumulatedForwardSeconds = 0
-            self.accumulatedRewindSeconds = 0
-            self.scheduleLoadingFeedback(reset: true)
+            await self?.clearFeedbackIfMatching(feedbackID)
         }
     }
 }

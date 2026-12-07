@@ -556,3 +556,37 @@ func fileGroupAndFolderRenamePreserveHDRMetadata() throws {
     #expect(movedVideoInfo?.hdrMetadata == expectedHDR)
 }
 
+@Test
+func splitVideoFileNamePreservesOneOrTwoSuffixLevelsAlignedWithSubtitles() {
+    #expect(
+        LibraryFileGroupNaming.splitVideoFileName(
+            videoName: "VeryLongTitle.EP01.1080p.mkv",
+            subtitleNames: ["VeryLongTitle.EP01.1080p.chs.ass"]
+        ) == .init(baseName: "VeryLongTitle.EP01.1080p", preservedSuffix: ".mkv")
+    )
+    #expect(
+        LibraryFileGroupNaming.splitVideoFileName(
+            videoName: "VeryLongTitle.EP01.bdrip.mkv",
+            subtitleNames: ["VeryLongTitle.EP01.chs.ass"]
+        ) == .init(baseName: "VeryLongTitle.EP01", preservedSuffix: ".bdrip.mkv")
+    )
+    #expect(
+        LibraryFileGroupNaming.splitVideoFileName(
+            videoName: "Show.EP01.bdrip.mkv",
+            subtitleNames: ["Show.EP01.bdrip.en.srt", "Show.EP01.zh.ass"]
+        ) == .init(baseName: "Show.EP01", preservedSuffix: ".bdrip.mkv")
+    )
+    #expect(
+        LibraryFileGroupNaming.splitVideoFileName(
+            videoName: "Unpaired.EP01.bdrip.mkv",
+            subtitleNames: []
+        ) == .init(baseName: "Unpaired.EP01.bdrip", preservedSuffix: ".mkv")
+    )
+    #expect(
+        LibraryFileGroupNaming.splitVideoFileName(
+            videoName: "PlainTitleWithoutExtension",
+            subtitleNames: []
+        ) == .init(baseName: "PlainTitleWithoutExtension", preservedSuffix: "")
+    )
+}
+

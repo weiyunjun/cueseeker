@@ -85,6 +85,7 @@ extension AppCoordinator {
 
         let anchorOrdinal = context.selectedOrdinal
         let targetOrdinal = anchorOrdinal + (direction == .previous ? -1 : 1)
+        let totalCount = source.boundary.totalCount
         guard let anchorItem = source.item(at: anchorOrdinal),
               case .search(let anchorResult) = anchorItem.target,
               anchorResult.entryID == selectedResult.entryID,
@@ -94,14 +95,18 @@ extension AppCoordinator {
         else {
             playback.playbackViewModel?.showSearchNavigationFeedback(
                 direction: direction,
-                hasResult: false
+                hasResult: false,
+                position: anchorOrdinal + 1,
+                totalCount: totalCount
             )
             return
         }
 
         playback.playbackViewModel?.showSearchNavigationFeedback(
             direction: direction,
-            hasResult: true
+            hasResult: true,
+            position: targetOrdinal + 1,
+            totalCount: totalCount
         )
         openSearchResult(
             targetResult,

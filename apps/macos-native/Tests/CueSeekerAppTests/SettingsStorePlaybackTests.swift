@@ -17,6 +17,7 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(store.seekForwardIntervalSeconds == 5)
         #expect(store.seekBackwardIntervalSeconds == 5)
         #expect(store.defaultCurrentCuePreference == .last)
+        #expect(store.autoPlayNextVideoEnabled)
         #expect(store.playbackDecodeMode == .hardware)
         #expect(store.srtSubtitleStyle.size == 70)
         #expect(!store.isCueQueueControlBarPinned)
@@ -65,6 +66,157 @@ func playbackChromeRightTimeFormattingCoversTotalRemainingScrubAndNoDuration() {
     #expect(PlaybackChromeMetrics.displayedSeconds(for: 12.9) == 12)
     #expect(PlaybackChromeMetrics.displayedSeconds(for: -4) == 0)
     #expect(PlaybackChromeMetrics.displayedSeconds(for: .nan) == 0)
+
+    // Unified playback time format uses video total duration (>= 3600s -> HH:MM:SS).
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: 1_425, videoDurationSeconds: 4_800) == "00:23:45")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 1_425, duration: 4_800, showsRemainingTime: true) == "-00:56:15")
+    #expect(PlaybackChromeMetrics.formattedRightTime(currentSeconds: 1_425, duration: 4_800, showsRemainingTime: false) == "01:20:00")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: 323, videoDurationSeconds: 1_440) == "05:23")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: 1_425, videoDurationSeconds: 360_000) == "000:23:45")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: 0, videoDurationSeconds: 0) == "00:00")
+    #expect(MediaDetailFormatter.playbackTimeSlotPlaceholder(videoDurationSeconds: 1_440, includesNegativeSign: false) == "00:00")
+    #expect(MediaDetailFormatter.playbackTimeSlotPlaceholder(videoDurationSeconds: 1_440, includesNegativeSign: true) == "-00:00")
+    #expect(MediaDetailFormatter.playbackTimeSlotPlaceholder(videoDurationSeconds: 4_800, includesNegativeSign: false) == "00:00:00")
+    #expect(MediaDetailFormatter.playbackTimeSlotPlaceholder(videoDurationSeconds: 4_800, includesNegativeSign: true) == "-00:00:00")
+    #expect(MediaDetailFormatter.playbackTimeSlotPlaceholder(videoDurationSeconds: 360_000, includesNegativeSign: true) == "-000:00:00")
+}
+
+@MainActor
+@Test
+func settingsStorePersistsAutoPlayNextVideoAcrossLaunches() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(store.autoPlayNextVideoEnabled)
+
+        store.autoPlayNextVideoEnabled = false
+        let disabledReload = SettingsStore(userDefaults: userDefaults)
+        #expect(!disabledReload.autoPlayNextVideoEnabled)
+
+        disabledReload.autoPlayNextVideoEnabled = true
+        let enabledReload = SettingsStore(userDefaults: userDefaults)
+        #expect(enabledReload.autoPlayNextVideoEnabled)
+    }
+}
+
+@MainActor
+@Test
+func playbackRelativeSeekCapsDeltaAtEdgesAndInterceptsBoundaries() {
+    let step1 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 315.0,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: nil
+    )
+    guard case let .seek(t1, s1, d1, f1, delta1, round1) = step1 else {
+        Issue.record("Expected seek step 1")
+        return
+    }
+    #expect(t1 == 320.0)
+    #expect(s1 == 320)
+    #expect(d1 == 323)
+    #expect(f1)
+    #expect(delta1 == 5)
+
+    let step2 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: t1,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: round1
+    )
+    guard case let .seek(t2, s2, d2, f2, delta2, round2) = step2 else {
+        Issue.record("Expected seek step 2")
+        return
+    }
+    #expect(t2 == 323.0)
+    #expect(s2 == 323)
+    #expect(d2 == 323)
+    #expect(f2)
+    #expect(delta2 == 8)
+
+    let step3 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: t2,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: round2
+    )
+    #expect(step3 == .boundary(isEnd: true, boundarySeconds: 323, durationSeconds: 323))
+
+    // Reversing direction from the end starts a fresh rewind round from 323.
+    let reverse = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 323.0,
+        duration: 323.0,
+        deltaSeconds: -5.0,
+        activeRound: round2
+    )
+    guard case let .seek(tRev, sRev, _, fRev, deltaRev, _) = reverse else {
+        Issue.record("Expected reverse seek")
+        return
+    }
+    #expect(tRev == 318.0)
+    #expect(sRev == 318)
+    #expect(!fRev)
+    #expect(deltaRev == 5)
+
+    // Near start clamps to 0 with actual delta 3, then intercepts at 0.
+    let nearStart = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 3.4,
+        duration: 323.0,
+        deltaSeconds: -5.0,
+        activeRound: nil
+    )
+    guard case let .seek(tStart, sStart, _, fStart, deltaStart, roundStart) = nearStart else {
+        Issue.record("Expected seek to start")
+        return
+    }
+    #expect(tStart == 0.0)
+    #expect(sStart == 0)
+    #expect(!fStart)
+    #expect(deltaStart == 3)
+
+    let atStart = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: tStart,
+        duration: 323.0,
+        deltaSeconds: -5.0,
+        activeRound: roundStart
+    )
+    #expect(atStart == .boundary(isEnd: false, boundarySeconds: 0, durationSeconds: 323))
+}
+
+@MainActor
+@Test
+func playbackNavigationFeedbackTracksTwoLineProgressAndConsecutiveMultipliers() {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.english)
+
+    let player = PlaybackPlayer()
+    let viewModel = PlaybackViewModel(player: player)
+
+    viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 2, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Next Video")
+    #expect(viewModel.feedback?.secondaryText == "2/5")
+
+    viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 3, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Next Video ×2")
+    #expect(viewModel.feedback?.secondaryText == "3/5")
+
+    viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 4, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Next Video ×3")
+    #expect(viewModel.feedback?.secondaryText == "4/5")
+
+    // Reversing resets consecutive count to 1.
+    viewModel.showLibraryNavigationFeedback(direction: .previous, hasResult: true, position: 3, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Previous Video")
+    #expect(viewModel.feedback?.secondaryText == "3/5")
+
+    // Boundary interception resets consecutive count and retains boundary ratio.
+    viewModel.showLibraryNavigationFeedback(direction: .previous, hasResult: false, position: 1, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Already at First Video")
+    #expect(viewModel.feedback?.secondaryText == "1/5")
+
+    // Empty-list warning stays single-line.
+    viewModel.showNoAvailableNavigationFeedback(text: L("playback.hud.no_available_videos"))
+    #expect(viewModel.feedback?.text == "No Available Videos")
+    #expect(viewModel.feedback?.secondaryText == nil)
 }
 
 @MainActor

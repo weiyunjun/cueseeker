@@ -59,6 +59,8 @@ struct PlaybackVideoStage: View {
 
             LiquidGlassVideoTopBar(
                 title: chromeSnapshot.displayTitle,
+                titleBaseName: chromeSnapshot.displayTitleBaseName,
+                titlePreservedSuffix: chromeSnapshot.displayTitlePreservedSuffix,
                 onReturn: onClose
             )
             .frame(maxWidth: .infinity)

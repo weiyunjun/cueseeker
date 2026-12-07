@@ -114,6 +114,58 @@ public enum LibraryFileGroupNaming {
     ) -> String? {
         preservedSuffix(of: fileName, after: baseName).map { newBaseName + $0 }
     }
+
+    public struct SplitVideoFileName: Equatable, Sendable {
+        public let baseName: String
+        public let preservedSuffix: String
+
+        public init(baseName: String, preservedSuffix: String) {
+            self.baseName = baseName
+            self.preservedSuffix = preservedSuffix
+        }
+    }
+
+    /// Splits a video filename into its truncatable leading name and trailing
+    /// preserved suffix (1–2 extension levels aligned with paired subtitles,
+    /// falling back to the last 1-level extension when unpaired).
+    public static func splitVideoFileName(
+        videoName: String,
+        subtitleNames: [String]
+    ) -> SplitVideoFileName {
+        let normalizedVideoName = videoName.precomposedStringWithCanonicalMapping
+        guard !normalizedVideoName.isEmpty else {
+            return SplitVideoFileName(baseName: "", preservedSuffix: "")
+        }
+
+        if !subtitleNames.isEmpty,
+           let commonBase = commonBaseName(
+               videoName: normalizedVideoName,
+               subtitleNames: subtitleNames
+           ),
+           let suffix = preservedSuffix(of: normalizedVideoName, after: commonBase)
+        {
+            return SplitVideoFileName(
+                baseName: commonBase,
+                preservedSuffix: suffix
+            )
+        }
+
+        let stem = (normalizedVideoName as NSString).deletingPathExtension
+        if !stem.isEmpty,
+           stem != normalizedVideoName,
+           let suffix = preservedSuffix(of: normalizedVideoName, after: stem)
+        {
+            return SplitVideoFileName(
+                baseName: stem,
+                preservedSuffix: suffix
+            )
+        }
+
+        return SplitVideoFileName(
+            baseName: normalizedVideoName,
+            preservedSuffix: ""
+        )
+    }
 }
 
 /// Why the conflict check refused a rename. Nothing was changed.

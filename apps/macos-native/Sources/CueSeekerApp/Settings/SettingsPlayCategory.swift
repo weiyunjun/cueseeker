@@ -123,6 +123,23 @@ struct SettingsPlayCategory: View {
                 }
                 .background(MenuAnchorProbe(handle: defaultCurrentCueTriggerAnchor))
             }
+
+            SettingsRowDivider()
+
+            SettingsRow(L("settings.play.auto_play_next_video")) {
+                Toggle("", isOn: $settingsStore.autoPlayNextVideoEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .focusable(false)
+                    .workbenchAccessibilityNode(
+                        id: "settings.play.autoPlayNextVideo",
+                        isCapsule: true,
+                        onActivate: {
+                            settingsStore.autoPlayNextVideoEnabled.toggle()
+                            return true
+                        }
+                    )
+            }
         }
         .onDisappear {
             isDefaultCurrentCueMenuOpen = false

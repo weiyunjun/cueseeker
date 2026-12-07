@@ -331,6 +331,7 @@ private final class NativePresentationTransitionDelegate: NSObject, SFXNativePla
     private var commits: [NativePresentationCommit] = []
     private var reportedTimesByGen: [UInt: [Double]] = [:]
     private var failures: [String] = []
+    private var finishCount: Int = 0
 
     func nativePlaybackPlayer(
         _ player: SFXNativePlaybackPlayer,
@@ -375,6 +376,18 @@ private final class NativePresentationTransitionDelegate: NSObject, SFXNativePla
         lock.unlock()
     }
 
+    func nativePlaybackPlayerDidFinishPlayback(_ player: SFXNativePlaybackPlayer) {
+        lock.lock()
+        finishCount += 1
+        lock.unlock()
+    }
+
+    var playbackFinishCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return finishCount
+    }
+
     func commit(for generation: UInt) -> NativePresentationCommit? {
         lock.lock()
         defer { lock.unlock() }
@@ -392,6 +405,71 @@ private final class NativePresentationTransitionDelegate: NSObject, SFXNativePla
         defer { lock.unlock() }
         return !failures.isEmpty
     }
+}
+
+@Test
+@MainActor
+func nativeSeekToExactDurationPresentsLastFrameAndFinishedSessionStaysPaused() async throws {
+    guard let ffmpegURL = presentationTransitionFFmpegURL() else {
+        print("Skipping native seek-to-end test because ffmpeg is unavailable.")
+        return
+    }
+
+    let directory = temporaryPresentationTransitionDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    let mediaURL = directory.appendingPathComponent("seek-to-end.mkv")
+    try await Task.detached(priority: .userInitiated) {
+        try makePresentationTransitionMedia(
+            at: mediaURL,
+            audioFrequency: 440,
+            videoSize: "160x90",
+            ffmpegURL: ffmpegURL
+        )
+    }.value
+
+    let player = SFXNativePlaybackPlayer()
+    player.volume = 0
+    let delegate = NativePresentationTransitionDelegate()
+    player.delegate = delegate
+    player.decodeMode = SFXNativePlaybackDecodeMode(rawValue: 1)!
+    defer {
+        player.stop()
+    }
+
+    try player.openPath(mediaURL.path, startMilliseconds: 0)
+    try player.setPaused(false)
+    let initialGeneration = player.nativePresentationGeneration
+    #expect(await waitForPresentationGeneration(initialGeneration, delegate: delegate))
+
+    let durationMilliseconds = max(5_000, Int((player.duration * 1_000).rounded(.up)))
+
+    // Paused seek to exact duration commits the last frame and stays paused without finishing.
+    try player.seek(toMilliseconds: durationMilliseconds, pauseAfterFirstFrame: true)
+    let pausedEndGeneration = player.nativePresentationGeneration
+    #expect(await waitForPresentationGeneration(pausedEndGeneration, delegate: delegate))
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    #expect(delegate.playbackFinishCount == 0)
+    #expect(!player.isPlaying)
+
+    // Playing seek to exact duration commits the last frame and finishes cleanly.
+    try player.seek(toMilliseconds: durationMilliseconds, pauseAfterFirstFrame: false)
+    let playingEndGeneration = player.nativePresentationGeneration
+    #expect(await waitForPresentationGeneration(playingEndGeneration, delegate: delegate))
+
+    let finishDeadline = Date().addingTimeInterval(5)
+    while Date() < finishDeadline && delegate.playbackFinishCount == 0 {
+        try? await Task.sleep(nanoseconds: 25_000_000)
+    }
+    #expect(delegate.playbackFinishCount == 1)
+    #expect(!player.isPlaying)
+
+    // Unpausing an already finished session must not falsely report isPlaying == true.
+    try player.setPaused(false)
+    #expect(!player.isPlaying)
 }
 
 @MainActor

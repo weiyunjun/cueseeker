@@ -35,6 +35,16 @@
             if ([self performPendingSeekIfNeeded]) {
                 continue;
             }
+            if (!atomic_load(&_cancelled)
+                && !atomic_load(&_segmentEnding)
+                && !atomic_load(&_finishingForAutomaticRecycle)
+                && !_didDrainVideoDecoderAtEOF
+                && _videoCodecContext != NULL
+                && ![self segmentVideoBoundaryReached]) {
+                _didDrainVideoDecoderAtEOF = YES;
+                [self drainVideoDecoderAtEOF];
+                continue;
+            }
             if ([self waitForAutoStopSeekIfNeeded]) {
                 continue;
             }
@@ -581,29 +591,106 @@
         }
         double frameDecodeMs = sendPacketDurationMs + (CACurrentMediaTime() - receiveStart) * 1000.0;
         sendPacketDurationMs = 0.0;
-        [_packetQueueCondition lock];
-        BOOL hasPendingSeek = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
-        [_packetQueueCondition unlock];
-        if (hasPendingSeek) {
-            av_frame_unref(_videoFrame);
+        if ([self processDecodedVideoFrame:_videoFrame
+                                    stream:videoStream
+                             frameDecodeMs:frameDecodeMs
+                             isEOFFallback:NO]) {
             break;
         }
-        if (!_firstVideoFrameDecodedForSeek
-            && SFXFrameBeforeSeekTarget(_videoFrame, videoStream, _seekSeconds, _timelineOriginSeconds)) {
-            if (!_perfFirstVideoDecodedRecorded) {
-                _perfSkippedVideoFramesForFirstFrame += 1;
-            }
-            av_frame_unref(_videoFrame);
-            continue;
-        }
-        if (!_perfFirstVideoDecodedRecorded) {
-            _perfFirstVideoDecodedRecorded = YES;
-            _perfFirstVideoDecodedHostSeconds = CACurrentMediaTime();
-        }
+    }
+}
 
-        double mediaSeconds = SFXFramePlaybackSeconds(_videoFrame, videoStream, _timelineOriginSeconds);
-        double progressSeconds = mediaSeconds;
-        if (!_firstVideoFrameDecodedForSeek) {
+- (void)drainVideoDecoderAtEOF {
+    if (_videoCodecContext == NULL
+        || _formatContext == NULL
+        || _videoStreamIndex < 0
+        || _videoStreamIndex >= (int)_formatContext->nb_streams) {
+        return;
+    }
+
+    AVStream *videoStream = _formatContext->streams[_videoStreamIndex];
+    int sendResult = avcodec_send_packet(_videoCodecContext, NULL);
+    if (sendResult >= 0 || sendResult == AVERROR_EOF) {
+        while (YES) {
+            CFTimeInterval receiveStart = CACurrentMediaTime();
+            int receiveResult = avcodec_receive_frame(_videoCodecContext, _videoFrame);
+            if (receiveResult < 0) {
+                break;
+            }
+            double frameDecodeMs = (CACurrentMediaTime() - receiveStart) * 1000.0;
+            if ([self processDecodedVideoFrame:_videoFrame
+                                        stream:videoStream
+                                 frameDecodeMs:frameDecodeMs
+                                 isEOFFallback:NO]) {
+                break;
+            }
+        }
+    }
+
+    if (!_firstVideoFrameDecodedForSeek
+        && _lastSkippedSeekVideoFrame != NULL
+        && (_lastSkippedSeekVideoFrame->data[0] != NULL || _lastSkippedSeekVideoFrame->data[3] != NULL)) {
+        [_packetQueueCondition lock];
+        BOOL canPresentFallback = ![self hasPendingSeekRequestLocked]
+            && !_audioOutputRecoveryRequested
+            && !atomic_load(&_cancelled)
+            && !atomic_load(&_segmentEnding)
+            && !atomic_load(&_finishingForAutomaticRecycle);
+        [_packetQueueCondition unlock];
+        if (canPresentFallback) {
+            (void)[self processDecodedVideoFrame:_lastSkippedSeekVideoFrame
+                                          stream:videoStream
+                                   frameDecodeMs:0.0
+                                   isEOFFallback:YES];
+        } else {
+            av_frame_unref(_lastSkippedSeekVideoFrame);
+        }
+    }
+}
+
+- (BOOL)processDecodedVideoFrame:(AVFrame *)frame
+                          stream:(AVStream *)videoStream
+                   frameDecodeMs:(double)frameDecodeMs
+                   isEOFFallback:(BOOL)isEOFFallback {
+    [_packetQueueCondition lock];
+    BOOL hasPendingSeek = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
+    [_packetQueueCondition unlock];
+    if (hasPendingSeek) {
+        av_frame_unref(frame);
+        return YES;
+    }
+    if (!isEOFFallback
+        && !_firstVideoFrameDecodedForSeek
+        && SFXFrameBeforeSeekTarget(frame, videoStream, _seekSeconds, _timelineOriginSeconds)) {
+        if (!_perfFirstVideoDecodedRecorded) {
+            _perfSkippedVideoFramesForFirstFrame += 1;
+        }
+        if (_lastSkippedSeekVideoFrame != NULL && frame != _lastSkippedSeekVideoFrame) {
+            av_frame_unref(_lastSkippedSeekVideoFrame);
+            av_frame_move_ref(_lastSkippedSeekVideoFrame, frame);
+        } else {
+            av_frame_unref(frame);
+        }
+        return NO;
+    }
+    if (!_perfFirstVideoDecodedRecorded) {
+        _perfFirstVideoDecodedRecorded = YES;
+        _perfFirstVideoDecodedHostSeconds = CACurrentMediaTime();
+    }
+
+    double mediaSeconds = SFXFramePlaybackSeconds(frame, videoStream, _timelineOriginSeconds);
+    double progressSeconds = mediaSeconds;
+    if (isEOFFallback) {
+        double targetSeconds = 0;
+        @synchronized (self) {
+            targetSeconds = _seekSeconds;
+        }
+        progressSeconds = (isfinite(mediaSeconds) && mediaSeconds >= 0)
+            ? fmax(mediaSeconds, targetSeconds)
+            : targetSeconds;
+    }
+    if (!_firstVideoFrameDecodedForSeek) {
+        if (!isEOFFallback) {
             @synchronized (self) {
                 if (isfinite(mediaSeconds)
                     && mediaSeconds > _seekSeconds + 0.25
@@ -612,12 +699,17 @@
                     _alignPreTargetSeekFrames = NO;
                 }
             }
-            [_packetQueueCondition lock];
-            _firstVideoFrameDecodedForSeek = YES;
-            [_packetQueueCondition broadcast];
-            [_packetQueueCondition unlock];
-            [self requestAudioDrain];
         }
+        [_packetQueueCondition lock];
+        _firstVideoFrameDecodedForSeek = YES;
+        [_packetQueueCondition broadcast];
+        [_packetQueueCondition unlock];
+        if (_lastSkippedSeekVideoFrame != NULL && frame != _lastSkippedSeekVideoFrame) {
+            av_frame_unref(_lastSkippedSeekVideoFrame);
+        }
+        [self requestAudioDrain];
+    }
+    if (!isEOFFallback) {
         @synchronized (self) {
             if (_alignPreTargetSeekFrames && isfinite(mediaSeconds) && mediaSeconds >= 0) {
                 double alignedSeconds = SFXResolvedPlaybackSecondsForSeekTarget(mediaSeconds, _seekSeconds);
@@ -628,138 +720,140 @@
                 }
             }
         }
-        if ([self mediaSecondsReachedSegmentEnd:mediaSeconds] && !self.pausesAtSegmentEnd) {
-            [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
-            [self markSegmentVideoBoundaryReached];
-            [self startAudioForDrainAfterVideoDecodeIfNeeded];
-            av_frame_unref(_videoFrame);
-            break;
-        }
+    }
+    if (!isEOFFallback && [self mediaSecondsReachedSegmentEnd:mediaSeconds] && !self.pausesAtSegmentEnd) {
+        [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
+        [self markSegmentVideoBoundaryReached];
+        [self startAudioForDrainAfterVideoDecodeIfNeeded];
+        av_frame_unref(frame);
+        return YES;
+    }
 
-        CMTime presentationTime = SFXFramePresentationTime(_videoFrame, videoStream, _timelineOriginSeconds);
-        NSInteger frameMilliseconds = progressSeconds >= 0
-            ? (NSInteger)llround(progressSeconds * 1000.0)
-            : -1;
-        AVRational frameSAR = SFXVideoSampleAspectRatio(_formatContext, videoStream, _videoCodecContext, _videoFrame);
-        SFXVideoOrientation frameOrientation = SFXResolveVideoOrientation(videoStream, _videoFrame);
-        int frameWidth = _videoFrame->width > 0 ? _videoFrame->width : _videoCodecContext->width;
-        int frameHeight = _videoFrame->height > 0 ? _videoFrame->height : _videoCodecContext->height;
-        @synchronized (self) {
-            _videoSampleAspectRatio = frameSAR;
-            _videoOrientation = frameOrientation;
-            if (frameWidth > 0 && frameHeight > 0) {
-                _videoFrameWidth = frameWidth;
-                _videoFrameHeight = frameHeight;
-            }
-        }
-        NSInteger automaticRecycleMilliseconds = -1;
-        BOOL submittedVideoFrame = NO;
-        if (_videoFrame->format == AV_PIX_FMT_VIDEOTOOLBOX || _videoFrame->format == SFXHardwarePixelFormat) {
-            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
-                av_frame_unref(_videoFrame);
-                break;
-            }
-            CVPixelBufferRef pixelBuffer = (CVPixelBufferRef)_videoFrame->data[3];
-            CFTimeInterval metadataStart = CACurrentMediaTime();
-            SFXApplyColorSpaceAttachments(pixelBuffer, videoStream, _videoCodecContext, _videoFrame);
-            SFXAttachHDRMetadataToPixelBuffer(pixelBuffer, _videoCodecContext, videoStream, _videoFrame);
-            SFXApplyPixelAspectRatioAttachment(pixelBuffer, frameSAR);
-            SFXApplyVideoOrientationAttachment(pixelBuffer, frameOrientation);
-            frameDecodeMs += (CACurrentMediaTime() - metadataStart) * 1000.0;
-            @synchronized (self) {
-                _lastFrameDecodeDurationMs = frameDecodeMs;
-            }
-            submittedVideoFrame = [self enqueuePixelBuffer:pixelBuffer
-                                          presentationTime:presentationTime
-                                         sampleAspectRatio:frameSAR
-                                         frameMilliseconds:frameMilliseconds
-                              automaticRecycleMilliseconds:automaticRecycleMilliseconds];
-        } else {
-            if (self.usingHardwareDecode) {
-                NSString *formatName = SFXPixelFormatName((enum AVPixelFormat)_videoFrame->format);
-                const char *decoderName = (_videoCodecContext != NULL && _videoCodecContext->codec != NULL)
-                    ? _videoCodecContext->codec->name
-                    : "unknown";
-                NSLog(@"[Playback] Gate 2 (First-Frame Software Fallback): decoder=%s produced software frame (%@) while in Hardware mode; switching session to Software rendering.",
-                      decoderName,
-                      formatName);
-                SFXEmitDebugTelemetryLog(
-                    @"playback.hardware_decode.fallback",
-                    [NSString stringWithFormat:
-                        @"stage=first_frame_pixel_buffer video=\"%@\" decoder=%s pixel_format=%@ reason=\"Hardware decoder produced software pixel buffer\"",
-                        _path.lastPathComponent ?: @"unknown",
-                        decoderName,
-                        formatName
-                    ]
-                );
-                @synchronized (self) {
-                    _usingHardwareDecode = NO;
-                }
-                _allowAutomaticSoftwareRecycle = NO;
-            }
-            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
-                av_frame_unref(_videoFrame);
-                break;
-            }
-            CFTimeInterval copyStart = CACurrentMediaTime();
-            CVPixelBufferRef pixelBuffer = [self copyPixelBufferForSoftwareFrame:_videoFrame];
-            if (pixelBuffer == NULL) {
-                NSString *formatName = SFXPixelFormatName((enum AVPixelFormat)_videoFrame->format);
-                [self notifyFailure:[NSString stringWithFormat:
-                    @"Software video frame conversion failed for %@.",
-                    formatName
-                ]];
-                atomic_store(&_cancelled, true);
-                av_frame_unref(_videoFrame);
-                break;
-            }
-            SFXApplyPixelAspectRatioAttachment(pixelBuffer, frameSAR);
-            SFXApplyVideoOrientationAttachment(pixelBuffer, frameOrientation);
-            frameDecodeMs += (CACurrentMediaTime() - copyStart) * 1000.0;
-            @synchronized (self) {
-                _lastFrameDecodeDurationMs = frameDecodeMs;
-            }
-
-            automaticRecycleMilliseconds = [self markAutomaticSoftwareRecycleIfNeededAtMediaSeconds:progressSeconds];
-            submittedVideoFrame = [self enqueuePixelBuffer:pixelBuffer
-                                          presentationTime:presentationTime
-                                         sampleAspectRatio:frameSAR
-                                         frameMilliseconds:frameMilliseconds
-                              automaticRecycleMilliseconds:automaticRecycleMilliseconds];
-            CVPixelBufferRelease(pixelBuffer);
-        }
-
-        if (submittedVideoFrame && progressSeconds >= 0) {
-            [_packetQueueCondition lock];
-            BOOL canAdvanceCurrentTime = !_seekRequestPending
-                && !_seekRequestInProgress
-                && !_audioResetInProgress;
-            [_packetQueueCondition unlock];
-            if (canAdvanceCurrentTime) {
-                @synchronized (self) {
-                    _currentTime = progressSeconds;
-                    _lastSubmittedVideoFrameMilliseconds = (NSInteger)floor(progressSeconds * 1000.0 + 1e-6);
-                }
-                [self notifyTimeIfNeeded:NO];
-            }
-        }
-
-        BOOL finishForRecycle = atomic_load(&_finishingForAutomaticRecycle);
-        if (submittedVideoFrame
-            && !finishForRecycle
-            && atomic_load(&_pauseAfterFirstFrame)) {
-            if (!atomic_load(&_didPauseAfterFirstFrame)) {
-                [self setPaused:YES];
-                atomic_store(&_didPauseAfterFirstFrame, true);
-            }
-            av_frame_unref(_videoFrame);
-            break;
-        }
-        av_frame_unref(_videoFrame);
-        if (finishForRecycle) {
-            break;
+    CMTime presentationTime = isEOFFallback
+        ? CMTimeMakeWithSeconds(fmax(0, progressSeconds), 1000000)
+        : SFXFramePresentationTime(frame, videoStream, _timelineOriginSeconds);
+    NSInteger frameMilliseconds = progressSeconds >= 0
+        ? (NSInteger)llround(progressSeconds * 1000.0)
+        : -1;
+    AVRational frameSAR = SFXVideoSampleAspectRatio(_formatContext, videoStream, _videoCodecContext, frame);
+    SFXVideoOrientation frameOrientation = SFXResolveVideoOrientation(videoStream, frame);
+    int frameWidth = frame->width > 0 ? frame->width : _videoCodecContext->width;
+    int frameHeight = frame->height > 0 ? frame->height : _videoCodecContext->height;
+    @synchronized (self) {
+        _videoSampleAspectRatio = frameSAR;
+        _videoOrientation = frameOrientation;
+        if (frameWidth > 0 && frameHeight > 0) {
+            _videoFrameWidth = frameWidth;
+            _videoFrameHeight = frameHeight;
         }
     }
+    NSInteger automaticRecycleMilliseconds = -1;
+    BOOL submittedVideoFrame = NO;
+    if (frame->format == AV_PIX_FMT_VIDEOTOOLBOX || frame->format == SFXHardwarePixelFormat) {
+        if (![self paceVideoFrame:frame stream:videoStream]) {
+            av_frame_unref(frame);
+            return YES;
+        }
+        CVPixelBufferRef pixelBuffer = (CVPixelBufferRef)frame->data[3];
+        CFTimeInterval metadataStart = CACurrentMediaTime();
+        SFXApplyColorSpaceAttachments(pixelBuffer, videoStream, _videoCodecContext, frame);
+        SFXAttachHDRMetadataToPixelBuffer(pixelBuffer, _videoCodecContext, videoStream, frame);
+        SFXApplyPixelAspectRatioAttachment(pixelBuffer, frameSAR);
+        SFXApplyVideoOrientationAttachment(pixelBuffer, frameOrientation);
+        frameDecodeMs += (CACurrentMediaTime() - metadataStart) * 1000.0;
+        @synchronized (self) {
+            _lastFrameDecodeDurationMs = frameDecodeMs;
+        }
+        submittedVideoFrame = [self enqueuePixelBuffer:pixelBuffer
+                                      presentationTime:presentationTime
+                                     sampleAspectRatio:frameSAR
+                                     frameMilliseconds:frameMilliseconds
+                          automaticRecycleMilliseconds:automaticRecycleMilliseconds];
+    } else {
+        if (self.usingHardwareDecode) {
+            NSString *formatName = SFXPixelFormatName((enum AVPixelFormat)frame->format);
+            const char *decoderName = (_videoCodecContext != NULL && _videoCodecContext->codec != NULL)
+                ? _videoCodecContext->codec->name
+                : "unknown";
+            NSLog(@"[Playback] Gate 2 (First-Frame Software Fallback): decoder=%s produced software frame (%@) while in Hardware mode; switching session to Software rendering.",
+                  decoderName,
+                  formatName);
+            SFXEmitDebugTelemetryLog(
+                @"playback.hardware_decode.fallback",
+                [NSString stringWithFormat:
+                    @"stage=first_frame_pixel_buffer video=\"%@\" decoder=%s pixel_format=%@ reason=\"Hardware decoder produced software pixel buffer\"",
+                    _path.lastPathComponent ?: @"unknown",
+                    decoderName,
+                    formatName
+                ]
+            );
+            @synchronized (self) {
+                _usingHardwareDecode = NO;
+            }
+            _allowAutomaticSoftwareRecycle = NO;
+        }
+        if (![self paceVideoFrame:frame stream:videoStream]) {
+            av_frame_unref(frame);
+            return YES;
+        }
+        CFTimeInterval copyStart = CACurrentMediaTime();
+        CVPixelBufferRef pixelBuffer = [self copyPixelBufferForSoftwareFrame:frame];
+        if (pixelBuffer == NULL) {
+            NSString *formatName = SFXPixelFormatName((enum AVPixelFormat)frame->format);
+            [self notifyFailure:[NSString stringWithFormat:
+                @"Software video frame conversion failed for %@.",
+                formatName
+            ]];
+            atomic_store(&_cancelled, true);
+            av_frame_unref(frame);
+            return YES;
+        }
+        SFXApplyPixelAspectRatioAttachment(pixelBuffer, frameSAR);
+        SFXApplyVideoOrientationAttachment(pixelBuffer, frameOrientation);
+        frameDecodeMs += (CACurrentMediaTime() - copyStart) * 1000.0;
+        @synchronized (self) {
+            _lastFrameDecodeDurationMs = frameDecodeMs;
+        }
+
+        automaticRecycleMilliseconds = isEOFFallback
+            ? -1
+            : [self markAutomaticSoftwareRecycleIfNeededAtMediaSeconds:progressSeconds];
+        submittedVideoFrame = [self enqueuePixelBuffer:pixelBuffer
+                                      presentationTime:presentationTime
+                                     sampleAspectRatio:frameSAR
+                                     frameMilliseconds:frameMilliseconds
+                          automaticRecycleMilliseconds:automaticRecycleMilliseconds];
+        CVPixelBufferRelease(pixelBuffer);
+    }
+
+    if (submittedVideoFrame && progressSeconds >= 0) {
+        [_packetQueueCondition lock];
+        BOOL canAdvanceCurrentTime = !_seekRequestPending
+            && !_seekRequestInProgress
+            && !_audioResetInProgress;
+        [_packetQueueCondition unlock];
+        if (canAdvanceCurrentTime) {
+            @synchronized (self) {
+                _currentTime = progressSeconds;
+                _lastSubmittedVideoFrameMilliseconds = (NSInteger)floor(progressSeconds * 1000.0 + 1e-6);
+            }
+            [self notifyTimeIfNeeded:NO];
+        }
+    }
+
+    BOOL finishForRecycle = atomic_load(&_finishingForAutomaticRecycle);
+    if (submittedVideoFrame
+        && !finishForRecycle
+        && atomic_load(&_pauseAfterFirstFrame)) {
+        if (!atomic_load(&_didPauseAfterFirstFrame)) {
+            [self setPaused:YES];
+            atomic_store(&_didPauseAfterFirstFrame, true);
+        }
+        av_frame_unref(frame);
+        return YES;
+    }
+    av_frame_unref(frame);
+    return finishForRecycle;
 }
 
 - (void)handleAudioPacket:(AVPacket *)packet generation:(NSUInteger)generation {
@@ -2351,6 +2445,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     av_channel_layout_uninit(&_outputLayout);
     av_frame_free(&_convertedAudioFrame);
     av_frame_free(&_audioFrame);
+    av_frame_free(&_lastSkippedSeekVideoFrame);
     av_frame_free(&_videoFrame);
     av_packet_free(&_packet);
     avcodec_free_context(&_audioCodecContext);

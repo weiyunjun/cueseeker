@@ -285,29 +285,35 @@
 "playback.hud.auto_pause" = "自動暫停";
 "playback.hud.excerpt_removed" = "已移除摘錄";
 "playback.hud.previous_result" = "上一筆結果";
+"playback.hud.previous_result.multiple" = "上一筆結果 ×%d";
 "playback.hud.next_result" = "下一筆結果";
+"playback.hud.next_result.multiple" = "下一筆結果 ×%d";
 "playback.hud.first_result" = "已經是第一筆結果";
 "playback.hud.last_result" = "已經是最後一筆結果";
-"playback.hud.previous_library_video" = "上一部媒體庫影片";
-"playback.hud.next_library_video" = "下一部媒體庫影片";
+"playback.hud.previous_video" = "上一部影片";
+"playback.hud.previous_video.multiple" = "上一部影片 ×%d";
+"playback.hud.next_video" = "下一部影片";
+"playback.hud.next_video.multiple" = "下一部影片 ×%d";
 "playback.hud.first_video" = "已經是第一部影片";
 "playback.hud.last_video" = "已經是最後一部影片";
 "playback.hud.previous_excerpt" = "上一條摘錄";
+"playback.hud.previous_excerpt.multiple" = "上一條摘錄 ×%d";
 "playback.hud.next_excerpt" = "下一條摘錄";
+"playback.hud.next_excerpt.multiple" = "下一條摘錄 ×%d";
 "playback.hud.first_excerpt" = "已經是第一條摘錄";
 "playback.hud.last_excerpt" = "已經是最後一條摘錄";
 "playback.hud.no_available_results" = "沒有可用的結果";
 "playback.hud.no_available_excerpts" = "沒有可用的摘錄";
 "playback.hud.no_available_videos" = "沒有可用的影片";
 "playback.hud.not_in_library" = "台詞不在媒體庫中";
-"playback.hud.enter_fullscreen" = "進入全螢幕";
-"playback.hud.exit_fullscreen" = "退出全螢幕";
 "playback.hud.subtitles_on" = "字幕已開";
 "playback.hud.subtitles_off" = "字幕已關";
 "playback.hud.subtitle_switched" = "字幕已切換";
 "playback.hud.muted" = "已靜音";
 "playback.hud.seek_forward" = "+ %d秒";
 "playback.hud.seek_backward" = "- %d秒";
+"playback.hud.start_of_video" = "已經在影片開頭";
+"playback.hud.end_of_video" = "已經在影片結尾";
 "playback.hud.loading" = "加載中";
 
 /* Playback subtitle focus, collage and command panel */
@@ -417,6 +423,7 @@
 "settings.play.default_current_cue" = "預設目前台詞選擇";
 "settings.play.default_current_cue.first" = "符合要求的第一句";
 "settings.play.default_current_cue.last" = "符合要求的最後一句";
+"settings.play.auto_play_next_video" = "自動播放下一部影片";
 
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "一般";

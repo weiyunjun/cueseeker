@@ -23,7 +23,7 @@ struct PlaybackFeedbackOverlay: View {
             spacing: WorkbenchControlMetrics.redesignSpacing3
         ) {
             feedbackLeadingGraphic(feedback)
-            feedbackText(feedback.text)
+            feedbackTextColumn(primary: feedback.text, secondary: feedback.secondaryText)
         }
         .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
         .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
@@ -55,28 +55,39 @@ struct PlaybackFeedbackOverlay: View {
     }
 
     @ViewBuilder
-    private func feedbackText(_ text: String?) -> some View {
-        if let text {
-            Text(text)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.feedbackFontSize,
-                        weight: WorkbenchControlMetrics.redesignFontWeightControl
-                    )
-                    // Accumulated seek seconds and volume percentages change
-                    // digit by digit; tabular figures keep the capsule from
-                    // breathing while they do.
-                    .monospacedDigit()
-                )
-                .lineSpacing(PlaybackChromeMetrics.feedbackLeading)
-                .padding(.vertical, PlaybackChromeMetrics.feedbackLeading / 2)
-                .foregroundColor(PlaybackTheme.textPrimary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .alignmentGuide(.feedbackFirstLineCenter) { _ in
-                    PlaybackChromeMetrics.feedbackLineHeight / 2
+    private func feedbackTextColumn(primary: String?, secondary: String?) -> some View {
+        if primary != nil || secondary != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                if let primary {
+                    feedbackTextLine(primary)
                 }
+                if let secondary {
+                    feedbackTextLine(secondary)
+                }
+            }
+            .alignmentGuide(.feedbackFirstLineCenter) { _ in
+                PlaybackChromeMetrics.feedbackLineHeight / 2
+            }
         }
+    }
+
+    private func feedbackTextLine(_ text: String) -> some View {
+        Text(text)
+            .font(
+                .system(
+                    size: PlaybackChromeMetrics.feedbackFontSize,
+                    weight: WorkbenchControlMetrics.redesignFontWeightControl
+                )
+                // Accumulated seek seconds, progress ratios and volume
+                // percentages change digit by digit; tabular figures keep the
+                // capsule from breathing while they do.
+                .monospacedDigit()
+            )
+            .lineSpacing(PlaybackChromeMetrics.feedbackLeading)
+            .padding(.vertical, PlaybackChromeMetrics.feedbackLeading / 2)
+            .foregroundColor(PlaybackTheme.textPrimary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var feedbackBackground: some View {

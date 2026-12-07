@@ -1010,7 +1010,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 
     _packet = av_packet_alloc();
     _videoFrame = av_frame_alloc();
-    if (_packet == NULL || _videoFrame == NULL) {
+    _lastSkippedSeekVideoFrame = av_frame_alloc();
+    if (_packet == NULL || _videoFrame == NULL || _lastSkippedSeekVideoFrame == NULL) {
         if (error != NULL) {
             *error = SFXNativePlaybackError(13, @"Could not allocate native playback packet or frame.");
         }
@@ -1055,8 +1056,10 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     _seenVideoKeyframePacketSinceFlush = NO;
     _skippedNonKeyframePacketsSinceFlush = 0;
     _firstVideoFrameDecodedForSeek = (_videoCodecContext == NULL);
+    _didDrainVideoDecoderAtEOF = NO;
     _firstAudioFrameDecodedForSeek = (_audioCodecContext == NULL);
     [_packetQueueCondition unlock];
+    av_frame_unref(_lastSkippedSeekVideoFrame);
     @synchronized (self) {
         _lastPacedVideoMediaSeconds = -1;
     }
@@ -1890,6 +1893,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 }
 
 - (void)setPaused:(BOOL)paused {
+    if (!paused && atomic_load(&_decodeLoopFinished)) {
+        return;
+    }
     if (!paused) {
         atomic_store(&_pauseAfterFirstFrame, false);
         atomic_store(&_didPauseAfterFirstFrame, true);
@@ -2757,6 +2763,10 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     avcodec_flush_buffers(_videoCodecContext);
     av_packet_unref(_packet);
     av_frame_unref(_videoFrame);
+    if (_lastSkippedSeekVideoFrame != NULL) {
+        av_frame_unref(_lastSkippedSeekVideoFrame);
+    }
+    _didDrainVideoDecoderAtEOF = NO;
 
     [self clearPendingPixelBufferSubmission];
     [self clearPreparedFirstFrameSubmission];

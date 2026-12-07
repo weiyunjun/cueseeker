@@ -285,29 +285,35 @@
 "playback.hud.auto_pause" = "Auto Pause";
 "playback.hud.excerpt_removed" = "Excerpt Removed";
 "playback.hud.previous_result" = "Previous Result";
+"playback.hud.previous_result.multiple" = "Previous Result ×%d";
 "playback.hud.next_result" = "Next Result";
+"playback.hud.next_result.multiple" = "Next Result ×%d";
 "playback.hud.first_result" = "Already at First Result";
 "playback.hud.last_result" = "Already at Last Result";
-"playback.hud.previous_library_video" = "Previous Library Video";
-"playback.hud.next_library_video" = "Next Library Video";
+"playback.hud.previous_video" = "Previous Video";
+"playback.hud.previous_video.multiple" = "Previous Video ×%d";
+"playback.hud.next_video" = "Next Video";
+"playback.hud.next_video.multiple" = "Next Video ×%d";
 "playback.hud.first_video" = "Already at First Video";
 "playback.hud.last_video" = "Already at Last Video";
 "playback.hud.previous_excerpt" = "Previous Excerpt";
+"playback.hud.previous_excerpt.multiple" = "Previous Excerpt ×%d";
 "playback.hud.next_excerpt" = "Next Excerpt";
+"playback.hud.next_excerpt.multiple" = "Next Excerpt ×%d";
 "playback.hud.first_excerpt" = "Already at First Excerpt";
 "playback.hud.last_excerpt" = "Already at Last Excerpt";
 "playback.hud.no_available_results" = "No Available Results";
 "playback.hud.no_available_excerpts" = "No Available Excerpts";
 "playback.hud.no_available_videos" = "No Available Videos";
 "playback.hud.not_in_library" = "Cue Not in Library";
-"playback.hud.enter_fullscreen" = "Enter Fullscreen";
-"playback.hud.exit_fullscreen" = "Exit Fullscreen";
 "playback.hud.subtitles_on" = "Subtitles On";
 "playback.hud.subtitles_off" = "Subtitles Off";
 "playback.hud.subtitle_switched" = "Subtitle Switched";
 "playback.hud.muted" = "Muted";
 "playback.hud.seek_forward" = "+ %ds";
 "playback.hud.seek_backward" = "- %ds";
+"playback.hud.start_of_video" = "Already at Start of Video";
+"playback.hud.end_of_video" = "Already at End of Video";
 "playback.hud.loading" = "Loading";
 
 /* Playback subtitle focus, collage and command panel */
@@ -417,6 +423,7 @@
 "settings.play.default_current_cue" = "Default Current Cue";
 "settings.play.default_current_cue.first" = "First Matching Cue";
 "settings.play.default_current_cue.last" = "Last Matching Cue";
+"settings.play.auto_play_next_video" = "Auto Play Next Video";
 
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "General";

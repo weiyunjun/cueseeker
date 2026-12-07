@@ -106,7 +106,8 @@ extension PlaybackStore {
         func keyboardEquivalent(
             _ keyCode: UInt16,
             isRepeat: Bool = false,
-            nativeTextAction: PlaybackControllerTextAction? = nil
+            nativeTextAction: PlaybackControllerTextAction? = nil,
+            seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
         ) -> Bool {
             // The controller presses the default keys, whatever the keyboard
             // has been rebound to.
@@ -115,7 +116,8 @@ extension PlaybackStore {
                 modifierFlagsRawValue: 0,
                 isRepeat: isRepeat,
                 textInputState: resolvedTextInputState,
-                shortcuts: .defaults
+                shortcuts: .defaults,
+                seekForwardHoldSource: seekForwardHoldSource
             ) ?? false
             if handled {
                 return true
@@ -132,11 +134,15 @@ extension PlaybackStore {
             return textActionHandler(nativeTextAction)
         }
 
-        if case .direction(let direction, _, let isRepeat) = input {
+        if case .direction(let direction, let directionSource, let isRepeat) = input {
+            let holdSource: PlaybackSeekForwardHoldSource? = direction == .right
+                ? (directionSource == .directionalPad ? .controllerDirectionalPad : .controllerLeftThumbstick)
+                : nil
             return keyboardEquivalent(
                 Self.keyCode(for: direction),
                 isRepeat: isRepeat,
-                nativeTextAction: Self.textAction(for: direction)
+                nativeTextAction: Self.textAction(for: direction),
+                seekForwardHoldSource: holdSource
             )
         }
 
@@ -197,7 +203,9 @@ extension PlaybackStore {
         return handlePlaybackStageControllerButton(
             button,
             isRepeat: isRepeat,
-            keyboardEquivalent: keyboardEquivalent
+            keyboardEquivalent: { keyCode, isRepeat, nativeTextAction in
+                keyboardEquivalent(keyCode, isRepeat: isRepeat, nativeTextAction: nativeTextAction)
+            }
         )
     }
 
@@ -803,7 +811,8 @@ extension PlaybackStore {
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
         shortcutKey: PlaybackShortcutKey,
-        shortcuts: PlaybackShortcutKeymap
+        shortcuts: PlaybackShortcutKeymap,
+        seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
@@ -862,12 +871,16 @@ extension PlaybackStore {
             }
             return coordinator?.openPlaybackSubtitleFocusFromUser() ?? false
         case .seekBackward:
+            coordinator?.cancelPlaybackSeekForwardHold()
             let seconds = Double(
                 settings?.seekBackwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
             )
             viewModel.seekRelative(by: -seconds)
             return true
         case .seekForward:
+            coordinator?.beginPlaybackSeekForwardHold(
+                source: seekForwardHoldSource ?? .keyboard(keyCode: keyCode)
+            )
             let seconds = Double(
                 settings?.seekForwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
             )

@@ -73,11 +73,48 @@ final class AppCoordinator: ObservableObject {
         return (!fileName.isEmpty && fileName != "/") ? fileName : fallbackVideoName
     }
 
+    func resolvedPlaybackTopbarTitle(
+        forVideoPath videoPath: String,
+        fallbackVideoName: String = ""
+    ) -> (displayTitle: String, baseName: String, preservedSuffix: String) {
+        let displayTitle = playbackTopbarFileName(
+            forVideoPath: videoPath,
+            fallbackVideoName: fallbackVideoName
+        )
+        let subtitleNames = playback.recordedSubtitles(forVideoPath: videoPath)?
+            .subtitles
+            .map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) }
+            ?? []
+        let split = LibraryFileGroupNaming.splitVideoFileName(
+            videoName: displayTitle,
+            subtitleNames: subtitleNames
+        )
+        return (displayTitle, split.baseName, split.preservedSuffix)
+    }
+
     func setPlaybackChromeSnapshot(
         displayTitle: String,
+        displayTitleBaseName: String? = nil,
+        displayTitlePreservedSuffix: String? = nil,
         canGoPrevious: Bool,
         canGoNext: Bool
     ) {
+        let resolvedBaseName: String
+        let resolvedPreservedSuffix: String
+        if let displayTitleBaseName, let displayTitlePreservedSuffix {
+            resolvedBaseName = displayTitleBaseName
+            resolvedPreservedSuffix = displayTitlePreservedSuffix
+        } else if displayTitle == playback.chromeSnapshot.displayTitle {
+            resolvedBaseName = playback.chromeSnapshot.displayTitleBaseName
+            resolvedPreservedSuffix = playback.chromeSnapshot.displayTitlePreservedSuffix
+        } else {
+            let split = LibraryFileGroupNaming.splitVideoFileName(
+                videoName: displayTitle,
+                subtitleNames: []
+            )
+            resolvedBaseName = split.baseName
+            resolvedPreservedSuffix = split.preservedSuffix
+        }
         let isCueQueue = isCueQueuePlaybackActive
         let cueQueueTotalCount = isCueQueue
             ? (playback.playlistSource?.boundary.totalCount ?? 0)
@@ -98,6 +135,8 @@ final class AppCoordinator: ObservableObject {
         playback.setChromeSnapshot(
             PlaybackChromeSnapshot(
                 displayTitle: displayTitle,
+                displayTitleBaseName: resolvedBaseName,
+                displayTitlePreservedSuffix: resolvedPreservedSuffix,
                 canGoPrevious: canGoPrevious,
                 canGoNext: canGoNext,
                 hasPlaybackSelection: currentPlaybackVideoPath != nil,
@@ -113,6 +152,23 @@ final class AppCoordinator: ObservableObject {
     func refreshPlaybackChromeSnapshot(displayTitle: String) {
         setPlaybackChromeSnapshot(
             displayTitle: displayTitle,
+            canGoPrevious: canGoPrevious,
+            canGoNext: canGoNext
+        )
+    }
+
+    func refreshPlaybackChromeSnapshotForVideo(
+        videoPath: String,
+        fallbackVideoName: String = ""
+    ) {
+        let title = resolvedPlaybackTopbarTitle(
+            forVideoPath: videoPath,
+            fallbackVideoName: fallbackVideoName
+        )
+        setPlaybackChromeSnapshot(
+            displayTitle: title.displayTitle,
+            displayTitleBaseName: title.baseName,
+            displayTitlePreservedSuffix: title.preservedSuffix,
             canGoPrevious: canGoPrevious,
             canGoNext: canGoNext
         )
@@ -1155,11 +1211,9 @@ final class AppCoordinator: ObservableObject {
             }
         }
         if let videoPath = currentPlaybackVideoPath {
-            refreshPlaybackChromeSnapshot(
-                displayTitle: playbackTopbarFileName(
-                    forVideoPath: videoPath,
-                    fallbackVideoName: currentPlaybackTitle
-                )
+            refreshPlaybackChromeSnapshotForVideo(
+                videoPath: videoPath,
+                fallbackVideoName: currentPlaybackTitle
             )
         }
     }

@@ -247,7 +247,9 @@ extension AppCoordinator {
         guard !isCueDeepLinkPlaybackSource else {
             playback.playbackViewModel?.showSearchNavigationFeedback(
                 direction: direction,
-                hasResult: false
+                hasResult: false,
+                position: 1,
+                totalCount: 1
             )
             return
         }
@@ -264,9 +266,14 @@ extension AppCoordinator {
            snapshot.current?.entryID == selectedResult.entryID {
             let target = direction == .previous ? snapshot.previous : snapshot.next
             if let target {
+                let targetPosition = snapshot.currentPosition.map {
+                    direction == .previous ? max(1, $0 - 1) : min(snapshot.totalCount, $0 + 1)
+                }
                 playback.playbackViewModel?.showSearchNavigationFeedback(
                     direction: direction,
-                    hasResult: true
+                    hasResult: true,
+                    position: targetPosition,
+                    totalCount: snapshot.totalCount
                 )
                 openSearchResult(target)
                 return
@@ -274,7 +281,9 @@ extension AppCoordinator {
                 || (direction == .next && !canOpenNextSearchResult) {
                 playback.playbackViewModel?.showSearchNavigationFeedback(
                     direction: direction,
-                    hasResult: false
+                    hasResult: false,
+                    position: snapshot.currentPosition,
+                    totalCount: snapshot.totalCount
                 )
                 return
             }
@@ -438,10 +447,25 @@ extension AppCoordinator {
             }
 
             if let target, let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: true)
+                let targetPosition = resolvedSnapshot.currentPosition.map {
+                    direction == .previous
+                        ? max(1, $0 - 1)
+                        : min(resolvedSnapshot.totalCount, $0 + 1)
+                }
+                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    direction: direction,
+                    hasResult: true,
+                    position: targetPosition,
+                    totalCount: resolvedSnapshot.totalCount
+                )
                 self.openSearchResult(target)
             } else if let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: false)
+                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    direction: direction,
+                    hasResult: false,
+                    position: resolvedSnapshot.currentPosition,
+                    totalCount: resolvedSnapshot.totalCount
+                )
             }
         })
     }
@@ -518,10 +542,25 @@ extension AppCoordinator {
             }
 
             if let target, let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: true)
+                let targetPosition = resolvedSnapshot.currentPosition.map {
+                    direction == .previous
+                        ? max(1, $0 - 1)
+                        : min(resolvedSnapshot.totalCount, $0 + 1)
+                }
+                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    direction: direction,
+                    hasResult: true,
+                    position: targetPosition,
+                    totalCount: resolvedSnapshot.totalCount
+                )
                 self.openSearchResult(target)
             } else if let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: false)
+                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    direction: direction,
+                    hasResult: false,
+                    position: resolvedSnapshot.currentPosition,
+                    totalCount: resolvedSnapshot.totalCount
+                )
             }
         })
     }

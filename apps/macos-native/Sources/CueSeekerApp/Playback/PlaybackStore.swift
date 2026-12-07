@@ -6,6 +6,12 @@ import CueSeekerPlayback
 import Foundation
 import SwiftUI
 
+enum PlaybackSeekForwardHoldSource: Equatable {
+    case keyboard(keyCode: UInt16)
+    case controllerDirectionalPad
+    case controllerLeftThumbstick
+}
+
 enum PlaybackCommandPanelPage: Equatable {
     case root
     case searchResults
@@ -102,6 +108,8 @@ struct PlaybackCommandPanelInheritedSearchTotalCount: Equatable {
 
 struct PlaybackChromeSnapshot: Equatable {
     let displayTitle: String
+    let displayTitleBaseName: String
+    let displayTitlePreservedSuffix: String
     let canGoPrevious: Bool
     let canGoNext: Bool
     let hasPlaybackSelection: Bool
@@ -110,6 +118,32 @@ struct PlaybackChromeSnapshot: Equatable {
     var cueQueueCurrentPosition: Int? = nil
     var cueQueueTotalCount: Int = 0
     var cueQueueSource: PlaybackCueQueueSource? = nil
+
+    init(
+        displayTitle: String,
+        displayTitleBaseName: String? = nil,
+        displayTitlePreservedSuffix: String = "",
+        canGoPrevious: Bool,
+        canGoNext: Bool,
+        hasPlaybackSelection: Bool,
+        isCueQueuePlayback: Bool = false,
+        isVideoPlaylist: Bool = false,
+        cueQueueCurrentPosition: Int? = nil,
+        cueQueueTotalCount: Int = 0,
+        cueQueueSource: PlaybackCueQueueSource? = nil
+    ) {
+        self.displayTitle = displayTitle
+        self.displayTitleBaseName = displayTitleBaseName ?? displayTitle
+        self.displayTitlePreservedSuffix = displayTitlePreservedSuffix
+        self.canGoPrevious = canGoPrevious
+        self.canGoNext = canGoNext
+        self.hasPlaybackSelection = hasPlaybackSelection
+        self.isCueQueuePlayback = isCueQueuePlayback
+        self.isVideoPlaylist = isVideoPlaylist
+        self.cueQueueCurrentPosition = cueQueueCurrentPosition
+        self.cueQueueTotalCount = cueQueueTotalCount
+        self.cueQueueSource = cueQueueSource
+    }
 
     var cueQueueProgress: (numerator: String, denominator: String) {
         if let cueQueueCurrentPosition,
@@ -126,8 +160,11 @@ struct PlaybackChromeSnapshot: Equatable {
     }
 
     static var empty: PlaybackChromeSnapshot {
-        PlaybackChromeSnapshot(
-            displayTitle: L("playback.no_video_selected"),
+        let title = L("playback.no_video_selected")
+        return PlaybackChromeSnapshot(
+            displayTitle: title,
+            displayTitleBaseName: title,
+            displayTitlePreservedSuffix: "",
             canGoPrevious: false,
             canGoNext: false,
             hasPlaybackSelection: false,
@@ -324,9 +361,15 @@ final class PlaybackStore: ObservableObject {
     var autoSwitchGapState: CueAutoSwitchGapState = .nonGap
     var autoSwitchCueSequenceTask: Task<Void, Never>?
     var autoSwitchCueSequenceGeneration = 0
+    var activeSeekForwardHoldSource: PlaybackSeekForwardHoldSource?
+    var pendingAutoPlayNextVideoAfterSeekForwardReleasePath: String?
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {
         didSet {
+            if subtitleFocusSession != nil {
+                activeSeekForwardHoldSource = nil
+                pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+            }
             guard (subtitleFocusSession != nil) != (oldValue != nil) else {
                 return
             }
@@ -350,6 +393,10 @@ final class PlaybackStore: ObservableObject {
     @Published private(set) var commandPanelPresentation:
         PlaybackCommandPanelPresentation? {
         didSet {
+            if commandPanelPresentation != nil {
+                activeSeekForwardHoldSource = nil
+                pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+            }
             if let page = commandPanelPresentation?.page,
                let previousPage = oldValue?.page,
                page != previousPage {

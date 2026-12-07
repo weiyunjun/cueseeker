@@ -98,6 +98,10 @@ class CueSeekerWindow: NSWindow {
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
     var onKeyDown: ((NSEvent) -> WindowKeyDownOutcome)?
+    /// Window-level keyUp observer (e.g. releasing a held playback seek-forward key).
+    var onKeyUp: ((NSEvent) -> Void)?
+    /// Window-level resignKey observer (e.g. releasing held inputs on focus loss).
+    var onResignKey: (() -> Void)?
     /// Unified window-level key equivalent router (shortcut recording & playback ⌘ shortcuts).
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
@@ -289,7 +293,10 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func resignKey() {
-        MainActor.assumeIsolated { captureFocusStateBeforeResign() }
+        MainActor.assumeIsolated {
+            captureFocusStateBeforeResign()
+            onResignKey?()
+        }
         super.resignKey()
     }
 
@@ -694,6 +701,10 @@ class CueSeekerWindow: NSWindow {
             let outcome = onKeyDown?(event) ?? .unhandled
             preservesTooltip = outcome.preservesTooltip
             return !outcome.handled
+        }
+        if event.type == .keyUp {
+            onKeyUp?(event)
+            return true
         }
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             if !isSizeTransitionFrozen() {

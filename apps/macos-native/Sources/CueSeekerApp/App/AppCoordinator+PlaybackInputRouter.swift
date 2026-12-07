@@ -39,7 +39,8 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState,
         shortcuts: PlaybackShortcutKeymap? = nil,
         reconcilesAccessibilityFocus: Bool = true,
-        window: NSWindow? = nil
+        window: NSWindow? = nil,
+        seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
     ) -> Bool {
         let isPlaybackInterfaceVisible = currentPlaybackVideoPath != nil
             || playback.playbackFullscreenManager.isFullscreen
@@ -163,7 +164,67 @@ extension AppCoordinator {
             isRepeat: isRepeat,
             textInputState: textInputState,
             shortcutKey: shortcutKey,
-            shortcuts: shortcuts
+            shortcuts: shortcuts,
+            seekForwardHoldSource: seekForwardHoldSource
+        )
+    }
+
+    func beginPlaybackSeekForwardHold(source: PlaybackSeekForwardHoldSource) {
+        playback.activeSeekForwardHoldSource = source
+    }
+
+    func cancelPlaybackSeekForwardHold() {
+        playback.activeSeekForwardHoldSource = nil
+        playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+    }
+
+    func handleMainWindowKeyUp(keyCode: UInt16) {
+        handlePlaybackSeekForwardInputReleased(source: .keyboard(keyCode: keyCode))
+    }
+
+    func handleGlobalControllerInputReleased(_ input: ControllerInput) {
+        guard case .direction(.right, let directionSource, _) = input else {
+            return
+        }
+        let holdSource: PlaybackSeekForwardHoldSource = directionSource == .directionalPad
+            ? .controllerDirectionalPad
+            : .controllerLeftThumbstick
+        handlePlaybackSeekForwardInputReleased(source: holdSource)
+    }
+
+    func handlePlaybackSeekForwardInputReleased(source: PlaybackSeekForwardHoldSource?) {
+        if let source, playback.activeSeekForwardHoldSource != source {
+            return
+        }
+        playback.activeSeekForwardHoldSource = nil
+        guard let finishedVideoPath = playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath else {
+            return
+        }
+        playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+        guard case .library(let activeVideoPath) = activePlaybackSource,
+              activeVideoPath == finishedVideoPath,
+              library.selectedLibraryVideo?.videoPath == activeVideoPath,
+              playback.playbackStatus != .loadFailed,
+              playback.playbackStatus != .opening,
+              playback.commandPanelPresentation == nil,
+              playback.subtitleFocusSession == nil
+        else {
+            return
+        }
+        guard settings.autoPlayNextVideoEnabled else {
+            return
+        }
+        if currentPlaybackItemLeftLibrary {
+            openFirstAvailablePlaybackItem(direction: .next)
+            return
+        }
+        guard let nextVideo = libraryAdjacentVideo(offset: 1) else {
+            return
+        }
+        playback.playbackViewModel?.clearFeedback()
+        openLibraryVideo(
+            nextVideo,
+            savesCurrentPlaybackHistory: false
         )
     }
 }

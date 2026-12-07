@@ -451,9 +451,9 @@ struct PlaybackProgressScrubber: View {
                             windowWidth: windowWidth
                         ) {
                             Text(
-                                MediaDetailFormatter.formattedDuration(
+                                MediaDetailFormatter.formattedPlaybackTime(
                                     seconds: tooltipTime,
-                                    roundingRule: .down
+                                    videoDuration: duration
                                 )
                             )
                                 .font(.system(

@@ -354,6 +354,33 @@ func playbackPresentationAlignsPreTarget2msFrameCommitWithoutBlankingCueSubtitle
     #expect(viewModel.displayedCurrentTime == 6.016)
 }
 
+@Test
+@MainActor
+func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoadingFeedback() async {
+    let player = PlaybackPlayer()
+    let viewModel = PlaybackViewModel(player: player)
+    viewModel.duration = 120.0
+
+    viewModel.preparePresentationTransition(to: 120.0)
+    viewModel.bindPendingPresentation(to: 77)
+    viewModel.showFeedback(
+        PlaybackFeedback(icon: .caretRight, text: "+ 5s", secondaryText: "02:00/02:00"),
+        durationMilliseconds: 80
+    )
+
+    viewModel.completeNaturalPlaybackAtEnd(fallbackDuration: 120.0)
+    #expect(!viewModel.isPlaying)
+    #expect(viewModel.currentTime == 120.0)
+    #expect(!viewModel.isLoadingFeedbackVisible)
+
+    // After transient seek HUD finishes + 300ms loading delay, Loading must never appear.
+    try? await Task.sleep(nanoseconds: 450 * 1_000_000)
+    await Task.yield()
+    #expect(viewModel.feedback == nil)
+    #expect(!viewModel.isLoadingFeedbackVisible)
+    #expect(viewModel.effectiveFeedback == nil)
+}
+
 private func presentationCue(
     text: String,
     startMilliseconds: Int

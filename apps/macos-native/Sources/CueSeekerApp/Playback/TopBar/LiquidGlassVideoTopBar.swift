@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // Custom video-page top bar: the return button after the native window
@@ -5,7 +6,17 @@ import SwiftUI
 // video title over the topbar gradient, and the App's Task and Settings
 // entries at the trailing edge. Player UI. Maps prototype v6 `.video-topbar`.
 struct LiquidGlassVideoTopBar: View {
+    private static let titleNSFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeBody,
+        weight: .semibold
+    )
+    private static let ellipsisWidth = ceil(
+        ("…" as NSString).size(withAttributes: [.font: titleNSFont]).width
+    )
+
     let title: String
+    let titleBaseName: String
+    let titlePreservedSuffix: String
     let onReturn: () -> Void
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
 
@@ -45,24 +56,7 @@ struct LiquidGlassVideoTopBar: View {
                 )
                 .environment(\.workbenchAccessibilityGroup, 0)
             } center: {
-                Text(title)
-                    .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
-                    .foregroundStyle(PlaybackTheme.textPrimary)
-                    .lineLimit(1)
-                    // Middle truncation preserves both the leading name prefix
-                    // and the trailing episode/extension suffix on narrow windows.
-                    .truncationMode(.middle)
-                    .shadow(
-                        color: PlaybackTheme.topbarTitleShadowColor,
-                        radius: PlaybackTheme.topbarTitleShadowRadius,
-                        y: PlaybackTheme.topbarTitleShadowYOffset
-                    )
-                    .workbenchTruncatedTextTooltip(
-                        scenarioID: "truncated.player.title",
-                        text: title,
-                        font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold)
-                    )
-                    .allowsHitTesting(false)
+                titleView
             } trailing: {
                 TopbarAppEntries(
                     showsCommandPanel: true,
@@ -82,5 +76,66 @@ struct LiquidGlassVideoTopBar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .playerInteractiveRegion()
+    }
+
+    private var titleView: some View {
+        Text(verbatim: title)
+            .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .opacity(0)
+            .overlay {
+                GeometryReader { proxy in
+                    let fullWidth = (title as NSString)
+                        .size(withAttributes: [.font: Self.titleNSFont])
+                        .width
+                    let isTruncated = fullWidth > proxy.size.width + 0.5
+                    let suffixWidth = titlePreservedSuffix.isEmpty
+                        ? 0
+                        : ceil(
+                            (titlePreservedSuffix as NSString)
+                                .size(withAttributes: [.font: Self.titleNSFont])
+                                .width
+                        )
+                    let showsSuffixPreserving = isTruncated
+                        && !titlePreservedSuffix.isEmpty
+                        && !titleBaseName.isEmpty
+                        && proxy.size.width >= suffixWidth + Self.ellipsisWidth
+
+                    Group {
+                        if showsSuffixPreserving {
+                            HStack(spacing: 0) {
+                                Text(verbatim: titleBaseName)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .layoutPriority(0)
+                                Text(verbatim: titlePreservedSuffix)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .layoutPriority(1)
+                            }
+                        } else {
+                            Text(verbatim: title)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
+                    .foregroundStyle(PlaybackTheme.textPrimary)
+                    .shadow(
+                        color: PlaybackTheme.topbarTitleShadowColor,
+                        radius: PlaybackTheme.topbarTitleShadowRadius,
+                        y: PlaybackTheme.topbarTitleShadowYOffset
+                    )
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+                    .accessibilityHidden(true)
+                }
+            }
+            .workbenchTruncatedTextTooltip(
+                scenarioID: "truncated.player.title",
+                text: title,
+                font: Self.titleNSFont
+            )
+            .allowsHitTesting(false)
     }
 }

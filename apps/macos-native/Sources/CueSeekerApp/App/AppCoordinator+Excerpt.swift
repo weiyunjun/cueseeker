@@ -188,11 +188,9 @@ extension AppCoordinator {
         }
 
         activePlaybackSource = .excerpt
-        refreshPlaybackChromeSnapshot(
-            displayTitle: playbackTopbarFileName(
-                forVideoPath: resolvedExcerpt.videoPath,
-                fallbackVideoName: resolvedExcerpt.videoName
-            )
+        refreshPlaybackChromeSnapshotForVideo(
+            videoPath: resolvedExcerpt.videoPath,
+            fallbackVideoName: resolvedExcerpt.videoName
         )
         completePlaybackOpen(
             itemInLibrary: itemInLibrary,
@@ -261,7 +259,8 @@ extension AppCoordinator {
             openFirstAvailablePlaybackItem(direction: direction)
             return
         }
-        let targetItem = activeExcerptPlaylistPosition.flatMap { active in
+        let active = activeExcerptPlaylistPosition
+        let targetItem = active.flatMap { active in
             active.source.item(
                 at: active.ordinal + (direction == .previous ? -1 : 1)
             )
@@ -271,13 +270,17 @@ extension AppCoordinator {
         else {
             playback.playbackViewModel?.showExcerptNavigationFeedback(
                 direction: direction,
-                hasResult: false
+                hasResult: false,
+                position: active.map { $0.ordinal + 1 },
+                totalCount: active?.source.boundary.totalCount
             )
             return
         }
         playback.playbackViewModel?.showExcerptNavigationFeedback(
             direction: direction,
-            hasResult: true
+            hasResult: true,
+            position: targetItem.ordinal + 1,
+            totalCount: active?.source.boundary.totalCount
         )
         openExcerpt(
             targetExcerpt,

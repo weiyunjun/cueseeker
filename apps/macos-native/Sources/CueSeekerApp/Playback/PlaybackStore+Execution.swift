@@ -1129,7 +1129,7 @@ extension PlaybackStore {
     }
 
     func togglePlaybackFullscreenFromUser() {
-        guard let player, let playbackViewModel else {
+        guard let player else {
             return
         }
 
@@ -1137,10 +1137,7 @@ extension PlaybackStore {
             return
         }
 
-        let enteringFullscreen = !playbackFullscreenManager.isFullscreen
-        if playbackFullscreenManager.toggleFullscreen(player: player) {
-            playbackViewModel.showFullscreenFeedback(enteringFullscreen: enteringFullscreen)
-        }
+        _ = playbackFullscreenManager.toggleFullscreen(player: player)
     }
 
     /// The window is entering a system fullscreen the page did not ask for —
@@ -1150,10 +1147,7 @@ extension PlaybackStore {
             return
         }
 
-        guard playbackFullscreenManager.adoptSystemFullscreen(window: window, entering: true) else {
-            return
-        }
-        playbackViewModel?.showFullscreenFeedback(enteringFullscreen: true)
+        _ = playbackFullscreenManager.adoptSystemFullscreen(window: window, entering: true)
     }
 
     /// The playback page appeared in a window that is already fullscreen —

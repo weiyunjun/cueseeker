@@ -697,7 +697,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
             return
         }
         try nativePlayer.setPaused(isPaused)
-        if !isPaused {
+        if !isPaused, nativePlayer.isPlaying {
             startASSSubtitleRenderTicks()
         }
     }
@@ -1751,6 +1751,7 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
     public func nativePlaybackPlayerDidFinishPlayback(
         _ player: SFXNativePlaybackPlayer
     ) {
+        cancelPendingPresentation()
         currentRequest = nil
         currentVideoURL = nil
         delegate?.playerDidFinishPlayback(self)

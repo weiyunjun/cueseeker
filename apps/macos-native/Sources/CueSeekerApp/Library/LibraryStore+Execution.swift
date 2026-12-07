@@ -1740,23 +1740,31 @@ extension LibraryStore {
         )
     }
 
-    func libraryAdjacentVideo(to selectedLibraryVideo: LibraryVideo, offset: Int) -> LibraryVideo? {
+    func libraryNavigationStep(
+        from selectedLibraryVideo: LibraryVideo,
+        offset: Int
+    ) -> (currentPosition: Int?, targetPosition: Int?, totalCount: Int, target: LibraryVideo?) {
         let navigationVideos = libraryPlaybackNavigationVideos.contains {
             $0.videoPath == selectedLibraryVideo.videoPath
         }
             ? libraryPlaybackNavigationVideos
             : libraryVideos
+        let totalCount = navigationVideos.count
         guard let currentIndex = navigationVideos.firstIndex(where: {
             $0.videoPath == selectedLibraryVideo.videoPath
         }) else {
-            return nil
+            return (nil, nil, totalCount, nil)
         }
 
         let targetIndex = currentIndex + offset
         guard navigationVideos.indices.contains(targetIndex) else {
-            return nil
+            return (currentIndex + 1, nil, totalCount, nil)
         }
 
-        return navigationVideos[targetIndex]
+        return (currentIndex + 1, targetIndex + 1, totalCount, navigationVideos[targetIndex])
+    }
+
+    func libraryAdjacentVideo(to selectedLibraryVideo: LibraryVideo, offset: Int) -> LibraryVideo? {
+        libraryNavigationStep(from: selectedLibraryVideo, offset: offset).target
     }
 }

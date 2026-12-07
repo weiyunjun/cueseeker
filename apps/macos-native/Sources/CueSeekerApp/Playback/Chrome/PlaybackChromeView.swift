@@ -354,8 +354,7 @@ private struct PlaybackPlayPauseChromeButton: View {
 
 extension PlaybackChromeMetrics {
     static func displayedSeconds(for rawTime: Double) -> Int {
-        let safeSeconds = rawTime.isFinite ? max(0, rawTime) : 0
-        return Int(safeSeconds.rounded(.down))
+        MediaDetailFormatter.playbackDisplayedSeconds(for: rawTime)
     }
 
     static func formattedRightTime(
@@ -363,13 +362,19 @@ extension PlaybackChromeMetrics {
         duration: Double,
         showsRemainingTime: Bool
     ) -> String {
-        let safeDuration = duration.isFinite ? max(0, duration) : 0
-        let totalSeconds = Int(safeDuration.rounded(.down))
+        let totalSeconds = displayedSeconds(for: duration)
         if showsRemainingTime {
             let remainingSeconds = max(0, totalSeconds - max(0, currentSeconds))
-            return "-\(MediaDetailFormatter.formattedDuration(seconds: remainingSeconds))"
+            let formatted = MediaDetailFormatter.formattedPlaybackTime(
+                seconds: remainingSeconds,
+                videoDurationSeconds: totalSeconds
+            )
+            return "-\(formatted)"
         }
-        return MediaDetailFormatter.formattedDuration(seconds: totalSeconds)
+        return MediaDetailFormatter.formattedPlaybackTime(
+            seconds: totalSeconds,
+            videoDurationSeconds: totalSeconds
+        )
     }
 }
 
@@ -380,12 +385,24 @@ private struct PlaybackProgressLeadingAndScrubber: View {
     let windowWidth: CGFloat?
 
     var body: some View {
+        let durationSeconds = PlaybackChromeMetrics.displayedSeconds(for: viewModel.duration)
+        let currentSeconds = PlaybackChromeMetrics.displayedSeconds(
+            for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
+        )
         HStack(spacing: PlaybackChromeMetrics.progressTimeGap) {
-            Text(MediaDetailFormatter.formattedDuration(
-                seconds: PlaybackChromeMetrics.displayedSeconds(
-                    for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
-                )
-            ))
+            ZStack(alignment: .leading) {
+                Text(verbatim: MediaDetailFormatter.playbackTimeSlotPlaceholder(
+                    videoDurationSeconds: durationSeconds,
+                    includesNegativeSign: false
+                ))
+                .hidden()
+                .accessibilityHidden(true)
+
+                Text(verbatim: MediaDetailFormatter.formattedPlaybackTime(
+                    seconds: currentSeconds,
+                    videoDurationSeconds: durationSeconds
+                ))
+            }
             .font(.system(
                 size: PlaybackChromeMetrics.timeFontSize,
                 weight: .semibold,
@@ -393,6 +410,7 @@ private struct PlaybackProgressLeadingAndScrubber: View {
             ))
             .monospacedDigit()
             .foregroundStyle(PlaybackTheme.textPrimary)
+            .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
 
             PlaybackProgressScrubber(
@@ -433,11 +451,20 @@ private struct PlaybackRightTimeModeButton: View {
                         showsRemainingTime: settings.showsPlayerRemainingTime
                     )
                 } else {
-                    Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
-                        currentSeconds: 0,
-                        duration: 0,
-                        showsRemainingTime: settings.showsPlayerRemainingTime
-                    ))
+                    ZStack(alignment: .trailing) {
+                        Text(verbatim: MediaDetailFormatter.playbackTimeSlotPlaceholder(
+                            videoDurationSeconds: 0,
+                            includesNegativeSign: true
+                        ))
+                        .hidden()
+                        .accessibilityHidden(true)
+
+                        Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
+                            currentSeconds: 0,
+                            duration: 0,
+                            showsRemainingTime: settings.showsPlayerRemainingTime
+                        ))
+                    }
                 }
             }
             .font(.system(
@@ -484,14 +511,24 @@ private struct PlaybackRightTimeDisplayText: View {
     let showsRemainingTime: Bool
 
     var body: some View {
+        let durationSeconds = PlaybackChromeMetrics.displayedSeconds(for: viewModel.duration)
         let currentSeconds = PlaybackChromeMetrics.displayedSeconds(
             for: scrubTimeStore.scrubTime ?? viewModel.displayedCurrentTime
         )
-        Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
-            currentSeconds: currentSeconds,
-            duration: viewModel.duration,
-            showsRemainingTime: showsRemainingTime
-        ))
+        ZStack(alignment: .trailing) {
+            Text(verbatim: MediaDetailFormatter.playbackTimeSlotPlaceholder(
+                videoDurationSeconds: durationSeconds,
+                includesNegativeSign: true
+            ))
+            .hidden()
+            .accessibilityHidden(true)
+
+            Text(verbatim: PlaybackChromeMetrics.formattedRightTime(
+                currentSeconds: currentSeconds,
+                duration: viewModel.duration,
+                showsRemainingTime: showsRemainingTime
+            ))
+        }
     }
 }
 

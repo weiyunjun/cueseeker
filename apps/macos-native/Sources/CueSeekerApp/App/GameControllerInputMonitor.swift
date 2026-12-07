@@ -6,7 +6,9 @@ import CueSeekerCore
 final class GameControllerInputMonitor {
     typealias InputEligibility = @MainActor () -> Bool
     typealias InputHandler = @MainActor (ControllerInput) -> Bool
+    typealias InputReleaseHandler = @MainActor (ControllerInput) -> Void
 
+    var onInputReleased: InputReleaseHandler?
     private let inputEligibility: InputEligibility
     private let inputHandler: InputHandler
     private let repeatDelay: TimeInterval
@@ -196,6 +198,7 @@ final class GameControllerInputMonitor {
     ) {
         guard isPressed else {
             cancelInputRepeat(matching: input)
+            onInputReleased?(input)
             return
         }
         guard deliver(input) else {
@@ -209,12 +212,14 @@ final class GameControllerInputMonitor {
         let activatedDirection = thumbstickInterpreter.update(x: x, y: y)
 
         if let previousDirection,
-           thumbstickInterpreter.activeDirection == nil {
-            cancelInputRepeat(matching: .direction(
+           thumbstickInterpreter.activeDirection != previousDirection {
+            let released = ControllerInput.direction(
                 previousDirection,
                 source: .leftThumbstick,
                 isRepeat: false
-            ))
+            )
+            cancelInputRepeat(matching: released)
+            onInputReleased?(released)
         }
         guard let activatedDirection else {
             return
@@ -316,9 +321,21 @@ final class GameControllerInputMonitor {
         }
 
         let hadController = activeController != nil
+        let releasedRepeatingInput = repeatingInput
+        let releasedThumbstickDirection = thumbstickInterpreter.activeDirection
         cancelInputRepeat()
         thumbstickInterpreter.reset()
         activeController = nil
+        if let releasedRepeatingInput {
+            onInputReleased?(releasedRepeatingInput)
+        }
+        if let releasedThumbstickDirection {
+            onInputReleased?(.direction(
+                releasedThumbstickDirection,
+                source: .leftThumbstick,
+                isRepeat: false
+            ))
+        }
         if hadController {
             AppLogger.shared.info(.system, "Game controller disconnected")
         }

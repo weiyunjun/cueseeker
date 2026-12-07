@@ -111,7 +111,9 @@ extension AppCoordinator {
             }
             playback.playbackViewModel?.showLibraryNavigationFeedback(
                 direction: direction,
-                hasResult: true
+                hasResult: true,
+                position: 1,
+                totalCount: detail.videos.count
             )
             library.prepareLibraryNavigationVideos(detail.videos)
             openLibraryVideo(first.libraryVideo, displayTitle: first.displayTitle)
@@ -136,7 +138,9 @@ extension AppCoordinator {
         case .search(let result):
             playback.playbackViewModel?.showSearchNavigationFeedback(
                 direction: direction,
-                hasResult: true
+                hasResult: true,
+                position: item.ordinal + 1,
+                totalCount: source.boundary.totalCount
             )
             let promotion: PlaybackSearchPromotion?
             if case .search = source.origin {
@@ -156,7 +160,9 @@ extension AppCoordinator {
         case .excerpt(let target):
             playback.playbackViewModel?.showExcerptNavigationFeedback(
                 direction: direction,
-                hasResult: true
+                hasResult: true,
+                position: item.ordinal + 1,
+                totalCount: source.boundary.totalCount
             )
             openExcerpt(
                 target,

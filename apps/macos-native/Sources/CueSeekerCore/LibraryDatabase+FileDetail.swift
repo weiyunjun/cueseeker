@@ -557,6 +557,59 @@ public enum MediaDetailFormatter {
         return formattedDuration(seconds: Int(clamped.rounded(roundingRule)))
     }
 
+    /// Floors a playback timestamp in seconds to a non-negative integer second.
+    public static func playbackDisplayedSeconds(for rawSeconds: Double) -> Int {
+        let safeSeconds = rawSeconds.isFinite ? max(0, rawSeconds) : 0
+        return Int(safeSeconds.rounded(.down))
+    }
+
+    /// Formats a playback timestamp uniformly according to the current video's
+    /// total duration: `MM:SS` when total duration is under 1 hour (or 0), and
+    /// zero-padded `HH:MM:SS` (widening hour digits at 100h+) at 1 hour and above.
+    public static func formattedPlaybackTime(
+        seconds totalSeconds: Int,
+        videoDurationSeconds: Int
+    ) -> String {
+        let clamped = max(0, totalSeconds)
+        let clampedDuration = max(0, videoDurationSeconds)
+        let minutes = (clamped % 3_600) / 60
+        let seconds = clamped % 60
+        if clampedDuration >= 3_600 {
+            let hours = clamped / 3_600
+            let hourWidth = max(2, String(clampedDuration / 3_600).count)
+            return String(format: "%0*d:%02d:%02d", hourWidth, hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", clamped / 60, seconds)
+    }
+
+    /// Floors both `seconds` and `videoDuration` before formatting with the
+    /// current video's unified playback time format.
+    public static func formattedPlaybackTime(
+        seconds: Double,
+        videoDuration: Double
+    ) -> String {
+        formattedPlaybackTime(
+            seconds: playbackDisplayedSeconds(for: seconds),
+            videoDurationSeconds: playbackDisplayedSeconds(for: videoDuration)
+        )
+    }
+
+    /// Fixed-width monospaced placeholder string for bottom-bar playback time slots.
+    public static func playbackTimeSlotPlaceholder(
+        videoDurationSeconds: Int,
+        includesNegativeSign: Bool
+    ) -> String {
+        let clampedDuration = max(0, videoDurationSeconds)
+        let base: String
+        if clampedDuration >= 3_600 {
+            let hourWidth = max(2, String(clampedDuration / 3_600).count)
+            base = "\(String(repeating: "0", count: hourWidth)):00:00"
+        } else {
+            base = "00:00"
+        }
+        return includesNegativeSign ? "-\(base)" : base
+    }
+
     public static func durationText(_ duration: Double?) -> String {
         guard let duration, duration.isFinite, duration > 0 else { return "-" }
         return formattedDuration(seconds: duration)

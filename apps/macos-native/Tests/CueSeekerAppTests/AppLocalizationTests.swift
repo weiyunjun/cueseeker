@@ -254,6 +254,64 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test
+    func playbackTwoLineHUDAutoPlayNextVideoCopyAndRetiredFullscreenKeysRemoved() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["settings.play.auto_play_next_video"] == "Auto Play Next Video")
+        #expect(zhHans["settings.play.auto_play_next_video"] == "自动播放下一个视频")
+        #expect(zhHant["settings.play.auto_play_next_video"] == "自動播放下一部影片")
+
+        #expect(en["playback.hud.start_of_video"] == "Already at Start of Video")
+        #expect(zhHans["playback.hud.start_of_video"] == "已经在视频开头")
+        #expect(zhHant["playback.hud.start_of_video"] == "已經在影片開頭")
+
+        #expect(en["playback.hud.end_of_video"] == "Already at End of Video")
+        #expect(zhHans["playback.hud.end_of_video"] == "已经在视频末尾")
+        #expect(zhHant["playback.hud.end_of_video"] == "已經在影片結尾")
+
+        #expect(en["playback.hud.previous_video"] == "Previous Video")
+        #expect(zhHans["playback.hud.previous_video"] == "上一个视频")
+        #expect(zhHant["playback.hud.previous_video"] == "上一部影片")
+
+        #expect(en["playback.hud.next_video"] == "Next Video")
+        #expect(zhHans["playback.hud.next_video"] == "下一个视频")
+        #expect(zhHant["playback.hud.next_video"] == "下一部影片")
+
+        #expect(en["playback.hud.previous_result.multiple"] == "Previous Result ×%d")
+        #expect(zhHans["playback.hud.previous_result.multiple"] == "上一条结果 ×%d")
+        #expect(zhHant["playback.hud.previous_result.multiple"] == "上一筆結果 ×%d")
+
+        #expect(en["playback.hud.next_result.multiple"] == "Next Result ×%d")
+        #expect(zhHans["playback.hud.next_result.multiple"] == "下一条结果 ×%d")
+        #expect(zhHant["playback.hud.next_result.multiple"] == "下一筆結果 ×%d")
+
+        #expect(en["playback.hud.previous_excerpt.multiple"] == "Previous Excerpt ×%d")
+        #expect(zhHans["playback.hud.previous_excerpt.multiple"] == "上一条摘录 ×%d")
+        #expect(zhHant["playback.hud.previous_excerpt.multiple"] == "上一條摘錄 ×%d")
+
+        #expect(en["playback.hud.next_excerpt.multiple"] == "Next Excerpt ×%d")
+        #expect(zhHans["playback.hud.next_excerpt.multiple"] == "下一条摘录 ×%d")
+        #expect(zhHant["playback.hud.next_excerpt.multiple"] == "下一條摘錄 ×%d")
+
+        #expect(en["playback.hud.previous_video.multiple"] == "Previous Video ×%d")
+        #expect(zhHans["playback.hud.previous_video.multiple"] == "上一个视频 ×%d")
+        #expect(zhHant["playback.hud.previous_video.multiple"] == "上一部影片 ×%d")
+
+        #expect(en["playback.hud.next_video.multiple"] == "Next Video ×%d")
+        #expect(zhHans["playback.hud.next_video.multiple"] == "下一个视频 ×%d")
+        #expect(zhHant["playback.hud.next_video.multiple"] == "下一部影片 ×%d")
+
+        for entries in [en, zhHans, zhHant] {
+            #expect(entries["playback.hud.enter_fullscreen"] == nil)
+            #expect(entries["playback.hud.exit_fullscreen"] == nil)
+            #expect(entries["playback.hud.previous_library_video"] == nil)
+            #expect(entries["playback.hud.next_library_video"] == nil)
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

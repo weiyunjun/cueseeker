@@ -87,6 +87,7 @@ final class SettingsStore: ObservableObject {
     private static let seekForwardIntervalSecondsKey = "seekForwardIntervalSeconds"
     private static let seekBackwardIntervalSecondsKey = "seekBackwardIntervalSeconds"
     private static let defaultCurrentCuePreferenceKey = "defaultCurrentCuePreference"
+    private static let autoPlayNextVideoEnabledKey = "autoPlayNextVideoEnabled"
     private static let isCueQueueControlBarPinnedKey = "isCueQueueControlBarPinned"
     private static let showsPlayerRemainingTimeKey = "showsPlayerRemainingTime"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
@@ -174,6 +175,15 @@ final class SettingsStore: ObservableObject {
             userDefaults.set(
                 defaultCurrentCuePreference.rawValue,
                 forKey: Self.defaultCurrentCuePreferenceKey
+            )
+        }
+    }
+
+    @Published var autoPlayNextVideoEnabled: Bool {
+        didSet {
+            userDefaults.set(
+                autoPlayNextVideoEnabled,
+                forKey: Self.autoPlayNextVideoEnabledKey
             )
         }
     }
@@ -306,6 +316,7 @@ final class SettingsStore: ObservableObject {
             Self.seekForwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
             Self.seekBackwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
             Self.defaultCurrentCuePreferenceKey: SubtitleFocusDefaultCuePreference.last.rawValue,
+            Self.autoPlayNextVideoEnabledKey: true,
             Self.isCueQueueControlBarPinnedKey: false,
             Self.showsPlayerRemainingTimeKey: false
         ])
@@ -340,6 +351,9 @@ final class SettingsStore: ObservableObject {
         )
         self.defaultCurrentCuePreference = Self.loadDefaultCurrentCuePreference(
             from: userDefaults
+        )
+        self.autoPlayNextVideoEnabled = userDefaults.bool(
+            forKey: Self.autoPlayNextVideoEnabledKey
         )
         self.isCueQueueControlBarPinned = userDefaults.bool(
             forKey: Self.isCueQueueControlBarPinnedKey
