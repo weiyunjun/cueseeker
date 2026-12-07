@@ -289,8 +289,10 @@ func currentFrameScreenshotRendererComposesNativeSRTAtBaseImageDimensionsAndRetu
 
 @Test
 func hdrScreenshotSettingControlsHDRPixelBufferRenderingWithoutAffectingSDRFrames() throws {
+    #expect(!SFXIsHDRScreenshotEnabled())
+    #expect(!PlaybackPlayer.isHDRScreenshotEnabled)
     defer {
-        PlaybackPlayer.setHDRScreenshotEnabled(true)
+        PlaybackPlayer.setHDRScreenshotEnabled(false)
     }
 
     let sdrBuffer = try makeBiPlanarScreenshotPixelBuffer(width: 8, height: 6)

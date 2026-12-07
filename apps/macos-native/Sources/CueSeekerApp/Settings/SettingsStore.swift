@@ -67,7 +67,6 @@ struct CueGroupPresentationGate: View {
 @MainActor
 final class SettingsStore: ObservableObject {
     private static let appAppearanceModeKey = "appAppearanceMode"
-    static let hdrScreenshotEnabledKey = "hdrScreenshotEnabled"
     private static let appLanguageKey = "appLanguage"
     private static let searchFacetExclusionsKey = "searchFacetExclusions"
     private static let searchSortOrderKey = "searchSortOrder"
@@ -85,6 +84,9 @@ final class SettingsStore: ObservableObject {
     private static let autoPauseAfterCueFinishesEnabledKey = "autoPauseAfterCueFinishesEnabled"
     private static let autoSwitchToNextCuesInPlaylistEnabledKey = "autoSwitchToNextCuesInPlaylistEnabled"
     private static let autoPlayCueSequenceGapMillisecondsKey = "autoPlayCueSequenceGapMilliseconds"
+    private static let seekForwardIntervalSecondsKey = "seekForwardIntervalSeconds"
+    private static let seekBackwardIntervalSecondsKey = "seekBackwardIntervalSeconds"
+    private static let defaultCurrentCuePreferenceKey = "defaultCurrentCuePreference"
     private static let isCueQueueControlBarPinnedKey = "isCueQueueControlBarPinned"
     private static let showsPlayerRemainingTimeKey = "showsPlayerRemainingTime"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
@@ -92,18 +94,15 @@ final class SettingsStore: ObservableObject {
     static let autoSwitchCueSequenceGapMinimumMilliseconds = 0
     static let autoSwitchCueSequenceGapMaximumMilliseconds = 10_000
     static let autoSwitchCueSequenceGapStepMilliseconds = 100
+    static let seekIntervalDefaultSeconds = 5
+    static let seekIntervalMinimumSeconds = 1
+    static let seekIntervalMaximumSeconds = 60
+    static let seekIntervalStepSeconds = 1
 
     @Published var appAppearanceMode: AppAppearanceMode {
         didSet {
             userDefaults.set(appAppearanceMode.rawValue, forKey: Self.appAppearanceModeKey)
             Self.applyAppAppearanceMode(appAppearanceMode)
-        }
-    }
-
-    @Published var hdrScreenshotEnabled: Bool {
-        didSet {
-            userDefaults.set(hdrScreenshotEnabled, forKey: Self.hdrScreenshotEnabledKey)
-            PlaybackPlayer.setHDRScreenshotEnabled(hdrScreenshotEnabled)
         }
     }
 
@@ -165,6 +164,19 @@ final class SettingsStore: ObservableObject {
     }
 
     @Published private(set) var autoSwitchCueSequenceGapMilliseconds: Int
+
+    @Published private(set) var seekForwardIntervalSeconds: Int
+
+    @Published private(set) var seekBackwardIntervalSeconds: Int
+
+    @Published var defaultCurrentCuePreference: SubtitleFocusDefaultCuePreference {
+        didSet {
+            userDefaults.set(
+                defaultCurrentCuePreference.rawValue,
+                forKey: Self.defaultCurrentCuePreferenceKey
+            )
+        }
+    }
 
     @Published var isCueQueueControlBarPinned: Bool {
         didSet {
@@ -287,11 +299,13 @@ final class SettingsStore: ObservableObject {
             && requestedAutoSwitchPreference
         userDefaults.register(defaults: [
             Self.appAppearanceModeKey: AppAppearanceMode.auto.rawValue,
-            Self.hdrScreenshotEnabledKey: true,
             Self.appLanguageKey: AppLanguage.followSystem.rawValue,
             Self.showCueGroupKey: false,
-            Self.playbackDecodeModeKey: PlaybackDecodeMode.auto.rawValue,
+            Self.playbackDecodeModeKey: PlaybackDecodeMode.hardware.rawValue,
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
+            Self.seekForwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
+            Self.seekBackwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
+            Self.defaultCurrentCuePreferenceKey: SubtitleFocusDefaultCuePreference.last.rawValue,
             Self.isCueQueueControlBarPinnedKey: false,
             Self.showsPlayerRemainingTimeKey: false
         ])
@@ -308,17 +322,23 @@ final class SettingsStore: ObservableObject {
         self.playbackShortcuts = PlaybackShortcutStore(userDefaults: userDefaults)
         let loadedAppearance = Self.loadAppAppearanceMode(from: userDefaults)
         self.appAppearanceMode = loadedAppearance
-        let loadedHDRScreenshotEnabled = userDefaults.object(forKey: Self.hdrScreenshotEnabledKey) == nil
-            ? true
-            : userDefaults.bool(forKey: Self.hdrScreenshotEnabledKey)
-        self.hdrScreenshotEnabled = loadedHDRScreenshotEnabled
-        PlaybackPlayer.setHDRScreenshotEnabled(loadedHDRScreenshotEnabled)
         self.searchFacetFilter = Self.loadSearchFacetFilter(from: userDefaults)
         self.searchSortOrder = Self.loadSearchSortOrder(from: userDefaults)
         self.playbackDecodeMode = Self.loadPlaybackDecodeMode(from: userDefaults)
         self.autoPauseAfterCueFinishesEnabled = resolvedAutoPausePreference
         self.autoSwitchToNextCuesInPlaylistEnabled = resolvedAutoSwitchPreference
         self.autoSwitchCueSequenceGapMilliseconds = Self.loadAutoSwitchCueSequenceGapMilliseconds(
+            from: userDefaults
+        )
+        self.seekForwardIntervalSeconds = Self.loadSeekIntervalSeconds(
+            forKey: Self.seekForwardIntervalSecondsKey,
+            from: userDefaults
+        )
+        self.seekBackwardIntervalSeconds = Self.loadSeekIntervalSeconds(
+            forKey: Self.seekBackwardIntervalSecondsKey,
+            from: userDefaults
+        )
+        self.defaultCurrentCuePreference = Self.loadDefaultCurrentCuePreference(
             from: userDefaults
         )
         self.isCueQueueControlBarPinned = userDefaults.bool(
@@ -376,6 +396,22 @@ final class SettingsStore: ObservableObject {
     func increaseAutoSwitchCueSequenceGapMilliseconds() {
         setAutoSwitchCueSequenceGapMilliseconds(
             autoSwitchCueSequenceGapMilliseconds + Self.autoSwitchCueSequenceGapStepMilliseconds
+        )
+    }
+
+    func setSeekForwardIntervalSeconds(_ seconds: Int) {
+        seekForwardIntervalSeconds = Self.clampedSeekIntervalSeconds(seconds)
+        userDefaults.set(
+            seekForwardIntervalSeconds,
+            forKey: Self.seekForwardIntervalSecondsKey
+        )
+    }
+
+    func setSeekBackwardIntervalSeconds(_ seconds: Int) {
+        seekBackwardIntervalSeconds = Self.clampedSeekIntervalSeconds(seconds)
+        userDefaults.set(
+            seekBackwardIntervalSeconds,
+            forKey: Self.seekBackwardIntervalSecondsKey
         )
     }
 
@@ -636,7 +672,7 @@ final class SettingsStore: ObservableObject {
         guard let rawValue = userDefaults.string(forKey: playbackDecodeModeKey),
               let mode = PlaybackDecodeMode(rawValue: rawValue)
         else {
-            return .auto
+            return .hardware
         }
         return mode
     }
@@ -652,6 +688,31 @@ final class SettingsStore: ObservableObject {
             max(milliseconds, autoSwitchCueSequenceGapMinimumMilliseconds),
             autoSwitchCueSequenceGapMaximumMilliseconds
         )
+    }
+
+    private static func loadSeekIntervalSeconds(
+        forKey key: String,
+        from userDefaults: UserDefaults
+    ) -> Int {
+        clampedSeekIntervalSeconds(userDefaults.integer(forKey: key))
+    }
+
+    static func clampedSeekIntervalSeconds(_ seconds: Int) -> Int {
+        min(
+            max(seconds, seekIntervalMinimumSeconds),
+            seekIntervalMaximumSeconds
+        )
+    }
+
+    private static func loadDefaultCurrentCuePreference(
+        from userDefaults: UserDefaults
+    ) -> SubtitleFocusDefaultCuePreference {
+        guard let rawValue = userDefaults.string(forKey: defaultCurrentCuePreferenceKey),
+              let preference = SubtitleFocusDefaultCuePreference(rawValue: rawValue)
+        else {
+            return .last
+        }
+        return preference
     }
 
     private static func applyAppAppearanceMode(_ mode: AppAppearanceMode) {

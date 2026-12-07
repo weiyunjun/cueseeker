@@ -27,7 +27,7 @@
 
 static CFStringRef const kSFXHDRFramePayloadAttachmentKey = CFSTR("com.cueseeker.playback.hdrFramePayload");
 
-static atomic_bool sHDRScreenshotEnabled = true;
+static atomic_bool sHDRScreenshotEnabled = false;
 static os_unfair_lock sTelemetryLock = OS_UNFAIR_LOCK_INIT;
 static SFXDebugTelemetryLogHandler _Nullable sDebugTelemetryHandler = nil;
 static atomic_bool sDebugTelemetryEnabled = false;

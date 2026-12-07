@@ -71,8 +71,7 @@ FOUNDATION_EXPORT CGImageRef _Nullable SFXCopyRenderedVideoFrameImageAtMediaPath
 
 typedef NS_ENUM(NSInteger, SFXNativePlaybackDecodeMode) {
     SFXNativePlaybackDecodeModeHardware = 0,
-    SFXNativePlaybackDecodeModeSoftware = 1,
-    SFXNativePlaybackDecodeModeAuto = 2
+    SFXNativePlaybackDecodeModeSoftware = 1
 };
 
 @protocol SFXNativePlaybackPlayerDelegate <NSObject>

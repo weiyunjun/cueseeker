@@ -17,23 +17,6 @@ struct SettingsAppearanceCategory: View {
                     accessibilityNodeID: { "settings.appearance.mode.\($0.rawValue)" }
                 )
             }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.appearance.hdr_screenshot")) {
-                Toggle("", isOn: $settingsStore.hdrScreenshotEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .focusable(false)
-                    .workbenchAccessibilityNode(
-                        id: "settings.appearance.hdrScreenshot",
-                        isCapsule: true,
-                        onActivate: {
-                            settingsStore.hdrScreenshotEnabled.toggle()
-                            return true
-                        }
-                    )
-            }
         }
     }
 }

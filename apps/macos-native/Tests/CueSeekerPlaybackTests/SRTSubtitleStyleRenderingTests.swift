@@ -7,6 +7,7 @@ struct SRTSubtitleStyleRenderingTests {
     @Test
     func srtStyleRoundTripsThroughJSONAndMapsLegacyOpaqueBoxToBackgroundBox() throws {
         var style = SRTSubtitleStyle()
+        #expect(style.size == 70)
         style.fontName = "HiraginoSans-W6"
         style.borderType = .backgroundBox
         style.verticalAlignment = .top

@@ -29,8 +29,6 @@ struct SettingsDecodeCategory: View {
             L("settings.decode.hardware")
         case .software:
             L("settings.decode.software")
-        case .auto:
-            L("settings.decode.auto")
         }
     }
 }

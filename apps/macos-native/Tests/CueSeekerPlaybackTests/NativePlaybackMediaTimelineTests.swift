@@ -1809,7 +1809,7 @@ func nativePlaybackRetainsHardwareDecodeAcrossOpenAndSeekOnMPEGTSWithLeadingNonK
 
     let player = SFXNativePlaybackPlayer()
     player.volume = 0
-    player.decodeMode = SFXNativePlaybackDecodeMode(rawValue: 2)! // Auto
+    player.decodeMode = .hardware
     defer { player.stop() }
 
     try player.openPath(m2tsURL.path, startMilliseconds: 0)

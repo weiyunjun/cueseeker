@@ -1,3 +1,5 @@
+import AppKit
+import CueSeekerCore
 import SwiftUI
 
 /// Settings / Play's Play group.
@@ -5,6 +7,10 @@ struct SettingsPlayCategory: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+
+    @Binding var isDefaultCurrentCueMenuOpen: Bool
+    let defaultCurrentCueTriggerAnchor: MenuAnchorHandle
 
     var body: some View {
         SettingsGroup(title: L("settings.category.play")) {
@@ -70,6 +76,209 @@ struct SettingsPlayCategory: View {
                     label: L("tooltip.player.auto_switch_gap.disabled")
                 )
             }
+
+            SettingsRowDivider()
+
+            SettingsRow(L("settings.play.seek_forward_interval")) {
+                WorkbenchNumberField(
+                    value: Binding(
+                        get: { settingsStore.seekForwardIntervalSeconds },
+                        set: { settingsStore.setSeekForwardIntervalSeconds($0) }
+                    ),
+                    minimum: SettingsStore.seekIntervalMinimumSeconds,
+                    maximum: SettingsStore.seekIntervalMaximumSeconds,
+                    step: SettingsStore.seekIntervalStepSeconds,
+                    unit: "s",
+                    accessibilityLabel: L("settings.play.seek_forward_interval"),
+                    accessibilityNodeID: "settings.play.seekForwardInterval"
+                )
+            }
+
+            SettingsRowDivider()
+
+            SettingsRow(L("settings.play.seek_backward_interval")) {
+                WorkbenchNumberField(
+                    value: Binding(
+                        get: { settingsStore.seekBackwardIntervalSeconds },
+                        set: { settingsStore.setSeekBackwardIntervalSeconds($0) }
+                    ),
+                    minimum: SettingsStore.seekIntervalMinimumSeconds,
+                    maximum: SettingsStore.seekIntervalMaximumSeconds,
+                    step: SettingsStore.seekIntervalStepSeconds,
+                    unit: "s",
+                    accessibilityLabel: L("settings.play.seek_backward_interval"),
+                    accessibilityNodeID: "settings.play.seekBackwardInterval"
+                )
+            }
+
+            SettingsRowDivider()
+
+            SettingsRow(L("settings.play.default_current_cue")) {
+                WorkbenchSettingsPopupTrigger(
+                    title: settingsStore.defaultCurrentCuePreference.displayName,
+                    isOpen: isDefaultCurrentCueMenuOpen,
+                    accessibilityNodeID: "settings.play.defaultCurrentCueDropdown"
+                ) {
+                    toggleDefaultCurrentCueMenu()
+                }
+                .background(MenuAnchorProbe(handle: defaultCurrentCueTriggerAnchor))
+            }
+        }
+        .onDisappear {
+            isDefaultCurrentCueMenuOpen = false
+        }
+    }
+
+    private func toggleDefaultCurrentCueMenu() {
+        if isDefaultCurrentCueMenuOpen {
+            isDefaultCurrentCueMenuOpen = false
+        } else {
+            _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
+            isDefaultCurrentCueMenuOpen = true
+        }
+    }
+}
+
+extension SubtitleFocusDefaultCuePreference {
+    var displayName: String {
+        switch self {
+        case .first:
+            L("settings.play.default_current_cue.first")
+        case .last:
+            L("settings.play.default_current_cue.last")
+        }
+    }
+}
+
+extension View {
+    func settingsDefaultCurrentCuePopover(
+        isPresented: Binding<Bool>,
+        anchor: MenuAnchorHandle,
+        settingsStore: SettingsStore
+    ) -> some View {
+        workbenchPopover(
+            isPresented: isPresented,
+            configuration: {
+                WorkbenchPopoverConfiguration(
+                    anchor: .handle(anchor),
+                    kind: .excerptDestinationMenu,
+                    gap: WorkbenchControlMetrics.redesignSpacing1,
+                    boundary: .dropdown(),
+                    shrinksToFit: true,
+                    prefersTrailingAlignment: true,
+                    selectablePositions: Array(SubtitleFocusDefaultCuePreference.allCases.indices),
+                    initiallySuppressed: true,
+                    telemetry: (
+                        menuID: "settings_default_current_cue_menu",
+                        trigger: "dropdown_button"
+                    ),
+                    measureSize: { maxHeight, _ in
+                        SettingsDefaultCurrentCueMenu.panelSize(maximumHeight: maxHeight)
+                    },
+                    onActivate: { position in
+                        guard SubtitleFocusDefaultCuePreference.allCases.indices.contains(position) else {
+                            return
+                        }
+                        settingsStore.defaultCurrentCuePreference =
+                            SubtitleFocusDefaultCuePreference.allCases[position]
+                    }
+                )
+            },
+            content: { layout, highlight, dismiss in
+                SettingsDefaultCurrentCueMenu(
+                    selectedPreference: settingsStore.defaultCurrentCuePreference,
+                    maximumHeight: layout.maximumHeight,
+                    highlight: highlight,
+                    onSelect: { preference in
+                        dismiss()
+                        settingsStore.defaultCurrentCuePreference = preference
+                    }
+                )
+            }
+        )
+    }
+}
+
+struct SettingsDefaultCurrentCueMenu: View {
+    @MainActor
+    private static var cachedItemStackWidth: (titles: [String], width: CGFloat)?
+
+    @MainActor
+    static func itemStackWidth(
+        for titles: [String] = SubtitleFocusDefaultCuePreference.allCases.map(\.displayName)
+    ) -> CGFloat {
+        if let cached = cachedItemStackWidth, cached.titles == titles {
+            return cached.width
+        }
+        let minimumWidth = WorkbenchControlMetrics.redesignSettingsPopupWidth - MenuMetrics.padding * 2
+        let rowHost = NSHostingView(
+            rootView: VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(titles.enumerated()), id: \.offset) { _, title in
+                    WorkbenchPopoverRow(
+                        title: title,
+                        showsCheckmarkSlot: true
+                    )
+                }
+            }
+            .fixedSize()
+        )
+        rowHost.layoutSubtreeIfNeeded()
+        let width = max(minimumWidth, ceil(rowHost.fittingSize.width))
+        cachedItemStackWidth = (titles, width)
+        return width
+    }
+
+    @MainActor
+    static func panelSize(
+        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
+        titles: [String] = SubtitleFocusDefaultCuePreference.allCases.map(\.displayName)
+    ) -> CGSize {
+        MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth(for: titles),
+            contentHeight: CGFloat(SubtitleFocusDefaultCuePreference.allCases.count)
+                * WorkbenchControlMetrics.redesignMenuItemHeight,
+            maximumHeight: maximumHeight
+        )
+    }
+
+    let selectedPreference: SubtitleFocusDefaultCuePreference
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    @ObservedObject var highlight: MenuHighlightModel
+    let onSelect: (SubtitleFocusDefaultCuePreference) -> Void
+    private let localizationRevision = AppLocalizationRevisionStore.shared.revision
+    @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
+
+    var body: some View {
+        let _ = (localizationRevision, localizationObserver.revision)
+        let resolvedItemStackWidth = Self.itemStackWidth()
+        WorkbenchPopoverPanel(
+            maximumHeight: maximumHeight,
+            checkedPosition: SubtitleFocusDefaultCuePreference.allCases.firstIndex(of: selectedPreference),
+            highlight: highlight
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(
+                    Array(SubtitleFocusDefaultCuePreference.allCases.enumerated()),
+                    id: \.element.id
+                ) { position, preference in
+                    WorkbenchPopoverRow(
+                        title: preference.displayName,
+                        isSelected: selectedPreference == preference,
+                        isHighlighted: highlight.isSelected(position),
+                        isRowHovered: highlight.isHovered(position),
+                        isAccessibilityFocused: highlight.isAccessibilityFocused(position),
+                        showsCheckmarkSlot: true,
+                        action: {
+                            onSelect(preference)
+                        },
+                        onHoverChange: { isHovered in
+                            highlight.noteHover(isHovered, at: position)
+                        }
+                    )
+                    .workbenchMenuRow(position)
+                }
+            }
+            .frame(width: resolvedItemStackWidth, alignment: .leading)
         }
     }
 }

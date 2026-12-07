@@ -8,10 +8,9 @@ import CueSeekerCore
 struct PlaybackRequestTests {
 @Test
 func playbackDecodeModeRawValuesMatchSettingsControlValues() {
-    #expect(PlaybackDecodeMode.allCases.map(\.rawValue) == ["hardware", "software", "auto"])
+    #expect(PlaybackDecodeMode.allCases.map(\.rawValue) == ["hardware", "software"])
     #expect(PlaybackDecodeMode.hardware.displayName == "hardware")
     #expect(PlaybackDecodeMode.software.displayName == "software")
-    #expect(PlaybackDecodeMode.auto.displayName == "auto")
 }
 
 @Test
@@ -383,8 +382,8 @@ func assFontAliasRewriterPreservesCRLFScriptWhenNoFontAliasMatches() {
 func playbackPlayerStoresDecodeModeSetting() {
     let player = PlaybackPlayer()
 
-    #expect(player.decodeMode == .auto)
-    #expect(player.activeDecodeMode == .auto)
+    #expect(player.decodeMode == .hardware)
+    #expect(player.activeDecodeMode == .hardware)
 
     player.decodeMode = .software
 

@@ -1207,12 +1207,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         ? avcodec_get_name(parameters->codec_id)
         : "unknown";
 
-    NSString *settingName = @"Auto";
-    if (_decodeMode == SFXNativePlaybackDecodeModeHardware) {
-        settingName = @"Hardware";
-    } else if (_decodeMode == SFXNativePlaybackDecodeModeSoftware) {
-        settingName = @"Software";
-    }
+    NSString *settingName = (_decodeMode == SFXNativePlaybackDecodeModeSoftware)
+        ? @"Software"
+        : @"Hardware";
 
     BOOL prepared = NO;
     NSString *fallbackReason = nil;
@@ -1221,8 +1218,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     case SFXNativePlaybackDecodeModeSoftware:
         prepared = [self prepareSoftwareVideoWithError:error];
         break;
-    case SFXNativePlaybackDecodeModeHardware:
-    case SFXNativePlaybackDecodeModeAuto: {
+    case SFXNativePlaybackDecodeModeHardware: {
         NSError *hardwareError = nil;
         if ([self prepareHardwareVideoWithError:&hardwareError]) {
             prepared = YES;

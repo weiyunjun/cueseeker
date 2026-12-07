@@ -134,7 +134,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     public var activeDecodeMode: PlaybackDecodeMode {
         PlaybackDecodeMode(nativeDecodeMode: nativePlayer.activeDecodeMode)
     }
-    public var decodeMode: PlaybackDecodeMode = .auto {
+    public var decodeMode: PlaybackDecodeMode = .hardware {
         didSet {
             nativePlayer.decodeMode = decodeMode.nativeDecodeMode
         }
@@ -1830,25 +1830,17 @@ public extension PlaybackDecodeMode {
             self = .hardware
         case .software:
             self = .software
-        case .auto:
-            self = .auto
         @unknown default:
-            self = .auto
+            self = .hardware
         }
     }
 
     var nativeDecodeMode: SFXNativePlaybackDecodeMode {
-        SFXNativePlaybackDecodeMode(rawValue: nativeRawValue)!
-    }
-
-    private var nativeRawValue: Int {
         switch self {
         case .hardware:
-            return 0
+            return .hardware
         case .software:
-            return 1
-        case .auto:
-            return 2
+            return .software
         }
     }
 }

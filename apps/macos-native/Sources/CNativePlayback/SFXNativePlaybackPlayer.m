@@ -53,7 +53,7 @@
 
     _volume = 1.0;
     _playbackRate = 1.0;
-    _decodeMode = SFXNativePlaybackDecodeModeAuto;
+    _decodeMode = SFXNativePlaybackDecodeModeHardware;
     _diagLock = OS_UNFAIR_LOCK_INIT;
     atomic_init(&_diagTransitionActive, false);
     _scrubPreviewQueue = dispatch_queue_create("CueSeeker.NativePlayback.ScrubPreview", DISPATCH_QUEUE_SERIAL);
@@ -287,11 +287,10 @@
     switch (decodeMode) {
     case SFXNativePlaybackDecodeModeHardware:
     case SFXNativePlaybackDecodeModeSoftware:
-    case SFXNativePlaybackDecodeModeAuto:
         _decodeMode = decodeMode;
         break;
     default:
-        _decodeMode = SFXNativePlaybackDecodeModeAuto;
+        _decodeMode = SFXNativePlaybackDecodeModeHardware;
         break;
     }
     NSLog(@"[Playback] SFXNativePlaybackPlayer.setDecodeMode: %ld -> %ld", (long)previous, (long)_decodeMode);

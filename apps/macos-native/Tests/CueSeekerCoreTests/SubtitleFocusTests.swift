@@ -397,13 +397,139 @@ func subtitleFocusDatabaseUsesOneStableOrderForSelectionAndWindow() throws {
         databaseURL: databaseURL
     )
 
-    let snapshot = try #require(try PlaybackSubtitleDatabase(path: database.path).subtitleFocusInitialSnapshot(
+    let playbackDatabase = try PlaybackSubtitleDatabase(path: database.path)
+    let defaultLastSnapshot = try #require(try playbackDatabase.subtitleFocusInitialSnapshot(
         forSubtitleFileID: subtitleFileID,
         atMilliseconds: 1_500
     ))
-    #expect(snapshot.selectedOrdinal == 0)
-    #expect(snapshot.selectedCue?.text == "short")
-    #expect(snapshot.cues.map(\.text) == ["short", "short peer", "long", "later"])
+    #expect(defaultLastSnapshot.selectedOrdinal == 1)
+    #expect(defaultLastSnapshot.selectedCue?.text == "short peer")
+    #expect(defaultLastSnapshot.cues.map(\.text) == ["short", "short peer", "long", "later"])
+
+    let firstSnapshot = try #require(try playbackDatabase.subtitleFocusInitialSnapshot(
+        forSubtitleFileID: subtitleFileID,
+        atMilliseconds: 1_500,
+        defaultCuePreference: .first
+    ))
+    #expect(firstSnapshot.selectedOrdinal == 0)
+    #expect(firstSnapshot.selectedCue?.text == "short")
+    #expect(firstSnapshot.cues.map(\.text) == ["short", "short peer", "long", "later"])
+}
+
+@Test
+func subtitleFocusDefaultCuePreferenceResolvesFirstAndLastAcrossActiveGapAndBeforeFirstForASSAndSRT() throws {
+    let databaseURL = subtitleFocusTemporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    let database = try IndexingDatabase(path: databaseURL)
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let assSubtitleFile = URL(fileURLWithPath: "/Media/Bilingual.ass")
+    let assVideoFile = URL(fileURLWithPath: "/Media/Bilingual-ass.mkv")
+    try database.replaceCueGroups(
+        subtitleFile: assSubtitleFile,
+        videoFile: assVideoFile,
+        format: .ass,
+        cueGroups: [
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:02.00",
+                endTimecode: "0:00:04.00",
+                startMilliseconds: 2_000,
+                endMilliseconds: 4_000,
+                searchContent: "ass first\nass last",
+                cueLines: [
+                    focusLine(eventIndex: 1, content: "ass first", displayOrder: 0, startMilliseconds: 2_000, endMilliseconds: 4_000),
+                    focusLine(eventIndex: 2, content: "ass last", displayOrder: 1, startMilliseconds: 2_000, endMilliseconds: 4_000),
+                ]
+            ),
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:08.00",
+                endTimecode: "0:00:10.00",
+                startMilliseconds: 8_000,
+                endMilliseconds: 10_000,
+                searchContent: "ass later first\nass later last",
+                cueLines: [
+                    focusLine(eventIndex: 3, content: "ass later first", displayOrder: 0, startMilliseconds: 8_000, endMilliseconds: 10_000),
+                    focusLine(eventIndex: 4, content: "ass later last", displayOrder: 1, startMilliseconds: 8_000, endMilliseconds: 10_000),
+                ]
+            ),
+        ]
+    )
+    let assSubtitleID = try subtitleFocusFileID(for: assSubtitleFile, databaseURL: databaseURL)
+
+    let srtSubtitleFile = URL(fileURLWithPath: "/Media/Bilingual.srt")
+    let srtVideoFile = URL(fileURLWithPath: "/Media/Bilingual-srt.mkv")
+    try database.replaceEntries(
+        subtitleFile: srtSubtitleFile,
+        videoFile: srtVideoFile,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:02,000",
+                endTimecode: "00:00:04,000",
+                startMilliseconds: 2_000,
+                endMilliseconds: 4_000,
+                text: "srt first"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:02,000",
+                endTimecode: "00:00:04,000",
+                startMilliseconds: 2_000,
+                endMilliseconds: 4_000,
+                text: "srt last"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 3,
+                startTimecode: "00:00:08,000",
+                endTimecode: "00:00:10,000",
+                startMilliseconds: 8_000,
+                endMilliseconds: 10_000,
+                text: "srt later first"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 4,
+                startTimecode: "00:00:08,000",
+                endTimecode: "00:00:10,000",
+                startMilliseconds: 8_000,
+                endMilliseconds: 10_000,
+                text: "srt later last"
+            ),
+        ]
+    )
+    let srtSubtitleID = try subtitleFocusFileID(for: srtSubtitleFile, databaseURL: databaseURL)
+
+    let playbackDatabase = try PlaybackSubtitleDatabase(path: databaseURL)
+    let probes: [(subtitleID: Int64, prefix: String)] = [
+        (assSubtitleID, "ass"),
+        (srtSubtitleID, "srt"),
+    ]
+
+    for probe in probes {
+        // Before first cue (500ms)
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 500, defaultCuePreference: .first) == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 500, defaultCuePreference: .last) == "\(probe.prefix) last")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 500, defaultCuePreference: .first)?.selectedCue?.text == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 500, defaultCuePreference: .last)?.selectedCue?.text == "\(probe.prefix) last")
+
+        // Active cue (3000ms)
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 3_000, defaultCuePreference: .first) == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 3_000, defaultCuePreference: .last) == "\(probe.prefix) last")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 3_000, defaultCuePreference: .first)?.selectedCue?.text == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 3_000, defaultCuePreference: .last)?.selectedCue?.text == "\(probe.prefix) last")
+
+        // Gap between cues (6000ms -> falls back to 2000..4000)
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 6_000, defaultCuePreference: .first) == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 6_000, defaultCuePreference: .last) == "\(probe.prefix) last")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 6_000, defaultCuePreference: .first)?.selectedCue?.text == "\(probe.prefix) first")
+        #expect(try playbackDatabase.subtitleFocusInitialSnapshot(forSubtitleFileID: probe.subtitleID, atMilliseconds: 6_000, defaultCuePreference: .last)?.selectedCue?.text == "\(probe.prefix) last")
+
+        // Later active cue (9000ms)
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 9_000, defaultCuePreference: .first) == "\(probe.prefix) later first")
+        #expect(try playbackDatabase.subtitleFocusDefaultCueText(forSubtitleFileID: probe.subtitleID, atMilliseconds: 9_000, defaultCuePreference: .last) == "\(probe.prefix) later last")
+    }
 }
 
 private func focusBatch(_ ordinals: Range<Int>, totalCount: Int) -> SubtitleFocusCueBatch {

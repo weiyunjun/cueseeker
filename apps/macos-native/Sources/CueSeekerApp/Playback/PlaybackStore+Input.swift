@@ -862,10 +862,16 @@ extension PlaybackStore {
             }
             return coordinator?.openPlaybackSubtitleFocusFromUser() ?? false
         case .seekBackward:
-            viewModel.seekRelative(by: -5)
+            let seconds = Double(
+                settings?.seekBackwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
+            )
+            viewModel.seekRelative(by: -seconds)
             return true
         case .seekForward:
-            viewModel.seekRelative(by: 5)
+            let seconds = Double(
+                settings?.seekForwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
+            )
+            viewModel.seekRelative(by: seconds)
             return true
         case .volumeUp:
             viewModel.adjustVolume(by: 5)

@@ -412,6 +412,11 @@
 "settings.play.auto_pause" = "台詞結束後自動暫停";
 "settings.play.auto_switch" = "自動切換至播放列表中的下一條台詞";
 "settings.play.auto_switch_gap" = "自動切換間隔";
+"settings.play.seek_forward_interval" = "快轉間隔";
+"settings.play.seek_backward_interval" = "倒轉間隔";
+"settings.play.default_current_cue" = "預設目前台詞選擇";
+"settings.play.default_current_cue.first" = "符合要求的第一句";
+"settings.play.default_current_cue.last" = "符合要求的最後一句";
 
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "一般";
@@ -486,7 +491,6 @@
 /* Settings: Appearance */
 "settings.appearance.description" = "選擇字幕求索如何跟隨淺色與深色模式。";
 "settings.appearance.mode" = "外觀模式";
-"settings.appearance.hdr_screenshot" = "HDR 截圖";
 "settings.appearance.note" = "「自動」會跟隨目前的 macOS 系統外觀。";
 "settings.appearance.light" = "淺色";
 "settings.appearance.dark" = "深色";
@@ -503,7 +507,6 @@
 "settings.decode.note" = "對新開啟的播放工作階段生效。";
 "settings.decode.hardware" = "硬體解碼";
 "settings.decode.software" = "軟體解碼";
-"settings.decode.auto" = "自動";
 "settings.decode.accessibility" = "解碼器 %@";
 
 /* Settings: Maintenance */

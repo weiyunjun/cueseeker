@@ -543,38 +543,23 @@ extension PlaybackSubtitleDatabase {
 }
 
 extension PlaybackSubtitleDatabase {
-    private struct CueGroupSelection {
-        let cueGroupID: Int64
-        let startMilliseconds: Int
-        let endMilliseconds: Int
-        let searchContent: String
-    }
-
     public func cueTextSelection(
         forSubtitleFile subtitleFile: URL,
-        atMilliseconds milliseconds: Int
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> SubtitleCueTextSelection? {
         let timestamp = max(0, milliseconds)
-        guard let group = try activeCueGroupSelection(
-            forSubtitleFile: subtitleFile,
-            atMilliseconds: timestamp
-        ) ?? previousCueGroupSelection(
-            forSubtitleFile: subtitleFile,
-            beforeOrAtMilliseconds: timestamp
-        ) else {
-            return nil
+        if let active = try activeCueTextSelection(
+            for: .path(subtitleFile.mediaPath),
+            atMilliseconds: timestamp,
+            defaultCuePreference: defaultCuePreference
+        ) {
+            return active
         }
-
-        if let selection = try bottommostCueTextSelection(forCueGroupID: group.cueGroupID) {
-            return selection
-        }
-        return SubtitleCueTextSelection(
-            cueGroupID: group.cueGroupID,
-            startMilliseconds: group.startMilliseconds,
-            endMilliseconds: group.endMilliseconds,
-            cueEventIndex: nil,
-            cueDisplayOrder: nil,
-            content: group.searchContent
+        return try previousCueTextSelection(
+            forSubtitleFile: subtitleFile,
+            beforeOrAtMilliseconds: timestamp,
+            defaultCuePreference: defaultCuePreference
         )
     }
 
@@ -587,21 +572,25 @@ extension PlaybackSubtitleDatabase {
 
     public func subtitleFocusDefaultCueText(
         forSubtitleFileID subtitleFileID: Int64,
-        atMilliseconds milliseconds: Int
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> String? {
         try resolveSubtitleFocusCueLine(
             for: .id(subtitleFileID),
-            atMilliseconds: milliseconds
+            atMilliseconds: milliseconds,
+            defaultCuePreference: defaultCuePreference
         )?.text
     }
 
     public func subtitleFocusDefaultCueTiming(
         forSubtitleFileID subtitleFileID: Int64,
-        atMilliseconds milliseconds: Int
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> SubtitleCueTiming? {
         guard let resolved = try resolveSubtitleFocusCueLine(
             for: .id(subtitleFileID),
-            atMilliseconds: milliseconds
+            atMilliseconds: milliseconds,
+            defaultCuePreference: defaultCuePreference
         ) else {
             return nil
         }
@@ -613,11 +602,13 @@ extension PlaybackSubtitleDatabase {
 
     public func subtitleFocusDefaultCueTiming(
         forSubtitleFile subtitleFile: URL,
-        atMilliseconds milliseconds: Int
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> SubtitleCueTiming? {
         guard let resolved = try resolveSubtitleFocusCueLine(
             for: .path(subtitleFile.mediaPath),
-            atMilliseconds: milliseconds
+            atMilliseconds: milliseconds,
+            defaultCuePreference: defaultCuePreference
         ) else {
             return nil
         }
@@ -630,11 +621,13 @@ extension PlaybackSubtitleDatabase {
     public func subtitleFocusInitialSnapshot(
         forSubtitleFileID subtitleFileID: Int64,
         atMilliseconds milliseconds: Int,
-        policy: SubtitleFocusWindowPolicy = .standard
+        policy: SubtitleFocusWindowPolicy = .standard,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> SubtitleFocusSnapshot? {
         guard let resolved = try resolveSubtitleFocusCueLine(
             for: .id(subtitleFileID),
-            atMilliseconds: milliseconds
+            atMilliseconds: milliseconds,
+            defaultCuePreference: defaultCuePreference
         ),
         let metadata = try subtitleFocusOrdinalMetadata(
             forSubtitleFileID: subtitleFileID,
@@ -742,120 +735,95 @@ extension PlaybackSubtitleDatabase {
         return SubtitleFocusCueBatch(totalCount: totalCount, cues: cues)
     }
 
-    private func bottommostCueTextSelection(
-        forCueGroupID cueGroupID: Int64
+    private func activeCueTextSelection(
+        for lookup: SubtitleFileLookup,
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference
     ) throws -> SubtitleCueTextSelection? {
         let statement = try database.prepare(
             """
-            SELECT id, event_index, display_order, start_ms, end_ms, content
-            FROM subtitle_cue_lines
-            WHERE cue_group_id = ?
-            ORDER BY display_order DESC, event_index DESC, id DESC
-            LIMIT 1;
-            """
-        )
-        try statement.bind(cueGroupID, at: 1)
-        guard try statement.step() else {
-            return nil
-        }
-        return SubtitleCueTextSelection(
-            cueGroupID: cueGroupID,
-            cueLineID: statement.int64Column(0),
-            startMilliseconds: statement.intColumn(3),
-            endMilliseconds: statement.intColumn(4),
-            cueEventIndex: statement.intColumn(1),
-            cueDisplayOrder: statement.intColumn(2),
-            content: statement.stringColumn(5)
-        )
-    }
-
-    private func activeCueGroupSelection(
-        forSubtitleFile subtitleFile: URL,
-        atMilliseconds milliseconds: Int
-    ) throws -> CueGroupSelection? {
-        try activeCueGroupSelection(
-            for: .path(subtitleFile.mediaPath),
-            atMilliseconds: milliseconds
-        )
-    }
-
-    private func activeCueGroupSelection(
-        for lookup: SubtitleFileLookup,
-        atMilliseconds milliseconds: Int
-    ) throws -> CueGroupSelection? {
-        let statement = try database.prepare(
-            """
-            SELECT g.id, g.start_ms, g.end_ms, g.search_content
-            FROM subtitle_cue_groups g
+            SELECT g.id, l.id, l.event_index, l.display_order,
+                   l.start_ms, l.end_ms, l.content
+            FROM subtitle_cue_lines l
+            JOIN subtitle_cue_groups g ON g.id = l.cue_group_id
             JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
             WHERE \(lookup.predicate)
               AND g.start_ms <= ?
               AND g.end_ms > ?
               AND g.end_ms > g.start_ms
             ORDER BY (g.end_ms - g.start_ms) ASC,
-                     g.end_ms DESC, g.start_ms DESC, g.id ASC
+                     g.end_ms DESC, g.start_ms DESC,
+                     \(defaultCuePreference.cueLineOrderClause)
             LIMIT 1;
             """
         )
         try lookup.bind(to: statement, at: 1)
         try statement.bind(milliseconds, at: 2)
         try statement.bind(milliseconds, at: 3)
-        return try statement.step() ? cueGroupSelection(from: statement) : nil
+        return try statement.step() ? cueTextSelection(from: statement) : nil
     }
 
-    private func previousCueGroupSelection(
+    private func previousCueTextSelection(
         forSubtitleFile subtitleFile: URL,
-        beforeOrAtMilliseconds milliseconds: Int
-    ) throws -> CueGroupSelection? {
+        beforeOrAtMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference
+    ) throws -> SubtitleCueTextSelection? {
         let statement = try database.prepare(
             """
-            SELECT g.id, g.start_ms, g.end_ms, g.search_content
-            FROM subtitle_cue_groups g
+            SELECT g.id, l.id, l.event_index, l.display_order,
+                   l.start_ms, l.end_ms, l.content
+            FROM subtitle_cue_lines l
+            JOIN subtitle_cue_groups g ON g.id = l.cue_group_id
             JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
             WHERE sf.subtitle_path = ?
               AND g.end_ms <= ?
               AND g.end_ms > g.start_ms
             ORDER BY g.end_ms DESC, (g.end_ms - g.start_ms) ASC,
-                     g.start_ms DESC, g.id ASC
+                     g.start_ms DESC,
+                     \(defaultCuePreference.cueLineOrderClause)
             LIMIT 1;
             """
         )
         try statement.bind(subtitleFile.mediaPath, at: 1)
         try statement.bind(milliseconds, at: 2)
-        return try statement.step() ? cueGroupSelection(from: statement) : nil
+        return try statement.step() ? cueTextSelection(from: statement) : nil
     }
 
     private func resolveSubtitleFocusCueLine(
         for lookup: SubtitleFileLookup,
-        atMilliseconds milliseconds: Int
+        atMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference
     ) throws -> SubtitleFocusResolvedCueLine? {
         let timestamp = max(0, milliseconds)
-        let activeGroup = try activeCueGroupSelection(
+        if let active = try activeCueTextSelection(
             for: lookup,
-            atMilliseconds: timestamp
-        )
-        if let activeGroup,
-           let selection = try bottommostCueTextSelection(forCueGroupID: activeGroup.cueGroupID),
-           let cueLineID = selection.cueLineID {
+            atMilliseconds: timestamp,
+            defaultCuePreference: defaultCuePreference
+        ), let cueLineID = active.cueLineID {
             return SubtitleFocusResolvedCueLine(
                 id: cueLineID,
-                startMilliseconds: selection.startMilliseconds,
-                endMilliseconds: selection.endMilliseconds,
-                text: selection.content
+                startMilliseconds: active.startMilliseconds,
+                endMilliseconds: active.endMilliseconds,
+                text: active.content
             )
         }
         if let previous = try subtitleFocusPreviousCueLine(
             for: lookup,
-            beforeOrAtMilliseconds: timestamp
+            beforeOrAtMilliseconds: timestamp,
+            defaultCuePreference: defaultCuePreference
         ) {
             return previous
         }
-        return try subtitleFocusFirstCueLine(for: lookup)
+        return try subtitleFocusFirstCueLine(
+            for: lookup,
+            defaultCuePreference: defaultCuePreference
+        )
     }
 
     private func subtitleFocusPreviousCueLine(
         for lookup: SubtitleFileLookup,
-        beforeOrAtMilliseconds milliseconds: Int
+        beforeOrAtMilliseconds milliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference
     ) throws -> SubtitleFocusResolvedCueLine? {
         let statement = try database.prepare(
             """
@@ -866,8 +834,8 @@ extension PlaybackSubtitleDatabase {
             WHERE \(lookup.predicate)
               AND g.start_ms <= ?
               AND g.end_ms > g.start_ms
-            ORDER BY g.start_ms DESC, g.end_ms DESC, g.id DESC,
-                     l.display_order DESC, l.event_index DESC, l.id DESC
+            ORDER BY g.start_ms DESC, g.end_ms DESC,
+                     \(defaultCuePreference.cueLineOrderClause)
             LIMIT 1;
             """
         )
@@ -885,7 +853,8 @@ extension PlaybackSubtitleDatabase {
     }
 
     private func subtitleFocusFirstCueLine(
-        for lookup: SubtitleFileLookup
+        for lookup: SubtitleFileLookup,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference
     ) throws -> SubtitleFocusResolvedCueLine? {
         let statement = try database.prepare(
             """
@@ -895,8 +864,8 @@ extension PlaybackSubtitleDatabase {
             JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
             WHERE \(lookup.predicate)
               AND g.end_ms > g.start_ms
-            ORDER BY g.start_ms ASC, g.end_ms ASC, g.id ASC,
-                     l.display_order ASC, l.event_index ASC, l.id ASC
+            ORDER BY g.start_ms ASC, g.end_ms ASC,
+                     \(defaultCuePreference.cueLineOrderClause)
             LIMIT 1;
             """
         )
@@ -943,12 +912,26 @@ extension PlaybackSubtitleDatabase {
         return (statement.intColumn(0), statement.intColumn(1))
     }
 
-    private func cueGroupSelection(from statement: SQLiteStatement) -> CueGroupSelection {
-        CueGroupSelection(
+    private func cueTextSelection(from statement: SQLiteStatement) -> SubtitleCueTextSelection {
+        SubtitleCueTextSelection(
             cueGroupID: statement.int64Column(0),
-            startMilliseconds: statement.intColumn(1),
-            endMilliseconds: statement.intColumn(2),
-            searchContent: statement.stringColumn(3)
+            cueLineID: statement.int64Column(1),
+            startMilliseconds: statement.intColumn(4),
+            endMilliseconds: statement.intColumn(5),
+            cueEventIndex: statement.intColumn(2),
+            cueDisplayOrder: statement.intColumn(3),
+            content: statement.stringColumn(6)
         )
+    }
+}
+
+private extension SubtitleFocusDefaultCuePreference {
+    var cueLineOrderClause: String {
+        switch self {
+        case .first:
+            "g.id ASC, l.display_order ASC, l.event_index ASC, l.id ASC"
+        case .last:
+            "g.id DESC, l.display_order DESC, l.event_index DESC, l.id DESC"
+        }
     }
 }

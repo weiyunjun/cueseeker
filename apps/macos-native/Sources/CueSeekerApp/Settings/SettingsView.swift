@@ -54,6 +54,8 @@ struct SettingsView: View {
     @Environment(\.interfaceLayers) private var environmentInterfaceLayers
     @State private var isLanguageMenuOpen = false
     @State private var languageTriggerAnchor = MenuAnchorHandle()
+    @State private var isDefaultCurrentCueMenuOpen = false
+    @State private var defaultCurrentCueTriggerAnchor = MenuAnchorHandle()
 
     private var selectedCategory: SettingsCategory {
         settingsStore.selectedSettingsCategory
@@ -90,8 +92,14 @@ struct SettingsView: View {
                         anchor: languageTriggerAnchor,
                         localization: localization
                     )
+                    .settingsDefaultCurrentCuePopover(
+                        isPresented: $isDefaultCurrentCueMenuOpen,
+                        anchor: defaultCurrentCueTriggerAnchor,
+                        settingsStore: settingsStore
+                    )
                     .onChange(of: selectedCategory) { _ in
                         isLanguageMenuOpen = false
+                        isDefaultCurrentCueMenuOpen = false
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -329,7 +337,10 @@ struct SettingsView: View {
                 languageTriggerAnchor: languageTriggerAnchor
             )
         case .play:
-            SettingsPlayCategory()
+            SettingsPlayCategory(
+                isDefaultCurrentCueMenuOpen: $isDefaultCurrentCueMenuOpen,
+                defaultCurrentCueTriggerAnchor: defaultCurrentCueTriggerAnchor
+            )
             SettingsDecodeCategory()
         case .shortcuts:
             SettingsShortcutsCategory(recorder: settingsStore.shortcutRecorder)

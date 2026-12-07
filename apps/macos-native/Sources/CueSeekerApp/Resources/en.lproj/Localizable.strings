@@ -412,6 +412,11 @@
 "settings.play.auto_pause" = "Auto Pause After a Cue Finishes";
 "settings.play.auto_switch" = "Auto Switch to Next Cues in Playlist";
 "settings.play.auto_switch_gap" = "Auto Switch Gap";
+"settings.play.seek_forward_interval" = "Seek Forward Interval";
+"settings.play.seek_backward_interval" = "Seek Backward Interval";
+"settings.play.default_current_cue" = "Default Current Cue";
+"settings.play.default_current_cue.first" = "First Matching Cue";
+"settings.play.default_current_cue.last" = "Last Matching Cue";
 
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "General";
@@ -486,7 +491,6 @@
 /* Settings: Appearance */
 "settings.appearance.description" = "Choose how CueSeeker follows light and dark mode.";
 "settings.appearance.mode" = "Appearance Mode";
-"settings.appearance.hdr_screenshot" = "HDR Screenshot";
 "settings.appearance.note" = "Auto follows the current macOS system appearance.";
 "settings.appearance.light" = "Light";
 "settings.appearance.dark" = "Dark";
@@ -503,7 +507,6 @@
 "settings.decode.note" = "Applies to newly opened playback sessions.";
 "settings.decode.hardware" = "Hardware";
 "settings.decode.software" = "Software";
-"settings.decode.auto" = "Auto";
 "settings.decode.accessibility" = "Decoder %@";
 
 /* Settings: Maintenance */

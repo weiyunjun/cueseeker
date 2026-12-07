@@ -1,4 +1,5 @@
 import AppKit
+import CueSeekerCore
 import CueSeekerPlayback
 import Foundation
 import Testing
@@ -13,6 +14,11 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(store.autoPauseAfterCueFinishesEnabled)
         #expect(!store.autoSwitchToNextCuesInPlaylistEnabled)
         #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
+        #expect(store.seekForwardIntervalSeconds == 5)
+        #expect(store.seekBackwardIntervalSeconds == 5)
+        #expect(store.defaultCurrentCuePreference == .last)
+        #expect(store.playbackDecodeMode == .hardware)
+        #expect(store.srtSubtitleStyle.size == 70)
         #expect(!store.isCueQueueControlBarPinned)
         #expect(!store.showsPlayerRemainingTime)
     }
@@ -240,6 +246,7 @@ func settingsStoreKeepsTheSRTSubtitleStyleAcrossLaunches() {
     withTemporaryPlaybackSettingsUserDefaults { userDefaults in
         let store = SettingsStore(userDefaults: userDefaults)
         #expect(store.srtSubtitleStyle == SRTSubtitleStyle())
+        #expect(store.srtSubtitleStyle.size == 70)
 
         store.srtSubtitleStyle.size = 42
         store.srtSubtitleStyle.borderType = .backgroundBox
@@ -248,6 +255,99 @@ func settingsStoreKeepsTheSRTSubtitleStyleAcrossLaunches() {
         let reloadedStore = SettingsStore(userDefaults: userDefaults)
 
         #expect(reloadedStore.srtSubtitleStyle == store.srtSubtitleStyle)
+        #expect(reloadedStore.srtSubtitleStyle.size == 42)
+
+        reloadedStore.restoreDefaultSubtitleStyle()
+        #expect(reloadedStore.srtSubtitleStyle == SRTSubtitleStyle())
+        #expect(reloadedStore.srtSubtitleStyle.size == 70)
+    }
+}
+
+@MainActor
+@Test
+func settingsStoreMapsLegacyAutoDecodeModeToHardwareAndPreservesSoftware() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let freshStore = SettingsStore(userDefaults: userDefaults)
+        #expect(freshStore.playbackDecodeMode == .hardware)
+
+        userDefaults.set("auto", forKey: "playbackDecodeMode")
+        let migratedAutoStore = SettingsStore(userDefaults: userDefaults)
+        #expect(migratedAutoStore.playbackDecodeMode == .hardware)
+
+        migratedAutoStore.playbackDecodeMode = .software
+        let softwareReload = SettingsStore(userDefaults: userDefaults)
+        #expect(softwareReload.playbackDecodeMode == .software)
+    }
+}
+
+@MainActor
+@Test
+func settingsStoreClampsAndPersistsSeekIntervalsAcrossLaunches() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(store.seekForwardIntervalSeconds == 5)
+        #expect(store.seekBackwardIntervalSeconds == 5)
+
+        store.setSeekForwardIntervalSeconds(0)
+        store.setSeekBackwardIntervalSeconds(99)
+        #expect(store.seekForwardIntervalSeconds == 1)
+        #expect(store.seekBackwardIntervalSeconds == 60)
+
+        store.setSeekForwardIntervalSeconds(12)
+        store.setSeekBackwardIntervalSeconds(3)
+
+        let reloaded = SettingsStore(userDefaults: userDefaults)
+        #expect(reloaded.seekForwardIntervalSeconds == 12)
+        #expect(reloaded.seekBackwardIntervalSeconds == 3)
+
+        userDefaults.set(-4, forKey: "seekForwardIntervalSeconds")
+        userDefaults.set(120, forKey: "seekBackwardIntervalSeconds")
+        let clampedReload = SettingsStore(userDefaults: userDefaults)
+        #expect(clampedReload.seekForwardIntervalSeconds == 1)
+        #expect(clampedReload.seekBackwardIntervalSeconds == 60)
+    }
+}
+
+@MainActor
+@Test
+func settingsStorePersistsDefaultCurrentCuePreferenceAndMenuAvoidsTruncation() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(store.defaultCurrentCuePreference == .last)
+
+        store.defaultCurrentCuePreference = .first
+        let firstReload = SettingsStore(userDefaults: userDefaults)
+        #expect(firstReload.defaultCurrentCuePreference == .first)
+
+        firstReload.defaultCurrentCuePreference = .last
+        let lastReload = SettingsStore(userDefaults: userDefaults)
+        #expect(lastReload.defaultCurrentCuePreference == .last)
+
+        userDefaults.set("unexpected", forKey: "defaultCurrentCuePreference")
+        let fallbackReload = SettingsStore(userDefaults: userDefaults)
+        #expect(fallbackReload.defaultCurrentCuePreference == .last)
+    }
+
+    let shortTitlesPanelSize = SettingsDefaultCurrentCueMenu.panelSize(
+        titles: ["First", "Last"]
+    )
+    #expect(shortTitlesPanelSize.width == WorkbenchControlMetrics.redesignSettingsPopupWidth)
+    #expect(
+        shortTitlesPanelSize.height
+            == CGFloat(SubtitleFocusDefaultCuePreference.allCases.count)
+                * WorkbenchControlMetrics.redesignMenuItemHeight
+                + MenuMetrics.padding * 2
+    )
+
+    for localizedTitles in [
+        ["First Matching Cue", "Last Matching Cue"],
+        ["符合要求的第一句", "符合要求的最后一句"],
+        ["符合要求的第一句", "符合要求的最後一句"],
+    ] {
+        let panelSize = SettingsDefaultCurrentCueMenu.panelSize(titles: localizedTitles)
+        #expect(panelSize.width >= WorkbenchControlMetrics.redesignSettingsPopupWidth)
+        let stackWidth = SettingsDefaultCurrentCueMenu.itemStackWidth(for: localizedTitles)
+        #expect(panelSize.width == stackWidth + MenuMetrics.padding * 2)
     }
 }
 

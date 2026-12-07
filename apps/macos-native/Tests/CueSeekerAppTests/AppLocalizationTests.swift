@@ -97,28 +97,35 @@ struct AppLocalizationTests {
         }
     }
 
-    @MainActor
     @Test
-    func hdrScreenshotSettingLocalizationAndPersistence() {
+    func settingsDecodeSeekAndDefaultCurrentCueTrilingualCopyAndRetiredKeysRemoved() {
         let en = localizableEntries(for: .english)
         let zhHans = localizableEntries(for: .simplifiedChinese)
         let zhHant = localizableEntries(for: .traditionalChinese)
-        #expect(en["settings.appearance.hdr_screenshot"] == "HDR Screenshot")
-        #expect(zhHans["settings.appearance.hdr_screenshot"] == "HDR 截图")
-        #expect(zhHant["settings.appearance.hdr_screenshot"] == "HDR 截圖")
 
-        withTemporaryLocalizationUserDefaults { userDefaults in
-            let settings = SettingsStore(userDefaults: userDefaults)
-            #expect(settings.hdrScreenshotEnabled == true)
+        #expect(en["settings.play.seek_forward_interval"] == "Seek Forward Interval")
+        #expect(zhHans["settings.play.seek_forward_interval"] == "快进间隔")
+        #expect(zhHant["settings.play.seek_forward_interval"] == "快轉間隔")
 
-            settings.hdrScreenshotEnabled = false
-            #expect(userDefaults.bool(forKey: SettingsStore.hdrScreenshotEnabledKey) == false)
+        #expect(en["settings.play.seek_backward_interval"] == "Seek Backward Interval")
+        #expect(zhHans["settings.play.seek_backward_interval"] == "快退间隔")
+        #expect(zhHant["settings.play.seek_backward_interval"] == "倒轉間隔")
 
-            let reloaded = SettingsStore(userDefaults: userDefaults)
-            #expect(reloaded.hdrScreenshotEnabled == false)
+        #expect(en["settings.play.default_current_cue"] == "Default Current Cue")
+        #expect(zhHans["settings.play.default_current_cue"] == "默认当前台词选择")
+        #expect(zhHant["settings.play.default_current_cue"] == "預設目前台詞選擇")
 
-            reloaded.hdrScreenshotEnabled = true
-            #expect(userDefaults.bool(forKey: SettingsStore.hdrScreenshotEnabledKey) == true)
+        #expect(en["settings.play.default_current_cue.first"] == "First Matching Cue")
+        #expect(zhHans["settings.play.default_current_cue.first"] == "符合要求的第一句")
+        #expect(zhHant["settings.play.default_current_cue.first"] == "符合要求的第一句")
+
+        #expect(en["settings.play.default_current_cue.last"] == "Last Matching Cue")
+        #expect(zhHans["settings.play.default_current_cue.last"] == "符合要求的最后一句")
+        #expect(zhHant["settings.play.default_current_cue.last"] == "符合要求的最後一句")
+
+        for entries in [en, zhHans, zhHant] {
+            #expect(entries["settings.appearance.hdr_screenshot"] == nil)
+            #expect(entries["settings.decode.auto"] == nil)
         }
     }
 

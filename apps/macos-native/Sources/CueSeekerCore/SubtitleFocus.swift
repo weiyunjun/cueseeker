@@ -5,6 +5,13 @@ public enum SubtitleFocusNavigationDirection: Equatable, Sendable {
     case forward
 }
 
+public enum SubtitleFocusDefaultCuePreference: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case first
+    case last
+
+    public var id: String { rawValue }
+}
+
 public struct SubtitleFocusSourceIdentity: Equatable, Hashable, Sendable {
     public let subtitleFileID: Int64?
     public let videoPath: String

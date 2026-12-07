@@ -521,7 +521,7 @@ extension PlaybackStore {
         forVideoPath videoPath: String,
         codec preloadedCodec: String? = nil
     ) -> PlaybackDecodeMode {
-        let configuredMode = settings?.playbackDecodeMode ?? .auto
+        let configuredMode = settings?.playbackDecodeMode ?? .hardware
         guard configuredMode != .software else {
             return .software
         }
@@ -1316,6 +1316,7 @@ extension PlaybackStore {
             return
         }
         let timestampMilliseconds = session.openSnapshot.timestampMilliseconds
+        let defaultCuePreference = settings?.defaultCurrentCuePreference ?? .last
         let token = session.token
         let databaseReader = PlaybackSubtitleFocusDatabaseReader(
             databaseURL: databaseURL
@@ -1323,7 +1324,8 @@ extension PlaybackStore {
         let loadInitialSnapshot = initialSnapshotLoader ?? { subtitleFileID, timestamp in
             try await databaseReader.initialSnapshot(
                 subtitleFileID: subtitleFileID,
-                timestampMilliseconds: timestamp
+                timestampMilliseconds: timestamp,
+                defaultCuePreference: defaultCuePreference
             )
         }
 
@@ -1883,12 +1885,14 @@ extension PlaybackStore {
         source: SubtitleFocusSourceIdentity,
         timestampMilliseconds: Int
     ) -> String? {
+        let defaultCuePreference = settings?.defaultCurrentCuePreference ?? .last
         guard let subtitleFileID = source.subtitleFileID,
               let playbackSubtitleDatabase,
               coordinator?.isPlaybackSubtitleInLibrary(source) == true,
               let text = try? playbackSubtitleDatabase.subtitleFocusDefaultCueText(
                   forSubtitleFileID: subtitleFileID,
-                  atMilliseconds: timestampMilliseconds
+                  atMilliseconds: timestampMilliseconds,
+                  defaultCuePreference: defaultCuePreference
               ),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {
@@ -1908,12 +1912,14 @@ private actor PlaybackSubtitleFocusDatabaseReader {
 
     func initialSnapshot(
         subtitleFileID: Int64,
-        timestampMilliseconds: Int
+        timestampMilliseconds: Int,
+        defaultCuePreference: SubtitleFocusDefaultCuePreference = .last
     ) throws -> SubtitleFocusSnapshot? {
         try Task.checkCancellation()
         let snapshot = try resolvedPlaybackDatabase().subtitleFocusInitialSnapshot(
             forSubtitleFileID: subtitleFileID,
-            atMilliseconds: timestampMilliseconds
+            atMilliseconds: timestampMilliseconds,
+            defaultCuePreference: defaultCuePreference
         )
         try Task.checkCancellation()
         return snapshot

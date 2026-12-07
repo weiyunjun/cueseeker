@@ -64,7 +64,7 @@ public struct SRTSubtitleStyle: Codable, Equatable, Sendable {
     public var fontName: String?
     /// The full line height (ascent + descent) in points at 1080p reference height,
     /// matching libass Fontsize.
-    public var size: Double = 28
+    public var size: Double = 70
     public var isBold = false
     public var isItalic = false
     public var textColor = Color(red: 1, green: 1, blue: 1, alpha: 1)

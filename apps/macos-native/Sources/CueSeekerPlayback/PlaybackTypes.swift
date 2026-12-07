@@ -17,7 +17,6 @@ public struct PlaybackSegment: Equatable, Sendable {
 public enum PlaybackDecodeMode: String, CaseIterable, Identifiable, Sendable, Equatable {
     case hardware
     case software
-    case auto
 
     public var id: String {
         rawValue
