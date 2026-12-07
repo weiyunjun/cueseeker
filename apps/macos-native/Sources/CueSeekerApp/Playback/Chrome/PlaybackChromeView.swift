@@ -412,8 +412,18 @@ private struct PlaybackRightTimeModeButton: View {
     let isPlayerUIVisible: Bool
     let accessibilityLabel: String
 
+    @State private var isHovered = false
+    @State private var isPressed = false
+
     var body: some View {
         let toggleTimeMode = { settings.showsPlayerRemainingTime.toggle() }
+        let shape = RoundedRectangle(
+            cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+            style: .continuous
+        )
+        let fillColor = isPressed
+            ? PlaybackTheme.cueTogglePressedBackground
+            : (isHovered ? PlaybackTheme.cueToggleHoverBackground : Color.clear)
         Button(action: toggleTimeMode) {
             Group {
                 if isPlayerUIVisible {
@@ -436,10 +446,12 @@ private struct PlaybackRightTimeModeButton: View {
                 design: .monospaced
             ))
             .monospacedDigit()
+            .foregroundStyle(PlaybackTheme.textPrimary)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, PlaybackChromeMetrics.timeButtonHorizontalPadding)
             .frame(height: PlaybackChromeMetrics.timeButtonHeight)
+            .background(shape.fill(fillColor))
             .workbenchControlAccessibility(
                 nodeID: AccessibilityNodeID.playerTimeMode,
                 cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
@@ -449,18 +461,20 @@ private struct PlaybackRightTimeModeButton: View {
                     return true
                 }
             )
-            .contentShape(
-                RoundedRectangle(
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-                    style: .continuous
-                )
-            )
+            .contentShape(shape)
         }
-        .buttonStyle(PlaybackRightTimeModeButtonStyle())
+        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
         .accessibilityLabel(accessibilityLabel)
         .fixedSize(horizontal: true, vertical: false)
+        .onPointerHover { isHovered = $0 }
         .frame(height: PlaybackChromeMetrics.progressHitAreaHeight, alignment: .center)
+        .onChange(of: isPlayerUIVisible) { visible in
+            if !visible {
+                isHovered = false
+                isPressed = false
+            }
+        }
     }
 }
 
@@ -478,28 +492,6 @@ private struct PlaybackRightTimeDisplayText: View {
             duration: viewModel.duration,
             showsRemainingTime: showsRemainingTime
         ))
-    }
-}
-
-private struct PlaybackRightTimeModeButtonStyle: ButtonStyle {
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let fillColor = configuration.isPressed
-            ? PlaybackTheme.cueTogglePressedBackground
-            : (isHovered ? PlaybackTheme.cueToggleHoverBackground : Color.clear)
-        configuration.label
-            .foregroundStyle(PlaybackTheme.textPrimary)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-                    style: .continuous
-                )
-                .fill(fillColor)
-            )
-            .cueSeekerInteractiveControl()
-            .onPointerHover { isHovered = $0 }
-            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
     }
 }
 
