@@ -97,7 +97,7 @@
 
 # 5. 封面加载与防闪烁规则（Cover Loading & Anti-Flicker）
 
-1. **封面页面整页就绪上屏**：切换到包含封面卡片网格的界面（Workbench 的 `Recent`、`Library`、`Excerpt`，Playback Overlay 的 `Video Playlist`，以及 Command Panel 的 `Recent Videos`、`Recent Excerpt Lists`）时，待列表数据与首屏封面就绪后一次性完整上屏，不展示瞬时 `Spinner`、未就绪空状态或 `0` 计数过渡态。
+1. **封面页面就绪与短预算防闪烁上屏**：切换到含封面的界面（Workbench 的 `Recent`、`Library`、`Excerpt`，Playback Overlay 的 `Video Playlist`，以及 Command Panel 的 `Recent Videos`、`Recent Excerpt Lists`）时，在轻量列表或详情文本数据就绪前保持上一界面（冷启动保持纯净页面底色），不展示瞬时 `Spinner`、未就绪空状态、`0` 计数或未决按钮态；文本数据就绪后，按当前窗口可视范围对首屏可见封面执行 `40 ms` 上限的预加载——预算内全部就绪则首帧完整同步上屏，超时仍未全部就绪则立即上屏页面结构与文本元数据，剩余封面按第 2 条单卡同步显现规则补齐。
 2. **单卡封面图层同步显现**：封面加载期间区域保持透明空白（不展示深灰色占位块或骨架屏），左下角角标与底部进度条暂不显示；待封面就绪后，底图、角标与进度条同步直出显现。
 3. **默认封面兜底**：无自定义封面或封面加载失败的项，直接呈现静态默认封面（占位底色 `--color-library-cover-placeholder-bg` 与对应中性双色调图标；`Cover Summary` 的 `Backdrop Form` 下仅展示占位底色与 Scrim，不显示占位图标），并与角标、进度条同步显示。
 4. **严禁破坏原图比例**：封面统一采用原比例 `Aspect Fill` 与 `Center Crop`，严禁拉伸、补边、扩图、镜像、重绘或修改封面源文件。
