@@ -98,7 +98,7 @@
 
 1. Current Time
 2. Player Progress Scrubber
-3. Remaining Time
+3. Right Time Button（总时间 / 剩余时间切换）
 4. Player Progress Time Capsule
    - Presence：Hover or Dragging
 
@@ -110,8 +110,8 @@
 
 #### Sizes
 
-- Padding Inline：`--padding-player-chrome-x` + `--spacing-2`
-- Time to Scrubber Gap：`--spacing-3`
+- Padding Inline：`--padding-player-chrome-x` + `--spacing-2`（右侧时间按钮圆角底框围绕文字向外侧外扩 `--padding-player-time-button-x` 与上下各 `2px`，保持右侧时间文字右边缘仍对齐 `32px` 边距，不挤压进度条宽度、不撑高 `18px` 进度条行）
+- Time to Scrubber Gap：`--spacing-3`（以时间文字边缘起算）
 - Hit Area Height：`--height-player-progress-hit-area`
 - Track Height：`--height-player-progress-track`
 - Hover Track Height：`--height-player-progress-track-hover`

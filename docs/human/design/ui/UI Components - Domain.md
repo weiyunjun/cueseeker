@@ -926,24 +926,39 @@
 
 ##### Anatomy
 
-- Current Time
+- Current Time（左侧只读当前时间）
   - 格式：`MM:SS`（达 1 小时为 `HH:MM:SS`）
   - Font Design：Monospaced
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
-- Remaining Time
-  - 格式：`-MM:SS`（达 1 小时为 `-HH:MM:SS`）
+- Right Time Button（右侧时间模式切换按钮）
+  - 模式与格式（跨应用重启本地持久化，默认**总时间**；不设 `Settings -> Play` 选项）：
+    - 总时间：`MM:SS`（达 1 小时为 `HH:MM:SS`；拖动进度条期间保持总时长不变；`No Duration` 或加载失败显示 `00:00`）
+    - 剩余时间：`-MM:SS`（达 1 小时为 `-HH:MM:SS`；拖动进度条期间随目标时间实时更新剩余秒数；`No Duration` 或加载失败显示 `-00:00`）
   - Font Design：Monospaced
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
+  - Border：None
+  - Radius：`--radius-player-cue-control`
 
 ##### Sizes
 
 - Font Size：`--font-size-player-time`
+- Right Time Button Height：`--height-player-time-button`
+- Right Time Button Padding Inline：`--padding-player-time-button-x`
 
-##### States
+##### Interaction
+
+- Right Time Button Click：在总时间与剩余时间之间单击切换（`No Duration` 与加载失败态仍可切换；不触发 HUD、Toast 或 Tooltip，指针保持默认箭头，不可划选文字）
+
+##### States（Right Time Button，不设 `Selected` 与 `Disabled`）
 
 - Default
+  - Background：Transparent
+- Hover
+  - Background：`--color-player-cue-toggle-bg-hover`
+- Pressed
+  - Background：`--color-player-cue-toggle-bg-pressed`
 
 ### C-12.3 Player Progress Scrubber
 
@@ -1075,6 +1090,7 @@
 ##### Anatomy
 
 - Label
+  - Content：已入库记录中当前视频的实际文件名（含完整扩展名；远程目录视频展示解码后的可读文件名；应用内重命名后原地同步更新，应用外被改名或移走时不读磁盘重算、保持入库记录的文件名不变）
   - Font Size：`--font-size-body`
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
@@ -1082,12 +1098,12 @@
 
 ##### Sizes
 
-- Maximum Width：`--width-player-topbar-title-max`，且不超过顶栏的居中元素可用宽度
+- Maximum Width：顶栏的居中元素可用宽度（无固定最大宽度上限）
 
 ##### States
 
 - Default
-- Truncated：中间截断，尾部的 ` - 序号` 不省略
+- Truncated：超出顶栏居中元素可用宽度时单行中间截断（`...`）
 
 ### C-12.7 Player Cue Queue Control Bar
 

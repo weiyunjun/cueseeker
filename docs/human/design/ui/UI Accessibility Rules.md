@@ -229,12 +229,13 @@
 ## 2.8 播放器与台词流组件（Player & Playback Content：`C-12`、`C-13`）
 
 1. **`C-12.1 Player Speed Button` 与顶底栏 `Icon Button`**：仅可用状态参与无障碍（禁用态跳过）。
-2. **`C-12.3 Player Progress Scrubber`（播放进度条）**：直接跳过，不参与无障碍。
-3. **`C-12.5 Player Volume Control`（音量控件）**：
+2. **`C-12.2 Player Time Display`（播放时间显示）**：左侧当前时间只读跳过；右侧时间切换按钮始终参与无障碍（含 `No Duration` 与加载失败态，外圈套上 `--color-player-focus-ring` 光环且不触发 `Hover` 底色，按触发键切换总时间/剩余时间后光环继续保留在该按钮上）。
+3. **`C-12.3 Player Progress Scrubber`（播放进度条）**：直接跳过，不参与无障碍。
+4. **`C-12.5 Player Volume Control`（音量控件）**：
    - 仅选中左侧静音喇叭按钮（由于无障碍不触发 `Hover`，**选中时不展开右侧音量滑块、不显示 Hover 背景**，仅在静音喇叭按钮外围套上无障碍光圈，触发时切换静音/取消静音）；右侧音量滑块轨道跳过。
-4. **`C-12.7 Player Cue Queue Control Bar`（台词队列控制栏）**：
+5. **`C-12.7 Player Cue Queue Control Bar`（台词队列控制栏）**：
    - 先选中右上角固定显示图钉按钮，再按第二排从左到右顺序依次选中 `Auto Pause` 按钮 → `Auto Switch` 按钮 → 步进器 `-` 按钮 → 步进器 `+` 按钮（**禁用态按钮跳过**，跳过左侧只读队列进度文本、上排只读来源信息与下排只读毫秒数文本）。
-5. **`C-13.4 Playback Cue Reel`（所有字幕流，含 `Focus Cue Reel` 与 `Cue Result Reel`）**：
+6. **`C-13.4 Playback Cue Reel`（所有字幕流，含 `Focus Cue Reel` 与 `Cue Result Reel`）**：
    - 字幕流容器及其内部所有字幕项（含 `Collage` 右侧带勾选框的字幕项）**均不参与无障碍选中（直接跳过）**。
 
 ---
@@ -314,6 +315,7 @@
 2. **遍历顺序**：
    - **顶栏（`L-07.1`）**：返回按钮 → `Command Panel` 入口 → `Task` 入口 → `Settings` 入口；
    - **台词队列控制栏（`L-07.2`，仅台词队列播放显示时）**：固定显示图钉按钮 → `Auto Pause` 按钮 → `Auto Switch` 按钮 → 步进器 `-` 按钮 → 步进器 `+` 按钮；
+   - **底栏进度条行（`L-07.3`）**：右侧时间切换按钮；
    - **底栏控制行（`L-07.2`）**：左侧控制组（播放/暂停按钮 → 上一项按钮 → 下一项按钮 → 音量控件左侧静音喇叭按钮） → 右侧控制组（`Playback Overlay` 入口按钮 → 单句循环按钮 → 复制截图按钮 → 字幕菜单按钮 → 倍速菜单按钮 → 更多菜单按钮 → 全屏按钮）。
 
 ### 3.4.2 播放页浮层（`L-08 Playback Overlay`）

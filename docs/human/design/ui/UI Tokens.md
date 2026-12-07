@@ -328,6 +328,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--height-player-progress-track`: `3px`
 - `--height-player-progress-track-hover`: `6px`
 - `--height-player-progress-time-capsule`: `22px`
+- `--height-player-time-button`: `22px`
 - `--height-player-cue-control`: `28px`
 - `--height-player-cue-control-bar`: 两倍 `--height-player-cue-control`、`--gap-player-cue-control-bar-row` 与两倍 `--padding-player-cue-control-bar` 之和 (`78px`)
 - `--height-library-progress-bar`: `4px`
@@ -395,7 +396,6 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--size-player-cue-stepper-icon`: `14px`
 - `--size-player-cue-pin-icon`: `16px`
 - `--size-player-cue-source-icon`: `14px`
-- `--width-player-topbar-title-max`: `520px`
 - `--size-player-error-icon`: `16px`
 - `--size-playback-feedback-icon`: `23px`
 - `--size-playback-feedback-spinner`: `23px`
@@ -516,6 +516,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--padding-player-chrome-bottom`: `12px`
 - `--padding-player-progress-top`: `16px`
 - `--padding-player-speed-button-x`: `10px`
+- `--padding-player-time-button-x`: `6px`
 - `--padding-player-volume-trailing`: `10px`
 - `--padding-player-progress-time-capsule-x`: `8px`
 - `--padding-player-cue-control-bar`: `8px`
