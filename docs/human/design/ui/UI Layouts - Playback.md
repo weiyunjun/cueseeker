@@ -475,9 +475,9 @@
 
 #### Sizes
 
-- Maximum Width：`--width-command-panel-max`
-- Maximum Height：`--height-command-panel-max`
-- Viewport Inset：`--inset-command-panel-viewport`
+- Placement & Window Margin：与 `C-10.1 Dialog` 共用同一套窗口正中居中与外边距规则（水平 `--margin-dialog-window-x`，对称纵向 `--height-app-topbar` + `--gap-dialog-window-topbar`，静止态顶边距顶栏下沿至少 `24px`）
+- Width：`min(--width-command-panel-max, 窗口宽 - 2 × --margin-dialog-window-x)`（任意窗宽下与 `L-06.6 Filter` 完全同宽）
+- Height：固定高度模式，取 `min(--height-command-panel-max, 窗口高 - 2 × (--height-app-topbar + --gap-dialog-window-topbar))`（一级与所有二级视图保持固定高度不随内容增减跳变；一级根视图顶部搜索框与底栏固定，窗口高度不足容纳全部选项时中间选项列表垂直滚动，保留上下 `--spacing-1` 无障碍外圈光圈防裁切余量且保持搜索框与首项间 `--spacing-5` 视觉间距不变，键盘/无障碍切换选中项时自动滚入可视区）
 - Content Padding：`--spacing-5`
 - Option Item Height：`--height-command-panel-item`
 - Option Item Radius：`--radius-action-menu-item`
@@ -493,7 +493,7 @@
 
 #### Layer
 
-- 位于 Playback Overlay 之上
+- 位于 Playback Overlay 之上，独立浮于底层播放页之上（打开、关闭或在一/二级视图间切换绝不改变底层视频画面与底部播控栏的几何尺寸和位置）
 - 打开期间独占指针、滚轮与键盘
 - 打开时自动关闭下层已展开的菜单
 

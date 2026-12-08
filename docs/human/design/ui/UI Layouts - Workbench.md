@@ -168,14 +168,15 @@
 
 #### Structure
 
-1. Full-height Sidebar Region
+1. Settings Topbar（全宽顶栏）
    1. Platform Native Window Controls
-   2. Settings Sidebar Layout
-2. Category Content Region
-   1. Settings Topbar
+   2. Function Region
       1. Back Action
       2. Forward Action
       3. Category Title
+   3. Draggable Region
+2. Lower Region（位于 Settings Topbar 正下方）
+   1. Settings Sidebar Layout（左侧常驻，无收起按钮）
    2. Settings Category Layout
 
 #### Components
@@ -188,9 +189,8 @@
 
 #### Visual Rules
 
-- Sidebar Extends To Window Top（右侧贯通窗口全高绘制 `--border-width-control` 宽度、`--color-border-divider` 分隔线）
-- Category List 与 Category Content 都从 Titlebar Region 下方开始
-- Settings Topbar 固定于右侧顶部（背景 `--color-bg-surface`，下沿绘制与右侧区域等宽的 `--border-width-control` 宽度 `--color-border-divider` 分隔线并与左侧边栏竖线相接），内部垂直居中，空白区支持拖动窗口与双击缩放；分类切换历史在 App 运行期间保留
+- Settings Topbar 横跨整个窗口顶部（背景 `--color-bg-surface`，下沿贯通整窗绘制 `--border-width-control` 宽度 `--color-border-divider` 分隔线），红绿灯摆位与 `L-01.2 App Topbar Layout` 完全一致（距窗口左缘 `--spacing-6`，在 `--height-app-topbar` 高度内垂直居中；进出系统全屏显隐复原一致，确认弹窗打开期间仅禁用本窗口红灯）；顶栏控件垂直居中，空白区支持拖动窗口与双击缩放，分类切换历史在 App 运行期间保留
+- Settings Sidebar 位于顶栏左下方（背景 `--color-app-sidebar-bg`，右侧自顶栏下沿线贯通至窗口底边绘制 `--border-width-control` 宽度 `--color-border-divider` 竖线）
 - Visible Window Title：None
 
 #### Sizes
@@ -198,9 +198,10 @@
 - Default Width 与 Minimum Width：`--width-settings-window`
 - Default Height：`--height-settings-window`
 - Minimum Height：`--min-height-settings-window`
-- Titlebar Region Height：`--height-settings-titlebar`
+- Topbar Height：`--height-app-topbar`（同 `--height-workbench-topbar` 与 `--height-window-controls-band`）
+- Window Controls Inset：`--spacing-6`
 - Sidebar Width：`--width-settings-sidebar`
-- Topbar Padding Inline：Leading `--spacing-6`；Trailing `--padding-app-topbar-trailing`
+- Topbar Function Region Padding Inline：Leading 为边栏右缘（`--width-settings-sidebar` + `--border-width-control`）向右 `--spacing-6`（与下方设置卡片左缘齐平）；Trailing `--padding-app-topbar-trailing`
 - Back to Forward Gap：`--spacing-1`
 - Forward to Category Title Gap：`--spacing-2`
 
@@ -225,7 +226,7 @@
 #### Spacing
 
 - Padding Inline：`--padding-app-sidebar-x`
-- Padding Bottom：`--padding-app-sidebar-y`
+- Padding Block：`--padding-app-sidebar-y`（首项 `General` 的垂直与水平起点与 `L-01.1` 首项 `Search` 对齐）
 - Item Gap：`--spacing-1`
 
 #### States
@@ -961,7 +962,7 @@
 
 #### Layout
 
-- Width：窗口宽度不小于 `--width-dialog-x-large` 加两侧 `--spacing-6` 时为 `--width-dialog-x-large`，否则为 `--width-dialog-small`
+- Width：窗口宽度不小于 `--width-dialog-x-large` 加两侧 `--margin-dialog-window-x` 时为 `--width-dialog-x-large`，否则为 `--width-dialog-small`
 - Main Region：`--width-dialog-x-large` 时 Two Columns, Top Aligned；`--width-dialog-small` 时 One Column，Cover Region 在上，Form Region 在下，间距为 Column Gap
 - Cover Width：`--width-dialog-small` 减两侧 `--inset-dialog`，两种排版相同
 - Form Region Width：Two Columns 时为剩余宽度；One Column 时与 Cover Width 相同

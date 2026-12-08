@@ -337,6 +337,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--height-task-entry-progress-bar`: `4.5px`
 - `--height-task-panel`: `500px`
 - `--height-filter-dialog`: `600px`
+- `--max-height-dialog`: `720px`
 - `--height-command-panel-max`: `720px`
 - `--height-command-panel-header`: `58px`
 - `--height-command-panel-item`: `48px`
@@ -347,7 +348,6 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--min-height-playback-footer`: `48px`
 - `--height-settings-window`: `640px`
 - `--min-height-settings-window`: `420px`
-- `--height-settings-titlebar`: `48px`
 - `--min-height-settings-row`: `52px`
 - `--height-anki-export-card-box`: `288px`
 
@@ -487,12 +487,13 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--gap-cover-summary-progress-label`: `6px`
 - `--gap-cover-summary-progress-actions`: `14px`
 - `--gap-cover-dialog-region`: `20px`
+- `--gap-dialog-window-topbar`: `24px`
 - `--gap-empty-state-icon-to-text`: `14px`
 
 ### Padding
 
 - `--inset-dialog`: `24px`
-- `--inset-command-panel-viewport`: `40px`
+- `--margin-dialog-window-x`: `24px`
 - `--padding-control-x`: `14px`
 - `--padding-segmented-control`: `3px`
 - `--padding-field-x`: `10px`
