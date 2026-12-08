@@ -180,36 +180,23 @@ struct EpisodeScrollTarget: Equatable, Sendable {
 final class LibraryStore: ObservableObject {
     let userDefaults: UserDefaults
     let databaseURL: URL?
-    private let allowsLazyDatabaseOpen: Bool
     var libraryCoverDirectory: URL
     private var _libraryDatabase: LibraryDatabase?
     private var _indexedContentDatabase: IndexedContentDatabase?
     private var _libraryCoverDatabase: LibraryCoverDatabase?
     private var _libraryUserCoverService: LibraryUserCoverService?
     private func lazyOpen<T>(_ storage: inout T?, _ open: (URL) throws -> T) -> T? {
-        if storage == nil, allowsLazyDatabaseOpen, let databaseURL { storage = try? open(databaseURL) }
+        if storage == nil, let databaseURL { storage = try? open(databaseURL) }
         return storage
     }
-    var libraryDatabase: LibraryDatabase? {
-        get { lazyOpen(&_libraryDatabase) { try LibraryDatabase(path: $0) } }
-        set { _libraryDatabase = newValue }
-    }
-    var indexedContentDatabase: IndexedContentDatabase? {
-        get { lazyOpen(&_indexedContentDatabase) { try IndexedContentDatabase(path: $0) } }
-        set { _indexedContentDatabase = newValue }
-    }
-    var libraryCoverDatabase: LibraryCoverDatabase? {
-        get { lazyOpen(&_libraryCoverDatabase) { try LibraryCoverDatabase(path: $0) } }
-        set { _libraryCoverDatabase = newValue }
-    }
+    var libraryDatabase: LibraryDatabase? { lazyOpen(&_libraryDatabase) { try LibraryDatabase(path: $0) } }
+    var indexedContentDatabase: IndexedContentDatabase? { lazyOpen(&_indexedContentDatabase) { try IndexedContentDatabase(path: $0) } }
+    var libraryCoverDatabase: LibraryCoverDatabase? { lazyOpen(&_libraryCoverDatabase) { try LibraryCoverDatabase(path: $0) } }
     var libraryUserCoverService: LibraryUserCoverService? {
-        get {
-            if _libraryUserCoverService == nil, let db = libraryCoverDatabase {
-                _libraryUserCoverService = LibraryUserCoverService(database: db, coverDirectory: libraryCoverDirectory)
-            }
-            return _libraryUserCoverService
+        if _libraryUserCoverService == nil, let db = libraryCoverDatabase {
+            _libraryUserCoverService = LibraryUserCoverService(database: db, coverDirectory: libraryCoverDirectory)
         }
-        set { _libraryUserCoverService = newValue }
+        return _libraryUserCoverService
     }
     var libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter
     var recentNeedsReloadAfterIndexedMutation = false
@@ -235,23 +222,15 @@ final class LibraryStore: ObservableObject {
     init(
         userDefaults: UserDefaults? = nil,
         databaseURL: URL? = nil,
-        allowsLazyDatabaseOpen: Bool = false,
         libraryCoverDirectory: URL = FileManager.default.temporaryDirectory,
         libraryDatabase: LibraryDatabase? = nil,
-        indexedContentDatabase: IndexedContentDatabase? = nil,
-        libraryCoverDatabase: LibraryCoverDatabase? = nil,
-        libraryUserCoverService: LibraryUserCoverService? = nil,
         libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter = LibraryPlaybackHistoryWriter(database: nil)
     ) {
         let resolvedUserDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
         self.userDefaults = resolvedUserDefaults
         self.databaseURL = databaseURL
-        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
         self.libraryCoverDirectory = libraryCoverDirectory
         self._libraryDatabase = libraryDatabase
-        self._indexedContentDatabase = indexedContentDatabase
-        self._libraryCoverDatabase = libraryCoverDatabase
-        self._libraryUserCoverService = libraryUserCoverService
         self.libraryPlaybackHistoryWriter = libraryPlaybackHistoryWriter
         let savedSortOrder = resolvedUserDefaults.string(forKey: Self.sortOrderUserDefaultsKey)
         self.sortOrder = savedSortOrder.flatMap(LibrarySortOrder.init(rawValue:)) ?? .default

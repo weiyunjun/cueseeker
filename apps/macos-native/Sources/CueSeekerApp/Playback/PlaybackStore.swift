@@ -337,27 +337,19 @@ final class PlaybackStore: ObservableObject {
     var databaseURL: URL?
 
     weak var coordinator: AppCoordinator?
-    private weak var _libraryDatabase: LibraryDatabase?
-    var libraryDatabase: LibraryDatabase? { get { _libraryDatabase ?? coordinator?.library.libraryDatabase } set { _libraryDatabase = newValue } }
+    var libraryDatabase: LibraryDatabase? { coordinator?.library.libraryDatabase }
     private var _playbackSubtitleDatabase: PlaybackSubtitleDatabase?
-    private let allowsLazyDatabaseOpen: Bool
     var playbackSubtitleDatabase: PlaybackSubtitleDatabase? {
-        get {
-            if _playbackSubtitleDatabase == nil, allowsLazyDatabaseOpen, let databaseURL {
-                _playbackSubtitleDatabase = try? PlaybackSubtitleDatabase(path: databaseURL)
-            }
-            return _playbackSubtitleDatabase
+        if _playbackSubtitleDatabase == nil, let databaseURL {
+            _playbackSubtitleDatabase = try? PlaybackSubtitleDatabase(path: databaseURL)
         }
-        set { _playbackSubtitleDatabase = newValue }
+        return _playbackSubtitleDatabase
     }
     weak var settings: SettingsStore?
     weak var workbenchLayout: WorkbenchLayoutState?
     weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
 
     var player: PlaybackPlayer?
-    var playbackPlayer: PlaybackPlayer? {
-        player
-    }
     var playbackSubtitle: VideoSubtitle?
     var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
     var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
@@ -566,13 +558,11 @@ final class PlaybackStore: ObservableObject {
     init(
         userDefaults: UserDefaults,
         databaseURL: URL? = nil,
-        allowsLazyDatabaseOpen: Bool = false,
         interfaceLayers: InterfaceLayerRegistry? = nil,
         toast: ToastCenter? = nil
     ) {
         self.userDefaults = userDefaults
         self.databaseURL = databaseURL
-        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
         self.playbackSubtitleRenderCacheReader = databaseURL.map {
             PlaybackSubtitleRenderCacheReader(databaseURL: $0)
         }

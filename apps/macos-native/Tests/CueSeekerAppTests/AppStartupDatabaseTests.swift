@@ -313,16 +313,18 @@ func earlyInitialLaunchPreparationReusesCompletedOrInFlightWorkAndCancelsOnURLSc
     let fallbackFrame = AppDelegate.resolvedInitialMainWindowFrame(visibleFrame: nil)
     #expect(fallbackFrame.size == NSSize(width: AppShellLayout.defaultWindowWidth, height: 720))
 
-    // 2. Completed early launch prep makes surface immediately ready and fires first-screen settled hook.
+    // 2. Early launch read completes and is reused by SurfacePresentationTransitionTracker without double hydration.
     let completedApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    var settledCallbackCount = 0
-    completedApp.onInitialFirstScreenSettled = {
-        settledCallbackCount += 1
-    }
-    completedApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
-    if case .inFlight(_, let task) = completedApp.initialLaunchPreparation { _ = await task.value }
+    AppDelegate.startInitialLaunchDataLoad(for: completedApp, windowSize: CGSize(width: 1_440, height: 900))
+    #expect(completedApp.library.completeLibraryTask != nil)
+    #expect(completedApp.library.completeLibraryStatus == .loading)
+    await completedApp.library.completeLibraryTask?.value
+    #expect(completedApp.library.completeLibraryRevision == 1)
+    let prepared = await completedApp.prepareWorkbenchSurfaceForPresentation(.libraryRoot)
+    #expect(completedApp.library.completeLibraryRevision == 1)
+    #expect(prepared.coverStats.totalCount == 1)
+    await LibraryCoverImagePipeline.shared.waitForActivePrewarm(domain: "workbench")
     #expect(completedApp.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
-    #expect(completedApp.hasInitialLaunchPreparation(for: .libraryRoot))
 
     let tracker = SurfacePresentationTransitionTracker<WorkbenchPresentedSurface>()
     var immediateReadyCalled = false
@@ -334,36 +336,30 @@ func earlyInitialLaunchPreparationReusesCompletedOrInFlightWorkAndCancelsOnURLSc
         diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
         isReady: completedApp.isWorkbenchSurfaceReadyForPresentation,
         cachedCoverStats: completedApp.cachedFirstScreenCoverStats,
-        preservesInFlightPrewarm: completedApp.hasInitialLaunchPreparation,
-        consumePreparedMetrics: completedApp.consumeCompletedInitialLaunchPreparation,
         prepare: completedApp.prepareWorkbenchSurfaceForPresentation,
         onImmediateReady: { immediateReadyCalled = true },
-        onPrepared: {},
-        onPresentationCommitted: { completedApp.notifyInitialFirstScreenCommitted(coverStats: $0) }
+        onPrepared: {}
     )
     #expect(immediateReadyCalled)
-    #expect(!completedApp.hasInitialLaunchPreparation(for: .libraryRoot))
-    try await Task.sleep(nanoseconds: 50_000_000)
-    #expect(settledCallbackCount == 1)
 
-    // 3. In-flight early launch prep is seamlessly reused without double hydration.
+    // 3. In-flight early launch read is directly awaited and reused without a second DB query.
     await LibraryCoverImagePipeline.shared.removeAll()
     let inFlightApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    inFlightApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
-    #expect(inFlightApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    AppDelegate.startInitialLaunchDataLoad(for: inFlightApp, windowSize: CGSize(width: 1_440, height: 900))
+    #expect(inFlightApp.library.completeLibraryTask != nil)
     let adopted = await inFlightApp.prepareWorkbenchSurfaceForPresentation(.libraryRoot)
     #expect(inFlightApp.library.completeLibraryRevision == 1)
     #expect(adopted.coverStats.totalCount == 1)
-    #expect(!inFlightApp.hasInitialLaunchPreparation(for: .libraryRoot))
 
-    // 4. URL Scheme deep link cancels early launch prep and routes directly to target.
+    // 4. URL Scheme deep link cancels in-flight early read and pending launch navigation, then routes directly.
     await LibraryCoverImagePipeline.shared.removeAll()
     let deepLinkApp = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    deepLinkApp.beginInitialLaunchPreparation(windowSize: CGSize(width: 1_440, height: 900))
-    #expect(deepLinkApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    AppDelegate.startInitialLaunchDataLoad(for: deepLinkApp, windowSize: CGSize(width: 1_440, height: 900))
+    #expect(deepLinkApp.library.completeLibraryTask != nil)
+    #expect(DebugInteractionLatencyProbe.hasPendingNavigation(domain: "workbench"))
     deepLinkApp.handleURLSchemeURLString("cueseeker://search?q=reuse")
-    #expect(deepLinkApp.initialLaunchPreparation == nil)
-    #expect(!deepLinkApp.hasInitialLaunchPreparation(for: .libraryRoot))
+    #expect(deepLinkApp.library.completeLibraryTask == nil)
+    #expect(deepLinkApp.library.completeLibraryStatus == .idle)
     #expect(deepLinkApp.workbenchLayout.currentRoute == .search)
     #expect(deepLinkApp.search.emptySearchFacetDistribution != nil)
     await deepLinkApp.search.searchTask?.value

@@ -420,6 +420,11 @@ actor LibraryCoverImagePipeline {
         removed?.task.cancel()
     }
 
+    nonisolated func waitForActivePrewarm(domain: String) async {
+        let task = prewarmLock.withLock { activePrewarmsByDomain[domain]?.task }
+        await task?.value
+    }
+
     @discardableResult
     nonisolated func prewarmVisibleCovers(
         keys: [LibraryCoverImageKey],

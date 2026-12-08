@@ -36,6 +36,12 @@ extension AppCoordinator {
         onPresentationReady()
     }
 
+    func cancelInitialLaunchDataLoad() {
+        library.cancelDatabaseReadTasksBeforeIndexing()
+        if !excerpt.hasLoadedListOverview { excerpt.listOverviewTask?.cancel(); excerpt.listOverviewTask = nil }
+        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "workbench")
+    }
+
     private func cancelPendingURLSchemeCueLookup() {
         pendingURLSchemeCuePlaybackIntent = nil
         urlSchemeCueLookupTask?.cancel()
@@ -70,7 +76,7 @@ extension AppCoordinator {
                 return
             }
 
-            cancelInitialLaunchPreparation()
+            cancelInitialLaunchDataLoad()
             cancelPendingURLSchemeCueLookup()
             AppLogger.shared.info(
                 .system,
@@ -94,7 +100,7 @@ extension AppCoordinator {
                 return
             }
 
-            cancelInitialLaunchPreparation()
+            cancelInitialLaunchDataLoad()
             cancelPendingURLSchemeCueLookup()
             AppLogger.shared.info(.system, "URL scheme command received", details: "kind=cue cue_id=\(cueID)")
             let intent = URLSchemeCuePlaybackIntent(id: UUID(), cueID: cueID, onPresentationReady: onPresentationReady)

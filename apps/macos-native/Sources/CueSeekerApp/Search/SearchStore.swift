@@ -44,9 +44,8 @@ final class SearchStore: ObservableObject {
     private var cueContentChangesCancellable: AnyCancellable?
     let databaseURL: URL?
     private var _database: SearchDatabase?
-    private let allowsLazyDatabaseOpen: Bool
     var database: SearchDatabase? {
-        if _database == nil, allowsLazyDatabaseOpen, let databaseURL { _database = try? SearchDatabase(path: databaseURL) }
+        if _database == nil, let databaseURL { _database = try? SearchDatabase(path: databaseURL) }
         return _database
     }
     private(set) var searchTask: Task<Void, Never>?
@@ -103,14 +102,12 @@ final class SearchStore: ObservableObject {
     init(
         cueContentStore: CueContentStore? = nil,
         databaseURL: URL? = nil,
-        database: SearchDatabase? = nil,
-        allowsLazyDatabaseOpen: Bool = false
+        database: SearchDatabase? = nil
     ) {
         let resolvedCueContentStore = cueContentStore ?? CueContentStore()
         self.cueContentStore = resolvedCueContentStore
         self.databaseURL = databaseURL
         self._database = database
-        self.allowsLazyDatabaseOpen = allowsLazyDatabaseOpen
         if let database {
             emptySearchFacetDistribution = try? database.cueFacetDistribution()
         }

@@ -55,13 +55,7 @@ final class AppCoordinator: ObservableObject {
     }
     let taskRecordDatabase: TaskRecordDatabase?
     let workbenchLayout: WorkbenchLayoutState
-    enum InitialLaunchPreparationState {
-        case inFlight(WorkbenchPresentedSurface, Task<(dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)?, Never>)
-        case completed(WorkbenchPresentedSurface, dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)
-    }
     var initialLaunchWindowSize: CGSize?
-    var initialLaunchPreparation: InitialLaunchPreparationState?
-    var onInitialFirstScreenSettled: (@MainActor () -> Void)?
 
     var hasPlaybackSelection: Bool {
         currentPlaybackVideoPath != nil
@@ -420,39 +414,36 @@ final class AppCoordinator: ObservableObject {
         let isDatabaseBootstrapped = initialError == nil
         self.isDatabaseBootstrapped = isDatabaseBootstrapped
         self.canLazyOpenIndexingDatabase = isDatabaseBootstrapped
+        let storeDatabaseURL = isDatabaseBootstrapped ? resolvedDatabaseURL : nil
 
         playback = PlaybackStore(
             userDefaults: userDefaults,
-            databaseURL: resolvedDatabaseURL,
-            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
+            databaseURL: storeDatabaseURL,
             interfaceLayers: interfaceLayers,
             toast: toast
         )
         search = SearchStore(
-            databaseURL: resolvedDatabaseURL,
-            database: openedSearchDatabase,
-            allowsLazyDatabaseOpen: isDatabaseBootstrapped
+            databaseURL: storeDatabaseURL,
+            database: openedSearchDatabase
         )
         search.updateSearchFacetFilter(settings.searchFacetFilter)
         search.updateSearchSortOrder(settings.searchSortOrder)
         _ = search.updateFolderScope(indexing.selectedFolders)
         library = LibraryStore(
             userDefaults: userDefaults,
-            databaseURL: resolvedDatabaseURL,
-            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
+            databaseURL: storeDatabaseURL,
             libraryCoverDirectory: resolvedLibraryCoverDirectory,
             libraryDatabase: openedLibraryDatabase,
             libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter(
                 database: nil,
-                databaseURL: isDatabaseBootstrapped ? resolvedDatabaseURL : nil
+                databaseURL: storeDatabaseURL
             )
         )
         excerpt = ExcerptStore(
             cueContentStore: cueContentStore,
             userDefaults: userDefaults,
-            databaseURL: resolvedDatabaseURL,
+            databaseURL: storeDatabaseURL,
             database: openedExcerptDatabase,
-            allowsLazyDatabaseOpen: isDatabaseBootstrapped,
             coverStorage: ExcerptListCoverStorage(
                 coverDirectory: resolvedLibraryCoverDirectory
             )
@@ -732,7 +723,6 @@ final class AppCoordinator: ObservableObject {
         guard previousRoute != route else {
             return
         }
-        cancelInitialLaunchPreparation()
         let fromLabel = previousRoute.diagnosticLabel(
             recentSection: workbenchLayout.selectedRecentSection,
             fileSection: workbenchLayout.selectedFileSection
@@ -813,7 +803,6 @@ final class AppCoordinator: ObservableObject {
         guard workbenchLayout.route.canGoBack else {
             return
         }
-        cancelInitialLaunchPreparation()
         library.pendingLibraryEpisodeScrollTarget = nil
         library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute
@@ -856,7 +845,6 @@ final class AppCoordinator: ObservableObject {
         guard workbenchLayout.route.canGoForward else {
             return
         }
-        cancelInitialLaunchPreparation()
         library.pendingLibraryEpisodeScrollTarget = nil
         library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute

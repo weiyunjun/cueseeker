@@ -250,7 +250,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(cmdEvents[1].fields["cover_decoded"], "1")
     }
 
-    func testColdStartNavigationMeasuresFromProcessLaunchStartAndNotifiesCoverBatchSettleInRelease() async {
+    func testColdStartNavigationMeasuresFromProcessLaunchStart() async {
         let firstFrameExpectation = expectation(description: "Cold-start first-frame log emitted")
         let coversSettledExpectation = expectation(description: "Cold-start visible covers settled log emitted")
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
@@ -324,35 +324,6 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(settled?.fields["from"], "launch")
         XCTAssertEqual(settled?.fields["trigger"], "app_launch")
         XCTAssertGreaterThanOrEqual(Double(settled?.fields["covers_settle_ms"] ?? "0") ?? 0, 120.0)
-
-        // Release builds (isEnabled == false) must still notify cover-batch settlement waiters.
-        DebugInteractionLatencyProbe.setBuildConfigurationOverride(.release)
-        XCTAssertFalse(DebugInteractionLatencyProbe.isEnabled)
-        let preRegisteredBatch = UUID()
-        let preRegisteredExpectation = expectation(description: "Release pre-registered cover batch waiter fires")
-        DebugInteractionLatencyProbe.whenNavigationCoverBatchSettles(batchID: preRegisteredBatch) {
-            preRegisteredExpectation.fulfill()
-        }
-        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
-            batchID: preRegisteredBatch,
-            decoded: 1,
-            failed: 0,
-            cancelled: 0
-        )
-        await fulfillment(of: [preRegisteredExpectation], timeout: 1.0)
-
-        let alreadySettledBatch = UUID()
-        let alreadySettledExpectation = expectation(description: "Release post-settled cover batch waiter fires")
-        DebugInteractionLatencyProbe.completeNavigationCoverBatch(
-            batchID: alreadySettledBatch,
-            decoded: 1,
-            failed: 0,
-            cancelled: 0
-        )
-        DebugInteractionLatencyProbe.whenNavigationCoverBatchSettles(batchID: alreadySettledBatch) {
-            alreadySettledExpectation.fulfill()
-        }
-        await fulfillment(of: [alreadySettledExpectation], timeout: 1.0)
     }
 
     func testMenuOpenAndItemActionEmitStructuredDebugLogs() async {

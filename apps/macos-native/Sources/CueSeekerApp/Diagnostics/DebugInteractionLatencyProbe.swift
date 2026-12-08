@@ -170,8 +170,6 @@ enum DebugInteractionLatencyProbe {
         let lock = NSLock()
         var pendingNavigationsByDomain: [String: PendingNavigationSession] = [:]
         var coverBatchesByID: [UUID: PendingNavigationCoverBatch] = [:]
-        var coverBatchWaitersByID: [UUID: @Sendable () -> Void] = [:]
-        var recentlySettledCoverBatchIDs: Set<UUID> = []
         var processLaunchStartedAt: UInt64?
         var activeMenuContext: (
             menuID: String,
@@ -334,8 +332,6 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingNavigationsByDomain.removeAll()
         state.coverBatchesByID.removeAll()
-        state.coverBatchWaitersByID.removeAll()
-        state.recentlySettledCoverBatchIDs.removeAll()
         state.processLaunchStartedAt = nil
         state.activeMenuContext = nil
         state.pendingMenuSessionsByOwner.removeAll()
@@ -652,25 +648,9 @@ enum DebugInteractionLatencyProbe {
         state.lock.unlock()
     }
 
-    static func whenNavigationCoverBatchSettles(batchID: UUID, perform: @escaping @Sendable () -> Void) {
-        let alreadySettled = state.lock.withLock {
-            if state.recentlySettledCoverBatchIDs.remove(batchID) != nil { return true }
-            state.coverBatchWaitersByID[batchID] = perform
-            return false
-        }
-        if alreadySettled { perform() }
-    }
-
     static func completeNavigationCoverBatch(
         batchID: UUID, decoded: Int, failed: Int, cancelled: Int, at timestamp: UInt64 = now()
     ) {
-        let waiter: (@Sendable () -> Void)? = state.lock.withLock {
-            if let registered = state.coverBatchWaitersByID.removeValue(forKey: batchID) { return registered }
-            if state.recentlySettledCoverBatchIDs.count >= 16 { state.recentlySettledCoverBatchIDs.removeAll() }
-            state.recentlySettledCoverBatchIDs.insert(batchID)
-            return nil
-        }
-        waiter?()
         guard isEnabled else { return }
         var settledBatch: PendingNavigationCoverBatch?
         state.lock.lock()

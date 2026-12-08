@@ -144,7 +144,7 @@ extension LibraryStore {
                 guard self.coverEditingSession?.id == session.id else {
                     return
                 }
-                self.applyLibraryUserCoverSave(result, target: session.target)
+                self.applyUserCoverSave(result, target: session.target)
                 AppLogger.shared.info(
                     .library,
                     "Library custom cover saved",
@@ -164,13 +164,6 @@ extension LibraryStore {
                 )
             }
         }
-    }
-
-    func applyLibraryUserCoverSave(
-        _ result: LibraryUserCoverSaveResult,
-        target: LibraryUserCoverTarget
-    ) {
-        applyUserCoverSave(result, target: target)
     }
 
     func refreshLibrary(
@@ -391,23 +384,20 @@ extension LibraryStore {
         if !preservesExistingSnapshot || !hasExistingSnapshot {
             testRecentWatchingStatus = .loading
         }
+        let readTask = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try database.recentLibraryWatching(under: folders, limit: Int.max, includesNeverPlayed: true)
+        }
         testRecentWatchingTask = Task { [weak self] in
             do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try database.recentLibraryWatching(
-                        under: folders,
-                        limit: Int.max,
-                        includesNeverPlayed: true
-                    )
-                }.value
-
+                let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 guard !Task.isCancelled else { return }
 
                 self?.applyTestRecentWatching(snapshot)
                 if self?.testRecentWatchingStatus != .completed {
                     self?.testRecentWatchingStatus = .completed
                 }
-            } catch {
+            } catch is CancellationError { return } catch {
                 guard !Task.isCancelled else { return }
                 AppLogger.shared.error(
                     .database,
@@ -464,12 +454,13 @@ extension LibraryStore {
             completeLibraryStatus = .loading
         }
         let startedAt = DispatchTime.now().uptimeNanoseconds
+        let readTask = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try database.completeLibraryFolderSummaries(under: folders)
+        }
         completeLibraryTask = Task { [weak self] in
             do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try database.completeLibraryFolderSummaries(under: folders)
-                }.value
-
+                let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 guard !Task.isCancelled else { return }
 
                 let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000
@@ -488,7 +479,7 @@ extension LibraryStore {
                 if self?.completeLibraryStatus != .completed {
                     self?.completeLibraryStatus = .completed
                 }
-            } catch {
+            } catch is CancellationError { return } catch {
                 guard !Task.isCancelled else { return }
                 AppLogger.shared.error(
                     .database,
@@ -508,23 +499,6 @@ extension LibraryStore {
         libraryNeedsReloadAfterIndexedMutation = false
         refreshLibrary(force: true, preservesExistingSnapshot: true)
         refreshCompleteLibrary(force: true, preservesExistingSnapshot: true)
-    }
-
-    func loadCompleteLibraryFolderDetail(
-        folderPath: String
-    ) async throws -> CompleteLibraryFolderDetailPresentation? {
-        try Task.checkCancellation()
-        guard let database = libraryDatabase else {
-            throw NSError(
-                domain: "CueSeeker.Library",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: L("status.database_not_initialized")]
-            )
-        }
-
-        return try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
-            try database.completeLibraryFolderDetail(folderPath: folderPath)
-        }
     }
 
     func completeLibraryFolderDetailFromStore(
@@ -606,9 +580,16 @@ extension LibraryStore {
             }
 
             do {
-                let detail = try await self.loadCompleteLibraryFolderDetail(
-                    folderPath: folderPath
-                )
+                try Task.checkCancellation()
+                guard let database = self.libraryDatabase else {
+                    if !preservesExistingSnapshot || self.completeLibraryFolderDetailsByPath[folderPath] == nil {
+                        self.completeLibraryFolderDetailStatusesByPath[folderPath] = .failed(L("status.database_not_initialized"))
+                    }
+                    return
+                }
+                let detail = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
+                    try database.completeLibraryFolderDetail(folderPath: folderPath)
+                }
                 guard !Task.isCancelled,
                       self.completeLibraryFolderDetailGeneration == generation,
                       self.completeLibraryFolderDetailRequestIDs[folderPath] == requestID

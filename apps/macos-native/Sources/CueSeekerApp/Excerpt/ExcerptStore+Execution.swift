@@ -39,26 +39,18 @@ extension ExcerptStore {
             }
             return
         }
+        let readTask = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let database = try ExcerptDatabase(path: databaseURL, access: .readOnly)
+            let overview = try database.excerptListOverview()
+            try Task.checkCancellation()
+            return (overview, try database.recentExcerptListSummaries())
+        }
         listOverviewTask = Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            defer {
-                self.listOverviewTask = nil
-            }
+            guard let self else { readTask.cancel(); return }
+            defer { self.listOverviewTask = nil }
             do {
-                let snapshot = try await Self.runCancellableDetached(
-                    priority: .userInitiated
-                ) {
-                    let database = try ExcerptDatabase(
-                        path: databaseURL,
-                        access: .readOnly
-                    )
-                    return (
-                        try database.excerptListOverview(),
-                        try database.recentExcerptListSummaries()
-                    )
-                }
+                let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 try Task.checkCancellation()
                 self.installListOverview(snapshot.0)
                 self.installRecentListSummaries(snapshot.1)
@@ -362,7 +354,7 @@ extension ExcerptStore {
                     )
                 }
                 let coverPath = publishedCoverPath ?? oldCoverPath
-                let savedList: ExcerptList = try await Self.runCancellableDetached(
+                let savedList: ExcerptList = try await AppCoordinator.runCancellableDetached(
                     priority: .userInitiated
                 ) {
                     let db = try ExcerptDatabase(path: databaseURL)
@@ -506,7 +498,7 @@ extension ExcerptStore {
         listSaveTask = Task { @MainActor [weak self] in
             defer { self?.listSaveTask = nil }
             do {
-                let (deleted, uniqueCueCount) = try await Self.runCancellableDetached(
+                let (deleted, uniqueCueCount) = try await AppCoordinator.runCancellableDetached(
                     priority: .userInitiated
                 ) {
                     let db = try ExcerptDatabase(path: databaseURL)
@@ -618,7 +610,7 @@ extension ExcerptStore {
             }
 
             do {
-                let residentSnapshot = try await Self.runCancellableDetached(
+                let residentSnapshot = try await AppCoordinator.runCancellableDetached(
                     priority: .userInitiated
                 ) {
                     try ExcerptDatabase(
@@ -1196,7 +1188,7 @@ extension ExcerptStore {
             mutationTask = Task { @MainActor [weak self] in
                 defer { self?.mutationTask = nil }
                 do {
-                    let (uniqueCueCount, recentSummaries) = try await Self.runCancellableDetached(priority: .userInitiated) {
+                    let (uniqueCueCount, recentSummaries) = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                         let db = try ExcerptDatabase(path: databaseURL)
                         _ = try db.upsertExcerpt(cueID: cueID, listID: destinationListID)
                         return (try db.uniqueExcerptCueCount(), try db.recentExcerptListSummaries())
@@ -1316,7 +1308,7 @@ extension ExcerptStore {
             mutationTask = Task { @MainActor [weak self] in
                 defer { self?.mutationTask = nil }
                 do {
-                    let (uniqueCueCount, recentSummaries) = try await Self.runCancellableDetached(priority: .userInitiated) {
+                    let (uniqueCueCount, recentSummaries) = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                         let db = try ExcerptDatabase(path: databaseURL)
                         _ = try db.upsertExcerpts(cueIDs: insertedCueIDs, listID: destinationListID)
                         return (try db.uniqueExcerptCueCount(), try db.recentExcerptListSummaries())
@@ -1435,7 +1427,7 @@ extension ExcerptStore {
         mutationTask = Task { @MainActor [weak self] in
             defer { self?.mutationTask = nil }
             do {
-                let recentSummaries = try await Self.runCancellableDetached(priority: .userInitiated) {
+                let recentSummaries = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                     let db = try ExcerptDatabase(path: databaseURL)
                     _ = try db.moveExcerpt(id: itemID, toListID: destinationListID)
                     return try db.recentExcerptListSummaries()
@@ -1569,7 +1561,7 @@ extension ExcerptStore {
         mutationTask = Task { @MainActor [weak self] in
             defer { self?.mutationTask = nil }
             do {
-                let recentSummaries = try await Self.runCancellableDetached(priority: .userInitiated) {
+                let recentSummaries = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                     let db = try ExcerptDatabase(path: databaseURL)
                     _ = try db.moveExcerpts(ids: moveIDs, toListID: destinationListID)
                     return try db.recentExcerptListSummaries()
@@ -1670,7 +1662,7 @@ extension ExcerptStore {
         mutationTask = Task { @MainActor [weak self] in
             defer { self?.mutationTask = nil }
             do {
-                let recentSummaries = try await Self.runCancellableDetached(priority: .userInitiated) {
+                let recentSummaries = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                     let db = try ExcerptDatabase(path: databaseURL)
                     _ = try db.duplicateExcerpt(id: itemID, toListID: destinationListID)
                     return try db.recentExcerptListSummaries()
@@ -1794,7 +1786,7 @@ extension ExcerptStore {
         mutationTask = Task { @MainActor [weak self] in
             defer { self?.mutationTask = nil }
             do {
-                let recentSummaries = try await Self.runCancellableDetached(priority: .userInitiated) {
+                let recentSummaries = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                     let db = try ExcerptDatabase(path: databaseURL)
                     _ = try db.duplicateExcerpts(ids: duplicateIDs, toListID: destinationListID)
                     return try db.recentExcerptListSummaries()
@@ -1872,7 +1864,7 @@ extension ExcerptStore {
         mutationTask = Task { @MainActor [weak self] in
             defer { self?.mutationTask = nil }
             do {
-                let (uniqueCueCount, recentSummaries) = try await Self.runCancellableDetached(priority: .userInitiated) {
+                let (uniqueCueCount, recentSummaries) = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
                     let database = try ExcerptDatabase(path: databaseURL)
                     _ = try database.removeExcerpts(ids: itemIDs)
                     return (try database.uniqueExcerptCueCount(), try database.recentExcerptListSummaries())
@@ -1981,7 +1973,7 @@ extension ExcerptStore {
 
         Task { @MainActor [weak self] in
             do {
-                let summaries = try await Self.runCancellableDetached(priority: .utility) {
+                let summaries = try await AppCoordinator.runCancellableDetached(priority: .utility) {
                     try ExcerptDatabase(path: databaseURL, access: .readOnly)
                         .recentExcerptListSummaries()
                 }
@@ -2001,18 +1993,6 @@ extension ExcerptStore {
                     ]
                 )
             }
-        }
-    }
-
-    nonisolated private static func runCancellableDetached<T: Sendable>(
-        priority: TaskPriority,
-        operation: @Sendable @escaping () throws -> T
-    ) async throws -> T {
-        let task = Task.detached(priority: priority, operation: operation)
-        return try await withTaskCancellationHandler {
-            try await task.value
-        } onCancel: {
-            task.cancel()
         }
     }
 }

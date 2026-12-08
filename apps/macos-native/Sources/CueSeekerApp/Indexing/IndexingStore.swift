@@ -70,12 +70,9 @@ final class IndexingStore: ObservableObject {
 
     weak var coordinator: AppCoordinator?
     private let userDefaults: UserDefaults
-    private var _indexingDatabase: IndexingDatabase?
-    private var _libraryDatabase: LibraryDatabase?
-    private var _libraryCoverDatabase: LibraryCoverDatabase?
-    var indexingDatabase: IndexingDatabase? { get { _indexingDatabase ?? coordinator?.indexingDatabase } set { _indexingDatabase = newValue } }
-    var libraryDatabase: LibraryDatabase? { get { _libraryDatabase ?? coordinator?.library.libraryDatabase } set { _libraryDatabase = newValue } }
-    var libraryCoverDatabase: LibraryCoverDatabase? { get { _libraryCoverDatabase ?? coordinator?.library.libraryCoverDatabase } set { _libraryCoverDatabase = newValue } }
+    var indexingDatabase: IndexingDatabase? { coordinator?.indexingDatabase }
+    var libraryDatabase: LibraryDatabase? { coordinator?.library.libraryDatabase }
+    var libraryCoverDatabase: LibraryCoverDatabase? { coordinator?.library.libraryCoverDatabase }
     var libraryCoverDirectory: URL = FileManager.default.temporaryDirectory
     var databaseURL: URL?
     var remoteRouter = RemoteMediaRouter()

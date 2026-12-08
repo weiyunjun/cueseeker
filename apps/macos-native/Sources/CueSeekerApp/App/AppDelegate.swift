@@ -37,6 +37,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return NSRect(x: v.origin.x, y: v.origin.y, width: max(minW, v.width), height: max(minH, v.height))
     }
 
+    static func startInitialLaunchDataLoad(for appState: AppCoordinator, windowSize: CGSize) {
+        guard appState.startupError == nil else { return }
+        appState.initialLaunchWindowSize = windowSize
+        _ = appState.workbenchLayout.syncCompactWindow(width: windowSize.width, collapsesSidebar: true)
+        let surface = WorkbenchPresentedSurface.current(from: appState.workbenchLayout.route)
+        let startedAt = DebugInteractionLatencyProbe.processLaunchStartedAt ?? DebugInteractionLatencyProbe.now()
+        DebugInteractionLatencyProbe.beginNavigation(domain: "workbench", from: "launch", to: surface.diagnosticLabel, trigger: "app_launch", startedAt: startedAt)
+        DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "workbench", to: surface.diagnosticLabel)
+        switch surface {
+        case .libraryRoot: appState.library.hydrateCompleteLibraryAsync()
+        case .recent(.videos): appState.library.hydrateTestRecentWatchingAsync()
+        case .recent(.excerpts), .excerptOverview: appState.excerpt.loadListOverviewIfNeeded()
+        default: break
+        }
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         NSAppleEventManager.shared().setEventHandler(
@@ -45,8 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         let targetFrame = Self.resolvedInitialMainWindowFrame()
         initialMainWindowFrame = targetFrame
-        appState.onInitialFirstScreenSettled = { [weak self] in self?.scheduleDeferredStartupTasksIfNeeded() }
-        appState.beginInitialLaunchPreparation(windowSize: targetFrame.size)
+        Self.startInitialLaunchDataLoad(for: appState, windowSize: targetFrame.size)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -204,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         guard window != nil else {
             pendingURLSchemeString = urlString
-            appState.cancelInitialLaunchPreparation()
+            appState.cancelInitialLaunchDataLoad()
             return
         }
         executeURLScheme(urlString)
@@ -222,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appState.handleURLSchemeURLString(urlString) { [weak self] in
             self?.presentMainWindow()
             if self?.appState.isPlaybackPageVisible == true {
-                DispatchQueue.main.async { [weak self] in self?.scheduleDeferredStartupTasksIfNeeded() }
+                self?.scheduleDeferredStartupTasksIfNeeded()
             }
         }
     }
@@ -233,13 +248,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let (appState, coverDir, dbURL, bootstrapped) = (
             self.appState, appState.library.libraryCoverDirectory, appState.databaseURL, appState.isDatabaseBootstrapped
         )
-        Task.detached(priority: .utility) {
-            AppLogger.shared.performStartupMaintenance()
-            AppCoordinator.adoptPreRenameExcerptCoversIfNeeded(coverDirectory: coverDir, databaseURL: dbURL, isDatabaseBootstrapped: bootstrapped)
-            PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
-            await MainActor.run {
-                appState.playback.ensurePlayerInitialized()
-                _ = appState.playback.player?.renderView
+        DispatchQueue.main.async {
+            Task.detached(priority: .utility) {
+                await LibraryCoverImagePipeline.shared.waitForActivePrewarm(domain: "workbench")
+                AppLogger.shared.performStartupMaintenance()
+                AppCoordinator.adoptPreRenameExcerptCoversIfNeeded(coverDirectory: coverDir, databaseURL: dbURL, isDatabaseBootstrapped: bootstrapped)
+                PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
+                await MainActor.run {
+                    appState.playback.ensurePlayerInitialized()
+                    _ = appState.playback.player?.renderView
+                }
             }
         }
     }
@@ -287,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func createMainWindow(showImmediately: Bool) {
-        let contentView = ContentView()
+        let contentView = ContentView(onFirstScreenReady: { [weak self] in self?.scheduleDeferredStartupTasksIfNeeded() })
             .environmentObject(appState)
             .environmentObject(appState.workbenchLayout)
             .environmentObject(appState.workbenchLayout.route)
@@ -570,7 +588,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func showSettings(_ sender: Any?) {
         let startedAt = DebugInteractionLatencyProbe.now()
-        let wasCreated = settingsWindow != nil
         let targetCategory = appState.settings.selectedSettingsCategory.rawValue
         AppLogger.shared.info(.app, "Settings window opened")
         appState.workbenchLayout.isSettingsWindowOpen = true
@@ -662,7 +679,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         refreshSettledWindowSizeSnapshot(for: settingsWindow)
         self.settingsWindow = settingsWindow
         activateWindowForForeground(settingsWindow, sender: sender)
-        _ = wasCreated
         DebugInteractionLatencyProbe.completeImmediateNavigation(
             domain: "settings",
             from: "closed_uninitialized",

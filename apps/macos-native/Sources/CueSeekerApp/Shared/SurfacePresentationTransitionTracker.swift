@@ -60,41 +60,46 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
         diagnosticLabel: (Destination?) -> String,
         isReady: (Destination) -> Bool,
         cachedCoverStats: (Destination) -> LibraryCoverPrewarmStats,
-        preservesInFlightPrewarm: (Destination) -> Bool = { _ in false },
-        consumePreparedMetrics: (Destination) -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats)? = { _ in nil },
-        prepare: @escaping (Destination) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats),
+        prepare: @escaping (Destination) async -> (
+            dataReadyAt: UInt64,
+            coverStats: LibraryCoverPrewarmStats
+        ),
         onImmediateReady: () -> Void = {},
-        onPrepared: @escaping () -> Void,
-        onPresentationCommitted: ((LibraryCoverPrewarmStats) -> Void)? = nil
+        onPrepared: @escaping () -> Void
     ) {
         activeDomain = domain
         let preparationStartedAt = DebugInteractionLatencyProbe.now()
         let previousLabel = diagnosticLabel(lastRecorded)
         let targetLabel = diagnosticLabel(destination)
-        let didChange = lastRecorded != destination || DebugInteractionLatencyProbe.hasPendingNavigation(domain: domain)
+        let didChange = lastRecorded != destination
+            || DebugInteractionLatencyProbe.hasPendingNavigation(domain: domain)
         preparationTask?.cancel()
         preparationTask = nil
-        guard let destination else { reset(); return }
-        let preservesPrewarm = preservesInFlightPrewarm(destination)
-        if didChange && !preservesPrewarm { LibraryCoverImagePipeline.shared.cancelPrewarm(domain: domain) }
+        guard let destination else {
+            reset()
+            return
+        }
+        if didChange {
+            LibraryCoverImagePipeline.shared.cancelPrewarm(domain: domain)
+        }
         if asyncPrepared == destination || isReady(destination) {
-            let needsRefresh = lastPresented != destination
-            let preparedMetrics = consumePreparedMetrics(destination)
-            let coverStats = preparedMetrics?.coverStats ?? cachedCoverStats(destination)
             lastPresented = destination
             lastRecorded = destination
-            if needsRefresh { asyncPrepared = destination; onPrepared() }
             if didChange {
-                if !preservesPrewarm { LibraryCoverDecodeEpoch.next() }
+                LibraryCoverDecodeEpoch.next()
                 let swapAt = DebugInteractionLatencyProbe.now()
                 DebugInteractionLatencyProbe.recordNavigationPreparation(
-                    domain: domain, from: previousLabel, to: targetLabel, fallbackTrigger: readyTrigger,
-                    preparationStartedAt: preparationStartedAt, dataReadyAt: preparedMetrics?.dataReadyAt ?? swapAt,
-                    coverStats: coverStats, containerSwapAt: swapAt
+                    domain: domain,
+                    from: previousLabel,
+                    to: targetLabel,
+                    fallbackTrigger: readyTrigger,
+                    preparationStartedAt: preparationStartedAt,
+                    dataReadyAt: swapAt,
+                    coverStats: cachedCoverStats(destination),
+                    containerSwapAt: swapAt
                 )
             }
             onImmediateReady()
-            onPresentationCommitted?(coverStats)
             return
         }
         preparationTask = Task { @MainActor [weak self] in
@@ -119,7 +124,6 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
                 coverStats: metrics.coverStats,
                 containerSwapAt: swapAt
             )
-            onPresentationCommitted?(metrics.coverStats)
         }
     }
 }

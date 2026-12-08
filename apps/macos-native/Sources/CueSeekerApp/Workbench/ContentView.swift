@@ -3,12 +3,14 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var appState: AppCoordinator
+    var onFirstScreenReady: (@MainActor () -> Void)? = nil
 
     var body: some View {
         ContentRootView(
             appState: appState,
             fullscreenManager: appState.playback.playbackFullscreenManager,
-            playbackRouteVisibility: appState.playback.routeVisibility
+            playbackRouteVisibility: appState.playback.routeVisibility,
+            onFirstScreenReady: onFirstScreenReady
         )
     }
 }
@@ -17,6 +19,7 @@ private struct ContentRootView: View {
     let appState: AppCoordinator
     @ObservedObject var fullscreenManager: PlaybackFullscreenManager
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
+    let onFirstScreenReady: (@MainActor () -> Void)?
 
     private var hidesWorkbenchChrome: Bool {
         fullscreenManager.isFullscreen
@@ -35,7 +38,8 @@ private struct ContentRootView: View {
             ) {
                 WorkbenchWorkspaceView(
                     playbackRouteVisibility: playbackRouteVisibility,
-                    workbenchTopInset: AppShellLayout.topBarHeight
+                    workbenchTopInset: AppShellLayout.topBarHeight,
+                    onFirstScreenReady: onFirstScreenReady
                 )
             }
 
