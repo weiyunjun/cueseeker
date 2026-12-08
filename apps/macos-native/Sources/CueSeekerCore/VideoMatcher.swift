@@ -1,19 +1,5 @@
 import Foundation
 
-public enum VideoMatchingError: LocalizedError, Equatable, Sendable {
-    case directoryEnumerationFailed(String)
-    case metadataReadFailed(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .directoryEnumerationFailed(let path):
-            return "Failed to list video folder contents: \(path)"
-        case .metadataReadFailed(let path):
-            return "Failed to read video file metadata: \(path)"
-        }
-    }
-}
-
 public struct VideoMatcher {
     public static let defaultVideoExtensions = [
         "mkv", "mp4", "webm", "flv", "avi", "mov",
@@ -41,8 +27,12 @@ public struct VideoMatcher {
     }
 
     public func matchingVideo(for subtitleFile: URL) throws -> URL? {
+        try matchingVideoCandidates(for: subtitleFile).first
+    }
+
+    public func matchingVideoCandidates(for subtitleFile: URL) throws -> [URL] {
         let directory = subtitleFile.deletingLastPathComponent()
-        return matchingVideo(
+        return matchingVideoCandidates(
             for: subtitleFile,
             videoCandidates: try videos(in: directory)
         )
@@ -51,12 +41,26 @@ public struct VideoMatcher {
     public func matchingVideos(
         for subtitleFiles: [URL]
     ) throws -> [URL: URL] {
+        let candidatesBySubtitle = try matchingVideoCandidates(for: subtitleFiles)
+        var matches: [URL: URL] = [:]
+        matches.reserveCapacity(candidatesBySubtitle.count)
+        for (subtitleFile, candidates) in candidatesBySubtitle {
+            if let preferred = candidates.first {
+                matches[subtitleFile] = preferred
+            }
+        }
+        return matches
+    }
+
+    public func matchingVideoCandidates(
+        for subtitleFiles: [URL]
+    ) throws -> [URL: [URL]] {
         let filesByDirectory = Dictionary(
             grouping: subtitleFiles
         ) {
             $0.deletingLastPathComponent().mediaPath
         }
-        var matches: [URL: URL] = [:]
+        var matches: [URL: [URL]] = [:]
         for files in filesByDirectory.values {
             try Task.checkCancellation()
             guard let first = files.first else {
@@ -66,11 +70,12 @@ public struct VideoMatcher {
                 in: first.deletingLastPathComponent()
             )
             for subtitleFile in files {
-                if let video = matchingVideo(
+                let ordered = matchingVideoCandidates(
                     for: subtitleFile,
                     videoCandidates: candidates
-                ) {
-                    matches[subtitleFile] = video
+                )
+                if !ordered.isEmpty {
+                    matches[subtitleFile] = ordered
                 }
             }
         }
@@ -81,6 +86,24 @@ public struct VideoMatcher {
         for subtitleFiles: [URL],
         among allFileURLs: [URL]
     ) -> [URL: URL] {
+        let candidatesBySubtitle = matchingVideoCandidates(
+            for: subtitleFiles,
+            among: allFileURLs
+        )
+        var matches: [URL: URL] = [:]
+        matches.reserveCapacity(candidatesBySubtitle.count)
+        for (subtitleFile, candidates) in candidatesBySubtitle {
+            if let preferred = candidates.first {
+                matches[subtitleFile] = preferred
+            }
+        }
+        return matches
+    }
+
+    public func matchingVideoCandidates(
+        for subtitleFiles: [URL],
+        among allFileURLs: [URL]
+    ) -> [URL: [URL]] {
         let candidatesByDirectory: [String: [VideoCandidate]] = Dictionary(
             grouping: allFileURLs,
             by: { $0.deletingLastPathComponent().mediaPath }
@@ -90,65 +113,68 @@ public struct VideoMatcher {
             }
         }
 
-        var matches: [URL: URL] = [:]
+        var matches: [URL: [URL]] = [:]
         for subtitleFile in subtitleFiles {
             let directoryPath = subtitleFile.deletingLastPathComponent().mediaPath
             let candidates = candidatesByDirectory[directoryPath] ?? []
-            if let video = matchingVideo(
+            let ordered = matchingVideoCandidates(
                 for: subtitleFile,
                 videoCandidates: candidates
-            ) {
-                matches[subtitleFile] = video
+            )
+            if !ordered.isEmpty {
+                matches[subtitleFile] = ordered
             }
         }
         return matches
     }
 
-    private func matchingVideo(
+    private func matchingVideoCandidates(
         for subtitleFile: URL,
         videoCandidates: [VideoCandidate]
-    ) -> URL? {
+    ) -> [URL] {
         let subtitleBaseName = subtitleFile.deletingPathExtension().lastPathComponent
         let subtitleNames = Self.candidateBaseNames(for: subtitleBaseName)
             .map(Self.normalizedName)
         guard let subtitleNameAfterRemovingOneExtension = subtitleNames.first else {
-            return nil
+            return []
         }
 
-        if let match = preferredVideo(
-            from: videoCandidates.filter {
+        var ordered: [URL] = []
+        var seenPaths = Set<String>()
+        func appendOrdered(_ matches: [VideoCandidate]) {
+            for candidate in orderedVideos(from: matches) {
+                if seenPaths.insert(candidate.url.mediaPath).inserted {
+                    ordered.append(candidate.url)
+                }
+            }
+        }
+
+        appendOrdered(
+            videoCandidates.filter {
                 $0.nameAfterRemovingOneExtension == subtitleNameAfterRemovingOneExtension
             }
-        ) {
-            return match
-        }
-
-        if let match = preferredVideo(
-            from: videoCandidates.filter {
+        )
+        appendOrdered(
+            videoCandidates.filter {
                 $0.nameAfterRemovingTwoExtensions == subtitleNameAfterRemovingOneExtension
             }
-        ) {
-            return match
-        }
-
-        guard subtitleNames.count == 2 else {
-            return nil
-        }
-        let subtitleNameAfterRemovingTwoExtensions = subtitleNames[1]
-
-        if let match = preferredVideo(
-            from: videoCandidates.filter {
-                $0.nameAfterRemovingOneExtension == subtitleNameAfterRemovingTwoExtensions
-            }
-        ) {
-            return match
-        }
-
-        return preferredVideo(
-            from: videoCandidates.filter {
-                $0.nameAfterRemovingTwoExtensions == subtitleNameAfterRemovingTwoExtensions
-            }
         )
+
+        if subtitleNames.count == 2 {
+            let subtitleNameAfterRemovingTwoExtensions = subtitleNames[1]
+            appendOrdered(
+                videoCandidates.filter {
+                    $0.nameAfterRemovingOneExtension == subtitleNameAfterRemovingTwoExtensions
+                }
+            )
+            appendOrdered(
+                videoCandidates.filter {
+                    $0.nameAfterRemovingTwoExtensions == subtitleNameAfterRemovingTwoExtensions
+                }
+            )
+        }
+
+        return ordered
     }
 
     /// Pairs subtitle file names with video file names by the same rules as
@@ -165,10 +191,10 @@ public struct VideoMatcher {
         }
         var matches: [String: String] = [:]
         for subtitleName in subtitleFileNames {
-            if let video = matchingVideo(
+            if let video = matchingVideoCandidates(
                 for: directory.appendingPathComponent(subtitleName),
                 videoCandidates: candidates
-            ) {
+            ).first {
                 matches[subtitleName] = video.lastPathComponent
             }
         }
@@ -184,15 +210,22 @@ public struct VideoMatcher {
                 options: [.skipsSubdirectoryDescendants]
             )
         } catch {
-            throw VideoMatchingError.directoryEnumerationFailed(directory.path)
+            if let blockingError = SubtitleFileScanner.blockingError(
+                from: error,
+                path: directory.path
+            ) {
+                throw blockingError
+            }
+            return []
         }
 
-        return try contents.compactMap { url in
+        var result: [VideoCandidate] = []
+        for url in contents {
             guard let candidate = videoCandidate(
                 fileName: url.lastPathComponent,
                 in: directory
             ) else {
-                return nil
+                continue
             }
             let attributes: [FileAttributeKey: Any]
             do {
@@ -200,13 +233,20 @@ public struct VideoMatcher {
                     atPath: url.path
                 )
             } catch {
-                throw VideoMatchingError.metadataReadFailed(url.path)
+                if let blockingError = SubtitleFileScanner.blockingError(
+                    from: error,
+                    path: url.mediaPath
+                ) {
+                    throw blockingError
+                }
+                continue
             }
             guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                return nil
+                continue
             }
-            return candidate
+            result.append(candidate)
         }
+        return result
     }
 
     private func videoCandidate(fileName: String, in directory: URL) -> VideoCandidate? {
@@ -236,15 +276,15 @@ public struct VideoMatcher {
         )
     }
 
-    private func preferredVideo(from candidates: [VideoCandidate]) -> URL? {
-        candidates.min { lhs, rhs in
+    private func orderedVideos(from candidates: [VideoCandidate]) -> [VideoCandidate] {
+        candidates.sorted { lhs, rhs in
             if lhs.extensionPriority != rhs.extensionPriority {
                 return lhs.extensionPriority < rhs.extensionPriority
             }
 
             return Self.normalizedName(lhs.url.lastPathComponent)
                 < Self.normalizedName(rhs.url.lastPathComponent)
-        }?.url
+        }
     }
 
     private static func normalizedName(_ value: String) -> String {

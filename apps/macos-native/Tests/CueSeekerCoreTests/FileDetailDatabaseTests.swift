@@ -185,7 +185,7 @@ func testSubtitleIndexerStoresRawCueCountAndReindexesWhenNull() throws {
     """
     try assScript.write(to: subtitleURL, atomically: true, encoding: .utf8)
     try unpairedSrt.write(to: unpairedSubtitleURL, atomically: true, encoding: .utf8)
-    try Data().write(to: videoURL)
+    try Data([0x1A, 0x45, 0xDF, 0xA3]).write(to: videoURL)
 
     let indexingDatabase = try IndexingDatabase(path: databaseURL)
     let indexer = SubtitleIndexer()
@@ -325,7 +325,7 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
     """
     func writePairedMedia(in dir: URL, baseName: String, subtitleExtensions: [String] = ["srt"]) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data().write(to: dir.appendingPathComponent("\(baseName).mkv"))
+        try Data([0x1A, 0x45, 0xDF, 0xA3]).write(to: dir.appendingPathComponent("\(baseName).mkv"))
         for ext in subtitleExtensions {
             try sampleSrt.write(
                 to: dir.appendingPathComponent("\(baseName).\(ext)"),
@@ -415,9 +415,9 @@ func testFileDetailFolderInfoNestedRootsRenameAndTombstoneNonPreservation() thro
     00:00:01,000 --> 00:00:03,000
     Hello world
     """
-    try Data().write(to: moviesDir.appendingPathComponent("Film.mkv"))
+    try Data([0x1A, 0x45, 0xDF, 0xA3]).write(to: moviesDir.appendingPathComponent("Film.mkv"))
     try sampleSrt.write(to: moviesDir.appendingPathComponent("Film.srt"), atomically: true, encoding: .utf8)
-    try Data().write(to: show1Dir.appendingPathComponent("Ep1.mkv"))
+    try Data([0x1A, 0x45, 0xDF, 0xA3]).write(to: show1Dir.appendingPathComponent("Ep1.mkv"))
     try sampleSrt.write(to: show1Dir.appendingPathComponent("Ep1.srt"), atomically: true, encoding: .utf8)
 
     try DatabaseBootstrap.prepare(at: databaseURL)

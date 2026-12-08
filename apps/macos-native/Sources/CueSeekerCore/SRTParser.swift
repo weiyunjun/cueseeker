@@ -1,7 +1,6 @@
 import Foundation
 
 public enum SRTParsingError: Error, Equatable, Sendable {
-    case malformedBlock(Int)
     case undecodableData
 }
 
@@ -83,13 +82,8 @@ public enum SRTParser {
         return !blocks.isEmpty && blocks.contains { isStructurallyValid($0, format: format) }
     }
 
-    public static func parseCueGroupsForIndexing(_ contents: String, format: SubtitleFormat = .srt) throws -> [SubtitleCueGroup] {
-        for (index, block) in splitBlocks(contents, format: format).enumerated() {
-            guard isStructurallyValid(block, format: format) else {
-                throw SRTParsingError.malformedBlock(index + 1)
-            }
-        }
-        return parseCueGroups(contents, format: format)
+    public static func parseCueGroupsForIndexing(_ contents: String, format: SubtitleFormat = .srt) -> [SubtitleCueGroup] {
+        parseCueGroups(contents, format: format)
     }
 
     public static func milliseconds(from timecode: String) -> Int? {

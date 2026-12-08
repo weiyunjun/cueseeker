@@ -617,11 +617,8 @@
 "task.error.interrupted" = "任务未完成即被中断";
 "task.error.indexing.library_scan_incomplete" = "媒体库扫描未完成：%1$@ 已取消“%2$@”的索引发布。";
 "task.error.indexing.video_matching_incomplete" = "视频匹配扫描未完成：%1$@ 已取消“%2$@”的索引发布。";
-"task.error.scan.root_not_readable" = "文件夹不存在或不可读：%@";
-"task.error.scan.enumeration_failed" = "无法读取文件夹内容：%@";
-"task.error.scan.metadata_read_failed" = "读取文件元数据失败：%@";
-"task.error.matching.directory_enumeration_failed" = "无法读取视频文件夹内容：%@";
-"task.error.matching.metadata_read_failed" = "读取视频文件元数据失败：%@";
+"task.error.scan.volume_disconnected" = "所属存储卷未连接或已断开：%@";
+"task.error.scan.disk_io_error" = "磁盘读写错误：%@";
 "task.error.remote.invalid_address" = "无效的 %@ 文件夹地址。";
 "task.error.remote.invalid_port" = "无效的 %@ 端口。";
 "task.error.remote.authentication_failed" = "%@ 认证失败，请检查用户名和密码。";
@@ -773,7 +770,6 @@
 "task_detail.file_count" = "文件数量";
 "task_detail.path" = "位置";
 "task_detail.folder_count" = "文件夹数量";
-"task_detail.indexed_subtitles" = "字幕数量";
 "task_detail.status" = "状态";
 "task_detail.status.in_progress" = "进行中";
 "task_detail.status.queued" = "排队中";

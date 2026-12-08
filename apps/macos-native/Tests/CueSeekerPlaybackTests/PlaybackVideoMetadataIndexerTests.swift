@@ -426,3 +426,49 @@ func hdrMetadataProbingHandlesSDRHDR10StaticAndMidStreamBroadcastHLG() throws {
     #expect(sdrFLVProbed.videoCodec == "h264")
     #expect(sdrFLVProbed.hdrMetadata == nil)
 }
+
+@Test
+func probePlayableVideoAcceptsPlayableVideoAndRejectsAudioOnlyCorruptZeroByteAndUnreadable() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerPlayableProbe-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    let playableBase64 = "GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcBAAAAAAAFDRFNm3TAv4RJhI40TbuLU6uEFUmpZlOsgaFNu4tTq4QWVK5rU6yB8U27jFOrhBJUw2dTrIIBjU27jFOrhBxTu2tTrIIE8ewBAAAAAAAAUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUmpZsu/hNk4tRwq17GDD0JATYCNTGF2ZjYyLjEyLjEwMFdBjUxhdmY2Mi4xMi4xMDBzpJC8TI2mgVdlpZidiKcllo6/RImIQFkAAAAAAAAWVK5rQJa/hOa1AHKuAQAAAAAAAIfXgQFzxYhUp/Y2k42OUJyBACK1nIN1bmSIgQCGj1ZfTVBFRzQvSVNPL0FWQ4OBASPjg4QF9eEA4JCwgRC6gRCagQJVsIRVuYEBVe6BAOwBAAAAAAAAAgAAY6KsAWQACv/hABdnZAAKrNlewEQAAAMABAAAAwBQPEiWWAEABmjr48siwP34+AASVMNnQIO/hFN4U51zc6BjwIBnyJpFo4dFTkNPREVSRIeNTGF2ZjYyLjEyLjEwMHNz12PAi2PFiFSn9jaTjY5QZ8iiRaOHRU5DT0RFUkSHlUxhdmM2Mi4yOC4xMDAgbGlieDI2NGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDAuMTAwMDAwMDAwAB9DtnVC1b+En4w3hueBAKNCyYEAAIAAAAKuBgX//6rcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY1IHIzMjIyIGIzNTYwNWEgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDI1IC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MSByZWY9MyBkZWJsb2NrPTE6MDowIGFuYWx5c2U9MHgzOjB4MTEzIG1lPWhleCBzdWJtZT03IHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0xIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTMgYl9weXJhbWlkPTIgYl9hZGFwdD0xIGJfYmlhcz0wIGRpcmVjdD0xIHdlaWdodGI9MSBvcGVuX2dvcD0wIHdlaWdodHA9MiBrZXlpbnQ9MjUwIGtleWludF9taW49MTAgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAPZYiEADf//vbw/gU2VgTBHFO7a5e/hGDZQgq7j7OBALeK94EB8YICFvCBCQ=="
+    let audioOnlyBase64 = "GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcBAAAAAAACJBFNm3TAv4S+Dls7TbuLU6uEFUmpZlOsgaFNu4tTq4QWVK5rU6yB8U27jFOrhBJUw2dTrIIBUE27jFOrhBxTu2tTrIICCOwBAAAAAAAAUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUmpZsu/hDDN/FYq17GDD0JATYCNTGF2ZjYyLjEyLjEwMFdBjUxhdmY2Mi4xMi4xMDBzpJAbSdt0f77dIOrhIroGlXRbRImIQGyAAAAAAAAWVK5r2r+EkPhvV64BAAAAAAAAS9eBAXPFiFQqo9aKwTqYnIEAIrWcg3VuZIiBAIaFQV9BQUNWqoQHoSAAg4EC4ZGfgQG1iEC/QAAAAAAAYmSBIFXugQBjooUViFblABJUw2dAf7+Eys5g9HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjIuMTIuMTAwc3PTY8CLY8WIVCqj1orBOphnyJ5Fo4dFTkNPREVSRIeRTGF2YzYyLjI4LjEwMCBhYWNnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjIyODAwMDAwMAAfQ7Z1rr+EAi3pZOeBAKOZgQAAgN4CAExhdmM2Mi4yOC4xMDAAAjBADqOIgQCAgAEYIAccU7trl7+EWOIaKbuPs4EAt4r3gQHxggHV8IEJ"
+
+    let playableURL = tempDir.appendingPathComponent("playable.mkv")
+    try #require(Data(base64Encoded: playableBase64)).write(to: playableURL)
+
+    let audioOnlyURL = tempDir.appendingPathComponent("audio_only.mkv")
+    try #require(Data(base64Encoded: audioOnlyBase64)).write(to: audioOnlyURL)
+
+    let corruptURL = tempDir.appendingPathComponent("corrupt.mkv")
+    try Data("not-a-valid-video-container".utf8).write(to: corruptURL)
+
+    let zeroByteURL = tempDir.appendingPathComponent("zero.mkv")
+    try Data().write(to: zeroByteURL)
+
+    let unreadableURL = tempDir.appendingPathComponent("unreadable.mkv")
+    try #require(Data(base64Encoded: playableBase64)).write(to: unreadableURL)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path)
+    }
+
+    let playableOutcome = try PlaybackVideoMetadataIndexer.probePlayableVideo(for: playableURL)
+    guard case .playable(let metadata) = playableOutcome else {
+        Issue.record("Expected playable outcome for real H.264 MKV")
+        return
+    }
+    #expect(metadata?.videoCodec == "h264")
+    #expect(metadata?.videoWidth == 16)
+    #expect(metadata?.videoHeight == 16)
+
+    #expect(try PlaybackVideoMetadataIndexer.probePlayableVideo(for: audioOnlyURL) == .invalid)
+    #expect(try PlaybackVideoMetadataIndexer.probePlayableVideo(for: corruptURL) == .invalid)
+    #expect(try PlaybackVideoMetadataIndexer.probePlayableVideo(for: zeroByteURL) == .invalid)
+    #expect(try PlaybackVideoMetadataIndexer.probePlayableVideo(for: unreadableURL) == .invalid)
+}

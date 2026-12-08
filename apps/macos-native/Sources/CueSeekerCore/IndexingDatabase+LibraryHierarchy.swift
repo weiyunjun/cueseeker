@@ -5,7 +5,8 @@ extension IndexingDatabase {
     func bindSearchPathInCurrentTransaction(
         _ folder: URL,
         type: String = "local",
-        reuseCoveringLibrary: Bool = false
+        reuseCoveringLibrary: Bool = false,
+        volumeIdentity: LocalVolumeIdentity? = nil
     ) throws -> Int64 {
         let effectiveType = folder.remoteMediaProtocol?.rawValue ?? type
         let standardizedFolder = folder.standardizedMediaURL
@@ -14,7 +15,8 @@ extension IndexingDatabase {
         try insertRootFolderMetadataIfNeeded(
             path: folderMediaPath,
             createdAt: now,
-            updatedAt: now
+            updatedAt: now,
+            volumeIdentity: volumeIdentity
         )
 
         if reuseCoveringLibrary,
@@ -444,8 +446,10 @@ extension IndexingDatabase {
 
     public func recordCoveredRootFolderAddition(
         _ folder: URL,
-        coveredBy coveringRoot: URL
+        coveredBy coveringRoot: URL,
+        volumeIdentity: LocalVolumeIdentity? = nil
     ) throws {
+        let resolvedVolume = volumeIdentity ?? (try? LocalVolumeIdentity.capture(for: folder))
         try database.withImmediateTransaction {
             let folderPath = folder.standardizedMediaURL.mediaPath
             let coveringVariants = MediaFolderPathMatching.folderPathVariants(
@@ -491,17 +495,89 @@ extension IndexingDatabase {
             let resolvedUpdatedAt = coveringUpdatedAt ?? now
             let upsert = try database.prepare(
                 """
-                INSERT INTO library_root_folders(path, created_at, updated_at)
-                VALUES (?, ?, ?)
+                INSERT INTO library_root_folders(
+                    path, created_at, updated_at,
+                    volume_mount_point, volume_fs_type, volume_uuid
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     created_at = excluded.created_at,
-                    updated_at = excluded.updated_at;
+                    updated_at = excluded.updated_at,
+                    volume_mount_point = COALESCE(excluded.volume_mount_point, library_root_folders.volume_mount_point),
+                    volume_fs_type = COALESCE(excluded.volume_fs_type, library_root_folders.volume_fs_type),
+                    volume_uuid = CASE
+                        WHEN excluded.volume_mount_point IS NOT NULL THEN excluded.volume_uuid
+                        ELSE library_root_folders.volume_uuid
+                    END;
                 """
             )
             try upsert.bind(folderPath, at: 1)
             try upsert.bind(now, at: 2)
             try upsert.bind(resolvedUpdatedAt, at: 3)
+            try upsert.bind(resolvedVolume?.mountPoint, at: 4)
+            try upsert.bind(resolvedVolume?.fileSystemType, at: 5)
+            try upsert.bind(resolvedVolume?.volumeUUID, at: 6)
             try upsert.run()
+        }
+    }
+
+    public func rootFolderVolumeIdentity(for folder: URL) throws -> LocalVolumeIdentity? {
+        let variants = MediaFolderPathMatching.folderPathVariants(for: folder.standardizedMediaURL)
+        guard !variants.isEmpty else { return nil }
+        let placeholders = SQLiteStatement.inPlaceholders(count: variants.count)
+        let statement = try database.prepare(
+            """
+            SELECT volume_mount_point, volume_fs_type, volume_uuid
+            FROM library_root_folders
+            WHERE path IN (\(placeholders))
+              AND volume_mount_point IS NOT NULL
+              AND volume_fs_type IS NOT NULL
+            LIMIT 1;
+            """
+        )
+        try statement.bindValues(variants)
+        guard try statement.step(),
+              let mountPoint = statement.nullableStringColumn(0),
+              let fsType = statement.nullableStringColumn(1),
+              !mountPoint.isEmpty,
+              !fsType.isEmpty
+        else {
+            return nil
+        }
+        return LocalVolumeIdentity(
+            mountPoint: mountPoint,
+            fileSystemType: fsType,
+            volumeUUID: statement.nullableStringColumn(2)
+        )
+    }
+
+    /// Removes root metadata and any now-empty `search_paths` rows for root folders
+    /// whose subtree no longer holds any valid paired media, preserving tombstones
+    /// and manual covers.
+    public func cleanupEmptyRootFolders(_ roots: [URL]) throws {
+        guard !roots.isEmpty else { return }
+        try database.withImmediateTransaction {
+            for root in roots {
+                try deleteRootFolderMetadataInCurrentTransaction(root)
+                for variant in MediaFolderPathMatching.folderPathVariants(for: root.standardizedMediaURL) {
+                    guard let record = try searchPathRecord(path: variant) else {
+                        continue
+                    }
+                    let check = try database.prepare(
+                        """
+                        SELECT
+                            EXISTS(SELECT 1 FROM subtitle_files WHERE library_id = ?),
+                            EXISTS(SELECT 1 FROM video_files WHERE library_id = ?);
+                        """
+                    )
+                    try check.bind(record.id, at: 1)
+                    try check.bind(record.id, at: 2)
+                    let hasContent = try check.step() && (check.intColumn(0) != 0 || check.intColumn(1) != 0)
+                    if !hasContent {
+                        try deleteSearchPath(variant)
+                    }
+                }
+            }
         }
     }
 
@@ -514,18 +590,31 @@ extension IndexingDatabase {
     func insertRootFolderMetadataIfNeeded(
         path: String,
         createdAt: String,
-        updatedAt: String
+        updatedAt: String,
+        volumeIdentity: LocalVolumeIdentity? = nil
     ) throws {
         let statement = try database.prepare(
             """
-            INSERT INTO library_root_folders(path, created_at, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(path) DO NOTHING;
+            INSERT INTO library_root_folders(
+                path, created_at, updated_at,
+                volume_mount_point, volume_fs_type, volume_uuid
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(path) DO UPDATE SET
+                volume_mount_point = COALESCE(library_root_folders.volume_mount_point, excluded.volume_mount_point),
+                volume_fs_type = COALESCE(library_root_folders.volume_fs_type, excluded.volume_fs_type),
+                volume_uuid = CASE
+                    WHEN library_root_folders.volume_mount_point IS NULL THEN excluded.volume_uuid
+                    ELSE library_root_folders.volume_uuid
+                END;
             """
         )
         try statement.bind(path, at: 1)
         try statement.bind(createdAt, at: 2)
         try statement.bind(updatedAt, at: 3)
+        try statement.bind(volumeIdentity?.mountPoint, at: 4)
+        try statement.bind(volumeIdentity?.fileSystemType, at: 5)
+        try statement.bind(volumeIdentity?.volumeUUID, at: 6)
         try statement.run()
     }
 

@@ -76,7 +76,7 @@ func deduplicatesSRTEntriesByNormalizedMilliseconds() {
 func indexingSkipsOneReversedTimeRangeAndKeepsValidBlocks()
     throws
 {
-    let groups = try SRTParser.parseCueGroupsForIndexing(
+    let groups = SRTParser.parseCueGroupsForIndexing(
         """
         1
         00:00:01,000 --> 00:00:03,000
@@ -161,7 +161,7 @@ func parsesWebVTTSubtitlesIgnoringHeaderAndMetadataAndStrippingInlineTags() thro
 
     """
 
-    let groups = try SRTParser.parseCueGroupsForIndexing(contents, format: .vtt)
+    let groups = SRTParser.parseCueGroupsForIndexing(contents, format: .vtt)
 
     #expect(groups.count == 2)
     #expect(groups[0].startMilliseconds == 0)
@@ -189,7 +189,7 @@ func rejectsInvalidTimecodes() {
 
 @Test
 func indexingSkipsEmptyTextSRTBlocksAndKeepsRemainingValidBlocks() throws {
-    let groups = try SRTParser.parseCueGroupsForIndexing(
+    let groups = SRTParser.parseCueGroupsForIndexing(
         """
         1
         00:00:01,000 --> 00:00:03,000
@@ -208,4 +208,22 @@ func indexingSkipsEmptyTextSRTBlocksAndKeepsRemainingValidBlocks() throws {
 
     #expect(groups.map { $0.cueLines.first?.content } == ["Second Cue Kept", "Fourth Cue Kept"])
     #expect(groups.map(\.sequenceNumber) == [2, 4])
+}
+
+@Test
+func indexingSkipsMalformedSRTBlockAndExtractsValidCues() {
+    let groups = SRTParser.parseCueGroupsForIndexing(
+        """
+        1
+        this is not a timecode
+        Broken Block
+
+        2
+        00:00:04,000 --> 00:00:06,000
+        Surviving Cue
+        """
+    )
+
+    #expect(groups.count == 1)
+    #expect(groups.first?.cueLines.first?.content == "Surviving Cue")
 }

@@ -265,7 +265,7 @@ struct SMBFolderDialogTests {
             await MainActor.run {
                 app.indexing.appendFolder(folder)
             }
-            return 1
+            return TaskIndexResult(videoCount: 1, subtitleCount: 1)
         }
 
         app.library.dialogs.confirmRemoteFolderDialog(session)

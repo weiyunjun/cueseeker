@@ -1079,13 +1079,17 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
         let port = endpoint.port
         let nativeSession: OpaquePointer?
         if let nativeBackend = backend as? NativeCSMBBackend {
-            nativeSession = try nativeBackend.connectSession(
-                host: endpoint.host,
-                port: endpoint.port,
-                share: share,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
+            do {
+                nativeSession = try nativeBackend.connectSession(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    share: share,
+                    username: endpoint.config.username,
+                    password: endpoint.config.password
+                )
+            } catch SMBError.directoryNotFound {
+                return []
+            }
         } else {
             nativeSession = nil
         }
@@ -1098,6 +1102,7 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
         try RemoteDirectoryListingHelper.scanDirectoryRecursive(
             directoryURL: endpoint.url,
             relativePath: endpoint.relativePath,
+            isRoot: true,
             appendChild: { dirURL, name in
                 RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
                     SMBAddress.parseURL(from: $0, portOverride: port)
@@ -1116,6 +1121,7 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
                     password: endpoint.config.password
                 )
             },
+            shouldSkipError: RemoteMediaRouter.isSkippableDirectoryScanError,
             cacheFileSize: { [fileSizeCache] size, path in
                 fileSizeCache.store(size, forMediaPath: path)
             },

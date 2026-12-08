@@ -532,6 +532,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
             davDirectoryURL: effectiveRootURL,
             effectiveRootMediaPath: effectiveRootURL.mediaPath,
             logicalRootMediaPath: rootMediaPath,
+            isRoot: true,
             config: config,
             visitedDirectories: &visitedDirectories,
             results: &results
@@ -578,12 +579,31 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         }
         let config = configurationStore.matchingConfig(forMediaPath: url.mediaPath)
         let requestURL = config.map { effectiveDAVURL(for: url, config: $0) } ?? url
-        if let resolved = try? resolvePlayableInput(for: url, requestURL: requestURL, config: config) {
+        if let resolved = try? resolvePlayableInput(
+            for: url,
+            requestURL: requestURL,
+            config: config,
+            strictErrorChecking: false
+        ) {
             return resolved
         }
         return WebDAVPlayableInput(
             url: requestURL.absoluteString,
             httpHeaders: Self.ffmpegHTTPHeaders(includingAuthorizationFrom: config)
+        )
+    }
+
+    public func resolvePlayableInputThrowing(for url: URL) throws -> WebDAVPlayableInput {
+        guard url.isWebDAVURL else {
+            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
+        }
+        let config = configurationStore.matchingConfig(forMediaPath: url.mediaPath)
+        let requestURL = config.map { effectiveDAVURL(for: url, config: $0) } ?? url
+        return try resolvePlayableInput(
+            for: url,
+            requestURL: requestURL,
+            config: config,
+            strictErrorChecking: true
         )
     }
 
@@ -745,13 +765,15 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
     private func resolvePlayableInput(
         for logicalURL: URL,
         requestURL: URL,
-        config: WebDAVRootConfig?
+        config: WebDAVRootConfig?,
+        strictErrorChecking: Bool = false
     ) throws -> WebDAVPlayableInput {
         let startTime = CFAbsoluteTimeGetCurrent()
         let cacheKey = logicalURL.mediaPath
         let now = Date()
         lock.lock()
-        if let cached = resolvedPlayableCache[cacheKey], cached.expiresAt > now {
+        if !strictErrorChecking,
+           let cached = resolvedPlayableCache[cacheKey], cached.expiresAt > now {
             lock.unlock()
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
             AppLogger.shared.info(
@@ -793,7 +815,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
                     "WebDAV redirect resolution failed",
                     details: "hop=\(hop) elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(error.localizedDescription)\""
                 )
-                if hasCustomHandler {
+                if hasCustomHandler || strictErrorChecking {
                     throw error
                 }
                 return defaultInput
@@ -823,8 +845,14 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
                 continue
             }
 
-            if status == 401 || status == 403 {
+            if status == 401 {
                 throw WebDAVError.authenticationFailed
+            }
+            if status == 403 {
+                throw WebDAVError.httpError(statusCode: 403)
+            }
+            if strictErrorChecking, !(200...299).contains(status), status != 416 {
+                throw mapHTTPError(statusCode: status)
             }
 
             let resolved = WebDAVPlayableInput(
@@ -858,7 +886,12 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         config: WebDAVRootConfig
     ) throws -> [WebDAVBrowserItem] {
         let davDirectoryURL = effectiveDAVURL(for: logicalDirectoryURL, config: config)
-        let entries = try propfind(at: davDirectoryURL, depth: "1", config: config)
+        let entries: [WebDAVPropfindEntry]
+        do {
+            entries = try propfind(at: davDirectoryURL, depth: "1", config: config)
+        } catch WebDAVError.httpError(statusCode: 403) {
+            throw WebDAVError.authenticationFailed
+        }
         let baseComponents = URLComponents(url: davDirectoryURL, resolvingAgainstBaseURL: false)
         let expectedSelfPath = normalizeDAVPath(davDirectoryURL.path)
         let fallbackSelfPath = Self.alistDAVFallbackURL(for: davDirectoryURL).map { normalizeDAVPath($0.path) }
@@ -946,6 +979,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         davDirectoryURL: URL,
         effectiveRootMediaPath: String,
         logicalRootMediaPath: String,
+        isRoot: Bool,
         config: WebDAVRootConfig,
         visitedDirectories: inout Set<String>,
         results: inout [WebDAVRemoteFile]
@@ -956,7 +990,22 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
             return
         }
 
-        let entries = try propfind(at: davDirectoryURL, depth: "1", config: config)
+        let entries: [WebDAVPropfindEntry]
+        do {
+            entries = try propfind(at: davDirectoryURL, depth: "1", config: config)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch WebDAVError.httpError(statusCode: 403) {
+            if isRoot {
+                throw WebDAVError.authenticationFailed
+            }
+            return
+        } catch let error as WebDAVError {
+            if RemoteMediaRouter.isSkippableDirectoryScanError(error, isRoot: isRoot) {
+                return
+            }
+            throw error
+        }
         let baseComponents = URLComponents(url: davDirectoryURL, resolvingAgainstBaseURL: false)
         let expectedSelfPath = normalizeDAVPath(davDirectoryURL.path)
 
@@ -980,6 +1029,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
                     davDirectoryURL: resolvedDAVURL,
                     effectiveRootMediaPath: effectiveRootMediaPath,
                     logicalRootMediaPath: logicalRootMediaPath,
+                    isRoot: false,
                     config: config,
                     visitedDirectories: &visitedDirectories,
                     results: &results
@@ -1030,8 +1080,11 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
 
         let (data, response) = try performHTTPRequest(request, followRedirectsWithConfig: config)
         let status = response.statusCode
-        if status == 401 || status == 403 {
+        if status == 401 {
             throw WebDAVError.authenticationFailed
+        }
+        if status == 403 {
+            throw WebDAVError.httpError(statusCode: 403)
         }
         if status == 404 {
             throw WebDAVError.directoryNotFound
@@ -1220,7 +1273,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
 
     private func mapHTTPError(statusCode: Int) -> WebDAVError {
         switch statusCode {
-        case 401, 403:
+        case 401:
             return .authenticationFailed
         case 404:
             return .directoryNotFound

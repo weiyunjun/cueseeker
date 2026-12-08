@@ -32,6 +32,9 @@ func anAddedFolderJoinsTheListOnceItIsIndexed() async throws {
 func addingAFolderARootHoldsIndexesNothing() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
+    try DatabaseBootstrap.prepare(at: fixture.databaseURL)
+    let indexingDB = try IndexingDatabase(path: fixture.databaseURL)
+    _ = try SubtitleIndexer().index(folder: fixture.show, into: indexingDB)
     fixture.userDefaults.set([fixture.show.path], forKey: "selectedFolderPaths")
     let app = fixture.makeApp()
 
@@ -40,8 +43,9 @@ func addingAFolderARootHoldsIndexesNothing() async throws {
     app.addFolder(fixture.show)
     await app.tasks.waitUntilIdle()
 
-    #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
-    #expect(app.tasks.completed.map(\.itemCount) == [0, 0])
+    #expect(app.indexing.selectedFolders.map(\.mediaPath) == [fixture.show.mediaPath, fixture.seasonOne.mediaPath])
+    #expect(app.tasks.completed.map(\.videoCount) == [2, 1])
+    #expect(app.tasks.completed.map(\.itemCount) == [2, 1])
     #expect(app.indexing.indexingStatus == .idle)
 }
 
@@ -143,7 +147,7 @@ func indexNowIndexesEachGroupOnceInGroupOrder() async throws {
     let app = fixture.makeApp()
     app.tasks.runIndex = { _, _ in
         try await Task.sleep(nanoseconds: .max)
-        return 0
+        return .zero
     }
 
     app.indexAllFolders()
@@ -228,7 +232,7 @@ func removingAParentKeepsPlayingAndMarksOnlyTheVideosThatLeaveTheLibrary() async
     app.removeFolder(fixture.show)
     await app.tasks.waitUntilIdle()
 
-    #expect(app.indexing.selectedFolders == [fixture.seasonOne])
+    #expect(app.indexing.selectedFolders.map(\.mediaPath) == [fixture.seasonOne.mediaPath])
     #expect(app.library.selectedLibraryVideo == keptVideo)
     #expect(!app.currentPlaybackItemLeftLibrary)
 
@@ -310,7 +314,7 @@ func tasksCompactDatabaseOnlyWhenSubtitleCuesMutate() async throws {
 
     // 4. Index when only video binding/metadata changes (subtitle unchanged) -> does NOT compact.
     let ep1Video = fixture.seasonOne.appendingPathComponent("Episode 1.mkv")
-    try Data([0, 1, 2, 3]).write(to: ep1Video)
+    try TestPlayableVideoFixtures.alternatePlayableMKVData.write(to: ep1Video)
     app.indexFolder(fixture.show)
     await app.tasks.waitUntilIdle()
     #expect(try fixture.freelistCount() > 0)
@@ -325,14 +329,12 @@ func tasksCompactDatabaseOnlyWhenSubtitleCuesMutate() async throws {
     await app.tasks.waitUntilIdle()
     #expect(try fixture.freelistCount() > 0)
 
-    // 7. Add Folder and Remove Folder for an empty folder (no valid subtitles) -> does NOT compact.
+    // 7. Add Folder for an empty folder (no valid subtitles) -> rejected without adding and does NOT compact.
     let emptyFolder = fixture.container.appendingPathComponent("Empty", isDirectory: true).standardizedFileURL
     try FileManager.default.createDirectory(at: emptyFolder, withIntermediateDirectories: true)
     app.addFolder(emptyFolder)
     await app.tasks.waitUntilIdle()
-    #expect(try fixture.freelistCount() > 0)
-    app.removeFolder(emptyFolder)
-    await app.tasks.waitUntilIdle()
+    #expect(!app.indexing.selectedFolders.contains(emptyFolder))
     #expect(try fixture.freelistCount() > 0)
 
     // 8. Index when a subtitle file is modified -> compacts freelist pages to 0.
@@ -457,6 +459,115 @@ private struct LibraryFolderAdditionFixture {
             atomically: true,
             encoding: .utf8
         )
-        try Data([0]).write(to: folder.appendingPathComponent("\(name).mkv"))
+        try TestPlayableVideoFixtures.playableMKVData.write(
+            to: folder.appendingPathComponent("\(name).mkv")
+        )
     }
+}
+
+@MainActor
+@Test
+func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() async throws {
+    let fixture = try LibraryFolderAdditionFixture()
+    defer { fixture.cleanUp() }
+    let app = fixture.makeApp()
+
+    // 1. Standalone folder with audio-only video + subtitle -> rejected cleanly without entering selectedFolders.
+    let audioOnlyFolder = fixture.container.appendingPathComponent("AudioOnly", isDirectory: true).standardizedFileURL
+    try FileManager.default.createDirectory(at: audioOnlyFolder, withIntermediateDirectories: true)
+    try "1\n00:00:01,000 --> 00:00:02,000\nAudio only line\n"
+        .write(to: audioOnlyFolder.appendingPathComponent("Track.srt"), atomically: true, encoding: .utf8)
+    try TestPlayableVideoFixtures.audioOnlyMKVData.write(to: audioOnlyFolder.appendingPathComponent("Track.mkv"))
+
+    app.addFolder(audioOnlyFolder)
+    await app.tasks.waitUntilIdle()
+
+    #expect(app.indexing.selectedFolders.isEmpty)
+    #expect(app.toast.visibleItems.isEmpty)
+    #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
+    let rejectedTask = try #require(app.tasks.completed.first)
+    #expect(rejectedTask.kind == .addFolder)
+    #expect(rejectedTask.videoCount == 0)
+    #expect(rejectedTask.itemCount == 0)
+
+    // 2. Adding a valid root records real in-library Video Count and Subtitle Count.
+    app.addFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
+    #expect(app.indexing.selectedFolders == [fixture.show])
+    let addedTask = try #require(app.tasks.completed.first)
+    #expect(addedTask.videoCount == 2)
+    #expect(addedTask.itemCount == 2)
+
+    // 3. Adding an empty subfolder covered by an outer root is also rejected.
+    let emptySubfolder = fixture.show.appendingPathComponent("EmptySub", isDirectory: true).standardizedFileURL
+    try FileManager.default.createDirectory(at: emptySubfolder, withIntermediateDirectories: true)
+    app.addFolder(emptySubfolder)
+    await app.tasks.waitUntilIdle()
+    #expect(!app.indexing.selectedFolders.contains(emptySubfolder))
+    #expect(app.tasks.completed.first?.videoCount == 0)
+    #expect(app.tasks.completed.first?.itemCount == 0)
+
+    // 4. Unchanged Index All still reports actual in-library Video Count (2) and Subtitle Count (2).
+    app.indexAllFolders()
+    await app.tasks.waitUntilIdle()
+    let reindexTask = try #require(app.tasks.completed.first)
+    #expect(reindexTask.kind == .index)
+    #expect(reindexTask.oldPaths == [fixture.show.mediaPath])
+    #expect(reindexTask.videoCount == 2)
+    #expect(reindexTask.itemCount == 2)
+}
+
+@MainActor
+@Test
+func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHoldingLastFolderRoute() async throws {
+    let fixture = try LibraryFolderAdditionFixture()
+    defer { fixture.cleanUp() }
+    let app = fixture.makeApp()
+
+    app.addFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
+    app.addFolder(fixture.seasonOne)
+    await app.tasks.waitUntilIdle()
+    #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
+
+    // Save an excerpt on Episode 1 so cue/video tombstones are preserved upon eviction.
+    let ep1Subtitle = fixture.seasonOne.appendingPathComponent("Episode 1.srt")
+    let ep1Video = fixture.seasonOne.appendingPathComponent("Episode 1.mkv")
+    let selection = try #require(
+        try PlaybackSubtitleDatabase(path: fixture.databaseURL).cueTextSelection(
+            forSubtitleFile: ep1Subtitle,
+            atMilliseconds: 1_500
+        )
+    )
+    let excerptDB = try ExcerptDatabase(path: fixture.databaseURL)
+    let list = try excerptDB.createExcerptList(name: "Saved")
+    _ = try excerptDB.upsertExcerpt(selection: selection, listID: list.id)
+
+    // Delete Season 1 files -> Index All evicts Season 1 while keeping Show (Season 2 remains).
+    try FileManager.default.removeItem(at: ep1Subtitle)
+    try FileManager.default.removeItem(at: ep1Video)
+    app.indexAllFolders()
+    await app.tasks.waitUntilIdle()
+    #expect(app.indexing.selectedFolders == [fixture.show])
+    #expect(app.tasks.completed.first?.videoCount == 1)
+    #expect(app.tasks.completed.first?.itemCount == 1)
+
+    // Delete Season 2 files while viewing File Level 2 of Show -> Index evicts last root & holds route.
+    let showRoute = WorkbenchRoute.fileFolder(rootPath: fixture.show.mediaPath)
+    app.navigateWorkbench(to: showRoute)
+    try FileManager.default.removeItem(
+        at: fixture.show.appendingPathComponent("Season 2/Episode 2.srt")
+    )
+    app.indexFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
+
+    #expect(app.indexing.selectedFolders.isEmpty)
+    #expect(app.tasks.completed.first?.videoCount == 0)
+    #expect(app.tasks.completed.first?.itemCount == 0)
+    #expect(app.workbenchLayout.route.heldWorkbenchRoute == showRoute)
+    #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
+
+    // Excerpt and tombstones remain intact after automatic eviction.
+    let savedExcerpts = try excerptDB.excerpts(listID: list.id)
+    #expect(savedExcerpts.count == 1)
 }

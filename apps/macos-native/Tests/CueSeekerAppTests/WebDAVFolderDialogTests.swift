@@ -183,6 +183,14 @@ struct WebDAVFolderDialogTests {
         #expect(session.selectedFolderPaths.isEmpty)
 
         // Step 2 Add with nothing selected -> adds current directory ("NieR:Automata")
+        app.tasks.runAddFolder = { folders, _ in
+            await MainActor.run {
+                for folder in folders {
+                    app.indexing.appendFolder(folder)
+                }
+            }
+            return TaskIndexResult(videoCount: 1, subtitleCount: 1)
+        }
         app.library.dialogs.confirmRemoteFolderDialog(session)
         await app.tasks.waitUntilIdle()
 
@@ -193,7 +201,64 @@ struct WebDAVFolderDialogTests {
         #expect(savedConfig.password.isEmpty)
         #expect(savedConfig.basicAuthorizationValue == nil)
         #expect(IndexingStore.displayName(for: rootURL) == "NieR:Automata")
-        #expect(app.indexing.selectedFolders.contains(rootURL.standardizedMediaURL))
+        #expect(app.indexing.containsFolder(rootURL))
+    }
+
+    @Test
+    func addingEmptyWebDAVFolderCleansUpUnusedConfigAndDoesNotJoinSelectedFolders() async throws {
+        let fixture = try DialogTestFixture()
+        defer { fixture.cleanUp() }
+
+        let rootAddress = "192.168.1.174:5244/115/EmptyRemoteFolder"
+        let rootURL = try #require(WebDAVAddress.parseURL(from: rootAddress))
+        defer { WebDAVConfigurationStore.shared.remove(url: rootURL) }
+
+        let webdavClient = WebDAVClient { request in
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response>
+                <D:href>/115/EmptyRemoteFolder/</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:resourcetype><D:collection/></D:resourcetype>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+            </D:multistatus>
+            """
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 207,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/xml"]
+            )!
+            return (Data(xml.utf8), response)
+        }
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
+        )
+
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
+        let session = try #require(app.library.webdavDialogSession)
+        session.address = rootAddress
+
+        app.library.dialogs.confirmRemoteFolderDialog(session)
+        await session.validationTask?.value
+        #expect(session.step == .browser)
+
+        app.library.dialogs.confirmRemoteFolderDialog(session)
+        await app.tasks.waitUntilIdle()
+
+        #expect(!app.indexing.containsFolder(rootURL))
+        #expect(WebDAVConfigurationStore.shared.config(for: rootURL) == nil)
+        let completed = try #require(app.tasks.completed.first)
+        #expect(completed.kind == .addFolder)
+        #expect(completed.videoCount == 0)
+        #expect(completed.itemCount == 0)
     }
 
     @Test
@@ -385,7 +450,7 @@ struct WebDAVFolderDialogTests {
             await MainActor.run {
                 app.indexing.appendFolder(folder)
             }
-            return 1
+            return TaskIndexResult(videoCount: 1, subtitleCount: 1)
         }
 
         app.library.dialogs.confirmRemoteFolderDialog(session)

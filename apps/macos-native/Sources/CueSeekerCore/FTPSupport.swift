@@ -472,6 +472,7 @@ public final class FTPClient: RemoteProtocolClient, @unchecked Sendable {
         try RemoteDirectoryListingHelper.scanDirectoryRecursive(
             directoryURL: endpoint.url,
             relativePath: endpoint.relativePath,
+            isRoot: true,
             appendChild: { dirURL, name in
                 RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
                     FTPAddress.parseURL(from: $0, portOverride: port)
@@ -486,6 +487,7 @@ public final class FTPClient: RemoteProtocolClient, @unchecked Sendable {
                     password: endpoint.config.password
                 )
             },
+            shouldSkipError: RemoteMediaRouter.isSkippableDirectoryScanError,
             cacheFileSize: { [fileSizeCache] size, path in
                 fileSizeCache.store(size, forMediaPath: path)
             },

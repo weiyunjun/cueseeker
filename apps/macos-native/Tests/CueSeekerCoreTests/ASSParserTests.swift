@@ -205,7 +205,7 @@ func parsesSSADialogueWithV4StylesLeadingStarAndLegacyAlignment() throws {
     Dialogue: Marked=0,0:00:04.00,0:00:06.00,Bottom,,0000,0000,0000,,{\\a2}Inline bottom override
     """
 
-    let groups = try ASSParser.parseCueGroupsForIndexing(contents, format: .ssa)
+    let groups = ASSParser.parseCueGroupsForIndexing(contents, format: .ssa)
 
     #expect(groups.count == 2)
     #expect(groups[0].cueLines.map(\.sourceFormat) == [.ssa, .ssa])
@@ -275,10 +275,10 @@ func reconcilesSSACueIdentityUsingFourPartRules() throws {
     """
 
     let originalCue = try #require(
-        try ASSParser.parseCueGroupsForIndexing(originalContents, format: .ssa).first?.cueLines.first
+        ASSParser.parseCueGroupsForIndexing(originalContents, format: .ssa).first?.cueLines.first
     )
     let editedCue = try #require(
-        try ASSParser.parseCueGroupsForIndexing(editedContents, format: .ssa).first?.cueLines.first
+        ASSParser.parseCueGroupsForIndexing(editedContents, format: .ssa).first?.cueLines.first
     )
 
     let stored = StoredCueIdentity(
@@ -297,4 +297,21 @@ func reconcilesSSACueIdentityUsingFourPartRules() throws {
     )
 
     #expect(assignments[0] == CueIdentityAssignment(cueID: 42, previousContent: "Original SSA text"))
+}
+
+@Test
+func indexingSkipsMalformedASSDialogueLineAndKeepsValidDialogues() {
+    let contents = """
+    [Script Info]
+    ScriptType: v4.00+
+
+    [Events]
+    Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+    Dialogue: 0,not-a-time,0:00:02.00,Default,,0,0,0,,Broken line
+    Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,Valid surviving dialogue
+    """
+
+    let groups = ASSParser.parseCueGroupsForIndexing(contents, format: .ass)
+    #expect(groups.count == 1)
+    #expect(groups.first?.cueLines.first?.content == "Valid surviving dialogue")
 }

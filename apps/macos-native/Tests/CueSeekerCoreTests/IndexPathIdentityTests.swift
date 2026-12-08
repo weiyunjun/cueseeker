@@ -475,7 +475,7 @@ func resurrectingVideoAndCueDoesNotAlterExistingFolderOrExcerptListResumeOrder()
 }
 
 /// Only content the current scan confirms is gone may leave; a scan that fails
-/// must keep the previous result untouched.
+/// with a blocking storage error must keep the previous result untouched.
 @Test
 func failedScanKeepsThePreviousIndex() throws {
     let fixture = try PathIdentityFixture()
@@ -486,9 +486,15 @@ func failedScanKeepsThePreviousIndex() throws {
     try fixture.writeEpisode(in: "Season", name: "Episode", text: "Findable line.")
     _ = try indexer.index(folder: fixture.root, into: database)
 
-    let missingRoot = fixture.root.appendingPathComponent("Does Not Exist")
+    let disconnectedIndexer = SubtitleIndexer(
+        scanner: SubtitleFileScanner(
+            volumeProbe: { path in
+                throw SubtitleFileScanningError.volumeDisconnected(path)
+            }
+        )
+    )
     #expect(throws: (any Error).self) {
-        _ = try indexer.index(folder: missingRoot, into: database)
+        _ = try disconnectedIndexer.index(folder: fixture.root, into: database)
     }
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Findable", limit: 10).results.count == 1)
 }

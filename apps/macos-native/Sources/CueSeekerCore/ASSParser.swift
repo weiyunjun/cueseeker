@@ -1,9 +1,5 @@
 import Foundation
 
-public enum ASSParsingError: Error, Equatable, Sendable {
-    case malformedDialogue
-}
-
 public enum ASSParser {
     public static func parseCueGroups(
         _ contents: String,
@@ -16,13 +12,8 @@ public enum ASSParser {
     public static func parseCueGroupsForIndexing(
         _ contents: String,
         format: SubtitleFormat = .ass
-    ) throws -> [SubtitleCueGroup] {
-        var parser = Parser(contents: contents, format: format)
-        let groups = parser.parse()
-        guard parser.malformedDialogueCount == 0 else {
-            throw ASSParsingError.malformedDialogue
-        }
-        return groups
+    ) -> [SubtitleCueGroup] {
+        parseCueGroups(contents, format: format)
     }
 
     public static func milliseconds(from timecode: String) -> Int? {
@@ -174,7 +165,6 @@ public enum ASSParser {
         var eventFormat: [String] = []
         var parsedLines: [ParsedCueLine] = []
         var seenCueLineKeys = Set<ParsedCueLineDeduplicationKey>()
-        var malformedDialogueCount = 0
         var nextDialogueEventIndex = 0
 
         mutating func parse() -> [SubtitleCueGroup] {
@@ -276,7 +266,6 @@ public enum ASSParser {
                 return
             }
             guard !eventFormat.isEmpty else {
-                malformedDialogueCount += 1
                 return
             }
 
@@ -290,7 +279,6 @@ public enum ASSParser {
                   let endMilliseconds = ASSParser.milliseconds(from: endTimecode),
                   let rawText = value(named: "text", fields: fields, format: eventFormat)
             else {
-                malformedDialogueCount += 1
                 return
             }
 

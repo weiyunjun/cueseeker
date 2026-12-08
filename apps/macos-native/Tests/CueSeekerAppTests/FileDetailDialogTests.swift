@@ -95,7 +95,6 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.associated_video") == "Associated Video")
         #expect(L("file_detail.raw_lines") == "Raw Cues")
         #expect(L("file_detail.valid_lines") == "Valid Cues")
-        #expect(L("task_detail.indexed_subtitles") == "Subtitle Count")
 
         AppLocalization.apply(.simplifiedChinese)
         #expect(L("file_detail.get_info") == "查看详情")
@@ -113,7 +112,6 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.associated_video") == "关联视频")
         #expect(L("file_detail.raw_lines") == "原始台词数")
         #expect(L("file_detail.valid_lines") == "有效台词数")
-        #expect(L("task_detail.indexed_subtitles") == "字幕数量")
 
         AppLocalization.apply(.traditionalChinese)
         #expect(L("file_detail.get_info") == "查看詳情")
@@ -131,7 +129,6 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.associated_video") == "關聯影片")
         #expect(L("file_detail.raw_lines") == "原始台詞數")
         #expect(L("file_detail.valid_lines") == "有效台詞數")
-        #expect(L("task_detail.indexed_subtitles") == "字幕數量")
     }
 
     @Test

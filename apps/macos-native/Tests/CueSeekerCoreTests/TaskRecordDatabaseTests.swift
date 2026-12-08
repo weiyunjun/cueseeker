@@ -18,7 +18,7 @@ func migratedSchemaCarriesTheTaskRecordTable() throws {
     #expect(try sqliteTableExists("task_records", databaseURL: databaseURL))
     #expect(
         try sqliteColumnNames(in: "task_records", databaseURL: databaseURL) == [
-            "id", "kind", "file_name", "folder_path", "item_count",
+            "id", "kind", "file_name", "folder_path", "item_count", "video_count",
             "state", "error_message", "created_at", "state_changed_at",
             "old_paths", "new_paths", "started_at", "failed_count", "is_unread"
         ]
@@ -219,9 +219,10 @@ func startedAtIsSetOnRunningAndPreservedThroughCompletionOrIncomplete() throws {
     try database.updateState(
         id: completed.id,
         to: .running,
-        changedAt: startedTime
+        changedAt: startedTime,
+        oldPaths: ["/Media/Show", "/Media/Other"]
     )
-    try database.updateItemCount(id: completed.id, to: 12)
+    try database.updateMediaCounts(id: completed.id, videoCount: 7, itemCount: 12)
     try database.updateState(
         id: completed.id,
         to: .completed,
@@ -234,7 +235,9 @@ func startedAtIsSetOnRunningAndPreservedThroughCompletionOrIncomplete() throws {
     #expect(recordsByID[cancelledWhileQueued.id]?.startedAt == nil)
     #expect(recordsByID[completed.id]?.startedAt == startedTime)
     #expect(recordsByID[completed.id]?.stateChangedAt == completedTime)
+    #expect(recordsByID[completed.id]?.videoCount == 7)
     #expect(recordsByID[completed.id]?.itemCount == 12)
+    #expect(recordsByID[completed.id]?.oldPaths == ["/Media/Show", "/Media/Other"])
 
     let inMemoryQueued = cancelledWhileQueued.withState(
         .incomplete,

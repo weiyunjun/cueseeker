@@ -85,71 +85,118 @@ public final class LibraryDatabase: @unchecked Sendable {
         hdrMetadata: VideoHDRMetadata? = nil,
         audioTracks: [VideoAudioTrack]
     ) throws {
+        try database.withImmediateTransaction {
+            try applyVideoMetadataInCurrentTransaction(
+                videoFile: videoFile,
+                duration: duration,
+                videoWidth: videoWidth,
+                videoHeight: videoHeight,
+                frameRate: frameRate,
+                videoCodec: videoCodec,
+                videoBitDepth: videoBitDepth,
+                videoPixelFormat: videoPixelFormat,
+                containerFormat: containerFormat,
+                hdrMetadata: hdrMetadata,
+                audioTracks: audioTracks
+            )
+        }
+    }
+
+    func applyVideoMetadataInCurrentTransaction(
+        videoFile: URL,
+        metadata: ProbedVideoMediaMetadata
+    ) throws {
+        try applyVideoMetadataInCurrentTransaction(
+            videoFile: videoFile,
+            duration: metadata.durationSeconds,
+            videoWidth: metadata.videoWidth,
+            videoHeight: metadata.videoHeight,
+            frameRate: metadata.frameRate,
+            videoCodec: metadata.videoCodec,
+            videoBitDepth: metadata.videoBitDepth,
+            videoPixelFormat: metadata.videoPixelFormat,
+            containerFormat: metadata.containerFormat,
+            hdrMetadata: metadata.hdrMetadata,
+            audioTracks: metadata.audioTracks
+        )
+    }
+
+    private func applyVideoMetadataInCurrentTransaction(
+        videoFile: URL,
+        duration: Double?,
+        videoWidth: Int?,
+        videoHeight: Int?,
+        frameRate: Double?,
+        videoCodec: String?,
+        videoBitDepth: Int?,
+        videoPixelFormat: String?,
+        containerFormat: String?,
+        hdrMetadata: VideoHDRMetadata?,
+        audioTracks: [VideoAudioTrack]
+    ) throws {
         let normalizedDuration = Self.normalizedDuration(duration)
         let encodedAudioTracks = String(
             decoding: try JSONEncoder().encode(audioTracks),
             as: UTF8.self
         )
         let encodedHDRMetadata = try hdrMetadata?.encodedJSONString()
-        try database.withImmediateTransaction {
-            let statement = try database.prepare(
-                """
-                UPDATE video_files
-                SET duration = ?,
-                    video_width = ?,
-                    video_height = ?,
-                    frame_rate = ?,
-                    video_codec = ?,
-                    video_bit_depth = ?,
-                    video_pixel_format = ?,
-                    container_format = ?,
-                    hdr_metadata = ?,
-                    audio_tracks = ?,
-                    duration_retry_pending = 0
-                WHERE path = ?;
-                """
-            )
-            try statement.bind(normalizedDuration, at: 1)
-            try statement.bind(videoWidth.flatMap { $0 > 0 ? $0 : nil }, at: 2)
-            try statement.bind(videoHeight.flatMap { $0 > 0 ? $0 : nil }, at: 3)
-            try statement.bind(
-                frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
-                at: 4
-            )
-            let normalizedVideoCodec = videoCodec?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            try statement.bind(
-                normalizedVideoCodec?.isEmpty == false ? normalizedVideoCodec : nil,
-                at: 5
-            )
-            try statement.bind(videoBitDepth.flatMap { $0 > 0 ? $0 : nil }, at: 6)
-            let normalizedVideoPixelFormat = videoPixelFormat?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            try statement.bind(
-                normalizedVideoPixelFormat?.isEmpty == false ? normalizedVideoPixelFormat : nil,
-                at: 7
-            )
-            let normalizedContainerFormat = containerFormat?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased()
-            try statement.bind(
-                normalizedContainerFormat?.isEmpty == false ? normalizedContainerFormat : nil,
-                at: 8
-            )
-            try statement.bind(encodedHDRMetadata, at: 9)
-            try statement.bind(encodedAudioTracks, at: 10)
-            try statement.bind(videoFile.mediaPath, at: 11)
-            try statement.run()
+        let statement = try database.prepare(
+            """
+            UPDATE video_files
+            SET duration = ?,
+                video_width = ?,
+                video_height = ?,
+                frame_rate = ?,
+                video_codec = ?,
+                video_bit_depth = ?,
+                video_pixel_format = ?,
+                container_format = ?,
+                hdr_metadata = ?,
+                audio_tracks = ?,
+                duration_retry_pending = 0
+            WHERE path = ?;
+            """
+        )
+        try statement.bind(normalizedDuration, at: 1)
+        try statement.bind(videoWidth.flatMap { $0 > 0 ? $0 : nil }, at: 2)
+        try statement.bind(videoHeight.flatMap { $0 > 0 ? $0 : nil }, at: 3)
+        try statement.bind(
+            frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
+            at: 4
+        )
+        let normalizedVideoCodec = videoCodec?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        try statement.bind(
+            normalizedVideoCodec?.isEmpty == false ? normalizedVideoCodec : nil,
+            at: 5
+        )
+        try statement.bind(videoBitDepth.flatMap { $0 > 0 ? $0 : nil }, at: 6)
+        let normalizedVideoPixelFormat = videoPixelFormat?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        try statement.bind(
+            normalizedVideoPixelFormat?.isEmpty == false ? normalizedVideoPixelFormat : nil,
+            at: 7
+        )
+        let normalizedContainerFormat = containerFormat?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        try statement.bind(
+            normalizedContainerFormat?.isEmpty == false ? normalizedContainerFormat : nil,
+            at: 8
+        )
+        try statement.bind(encodedHDRMetadata, at: 9)
+        try statement.bind(encodedAudioTracks, at: 10)
+        try statement.bind(videoFile.mediaPath, at: 11)
+        try statement.run()
 
-            try updatePresentationDuration(
-                videoFile: videoFile,
-                duration: normalizedDuration
-            )
-            try reconcilePlaybackStateForUpdatedDuration(
-                videoFile: videoFile,
-                duration: normalizedDuration
-            )
-        }
+        try updatePresentationDuration(
+            videoFile: videoFile,
+            duration: normalizedDuration
+        )
+        try reconcilePlaybackStateForUpdatedDuration(
+            videoFile: videoFile,
+            duration: normalizedDuration
+        )
     }
 
     /// Nil when the video is not in the library. A video Index has not

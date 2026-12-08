@@ -949,8 +949,10 @@ public enum RemoteDirectoryListingHelper {
     public static func scanDirectoryRecursive(
         directoryURL: URL,
         relativePath: String,
+        isRoot: Bool = true,
         appendChild: (URL, String) -> URL,
         listEntries: (String) throws -> [RemoteDirectoryEntry],
+        shouldSkipError: (Error, Bool) -> Bool = { _, _ in false },
         cacheFileSize: (UInt64, String) -> Void,
         visitedDirectories: inout Set<String>,
         results: inout [WebDAVRemoteFile]
@@ -961,7 +963,17 @@ public enum RemoteDirectoryListingHelper {
             return
         }
 
-        let entries = try listEntries(relativePath)
+        let entries: [RemoteDirectoryEntry]
+        do {
+            entries = try listEntries(relativePath)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if shouldSkipError(error, isRoot) {
+                return
+            }
+            throw error
+        }
         for entry in entries {
             try Task.checkCancellation()
             let name = entry.name.precomposedStringWithCanonicalMapping
@@ -975,8 +987,10 @@ public enum RemoteDirectoryListingHelper {
                 try scanDirectoryRecursive(
                     directoryURL: childURL,
                     relativePath: childRelPath,
+                    isRoot: false,
                     appendChild: appendChild,
                     listEntries: listEntries,
+                    shouldSkipError: shouldSkipError,
                     cacheFileSize: cacheFileSize,
                     visitedDirectories: &visitedDirectories,
                     results: &results
@@ -1210,6 +1224,7 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
     }
 
     struct StreamRegistration {
+        let mediaPath: String
         let statFileSize: @Sendable () throws -> UInt64
         let streamRange: @Sendable (_ fd: Int32, _ rangeHeader: String?) -> Void
     }
@@ -1218,12 +1233,34 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
     private var listenFD: Int32 = -1
     private var boundPort: UInt16 = 0
     private var registrationsByToken: [String: StreamRegistration] = [:]
+    private var lastBlockingErrorByMediaPath: [String: Error] = [:]
     private let acceptQueue = DispatchQueue(label: "com.cueseeker.remote.stream.accept", qos: .userInitiated)
     private let connectionQueue = DispatchQueue(
         label: "com.cueseeker.remote.stream.connection",
         qos: .userInitiated,
         attributes: .concurrent
     )
+
+    func clearLastBlockingError(for mediaPath: String) {
+        lock.lock()
+        lastBlockingErrorByMediaPath.removeValue(forKey: mediaPath)
+        lock.unlock()
+    }
+
+    func consumeLastBlockingError(for mediaPath: String) -> Error? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastBlockingErrorByMediaPath.removeValue(forKey: mediaPath)
+    }
+
+    func recordBlockingErrorIfNeeded(_ error: Error, for mediaPath: String) {
+        guard RemoteMediaRouter.isBlockingSingleFileError(error) else {
+            return
+        }
+        lock.lock()
+        lastBlockingErrorByMediaPath[mediaPath] = error
+        lock.unlock()
+    }
 
     func registerAndResolveHTTPURL(
         for remoteURL: URL,
@@ -1260,15 +1297,18 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
         guard matchesScheme else {
             return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
         }
+        let mediaPath = url.mediaPath
         if let streamURL = registerAndResolveHTTPURL(
             for: url,
             routePrefix: routePrefix,
             registration: .init(
+                mediaPath: mediaPath,
                 statFileSize: statFileSize,
                 streamRange: { fd, rangeHeader in
                     Self.streamContinuousRange(
                         fd: fd,
                         rangeHeader: rangeHeader,
+                        mediaPath: mediaPath,
                         statFileSize: statFileSize,
                         streamBody: streamRange
                     )
@@ -1283,11 +1323,22 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
     static func streamContinuousRange(
         fd: Int32,
         rangeHeader: String?,
+        mediaPath: String? = nil,
         statFileSize: () throws -> UInt64,
         streamBody: (_ offset: UInt64, _ maxLength: UInt64, _ writeChunk: (UnsafeRawPointer, Int) -> Bool) throws -> Void
     ) {
-        guard let totalSize = try? statFileSize() else {
-            writeAll(to: fd, string: "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
+        let totalSize: UInt64
+        do {
+            totalSize = try statFileSize()
+        } catch {
+            if let mediaPath {
+                shared.recordBlockingErrorIfNeeded(error, for: mediaPath)
+            }
+            if RemoteMediaRouter.isBlockingSingleFileError(error) {
+                writeAll(to: fd, string: "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n")
+            } else {
+                writeAll(to: fd, string: "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
+            }
             return
         }
         guard let range = resolveByteRange(rangeHeader: rangeHeader, totalSize: totalSize) else {
@@ -1297,9 +1348,15 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
         guard writeRangeSuccessHeader(to: fd, range: range, totalSize: totalSize), range.length > 0 else {
             return
         }
-        try? streamBody(range.start, range.length) { baseAddress, count in
-            guard count > 0 else { return true }
-            return writeAll(to: fd, baseAddress: baseAddress, count: count)
+        do {
+            try streamBody(range.start, range.length) { baseAddress, count in
+                guard count > 0 else { return true }
+                return writeAll(to: fd, baseAddress: baseAddress, count: count)
+            }
+        } catch {
+            if let mediaPath {
+                shared.recordBlockingErrorIfNeeded(error, for: mediaPath)
+            }
         }
     }
 
@@ -1509,8 +1566,16 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
         }
 
         if method == "HEAD" {
-            guard let totalSize = try? registration.statFileSize() else {
-                Self.writeAll(to: fd, string: "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
+            let totalSize: UInt64
+            do {
+                totalSize = try registration.statFileSize()
+            } catch {
+                recordBlockingErrorIfNeeded(error, for: registration.mediaPath)
+                if RemoteMediaRouter.isBlockingSingleFileError(error) {
+                    Self.writeAll(to: fd, string: "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n")
+                } else {
+                    Self.writeAll(to: fd, string: "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
+                }
                 return
             }
             let headers = [
@@ -1724,6 +1789,58 @@ public struct RemoteMediaRouter: Sendable {
             return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
         }
         return client(for: protocolKind).resolvePlayableInput(for: url)
+    }
+
+    public func clearLastStreamTransportError(for url: URL) {
+        RemoteMediaStreamServer.shared.clearLastBlockingError(for: url.mediaPath)
+    }
+
+    public func consumeLastStreamTransportError(for url: URL) -> Error? {
+        RemoteMediaStreamServer.shared.consumeLastBlockingError(for: url.mediaPath)
+    }
+
+    public static func isBlockingSingleFileError(_ error: Error) -> Bool {
+        switch error {
+        case WebDAVError.directoryNotFound,
+             WebDAVError.notADirectory,
+             WebDAVError.httpError(statusCode: 403):
+            return false
+        case SMBError.directoryNotFound,
+             SMBError.notADirectory,
+             SMBError.authenticationFailed:
+            return false
+        case FTPError.directoryNotFound,
+             FTPError.notADirectory:
+            return false
+        case NFSError.directoryNotFound,
+             NFSError.notADirectory,
+             NFSError.authenticationFailed:
+            return false
+        case is WebDAVError, is SMBError, is FTPError, is NFSError:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func isSkippableDirectoryScanError(_ error: Error, isRoot: Bool) -> Bool {
+        switch error {
+        case WebDAVError.directoryNotFound,
+             WebDAVError.notADirectory,
+             SMBError.directoryNotFound,
+             SMBError.notADirectory,
+             FTPError.directoryNotFound,
+             FTPError.notADirectory,
+             NFSError.directoryNotFound,
+             NFSError.notADirectory:
+            return true
+        case WebDAVError.httpError(statusCode: 403),
+             SMBError.authenticationFailed,
+             NFSError.authenticationFailed:
+            return !isRoot
+        default:
+            return false
+        }
     }
 
     public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {

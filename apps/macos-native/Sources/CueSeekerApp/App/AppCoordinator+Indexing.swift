@@ -40,20 +40,20 @@ extension AppCoordinator {
         tasks.enqueueRemoveFolder(folder.standardizedMediaURL)
     }
 
-    /// Starts Index All over the outermost root of every group, in group order.
+    /// Starts Index All over the outermost root of every group, resolving the
+    /// live target roots when the task starts running.
     func indexAllFolders() {
         guard !indexing.databaseMaintenanceStatus.isCompacting else {
             startupError = L("status.compaction_running")
             return
         }
 
-        let folders = LibraryRootGroups.representatives(of: indexing.selectedFolders)
-        guard !folders.isEmpty else {
+        guard !indexing.selectedFolders.isEmpty else {
             return
         }
 
         indexing.clearTransientNotice()
-        tasks.enqueueIndex(folders: folders)
+        tasks.enqueueIndexAll()
     }
 
     /// Starts Index This Folder over the selected root folder.
@@ -64,7 +64,7 @@ extension AppCoordinator {
         }
 
         let normalized = folder.standardizedMediaURL
-        guard indexing.selectedFolders.contains(normalized) else {
+        guard indexing.containsFolder(normalized) else {
             return
         }
 
@@ -75,6 +75,9 @@ extension AppCoordinator {
     /// Hands the queue the library task runners once the indexing store and
     /// cross-domain stores are initialized.
     func configureLibraryTaskRunners() {
+        tasks.resolveIndexAllFolders = { [weak indexing] in
+            LibraryRootGroups.representatives(of: indexing?.selectedFolders ?? [])
+        }
         tasks.runIndex = { [weak indexing] folders, onProgress in
             try await IndexingStore.runIndex(
                 folders: folders,
@@ -105,8 +108,8 @@ extension AppCoordinator {
         }
         tasks.onCancelQueuedAddFolder = { [weak self] folder in
             guard let self else { return }
-            if !self.indexing.selectedFolders.contains(folder) {
-                RemoteMediaRouter.shared.removeConfiguration(for: folder)
+            if !self.indexing.containsFolder(folder) {
+                self.indexing.remoteRouter.removeConfiguration(for: folder)
             }
         }
         tasks.onCompleteFileStatusTask = { [weak self] taskID in
@@ -115,31 +118,78 @@ extension AppCoordinator {
     }
 
     /// Indexes a new root and coordinates cross-store refreshes (zero-folder
-    /// surface unfreeze, library/excerpt/search/command-panel reconciliation) or
-    /// rolls back unfinished additions.
+    /// surface unfreeze, library/excerpt/search/command-panel reconciliation),
+    /// rejecting roots with zero valid video-subtitle pairs without entering
+    /// `selectedFolders` or showing extra dialogs, or rolling back unfinished
+    /// additions.
     private func performFolderAddition(
         _ folder: URL,
         onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
-    ) async throws -> Int {
+    ) async throws -> TaskIndexResult {
         let wasZeroFoldersBeforeAddition = indexing.selectedFolders.isEmpty
         let hadHeldCommandPanelPageBeforeAddition = playback.commandPanelHeldPage != nil
         if let coveringRoot = LibraryRootGroups.coveringRoot(of: folder, in: indexing.selectedFolders) {
-            if !indexing.selectedFolders.contains(folder) {
+            if indexing.containsFolder(folder) {
+                let existing = (try? library.libraryDatabase?.indexedMediaCounts(under: [folder]))
+                    ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+                return TaskIndexResult(
+                    videoCount: existing.videoCount,
+                    subtitleCount: existing.subtitleCount
+                )
+            }
+
+            let existing = (try? library.libraryDatabase?.indexedMediaCounts(under: [folder]))
+                ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+            if existing.subtitleCount > 0 {
                 try? indexingDatabase?.recordCoveredRootFolderAddition(folder, coveredBy: coveringRoot)
                 indexing.appendFolder(folder)
                 workbenchLayout.route.clearHeldNoFolderSurface()
+                return TaskIndexResult(
+                    videoCount: existing.videoCount,
+                    subtitleCount: existing.subtitleCount
+                )
             }
-            return 0
+
+            do {
+                let counts = try await IndexingStore.runIndex(
+                    folders: [folder],
+                    isAllFolders: false,
+                    isForFolderAddition: true,
+                    onProgress: onProgress,
+                    store: indexing
+                )
+                guard counts.subtitleCount > 0 else {
+                    cleanupRejectedFolderAddition(folder)
+                    return .zero
+                }
+                try? indexingDatabase?.recordCoveredRootFolderAddition(folder, coveredBy: coveringRoot)
+                indexing.appendFolder(folder)
+                workbenchLayout.route.clearHeldNoFolderSurface()
+                if case .completed(_, let result) = indexing.indexingStatus,
+                   result.hasIndexedContentChanges || result.requiresExcerptRefresh {
+                    holdActiveWorkbenchRouteBeforeContentMutation()
+                    refreshLibraryAfterAuxiliaryDataMutation()
+                }
+                return counts
+            } catch {
+                cleanupRejectedFolderAddition(folder)
+                throw error
+            }
         }
 
         do {
-            let indexedCount = try await IndexingStore.runIndex(
+            let counts = try await IndexingStore.runIndex(
                 folders: [folder],
                 isAllFolders: false,
                 isForFolderAddition: true,
                 onProgress: onProgress,
                 store: indexing
             )
+            guard counts.subtitleCount > 0 else {
+                cleanupRejectedFolderAddition(folder)
+                return .zero
+            }
+
             indexing.appendFolder(folder)
             workbenchLayout.route.clearHeldNoFolderSurface()
             let hasPublishedChanges: Bool
@@ -172,7 +222,7 @@ extension AppCoordinator {
                 // was in the scope they read.
                 refreshLibraryAfterAuxiliaryDataMutation()
             }
-            return indexedCount
+            return counts
         } catch {
             do {
                 indexing.prepareForAutomaticDatabaseCompaction()
@@ -191,23 +241,30 @@ extension AppCoordinator {
                     details: "folder=\"\(IndexingStore.displayName(for: folder))\" error=\"\(error.localizedDescription)\""
                 )
             }
-            if !indexing.selectedFolders.contains(folder) {
-                RemoteMediaRouter.shared.removeConfiguration(for: folder)
+            if !indexing.containsFolder(folder) {
+                indexing.remoteRouter.removeConfiguration(for: folder)
             }
             search.reloadEmptySearchFacetDistribution()
             throw error
         }
     }
 
+    private func cleanupRejectedFolderAddition(_ folder: URL) {
+        try? indexingDatabase?.cleanupEmptyRootFolders([folder])
+        if !indexing.containsFolder(folder) {
+            indexing.remoteRouter.removeConfiguration(for: folder)
+        }
+    }
+
     /// Removes a root folder and coordinates playback, search, excerpt, and
     /// library store updates around the removal.
     private func performFolderRemoval(_ folder: URL) async throws {
-        let remainingRoots = indexing.selectedFolders.filter { $0 != folder }
+        let remainingRoots = indexing.selectedFolders.filter { $0.mediaPath != folder.mediaPath }
         guard LibraryRootGroups.coveringRoot(of: folder, in: remainingRoots) == nil else {
             holdActiveFileRouteIfRemovingRoot(folder)
             try? indexingDatabase?.removeRootFolderMetadata(folder)
             indexing.removeFolder(folder)
-            RemoteMediaRouter.shared.removeConfiguration(for: folder)
+            indexing.remoteRouter.removeConfiguration(for: folder)
             indexing.removedFolderNotice = folder
             return
         }
@@ -270,7 +327,7 @@ extension AppCoordinator {
             holdActiveFileRouteIfRemovingRoot(folder)
             try? indexingDatabase?.removeRootFolderMetadata(folder)
             indexing.removeFolder(folder)
-            RemoteMediaRouter.shared.removeConfiguration(for: folder)
+            indexing.remoteRouter.removeConfiguration(for: folder)
             reconcilePlaybackAfterIndexedContentChange()
             indexing.folderRemovalStatus = .idle
             search.completeIndexedCueDataMutation(
@@ -288,7 +345,7 @@ extension AppCoordinator {
         }
         holdActiveWorkbenchRouteBeforeContentMutation()
         indexing.removeFolder(folder)
-        RemoteMediaRouter.shared.removeConfiguration(for: folder)
+        indexing.remoteRouter.removeConfiguration(for: folder)
         clearSearchAndPlaybackState(under: folder)
         reconcilePlaybackAfterIndexedContentChange()
         indexing.folderRemovalStatus = .idle
@@ -307,32 +364,78 @@ extension AppCoordinator {
     }
 
     /// Reconciles playback, search, excerpt, and library stores after an index
-    /// run finishes.
+    /// run finishes, automatically evicting any existing root folders whose
+    /// in-library valid pair count dropped to zero.
     func applyCompletedIndexRun(
         _ aggregateResult: SubtitleIndexingResult,
         folders: [URL],
+        isForFolderAddition: Bool = false,
         refreshedAuxiliaryData: Bool
     ) {
+        let evictedRoots: [URL]
+        if isForFolderAddition {
+            evictedRoots = []
+        } else {
+            evictedRoots = emptySelectedRootsAfterIndex(under: folders)
+        }
+
         let changesIndexedContent = aggregateResult.hasIndexedContentChanges
             || aggregateResult.requiresExcerptRefresh
+            || !evictedRoots.isEmpty
         if changesIndexedContent {
             holdPlaybackBeforeIndexedContentChange()
         }
+
+        if !evictedRoots.isEmpty {
+            try? indexingDatabase?.cleanupEmptyRootFolders(evictedRoots)
+            let evictedPaths = Set(evictedRoots.map(\.mediaPath))
+            let remainingRoots = indexing.selectedFolders.filter { !evictedPaths.contains($0.mediaPath) }
+            if remainingRoots.isEmpty {
+                holdActiveNoFolderWorkbenchSurfaceBeforeLastFolderRemoval()
+            }
+            for root in evictedRoots {
+                holdActiveFileRouteIfRemovingRoot(root)
+                indexing.removeFolder(root)
+                indexing.remoteRouter.removeConfiguration(for: root)
+            }
+        }
+
         applyPublishedIndexMutation(
             aggregateResult,
-            excerptFallbackFolders: folders
+            excerptFallbackFolders: folders,
+            evictedRoots: evictedRoots
         )
         if changesIndexedContent {
             reconcilePlaybackAfterIndexedContentChange()
         }
-        if refreshedAuxiliaryData && !aggregateResult.hasIndexedContentChanges {
+        if !evictedRoots.isEmpty {
+            reconcileWorkbenchAccessibilityFocus()
+            playback.reconcileAccessibilityFocus()
+        } else if refreshedAuxiliaryData && !aggregateResult.hasIndexedContentChanges {
             refreshLibraryAfterAuxiliaryDataMutation()
+        }
+    }
+
+    private func emptySelectedRootsAfterIndex(under indexedFolders: [URL]) -> [URL] {
+        guard let libraryDatabase = library.libraryDatabase else {
+            return []
+        }
+        let candidateRoots = indexing.selectedFolders.filter { root in
+            indexedFolders.contains { target in
+                LibraryRootGroups.holds(target, root) || LibraryRootGroups.holds(root, target)
+            }
+        }
+        return candidateRoots.filter { root in
+            let counts = (try? libraryDatabase.indexedMediaCounts(under: [root]))
+                ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+            return counts.subtitleCount == 0
         }
     }
 
     func applyPublishedIndexMutation(
         _ result: SubtitleIndexingResult,
-        excerptFallbackFolders: [URL]
+        excerptFallbackFolders: [URL],
+        evictedRoots: [URL] = []
     ) {
         if result.requiresExcerptRefresh {
             let affectedFolders = result.affectedFolderPaths.isEmpty
@@ -346,12 +449,15 @@ extension AppCoordinator {
             excerpt.markReloadNeededAfterIndexedContentMutation()
         }
 
-        guard result.hasIndexedContentChanges else {
+        guard result.hasIndexedContentChanges || !evictedRoots.isEmpty else {
             return
         }
         library.cancelDatabaseReadTasksBeforeIndexing()
         let searchMutationToken = search.beginIndexedCueDataMutation()
-        for folderPath in result.affectedFolderPaths {
+        let foldersToClear = Array(
+            Set(result.affectedFolderPaths).union(evictedRoots.map(\.mediaPath))
+        ).sorted()
+        for folderPath in foldersToClear {
             clearSearchAndPlaybackState(
                 under: URL.fromMediaPath(folderPath)
             )

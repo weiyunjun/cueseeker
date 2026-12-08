@@ -20,7 +20,7 @@ public struct DatabaseBootstrapResult: Equatable, Sendable {
 }
 
 public enum DatabaseBootstrap {
-    public static let currentSchemaVersion = 71
+    public static let currentSchemaVersion = 72
 
     @discardableResult
     public static func prepare(at path: URL) throws -> DatabaseBootstrapResult {
@@ -51,6 +51,10 @@ extension DatabaseBootstrap {
             return false
         case 70:
             try migrateSchema70To71(on: database)
+            try migrateSchema71To72(on: database)
+            return false
+        case 71:
+            try migrateSchema71To72(on: database)
             return false
         case 0:
             break
@@ -82,7 +86,10 @@ extension DatabaseBootstrap {
                 CREATE TABLE IF NOT EXISTS library_root_folders (
                     path TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    volume_mount_point TEXT,
+                    volume_fs_type TEXT,
+                    volume_uuid TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS library_folders (
@@ -568,6 +575,43 @@ extension DatabaseBootstrap {
         )
     }
 
+    private static func migrateSchema71To72(on database: SQLiteDatabase) throws {
+        try database.withImmediateTransaction {
+            func columnNames(of table: String) throws -> Set<String> {
+                var names = Set<String>()
+                let statement = try database.prepare("PRAGMA table_info(\(table));")
+                while try statement.step() {
+                    names.insert(statement.stringColumn(1))
+                }
+                return names
+            }
+
+            let rootColumns = try columnNames(of: "library_root_folders")
+            if !rootColumns.isEmpty {
+                for column in ["volume_mount_point", "volume_fs_type", "volume_uuid"]
+                where !rootColumns.contains(column) {
+                    try database.execute(
+                        "ALTER TABLE library_root_folders ADD COLUMN \(column) TEXT;"
+                    )
+                }
+            }
+
+            let taskColumns = try columnNames(of: "task_records")
+            if !taskColumns.isEmpty && !taskColumns.contains("video_count") {
+                try database.execute(
+                    "ALTER TABLE task_records ADD COLUMN video_count INTEGER NOT NULL DEFAULT 0;"
+                )
+            }
+
+            try database.execute("PRAGMA user_version = 72;")
+        }
+        AppLogger.shared.info(
+            .database,
+            "Database schema migrated",
+            details: "from=71 to=72"
+        )
+    }
+
     static let subtitleCueGroupsFTSTableSQL = """
         CREATE VIRTUAL TABLE IF NOT EXISTS subtitle_cue_groups_fts USING fts5(
             content,
@@ -593,7 +637,8 @@ extension DatabaseBootstrap {
             new_paths TEXT,
             started_at TEXT,
             failed_count INTEGER NOT NULL DEFAULT 0,
-            is_unread INTEGER NOT NULL DEFAULT 0
+            is_unread INTEGER NOT NULL DEFAULT 0,
+            video_count INTEGER NOT NULL DEFAULT 0
         );
         """
 

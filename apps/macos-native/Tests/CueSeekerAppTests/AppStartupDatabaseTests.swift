@@ -78,7 +78,7 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
     )
     #expect(FileManager.default.createFile(
         atPath: fixtureRoot.appendingPathComponent("Episode.mkv").path,
-        contents: Data()
+        contents: TestPlayableVideoFixtures.playableMKVData
     ))
 
     _ = NSApplication.shared

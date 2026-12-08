@@ -2,6 +2,7 @@
 #import "SFXNativePlaybackInternal.h"
 
 #import <CoreGraphics/CoreGraphics.h>
+#include <errno.h>
 #include <math.h>
 #include <strings.h>
 #include <libavcodec/avcodec.h>
@@ -58,23 +59,118 @@ static int SFXOpenMediaInputForMetadata(
     return result;
 }
 
-static const AVCodec *SFXMetadataFindSoftwareVideoDecoder(enum AVCodecID codecID) {
-    switch (codecID) {
-    case AV_CODEC_ID_AV1: {
-        const AVCodec *decoder = avcodec_find_decoder_by_name("libdav1d");
-        return decoder != NULL ? decoder : avcodec_find_decoder(codecID);
-    }
-    case AV_CODEC_ID_VP9: {
-        const AVCodec *decoder = avcodec_find_decoder_by_name("vp9");
-        if (decoder != NULL) {
-            return decoder;
-        }
-        decoder = avcodec_find_decoder_by_name("libvpx-vp9");
-        return decoder != NULL ? decoder : avcodec_find_decoder(codecID);
-    }
+static BOOL SFXIsBlockingPOSIXErrno(int posixCode) {
+    switch (posixCode) {
+    case EIO:
+    case ENOTCONN:
+    case ESTALE:
+    case ETIMEDOUT:
+    case EHOSTDOWN:
+    case EHOSTUNREACH:
+    case ENXIO:
+    case ENETDOWN:
+    case ENETUNREACH:
+    case ECONNRESET:
+    case ECONNREFUSED:
+    case ECONNABORTED:
+    case EPIPE:
+        return YES;
     default:
-        return avcodec_find_decoder(codecID);
+        return NO;
     }
+}
+
+static NSError *SFXMediaMetadataErrorForFFmpegResult(
+    int ffmpegResult,
+    BOOL isHTTP,
+    AVFormatContext * _Nullable formatContext,
+    SFXMediaMetadataErrorCode defaultCode,
+    NSString *prefix
+) {
+    NSString *message = [NSString stringWithFormat:@"%@: %@", prefix, SFXMetadataFFmpegErrorString(ffmpegResult)];
+    if (isHTTP) {
+        if (ffmpegResult == AVERROR_HTTP_UNAUTHORIZED) {
+            return SFXMediaMetadataError(SFXMediaMetadataErrorCodeHTTPUnauthorized, message);
+        }
+        if (ffmpegResult == AVERROR_HTTP_SERVER_ERROR) {
+            return SFXMediaMetadataError(SFXMediaMetadataErrorCodeHTTPServerError, message);
+        }
+    }
+    int posixCode = AVUNERROR(ffmpegResult);
+    if (posixCode > 0 && SFXIsBlockingPOSIXErrno(posixCode)) {
+        // Guard against demuxers returning AVERROR(EIO) on a corrupted local
+        // container when the underlying AVIO stream saw no I/O error.
+        BOOL isNonIOContainerError = !isHTTP
+            && posixCode == EIO
+            && formatContext != NULL
+            && formatContext->pb != NULL
+            && formatContext->pb->error == 0;
+        if (!isNonIOContainerError) {
+            NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:posixCode userInfo:nil];
+            return [NSError errorWithDomain:SFXNativePlaybackErrorDomain
+                                       code:SFXMediaMetadataErrorCodeBlockingIO
+                                   userInfo:@{
+                                       NSLocalizedDescriptionKey: message,
+                                       NSUnderlyingErrorKey: underlying
+                                   }];
+        }
+    }
+    return SFXMediaMetadataError(defaultCode, message);
+}
+
+static BOOL SFXCanOpenSoftwareVideoDecoder(const AVCodecParameters *parameters) {
+    if (parameters == NULL) {
+        return NO;
+    }
+    const AVCodec *decoder = SFXFindSoftwareVideoDecoder(parameters->codec_id);
+    if (decoder == NULL) {
+        return NO;
+    }
+    AVCodecContext *codecContext = avcodec_alloc_context3(decoder);
+    if (codecContext == NULL) {
+        return NO;
+    }
+    BOOL opened = NO;
+    if (avcodec_parameters_to_context(codecContext, parameters) >= 0) {
+        codecContext->thread_count = 1;
+        opened = avcodec_open2(codecContext, decoder, NULL) >= 0;
+    }
+    avcodec_free_context(&codecContext);
+    return opened;
+}
+
+static BOOL SFXCanOpenHardwareVideoDecoder(const AVCodecParameters *parameters) {
+    if (parameters == NULL || !SFXIsHardwareDecodeSupportedForParameters(parameters, NULL)) {
+        return NO;
+    }
+    const AVCodecHWConfig *hardwareConfig = NULL;
+    const AVCodec *decoder = SFXFindVideoToolboxDecoder(parameters->codec_id, &hardwareConfig);
+    if (decoder == NULL || hardwareConfig == NULL) {
+        return NO;
+    }
+    AVBufferRef *hardwareDeviceContext = NULL;
+    if (av_hwdevice_ctx_create(&hardwareDeviceContext, AV_HWDEVICE_TYPE_VIDEOTOOLBOX, NULL, NULL, 0) < 0) {
+        return NO;
+    }
+    AVCodecContext *codecContext = avcodec_alloc_context3(decoder);
+    BOOL opened = NO;
+    if (codecContext != NULL) {
+        if (avcodec_parameters_to_context(codecContext, parameters) >= 0) {
+            codecContext->get_format = SFXChooseHardwareFormat;
+            codecContext->hw_device_ctx = av_buffer_ref(hardwareDeviceContext);
+            if (codecContext->hw_device_ctx != NULL) {
+                opened = avcodec_open2(codecContext, decoder, NULL) >= 0;
+            }
+        }
+        avcodec_free_context(&codecContext);
+    }
+    av_buffer_unref(&hardwareDeviceContext);
+    return opened;
+}
+
+static BOOL SFXCanOpenPlayableVideoDecoder(const AVCodecParameters *parameters) {
+    return SFXCanOpenSoftwareVideoDecoder(parameters)
+        || SFXCanOpenHardwareVideoDecoder(parameters);
 }
 
 static NSString *SFXMetadataTagValue(AVDictionary *metadata, const char *key) {
@@ -822,7 +918,7 @@ static SFXMediaHDRMetadata * _Nullable SFXInspectVideoHDRMetadata(
         return nil;
     }
 
-    const AVCodec *decoder = SFXMetadataFindSoftwareVideoDecoder(codecParameters->codec_id);
+    const AVCodec *decoder = SFXFindSoftwareVideoDecoder(codecParameters->codec_id);
     if (decoder == NULL) {
         return SFXBuildHDRMetadataFromState(&state);
     }
@@ -1200,20 +1296,45 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
 + (nullable SFXMediaMetadata *)metadataAtMediaPath:(NSString *)mediaPath
                                        httpHeaders:(nullable NSString *)httpHeaders
                                              error:(NSError **)error {
+    return [self inspectMetadataAtMediaPath:mediaPath
+                                httpHeaders:httpHeaders
+                       requirePlayableVideo:NO
+                                      error:error];
+}
+
++ (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
+                                                    httpHeaders:(nullable NSString *)httpHeaders
+                                                          error:(NSError **)error {
+    return [self inspectMetadataAtMediaPath:mediaPath
+                                httpHeaders:httpHeaders
+                       requirePlayableVideo:YES
+                                      error:error];
+}
+
++ (nullable SFXMediaMetadata *)inspectMetadataAtMediaPath:(NSString *)mediaPath
+                                              httpHeaders:(nullable NSString *)httpHeaders
+                                     requirePlayableVideo:(BOOL)requirePlayableVideo
+                                                    error:(NSError **)error {
     if (mediaPath.length == 0) {
         if (error != NULL) {
-            *error = SFXMediaMetadataError(200, @"Media path is required.");
+            *error = SFXMediaMetadataError(SFXMediaMetadataErrorCodeInvalidPath, @"Media path is required.");
         }
         return nil;
     }
 
+    const char *rawPath = mediaPath.UTF8String;
+    BOOL isHTTP = SFXMetadataIsHTTPPath(rawPath);
     AVFormatContext *formatContext = NULL;
-    int result = SFXOpenMediaInputForMetadata(&formatContext, mediaPath.UTF8String, httpHeaders);
+    int result = SFXOpenMediaInputForMetadata(&formatContext, rawPath, httpHeaders);
     if (result < 0) {
+        avformat_close_input(&formatContext);
         if (error != NULL) {
-            *error = SFXMediaMetadataError(
-                201,
-                [NSString stringWithFormat:@"Could not open media for metadata inspection: %@", SFXMetadataFFmpegErrorString(result)]
+            *error = SFXMediaMetadataErrorForFFmpegResult(
+                result,
+                isHTTP,
+                NULL,
+                SFXMediaMetadataErrorCodeOpenFailed,
+                @"Could not open media for metadata inspection"
             );
         }
         return nil;
@@ -1226,17 +1347,47 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
 
     result = avformat_find_stream_info(formatContext, NULL);
     if (result < 0) {
+        NSError *streamInfoError = SFXMediaMetadataErrorForFFmpegResult(
+            result,
+            isHTTP,
+            formatContext,
+            SFXMediaMetadataErrorCodeStreamInfoFailed,
+            @"Could not inspect media metadata"
+        );
         avformat_close_input(&formatContext);
         if (error != NULL) {
-            *error = SFXMediaMetadataError(
-                202,
-                [NSString stringWithFormat:@"Could not inspect media metadata: %@", SFXMetadataFFmpegErrorString(result)]
-            );
+            *error = streamInfoError;
         }
         return nil;
     }
 
     int videoStreamIndex = SFXSelectPrimaryVideoStreamIndex(formatContext);
+    if (requirePlayableVideo) {
+        if (videoStreamIndex < 0
+            || videoStreamIndex >= (int)formatContext->nb_streams
+            || formatContext->streams[videoStreamIndex] == NULL
+            || formatContext->streams[videoStreamIndex]->codecpar == NULL) {
+            avformat_close_input(&formatContext);
+            if (error != NULL) {
+                *error = SFXMediaMetadataError(
+                    SFXMediaMetadataErrorCodeNoVideoStream,
+                    @"No playable video stream found."
+                );
+            }
+            return nil;
+        }
+        AVCodecParameters *videoParameters = formatContext->streams[videoStreamIndex]->codecpar;
+        if (!SFXCanOpenPlayableVideoDecoder(videoParameters)) {
+            avformat_close_input(&formatContext);
+            if (error != NULL) {
+                *error = SFXMediaMetadataError(
+                    SFXMediaMetadataErrorCodeNoVideoDecoder,
+                    @"No openable video decoder found."
+                );
+            }
+            return nil;
+        }
+    }
     double timelineOriginSeconds = SFXMediaTimelineOriginSeconds(formatContext);
     double durationSeconds = SFXResolveMediaDurationSeconds(
         formatContext,
@@ -1421,7 +1572,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
 
     AVStream *videoStream = formatContext->streams[videoStreamIndex];
     AVCodecParameters *parameters = videoStream->codecpar;
-    const AVCodec *decoder = SFXMetadataFindSoftwareVideoDecoder(parameters->codec_id);
+    const AVCodec *decoder = SFXFindSoftwareVideoDecoder(parameters->codec_id);
     if (decoder == NULL) {
         failureError = SFXMediaMetadataError(215, @"No software video decoder found for cover sampling.");
         goto cleanup;

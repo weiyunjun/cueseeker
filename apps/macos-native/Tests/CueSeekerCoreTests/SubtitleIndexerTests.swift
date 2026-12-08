@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 import Testing
@@ -925,7 +926,7 @@ func failedMultiFilePublicationRollsBackTheWholeLibraryIndex() throws {
 }
 
 @Test
-func malformedSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
+func malformedSubtitleEvictsItsStaleIndexWhileOtherFilesPublish() throws {
     let fixture = try IndexingFixture()
     defer {
         fixture.cleanUp()
@@ -983,7 +984,7 @@ func malformedSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
             .searchPage("Last successful", limit: 10).results
-            .count == 1
+            .isEmpty
     )
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
@@ -998,7 +999,7 @@ func malformedSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
 }
 
 @Test
-func unreadableSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
+func unreadableSubtitleEvictsItsStaleIndexWhileOtherFilesPublish() throws {
     let fixture = try IndexingFixture()
     defer {
         fixture.cleanUp()
@@ -1026,18 +1027,18 @@ func unreadableSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
         contents: validSRT(text: "Updated readable text.")
     )
 
-    let indexer = SubtitleIndexer { file in
+    let indexer = SubtitleIndexer(loadSubtitleData: { file in
         if file.lastPathComponent == unreadable.lastPathComponent {
             throw CocoaError(.fileReadNoPermission)
         }
         return try Data(contentsOf: file)
-    }
+    })
     let result = try indexer.index(folder: fixture.root, into: database)
     let search = try SearchDatabase(path: fixture.databaseURL)
 
     #expect(result.indexedSubtitleFiles == 1)
     #expect(result.failedFiles.count == 1)
-    #expect(try search.searchPage("Original unreadable", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Original unreadable", limit: 10).results.isEmpty)
     #expect(try search.searchPage("Unreadable replacement", limit: 10).results.isEmpty)
     #expect(try search.searchPage("Updated readable", limit: 10).results.count == 1)
 }
@@ -1061,7 +1062,7 @@ func subtitleChangedDuringPreparationIsSkippedWithoutMixingFileStates() throws {
         contents: validSRT(text: "Prepared but stale text.")
     )
 
-    let indexer = SubtitleIndexer { file in
+    let indexer = SubtitleIndexer(loadSubtitleData: { file in
         let data = try Data(contentsOf: file)
         if file.lastPathComponent == subtitle.lastPathComponent {
             try validSRT(text: "Changed during preparation.").write(
@@ -1071,7 +1072,7 @@ func subtitleChangedDuringPreparationIsSkippedWithoutMixingFileStates() throws {
             )
         }
         return data
-    }
+    })
     let result = try indexer.index(folder: fixture.root, into: database)
     let search = try SearchDatabase(path: fixture.databaseURL)
 
@@ -1701,7 +1702,7 @@ func samePathASSJapaneseTextEditKeepsExcerptAvailable() throws {
         fixture.cleanUp()
     }
 
-    let subtitleFile = try fixture.writeSubtitle(
+    _ = try fixture.writeSubtitle(
         name: "Episode.ass",
         contents: validASS(text: "生き残ったのは…")
     )
@@ -2187,7 +2188,7 @@ private final class FailingDirectoryFileManager: FileManager, @unchecked Sendabl
         options mask: FileManager.DirectoryEnumerationOptions = []
     ) throws -> [URL] {
         if url.resolvingSymlinksInPath().path == path {
-            throw CocoaError(.fileReadNoPermission)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
         }
         return try super.contentsOfDirectory(
             at: url,
@@ -2221,13 +2222,13 @@ private struct IndexingFixture {
     }
 
     @discardableResult
-    func writeVideo(name: String) throws -> URL {
+    func writeVideo(name: String, data: Data = Data([0x1A, 0x45, 0xDF, 0xA3])) throws -> URL {
         let url = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try Data().write(to: url)
+        try data.write(to: url)
         return url
     }
 
@@ -2400,4 +2401,152 @@ func subtitleIndexingResultFormUnionAggregatesCountsAndDeduplicatesPaths() {
     #expect(lhs.affectedVideoPaths == ["/v1.mkv", "/v2.mkv"])
     #expect(lhs.affectedFolderPaths == ["/FolderA", "/FolderB"])
     #expect(lhs.clearedCueChangeNotices)
+}
+
+@Test
+func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVideos() throws {
+    let fixture = try IndexingFixture()
+    defer {
+        fixture.cleanUp()
+    }
+
+    _ = try fixture.writeSubtitle(name: "ZeroByte.srt", contents: validSRT(text: "Zero byte video cue"))
+    _ = try fixture.writeVideo(name: "ZeroByte.mkv", data: Data())
+
+    _ = try fixture.writeSubtitle(name: "Normal.srt", contents: validSRT(text: "Normal video cue"))
+    let normalVideo = try fixture.writeVideo(name: "Normal.mkv", data: Data([0x1A, 0x45, 0xDF, 0xA3]))
+
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+    let probeCounterLock = NSLock()
+    nonisolated(unsafe) var probeCalls: [String] = []
+    let indexer = SubtitleIndexer(
+        videoPlayabilityProbe: { url in
+            probeCounterLock.lock()
+            probeCalls.append(url.lastPathComponent)
+            probeCounterLock.unlock()
+            return .playable(
+                ProbedVideoMediaMetadata(
+                    durationSeconds: 12.5,
+                    videoWidth: 1920,
+                    videoHeight: 1080,
+                    frameRate: 24,
+                    videoCodec: "h264",
+                    audioTracks: []
+                )
+            )
+        }
+    )
+
+    let first = try indexer.index(folder: fixture.root, into: database)
+    #expect(first.indexedSubtitleFiles == 1)
+    #expect(first.skippedMissingVideo == 1)
+    #expect(first.pendingVideoMetadataPaths.isEmpty)
+    #expect(probeCalls == ["Normal.mkv"])
+
+    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(videoCount: 1, subtitleCount: 1))
+
+    // Second run on unchanged video must NOT invoke videoPlayabilityProbe again.
+    probeCalls.removeAll()
+    let second = try indexer.index(folder: fixture.root, into: database)
+    #expect(second.skippedUnchangedSubtitleFiles == 1)
+    #expect(probeCalls.isEmpty)
+
+    // Making the already-indexed unchanged video unreadable (chmod 000) evicts it.
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: normalVideo.path)
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: normalVideo.path)
+    }
+    let third = try indexer.index(folder: fixture.root, into: database)
+    #expect(third.skippedMissingVideo == 2)
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(videoCount: 0, subtitleCount: 0))
+}
+
+@Test
+func invalidHigherPriorityVideoFallsBackToNextCandidateExtensionAndPersistsMetadata() throws {
+    let fixture = try IndexingFixture()
+    defer {
+        fixture.cleanUp()
+    }
+
+    _ = try fixture.writeSubtitle(name: "Episode.srt", contents: validSRT(text: "Fallback video cue"))
+    let badMKV = try fixture.writeVideo(name: "Episode.mkv", data: Data("corrupt-mkv".utf8))
+    let goodMP4 = try fixture.writeVideo(name: "Episode.mp4", data: Data("valid-mp4".utf8))
+
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+    let indexer = SubtitleIndexer(
+        videoPlayabilityProbe: { url in
+            if url.lastPathComponent == badMKV.lastPathComponent {
+                return .invalid
+            }
+            return .playable(
+                ProbedVideoMediaMetadata(
+                    durationSeconds: nil,
+                    videoWidth: 1280,
+                    videoHeight: 720,
+                    frameRate: 30,
+                    videoCodec: "hevc",
+                    audioTracks: []
+                )
+            )
+        }
+    )
+
+    let result = try indexer.index(folder: fixture.root, into: database)
+    #expect(result.indexedSubtitleFiles == 1)
+    #expect(result.pendingVideoMetadataPaths.isEmpty)
+
+    let stored = try #require(try database.subtitleFiles().first)
+    #expect(stored.videoPath == goodMP4.mediaPath)
+
+    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
+    let videos = try libraryDB.libraryVideos(under: [fixture.root])
+    #expect(videos.count == 1)
+    #expect(videos[0].videoPath == goodMP4.mediaPath)
+    let detailItems = try libraryDB.fileDetailPairedItems(forVideoPath: goodMP4.mediaPath)
+    let videoDetail = try #require(detailItems.compactMap { item -> FileDetailVideoInfo? in
+        if case .video(let info) = item { return info }
+        return nil
+    }.first)
+    #expect(videoDetail.videoCodec == "hevc")
+}
+
+@Test
+func multiRootAtomicIndexRollsBackAllRootsWhenSecondRootVolumeIsDisconnected() throws {
+    let fixture = try IndexingFixture()
+    defer {
+        fixture.cleanUp()
+    }
+
+    let rootA = fixture.root.appendingPathComponent("RootA", isDirectory: true)
+    let rootB = fixture.root.appendingPathComponent("RootB", isDirectory: true)
+    try FileManager.default.createDirectory(at: rootA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: rootB, withIntermediateDirectories: true)
+
+    _ = try fixture.writeSubtitle(name: "RootA/Ep1.srt", contents: validSRT(text: "Root A original"))
+    _ = try fixture.writeVideo(name: "RootA/Ep1.mkv")
+    _ = try fixture.writeSubtitle(name: "RootB/Ep2.srt", contents: validSRT(text: "Root B original"))
+    _ = try fixture.writeVideo(name: "RootB/Ep2.mkv")
+
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+    _ = try SubtitleIndexer().index(folders: [rootA, rootB], into: database)
+    #expect(try database.rootFolderVolumeIdentity(for: rootA) != nil)
+
+    // Modify RootA on disk, while simulating RootB's volume disconnecting.
+    _ = try fixture.writeSubtitle(name: "RootA/Ep1.srt", contents: validSRT(text: "Root A must not commit"))
+    let disconnectedScanner = SubtitleFileScanner(volumeProbe: { path in
+        if path.hasPrefix(rootB.standardizedFileURL.path) {
+            throw SubtitleFileScanningError.volumeDisconnected(path)
+        }
+        return try LocalVolumeIdentity.defaultVolumeProbe(path)
+    })
+
+    #expect(throws: SubtitleIndexingError.self) {
+        _ = try SubtitleIndexer(scanner: disconnectedScanner).index(folders: [rootA, rootB], into: database)
+    }
+
+    let search = try SearchDatabase(path: fixture.databaseURL)
+    #expect(try search.searchPage("Root A original", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Root A must not commit", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("Root B original", limit: 10).results.count == 1)
 }

@@ -617,11 +617,8 @@
 "task.error.interrupted" = "任務未完成即被中斷";
 "task.error.indexing.library_scan_incomplete" = "媒體庫掃描未完成：%1$@ 已取消「%2$@」的索引發佈。";
 "task.error.indexing.video_matching_incomplete" = "影片配對掃描未完成：%1$@ 已取消「%2$@」的索引發佈。";
-"task.error.scan.root_not_readable" = "資料夾不存在或無法讀取：%@";
-"task.error.scan.enumeration_failed" = "無法讀取資料夾內容：%@";
-"task.error.scan.metadata_read_failed" = "讀取檔案中繼資料失敗：%@";
-"task.error.matching.directory_enumeration_failed" = "無法讀取影片資料夾內容：%@";
-"task.error.matching.metadata_read_failed" = "讀取影片檔案中繼資料失敗：%@";
+"task.error.scan.volume_disconnected" = "所屬儲存卷未連接或已斷開：%@";
+"task.error.scan.disk_io_error" = "磁碟讀寫錯誤：%@";
 "task.error.remote.invalid_address" = "無效的 %@ 資料夾位址。";
 "task.error.remote.invalid_port" = "無效的 %@ 連接埠。";
 "task.error.remote.authentication_failed" = "%@ 驗證失敗，請檢查使用者名稱和密碼。";
@@ -773,7 +770,6 @@
 "task_detail.file_count" = "檔案數量";
 "task_detail.path" = "位置";
 "task_detail.folder_count" = "資料夾數量";
-"task_detail.indexed_subtitles" = "字幕數量";
 "task_detail.status" = "狀態";
 "task_detail.status.in_progress" = "進行中";
 "task_detail.status.queued" = "排隊中";

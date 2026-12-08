@@ -130,16 +130,10 @@ enum TaskErrorCodec {
                 : "task.error.indexing.video_matching_incomplete"
             let causeText = cause.underlyingError.map { encoded(for: $0) } ?? cause.errorDescription
             return TaskErrorPayload(key: key, args: [causeText, path])
-        case SubtitleFileScanningError.rootIsNotReadableDirectory(let path):
-            return TaskErrorPayload(key: "task.error.scan.root_not_readable", args: [path])
-        case SubtitleFileScanningError.enumerationFailed(let path):
-            return TaskErrorPayload(key: "task.error.scan.enumeration_failed", args: [path])
-        case SubtitleFileScanningError.metadataReadFailed(let path):
-            return TaskErrorPayload(key: "task.error.scan.metadata_read_failed", args: [path])
-        case VideoMatchingError.directoryEnumerationFailed(let path):
-            return TaskErrorPayload(key: "task.error.matching.directory_enumeration_failed", args: [path])
-        case VideoMatchingError.metadataReadFailed(let path):
-            return TaskErrorPayload(key: "task.error.matching.metadata_read_failed", args: [path])
+        case SubtitleFileScanningError.volumeDisconnected(let path):
+            return TaskErrorPayload(key: "task.error.scan.volume_disconnected", args: [path])
+        case SubtitleFileScanningError.diskIOError(let path):
+            return TaskErrorPayload(key: "task.error.scan.disk_io_error", args: [path])
         default: return remotePayload(for: error)
         }
     }

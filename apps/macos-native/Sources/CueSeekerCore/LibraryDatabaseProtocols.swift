@@ -37,6 +37,21 @@ public struct ProbedVideoMediaMetadata: Equatable, Sendable {
     }
 }
 
+public enum VideoPlayabilityProbeOutcome: Equatable, Sendable {
+    case playable(ProbedVideoMediaMetadata?)
+    case invalid
+}
+
+public struct IndexedMediaCounts: Equatable, Sendable {
+    public let videoCount: Int
+    public let subtitleCount: Int
+
+    public init(videoCount: Int, subtitleCount: Int) {
+        self.videoCount = videoCount
+        self.subtitleCount = subtitleCount
+    }
+}
+
 public struct PlaybackVideoMetadataIndexFailure: Equatable, Sendable {
     public let videoPath: String
     public let reason: String
@@ -57,14 +72,6 @@ public struct PlaybackVideoMetadataIndexResult: Equatable, Sendable {
     ) {
         self.updatedVideoPaths = updatedVideoPaths
         self.failures = failures
-    }
-}
-
-public enum PlaybackVideoMetadataIndexingError: LocalizedError, Sendable {
-    case durationUnavailable
-
-    public var errorDescription: String? {
-        "Video duration is unavailable."
     }
 }
 
@@ -150,11 +157,8 @@ public extension PlaybackVideoMetadataPersistence {
 
             do {
                 let metadata = try probe(videoFile)
-                guard let duration = metadata.durationSeconds,
-                      duration.isFinite,
-                      duration >= 0
-                else {
-                    throw PlaybackVideoMetadataIndexingError.durationUnavailable
+                let duration = metadata.durationSeconds.flatMap {
+                    $0.isFinite && $0 > 0 ? $0 : nil
                 }
                 try updateVideoMetadata(
                     videoFile: videoFile,

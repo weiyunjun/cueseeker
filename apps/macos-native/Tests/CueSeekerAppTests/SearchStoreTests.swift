@@ -144,7 +144,7 @@ func addingEmptyFolderLeavesActiveSearchAlone() async throws {
     app.addFolder(emptyFolder)
     #expect(!app.indexing.selectedFolders.contains(emptyFolder))
     await app.tasks.waitUntilIdle()
-    #expect(app.indexing.selectedFolders.contains(emptyFolder))
+    #expect(!app.indexing.selectedFolders.contains(emptyFolder))
     let runningTask = try #require(activeTask)
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
@@ -185,20 +185,22 @@ func failedFolderAdditionLeavesActiveSearchAlone() async throws {
     )
     app.updateSearchQuery("scope lifecycle")
     let staleTask = try #require(app.search.searchTask)
-    let invalidFolder = testRoot.appendingPathComponent("Not a folder")
-    try Data("file root".utf8).write(to: invalidFolder)
+    let disconnectedVolumeFolder = URL(
+        fileURLWithPath: "/Volumes/CueSeekerDisconnected-\(UUID().uuidString)/Library",
+        isDirectory: true
+    )
 
-    app.addFolder(invalidFolder)
+    app.addFolder(disconnectedVolumeFolder)
     await app.tasks.waitUntilIdle()
     await staleTask.value
 
     #expect(!staleTask.isCancelled)
     guard case let .failed(folder, _) = app.indexing.indexingStatus else {
-        Issue.record("Expected file root indexing to fail")
+        Issue.record("Expected disconnected volume root indexing to fail")
         return
     }
-    #expect(folder == invalidFolder)
-    #expect(!app.indexing.selectedFolders.contains(invalidFolder))
+    #expect(folder == disconnectedVolumeFolder)
+    #expect(!app.indexing.selectedFolders.contains(disconnectedVolumeFolder))
     #expect(app.tasks.incomplete.map(\.kind) == [.addFolder])
     #expect(!app.search.isSearching)
     #expect(app.search.searchStatus == .completed)
@@ -230,7 +232,7 @@ private func makeFolderScopeLifecycleApp(
         atomically: true,
         encoding: .utf8
     )
-    try Data([0]).write(
+    try TestPlayableVideoFixtures.playableMKVData.write(
         to: libraryRoot.appendingPathComponent("Episode.mkv")
     )
 
@@ -1579,7 +1581,7 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
         atomically: true,
         encoding: .utf8
     )
-    try Data([0]).write(to: libraryRoot.appendingPathComponent("Episode.mkv"))
+    try TestPlayableVideoFixtures.playableMKVData.write(to: libraryRoot.appendingPathComponent("Episode.mkv"))
 
     _ = NSApplication.shared
     let app = AppCoordinator(
@@ -1868,7 +1870,7 @@ private func withReclamationSearchTestApp(
         atomically: true,
         encoding: .utf8
     )
-    try Data([0]).write(to: libraryRoot.appendingPathComponent("Episode.mkv"))
+    try TestPlayableVideoFixtures.playableMKVData.write(to: libraryRoot.appendingPathComponent("Episode.mkv"))
 
     _ = NSApplication.shared
     let app = AppCoordinator(

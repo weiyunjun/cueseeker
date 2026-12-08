@@ -30,8 +30,8 @@ enum TaskQueueTab: String, CaseIterable, Identifiable {
 enum TaskWork {
     case ankiExport(items: [AnkiExportItem], options: AnkiExportOptions, destinationURL: URL)
     case rename(LibraryRenameRequest)
-    /// Index All, over the outermost root of every group.
-    case index(folders: [URL])
+    /// Index All, over the outermost root of every group (nil resolves dynamically at start).
+    case index(folders: [URL]?)
     /// Index This Folder, over a single root folder.
     case indexFolder(URL)
     case addFolder(URL)
@@ -220,15 +220,19 @@ typealias TaskRenameRunner = @Sendable (
     _ onStage: @escaping @Sendable (TaskRenameStage) -> Void
 ) async throws -> Void
 
-/// Indexes the given folders one after another and answers how many subtitle
-/// files it indexed, which is what the finished card shows. Index Now and Add
-/// Folder each have one. Supplied by the coordinator, because indexing owns
-/// the databases, the root list and the pages that follow; the queue only
-/// orders and records.
+struct TaskIndexResult: Equatable, Sendable {
+    let videoCount: Int
+    let subtitleCount: Int
+
+    static let zero = TaskIndexResult(videoCount: 0, subtitleCount: 0)
+}
+
+/// Indexes the given folders and answers the in-library deduplicated video and
+/// subtitle counts within the task's target scope, which Task Info displays.
 typealias TaskIndexRunner = @Sendable (
     _ folders: [URL],
     _ onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
-) async throws -> Int
+) async throws -> TaskIndexResult
 
 /// Removes one root folder. One database transaction with nothing to report
 /// on the way, so it has no progress. Supplied by the coordinator.
@@ -445,6 +449,7 @@ final class TaskQueueStore: ObservableObject {
     var runIndexFolder: TaskIndexRunner
     var runAddFolder: TaskIndexRunner
     var runRemoveFolder: TaskRemoveFolderRunner
+    var resolveIndexAllFolders: (() -> [URL])?
     var onCancelQueuedAddFolder: ((URL) -> Void)?
     var onCompleteFileStatusTask: ((Int64) -> Void)?
     private weak var ankiExportSettings: SettingsStore?
@@ -598,8 +603,20 @@ final class TaskQueueStore: ObservableObject {
         )
     }
 
-    /// Starts Index All over these folders. The count it will show is only
-    /// known once it has run, so the record starts at zero.
+    /// Starts Index All, resolving the current library root representatives when
+    /// the task transitions to running.
+    @discardableResult
+    func enqueueIndexAll() -> Bool {
+        enqueueLibraryTask(
+            kind: .index,
+            fileName: "",
+            itemCount: 0,
+            oldPaths: [],
+            work: .index(folders: nil)
+        )
+    }
+
+    /// Starts Index All over explicit folders (used by tests or direct callers).
     @discardableResult
     func enqueueIndex(folders: [URL]) -> Bool {
         guard !folders.isEmpty else {
@@ -884,29 +901,42 @@ final class TaskQueueStore: ObservableObject {
         }
 
         let entry = current[index]
-        setState(.running, at: index)
-        if entry.record.kind.isFileStatusTask {
-            activeFileStatusTaskID = entry.id
+        let resolvedIndexAllFolders: [URL]?
+        let lockedOldPaths: [String]?
+        if case .index(let explicitFolders) = entry.work {
+            let folders = (explicitFolders ?? resolveIndexAllFolders?() ?? [])
+                .map(\.standardizedMediaURL)
+            resolvedIndexAllFolders = folders
+            lockedOldPaths = explicitFolders == nil ? folders.map(\.mediaPath) : nil
+        } else {
+            resolvedIndexAllFolders = nil
+            lockedOldPaths = nil
         }
-        let logCategory: AppLogCategory = entry.record.kind == .ankiExport ? .export : .task
+
+        setState(.running, at: index, oldPaths: lockedOldPaths)
+        let startedEntry = current[index]
+        if startedEntry.record.kind.isFileStatusTask {
+            activeFileStatusTaskID = startedEntry.id
+        }
+        let logCategory: AppLogCategory = startedEntry.record.kind == .ankiExport ? .export : .task
         AppLogger.shared.info(
             logCategory,
             "Task started",
-            details: "id=\(entry.id) kind=\(entry.record.kind.rawValue) target=\"\(entry.record.fileName)\""
+            details: "id=\(startedEntry.id) kind=\(startedEntry.record.kind.rawValue) target=\"\(startedEntry.record.fileName)\""
         )
 
-        switch entry.work {
+        switch startedEntry.work {
         case .ankiExport(let items, let options, let destinationURL):
             // A rename moving these files would pull them out from under the
             // export halfway through.
             guard !runningRenameUses(items) else {
-                refuse(id: entry.id, reason: AnkiExportRefusal.renameRunning)
+                refuse(id: startedEntry.id, reason: AnkiExportRefusal.renameRunning)
                 return
             }
-            let progress = entry.progress
+            let progress = startedEntry.progress
             let runExport = runExport
             let progressBox = ExportProgressBox()
-            run(id: entry.id) {
+            run(id: startedEntry.id) {
                 try await runExport(items, options, destinationURL) { exportProgress in
                     progressBox.store(exportProgress)
                     Task { @MainActor in
@@ -922,9 +952,9 @@ final class TaskQueueStore: ObservableObject {
                 return nil
             }
         case .rename(let request):
-            let progress = entry.progress
+            let progress = startedEntry.progress
             let runRename = runRename
-            run(id: entry.id) {
+            run(id: startedEntry.id) {
                 try await runRename(request) { stage in
                     Task { @MainActor in
                         progress.renameStage = stage
@@ -932,15 +962,20 @@ final class TaskQueueStore: ObservableObject {
                 }
                 return nil
             }
-        case .index(let folders):
-            runIndexing(entry, folders: folders, runner: runIndex)
+        case .index:
+            let folders = resolvedIndexAllFolders ?? []
+            if folders.isEmpty {
+                run(id: startedEntry.id) { .zero }
+            } else {
+                runIndexing(startedEntry, folders: folders, runner: runIndex)
+            }
         case .indexFolder(let folder):
-            runIndexing(entry, folders: [folder], runner: runIndexFolder)
+            runIndexing(startedEntry, folders: [folder], runner: runIndexFolder)
         case .addFolder(let folder):
-            runIndexing(entry, folders: [folder], runner: runAddFolder)
+            runIndexing(startedEntry, folders: [folder], runner: runAddFolder)
         case .removeFolder(let folder):
             let runRemoveFolder = runRemoveFolder
-            run(id: entry.id) {
+            run(id: startedEntry.id) {
                 try await runRemoveFolder(folder)
                 return nil
             }
@@ -962,12 +997,12 @@ final class TaskQueueStore: ObservableObject {
         }
     }
 
-    /// Runs a task's work and records how it ended. The work answers the
-    /// count the finished card shows, when it has one.
-    private func run(id: Int64, work: @escaping @Sendable () async throws -> Int?) {
+    /// Runs a task's work and records how it ended. Indexing tasks answer their
+    /// in-library video and subtitle counts.
+    private func run(id: Int64, work: @escaping @Sendable () async throws -> TaskIndexResult?) {
         runningTasks[id] = Task { [weak self] in
             var failure: String?
-            var itemCount: Int?
+            var mediaCounts: TaskIndexResult?
             do {
                 #if DEBUG
                 do {
@@ -980,11 +1015,11 @@ final class TaskQueueStore: ObservableObject {
                     throw error
                 }
                 #endif
-                itemCount = try await work()
+                mediaCounts = try await work()
             } catch {
                 failure = TaskErrorCodec.encoded(for: error)
             }
-            self?.finishRunningTask(id: id, failure: failure, itemCount: itemCount)
+            self?.finishRunningTask(id: id, failure: failure, mediaCounts: mediaCounts)
         }
     }
 
@@ -1023,7 +1058,7 @@ final class TaskQueueStore: ObservableObject {
         }
     }
 
-    private func finishRunningTask(id: Int64, failure: String?, itemCount: Int? = nil) {
+    private func finishRunningTask(id: Int64, failure: String?, mediaCounts: TaskIndexResult? = nil) {
         defer { runningTasks[id] = nil }
         let entrySnapshot = current.first(where: { $0.id == id })
         let isFileStatusTask = entrySnapshot?.record.kind.isFileStatusTask == true
@@ -1031,16 +1066,23 @@ final class TaskQueueStore: ObservableObject {
             activeFileStatusTaskID = nil
         }
 
-        if let itemCount, let index = current.firstIndex(where: { $0.id == id }) {
-            current[index].record = current[index].record.withItemCount(itemCount)
+        if let mediaCounts, let index = current.firstIndex(where: { $0.id == id }) {
+            current[index].record = current[index].record.withMediaCounts(
+                videoCount: mediaCounts.videoCount,
+                itemCount: mediaCounts.subtitleCount
+            )
             let database = self.database
             writeQueue.async {
                 do {
-                    try database?.updateItemCount(id: id, to: itemCount)
+                    try database?.updateMediaCounts(
+                        id: id,
+                        videoCount: mediaCounts.videoCount,
+                        itemCount: mediaCounts.subtitleCount
+                    )
                 } catch {
                     AppLogger.shared.error(
                         .database,
-                        "Failed to update task item count",
+                        "Failed to update task media counts",
                         details: "id=\(id) error=\"\(error.localizedDescription)\""
                     )
                 }
@@ -1069,7 +1111,7 @@ final class TaskQueueStore: ObservableObject {
 
         let kindLabel = entrySnapshot?.record.kind.rawValue ?? "unknown"
         let targetName = entrySnapshot?.record.fileName ?? ""
-        let resolvedItems = itemCount ?? entrySnapshot?.record.itemCount ?? 0
+        let resolvedItems = mediaCounts?.subtitleCount ?? entrySnapshot?.record.itemCount ?? 0
         let logCategory: AppLogCategory = entrySnapshot?.record.kind == .ankiExport ? .export : .task
         let elapsedMs = entrySnapshot.map {
             max(0, Date().timeIntervalSince($0.record.startedAt ?? $0.record.createdAt) * 1000.0)
@@ -1165,19 +1207,27 @@ final class TaskQueueStore: ObservableObject {
         )
     }
 
-    private func setState(_ state: TaskRecordState, at index: Int) {
+    private func setState(
+        _ state: TaskRecordState,
+        at index: Int,
+        oldPaths: [String]? = nil
+    ) {
         let changedAt = Date()
-        let previous = current[index].record
-        current[index].record = previous.withState(
+        var updated = current[index].record.withState(
             state,
-            errorMessage: previous.errorMessage,
+            errorMessage: current[index].record.errorMessage,
             changedAt: changedAt
         )
+        if let oldPaths {
+            updated = updated.withOldPaths(oldPaths)
+        }
+        current[index].record = updated
         write(
-            id: previous.id,
+            id: updated.id,
             state: state,
-            errorMessage: previous.errorMessage,
-            changedAt: changedAt
+            errorMessage: updated.errorMessage,
+            changedAt: changedAt,
+            oldPaths: oldPaths
         )
     }
 
@@ -1186,7 +1236,8 @@ final class TaskQueueStore: ObservableObject {
         state: TaskRecordState,
         errorMessage: String?,
         changedAt: Date,
-        isUnread: Bool? = nil
+        isUnread: Bool? = nil,
+        oldPaths: [String]? = nil
     ) {
         let database = self.database
         writeQueue.async {
@@ -1196,7 +1247,8 @@ final class TaskQueueStore: ObservableObject {
                     to: state,
                     errorMessage: errorMessage,
                     changedAt: changedAt,
-                    isUnread: isUnread
+                    isUnread: isUnread,
+                    oldPaths: oldPaths
                 )
             } catch {
                 AppLogger.shared.error(

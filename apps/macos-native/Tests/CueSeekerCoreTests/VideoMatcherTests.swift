@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import CueSeekerCore
@@ -293,24 +294,60 @@ func returnsNilWhenNoMatchingVideoExists() throws {
 }
 
 @Test
-func reportsVideoDirectoryEnumerationFailure() throws {
+func returnsOrderedCandidateVideosAcrossExtensionsAndTiers() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerVideoCandidates-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    let subtitle = root.appendingPathComponent("Episode.en.srt")
+    let exactMP4 = root.appendingPathComponent("Episode.en.mp4")
+    let mkv = root.appendingPathComponent("Episode.mkv")
+    let mp4 = root.appendingPathComponent("Episode.mp4")
+    let avi = root.appendingPathComponent("Episode.avi")
+    try "".write(to: subtitle, atomically: true, encoding: .utf8)
+    try Data([1]).write(to: exactMP4)
+    try Data([1]).write(to: mkv)
+    try Data([1]).write(to: mp4)
+    try Data([1]).write(to: avi)
+
+    let candidates = try VideoMatcher().matchingVideoCandidates(for: subtitle)
+    #expect(candidates.map(\.lastPathComponent) == [
+        "Episode.en.mp4",
+        "Episode.mkv",
+        "Episode.mp4",
+        "Episode.avi"
+    ])
+}
+
+@Test
+func skipsNonBlockingPermissionFailureAndThrowsBlockingDiskIOError() throws {
     let root = URL(fileURLWithPath: "/Video Directory Failure")
     let subtitle = root.appendingPathComponent("Episode.srt")
-    let matcher = VideoMatcher(
+
+    let permissionMatcher = VideoMatcher(
         fileManager: FailingVideoFileManager(
-            directoryPath: root.path
+            directoryPath: root.path,
+            error: CocoaError(.fileReadNoPermission)
         )
     )
+    #expect(try permissionMatcher.matchingVideos(for: [subtitle]).isEmpty)
 
-    #expect(
-        throws: VideoMatchingError.directoryEnumerationFailed(root.path)
-    ) {
-        try matcher.matchingVideos(for: [subtitle])
+    let ioMatcher = VideoMatcher(
+        fileManager: FailingVideoFileManager(
+            directoryPath: root.path,
+            error: NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+        )
+    )
+    #expect(throws: SubtitleFileScanningError.diskIOError(root.path)) {
+        try ioMatcher.matchingVideos(for: [subtitle])
     }
 }
 
 @Test
-func reportsSupportedVideoCandidateMetadataFailure() throws {
+func skipsUnreadableVideoMetadataAndThrowsOnDiskIOError() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("CueSeekerVideoMetadataFailure-\(UUID().uuidString)")
     let subtitle = root.appendingPathComponent("Episode.srt")
@@ -323,25 +360,40 @@ func reportsSupportedVideoCandidateMetadataFailure() throws {
         withIntermediateDirectories: true
     )
     try "".write(to: subtitle, atomically: true, encoding: .utf8)
-    try Data().write(to: video)
-    let matcher = VideoMatcher(
+    try Data([1]).write(to: video)
+
+    let noPermMatcher = VideoMatcher(
         fileManager: FailingVideoFileManager(
-            metadataPath: video.path
+            metadataPath: video.path,
+            error: CocoaError(.fileReadNoPermission)
         )
     )
+    #expect(try noPermMatcher.matchingVideos(for: [subtitle]).isEmpty)
 
-    #expect(throws: VideoMatchingError.self) {
-        try matcher.matchingVideos(for: [subtitle])
+    let ioMatcher = VideoMatcher(
+        fileManager: FailingVideoFileManager(
+            metadataPath: video.path,
+            error: NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+        )
+    )
+    #expect(throws: SubtitleFileScanningError.diskIOError(video.path)) {
+        try ioMatcher.matchingVideos(for: [subtitle])
     }
 }
 
 private final class FailingVideoFileManager: FileManager, @unchecked Sendable {
     private let directoryPath: String?
     private let metadataPath: String?
+    private let error: Error
 
-    init(directoryPath: String? = nil, metadataPath: String? = nil) {
+    init(
+        directoryPath: String? = nil,
+        metadataPath: String? = nil,
+        error: Error = CocoaError(.fileReadNoPermission)
+    ) {
         self.directoryPath = directoryPath
         self.metadataPath = metadataPath
+        self.error = error
         super.init()
     }
 
@@ -351,7 +403,7 @@ private final class FailingVideoFileManager: FileManager, @unchecked Sendable {
         options mask: FileManager.DirectoryEnumerationOptions = []
     ) throws -> [URL] {
         if url.path == directoryPath {
-            throw CocoaError(.fileReadNoPermission)
+            throw error
         }
         return try super.contentsOfDirectory(
             at: url,
@@ -366,7 +418,7 @@ private final class FailingVideoFileManager: FileManager, @unchecked Sendable {
         if URL(fileURLWithPath: path).lastPathComponent
             == metadataPath.map({ URL(fileURLWithPath: $0).lastPathComponent })
         {
-            throw CocoaError(.fileReadNoPermission)
+            throw error
         }
         return try super.attributesOfItem(atPath: path)
     }

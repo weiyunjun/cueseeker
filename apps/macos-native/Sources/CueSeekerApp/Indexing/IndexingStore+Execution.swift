@@ -34,15 +34,12 @@ enum LibraryTaskFailure: LocalizedError {
     }
 }
 
-/// Indexes one folder through the four stages. A removed task stops once the
-/// file or cover in hand is done; what earlier stages published stays.
-///
-/// The folder's subtitles are published at the end of the second stage.
-/// Before that a removed task throws and leaves the folder as it was; after
-/// it, the stages still to come are skipped but the folder's presentation is
-/// still brought up to what was published, so the pages can show it.
-private func performFolderIndex(
-    folder: URL,
+/// Runs one atomic multi-folder Index pipeline: scans, parses subtitles, and
+/// probes videos across all target folders outside any SQLite write transaction,
+/// commits once atomically, then handles legacy metadata retry (if any), cover
+/// generation, and presentation refreshes.
+private func performBatchIndex(
+    folders: [URL],
     batchTimestamp: Date,
     database: IndexingDatabase,
     libraryDatabase: LibraryDatabase,
@@ -50,28 +47,58 @@ private func performFolderIndex(
     coverDirectory: URL,
     displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken,
     remoteRouter: RemoteMediaRouter,
-    onProgress: @escaping @Sendable (TaskIndexStage, Int, Int) -> Void
+    onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
 ) async throws -> CompletedFolderIndex {
-    let folderStart = Date()
-    onProgress(.scanningFiles, 0, 0)
+    let runStart = Date()
+    let initialFolderName = folders.first.map(IndexingStore.displayName(for:)) ?? ""
+    onProgress(
+        TaskIndexProgress(
+            stage: .scanningFiles,
+            folderName: initialFolderName,
+            completedFolders: 0,
+            totalFolders: 1,
+            stageCompleted: 0,
+            stageTotal: folders.count
+        )
+    )
+
     let result = try SubtitleIndexer(
         subtitleCache: remoteRouter.subtitleCache,
         webdavClient: remoteRouter.webdavClient,
         smbClient: remoteRouter.smbClient,
         ftpClient: remoteRouter.ftpClient,
-        nfsClient: remoteRouter.nfsClient
+        nfsClient: remoteRouter.nfsClient,
+        videoPlayabilityProbe: { videoFile in
+            try PlaybackVideoMetadataIndexer.probePlayableVideo(
+                for: videoFile,
+                remoteRouter: remoteRouter
+            )
+        }
     ).index(
-        folder: folder,
+        folders: folders,
         into: database,
         batchTimestamp: batchTimestamp
-    ) { indexed, total in
-        onProgress(.indexingSubtitles, indexed, total)
+    ) { stage, folder, completed, total in
+        let mappedStage: TaskIndexStage = switch stage {
+        case .scanningFiles: .scanningFiles
+        case .indexingSubtitles: .indexingSubtitles
+        case .readingVideoInfo: .readingVideoInfo
+        }
+        onProgress(
+            TaskIndexProgress(
+                stage: mappedStage,
+                folderName: IndexingStore.displayName(for: folder),
+                completedFolders: 0,
+                totalFolders: 1,
+                stageCompleted: completed,
+                stageTotal: total
+            )
+        )
     }
 
     var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
     var refreshedAuxiliaryData = false
     var metadataUpdatedVideoPaths: Set<String> = []
-    onProgress(.readingVideoInfo, 0, result.pendingVideoMetadataPaths.count)
     if !Task.isCancelled && !result.pendingVideoMetadataPaths.isEmpty {
         do {
             let metadataResult =
@@ -81,7 +108,16 @@ private func performFolderIndex(
                     },
                     into: libraryDatabase
                 ) { read, total in
-                    onProgress(.readingVideoInfo, read, total)
+                    onProgress(
+                        TaskIndexProgress(
+                            stage: .readingVideoInfo,
+                            folderName: initialFolderName,
+                            completedFolders: 0,
+                            totalFolders: 1,
+                            stageCompleted: read,
+                            stageTotal: total
+                        )
+                    )
                 }
             metadataUpdatedVideoPaths = Set(metadataResult.updatedVideoPaths)
             refreshedAuxiliaryData = !metadataResult.updatedVideoPaths.isEmpty
@@ -98,7 +134,7 @@ private func performFolderIndex(
                 )
             }
         } catch is CancellationError where Task.isCancelled {
-            // Removed: the videos read so far are kept, the rest are skipped.
+            // Cancelled after publication: keep what was already committed.
         } catch {
             auxiliaryFailures.append(
                 IndexingAuxiliaryFailure(
@@ -110,54 +146,79 @@ private func performFolderIndex(
     }
 
     if !Task.isCancelled {
-        onProgress(.generatingCovers, 0, 0)
-        do {
-            let coverResult = try await LibraryCoverIndexer(
-                configuration: .init(
-                    maxConcurrentVideos: LibraryCoverIndexer.recommendedMaxConcurrentVideos(
-                        for: folder
-                    ),
-                    coverDirectory: coverDirectory,
-                    displayRenditionCommitToken: displayRenditionCommitToken
+        let affectedVideoSet = Set(result.affectedVideoPaths).union(metadataUpdatedVideoPaths)
+        let affectedFolderSet = Set(result.affectedFolderPaths)
+        for (offset, folder) in folders.enumerated() {
+            guard !Task.isCancelled else { break }
+            let folderName = IndexingStore.displayName(for: folder)
+            onProgress(
+                TaskIndexProgress(
+                    stage: .generatingCovers,
+                    folderName: folderName,
+                    completedFolders: offset,
+                    totalFolders: max(1, folders.count),
+                    stageCompleted: 0,
+                    stageTotal: 0
                 )
-            ).indexCovers(
-                under: folder,
-                affectedVideoPaths: Set(result.affectedVideoPaths).union(metadataUpdatedVideoPaths),
-                affectedFolderPaths: Set(result.affectedFolderPaths),
-                into: coverDatabase
-            ) { generated, total in
-                onProgress(.generatingCovers, generated, total)
-            }
-            if coverResult.generatedCoverCount > 0 || coverResult.generatedDisplayCoverCount > 0 {
-                refreshedAuxiliaryData = true
-            }
-            if coverResult.failedCoverCount > 0 || coverResult.failedDisplayCoverCount > 0 {
+            )
+            do {
+                let coverResult = try await LibraryCoverIndexer(
+                    configuration: .init(
+                        maxConcurrentVideos: LibraryCoverIndexer.recommendedMaxConcurrentVideos(
+                            for: folder
+                        ),
+                        coverDirectory: coverDirectory,
+                        displayRenditionCommitToken: displayRenditionCommitToken
+                    )
+                ).indexCovers(
+                    under: folder,
+                    affectedVideoPaths: affectedVideoSet,
+                    affectedFolderPaths: affectedFolderSet,
+                    into: coverDatabase
+                ) { generated, total in
+                    onProgress(
+                        TaskIndexProgress(
+                            stage: .generatingCovers,
+                            folderName: folderName,
+                            completedFolders: offset,
+                            totalFolders: max(1, folders.count),
+                            stageCompleted: generated,
+                            stageTotal: total
+                        )
+                    )
+                }
+                if coverResult.generatedCoverCount > 0 || coverResult.generatedDisplayCoverCount > 0 {
+                    refreshedAuxiliaryData = true
+                }
+                if coverResult.failedCoverCount > 0 || coverResult.failedDisplayCoverCount > 0 {
+                    auxiliaryFailures.append(
+                        IndexingAuxiliaryFailure(
+                            kind: .automaticCover,
+                            message: L(
+                                "status.cover_generation_failed_counts",
+                                coverResult.failedCoverCount,
+                                coverResult.failedDisplayCoverCount
+                            )
+                        )
+                    )
+                }
+            } catch is CancellationError where Task.isCancelled {
+                break
+            } catch {
                 auxiliaryFailures.append(
                     IndexingAuxiliaryFailure(
                         kind: .automaticCover,
-                        message: L(
-                            "status.cover_generation_failed_counts",
-                            coverResult.failedCoverCount,
-                            coverResult.failedDisplayCoverCount
-                        )
+                        message: L("status.cover_generation_failed", error.localizedDescription)
                     )
                 )
             }
-        } catch is CancellationError where Task.isCancelled {
-            // Removed: the covers already made are kept, the rest are skipped.
-        } catch {
-            auxiliaryFailures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .automaticCover,
-                    message: L("status.cover_generation_failed", error.localizedDescription)
-                )
-            )
         }
     }
 
-    if let libraryID = result.libraryID {
+    for libraryID in result.libraryIDs {
+        let request = result.presentationRefreshRequestsByLibraryID[libraryID] ?? .none
         do {
-            switch result.presentationRefreshRequest {
+            switch request {
             case .none:
                 break
             case .affectedFolders(let folderPaths):
@@ -182,18 +243,17 @@ private func performFolderIndex(
         }
     }
 
-    let elapsedMs = max(0, Date().timeIntervalSince(folderStart) * 1000.0)
-    let folderLabel = IndexingStore.displayName(for: folder)
+    let elapsedMs = max(0, Date().timeIntervalSince(runStart) * 1000.0)
     AppLogger.shared.info(
         .task,
         "Folder index finished",
-        details: "folder=\"\(folderLabel)\" scanned=\(result.scannedSubtitleFiles) indexed_files=\(result.indexedSubtitleFiles) indexed_cues=\(result.indexedSubtitleEntries) skipped_unchanged=\(result.skippedUnchangedSubtitleFiles) skipped_missing_video=\(result.skippedMissingVideo) skipped_unreadable=\(result.skippedUnreadableSubtitle) failed=\(result.failedFiles.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
+        details: "folders=\(folders.count) scanned=\(result.scannedSubtitleFiles) indexed_files=\(result.indexedSubtitleFiles) indexed_cues=\(result.indexedSubtitleEntries) skipped_unchanged=\(result.skippedUnchangedSubtitleFiles) skipped_missing_video=\(result.skippedMissingVideo) skipped_unreadable=\(result.skippedUnreadableSubtitle) failed=\(result.failedFiles.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
     )
     for failure in auxiliaryFailures {
         AppLogger.shared.warn(
             .task,
             "Folder index auxiliary warning",
-            details: "folder=\"\(folderLabel)\" message=\"\(failure.message)\""
+            details: "folders=\(folders.count) message=\"\(failure.message)\""
         )
     }
 
@@ -245,21 +305,22 @@ extension IndexingStore {
         }
     }
 
-    /// Indexes the folders one after another and answers how many subtitle
-    /// files were indexed.
-    ///
-    /// A removed task stops once the file or cover in hand is done and keeps
-    /// what earlier folders already published; a folder that fails ends the
-    /// run and reports itself, as the File page always showed it.
+    /// Indexes all target folders atomically (scanning, subtitle parsing, and
+    /// video probing happen outside SQLite write transactions, followed by a
+    /// single atomic DB commit) and returns the deduplicated in-library video
+    /// and subtitle counts within `folders`.
     nonisolated static func runIndex(
         folders: [URL],
         isAllFolders: Bool,
         isForFolderAddition: Bool = false,
         onProgress: @escaping @Sendable (TaskIndexProgress) -> Void,
         store: IndexingStore?
-    ) async throws -> Int {
-        guard let store, let firstFolder = folders.first else {
+    ) async throws -> TaskIndexResult {
+        guard let store else {
             throw CancellationError()
+        }
+        guard let firstFolder = folders.first else {
+            return .zero
         }
 
         let context = await MainActor.run { () -> IndexRunContext? in
@@ -296,118 +357,95 @@ extension IndexingStore {
         }
 
         let batchTimestamp = Date()
-        var aggregateResult: SubtitleIndexingResult?
-        var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
-        var refreshedAuxiliaryData = false
-        var indexedSubtitleFiles = 0
-
-        for (offset, folder) in folders.enumerated() {
-            if Task.isCancelled {
-                break
+        let completed: CompletedFolderIndex
+        do {
+            completed = try await performBatchIndex(
+                folders: folders,
+                batchTimestamp: batchTimestamp,
+                database: context.database,
+                libraryDatabase: context.libraryDatabase,
+                coverDatabase: context.coverDatabase,
+                coverDirectory: context.coverDirectory,
+                displayRenditionCommitToken: context.displayRenditionCommitToken,
+                remoteRouter: context.remoteRouter,
+                onProgress: onProgress
+            )
+        } catch is CancellationError {
+            await store.finishIndexRun(
+                nil,
+                folders: folders,
+                isForFolderAddition: isForFolderAddition,
+                auxiliaryFailures: [],
+                refreshedAuxiliaryData: false,
+                status: .idle
+            )
+            throw CancellationError()
+        } catch {
+            let failedFolder: URL
+            if case let SubtitleIndexingError.incomplete(path, _, _) = error {
+                failedFolder = folders.first(where: { $0.mediaPath == path })
+                    ?? URL.fromMediaPath(path)
+            } else {
+                failedFolder = firstFolder
             }
-
-            await MainActor.run {
-                store.indexingStatus = IndexingStatus.running(
-                    for: folders,
-                    at: offset,
-                    isAllFolders: isAllFolders
-                )
-            }
-
-            let folderName = IndexingStore.displayName(for: folder)
-
-            do {
-                let completed = try await performFolderIndex(
-                    folder: folder,
-                    batchTimestamp: batchTimestamp,
-                    database: context.database,
-                    libraryDatabase: context.libraryDatabase,
-                    coverDatabase: context.coverDatabase,
-                    coverDirectory: context.coverDirectory,
-                    displayRenditionCommitToken: context.displayRenditionCommitToken,
-                    remoteRouter: context.remoteRouter
-                ) { stage, stageCompleted, stageTotal in
-                    onProgress(
-                        TaskIndexProgress(
-                            stage: stage,
-                            folderName: folderName,
-                            completedFolders: offset,
-                            totalFolders: folders.count,
-                            stageCompleted: stageCompleted,
-                            stageTotal: stageTotal
-                        )
-                    )
-                }
-
-                auxiliaryFailures.append(contentsOf: completed.auxiliaryFailures)
-                refreshedAuxiliaryData = refreshedAuxiliaryData || completed.refreshedAuxiliaryData
-                indexedSubtitleFiles += completed.result.indexedSubtitleFiles
-                if var currentResult = aggregateResult {
-                    currentResult.formUnion(completed.result)
-                    aggregateResult = currentResult
-                } else {
-                    aggregateResult = completed.result
-                }
-            } catch is CancellationError {
-                break
-            } catch {
-                if !isForFolderAddition,
-                   let aggregateResult,
-                   !aggregateResult.changedSubtitlePaths.isEmpty {
-                    await store.prepareForAutomaticDatabaseCompaction()
-                    try? context.database.compactStorage()
-                }
-                let message = appErrorMessage(for: error)
-                await store.finishIndexRun(
-                    aggregateResult,
-                    folders: folders,
-                    auxiliaryFailures: auxiliaryFailures,
-                    refreshedAuxiliaryData: refreshedAuxiliaryData,
-                    status: .failed(folder, message)
-                )
-                throw error
-            }
+            let message = appErrorMessage(for: error)
+            await store.finishIndexRun(
+                nil,
+                folders: folders,
+                isForFolderAddition: isForFolderAddition,
+                auxiliaryFailures: [],
+                refreshedAuxiliaryData: false,
+                status: .failed(failedFolder, message)
+            )
+            throw error
         }
 
-        guard !Task.isCancelled, let aggregateResult else {
+        if Task.isCancelled {
             if !isForFolderAddition,
-               let aggregateResult,
-               !aggregateResult.changedSubtitlePaths.isEmpty {
+               !completed.result.changedSubtitlePaths.isEmpty {
                 await store.prepareForAutomaticDatabaseCompaction()
                 try? context.database.compactStorage()
             }
             await store.finishIndexRun(
-                aggregateResult,
+                isForFolderAddition ? nil : completed.result,
                 folders: folders,
-                auxiliaryFailures: auxiliaryFailures,
-                refreshedAuxiliaryData: refreshedAuxiliaryData,
+                isForFolderAddition: isForFolderAddition,
+                auxiliaryFailures: completed.auxiliaryFailures,
+                refreshedAuxiliaryData: completed.refreshedAuxiliaryData,
                 status: .idle
             )
             throw CancellationError()
         }
 
-        if !aggregateResult.changedSubtitlePaths.isEmpty {
+        if !completed.result.changedSubtitlePaths.isEmpty {
             await store.prepareForAutomaticDatabaseCompaction()
             try? context.database.compactStorage()
         }
 
         await store.finishIndexRun(
-            aggregateResult,
+            completed.result,
             folders: folders,
-            auxiliaryFailures: auxiliaryFailures,
-            refreshedAuxiliaryData: refreshedAuxiliaryData,
+            isForFolderAddition: isForFolderAddition,
+            auxiliaryFailures: completed.auxiliaryFailures,
+            refreshedAuxiliaryData: completed.refreshedAuxiliaryData,
             status: IndexingStatus.completed(
                 for: folders,
-                result: aggregateResult,
+                result: completed.result,
                 isAllFolders: isAllFolders
             )
         )
-        return indexedSubtitleFiles
+        let counts = (try? context.libraryDatabase.indexedMediaCounts(under: folders))
+            ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+        return TaskIndexResult(
+            videoCount: counts.videoCount,
+            subtitleCount: counts.subtitleCount
+        )
     }
 
     func finishIndexRun(
         _ aggregateResult: SubtitleIndexingResult?,
         folders: [URL],
+        isForFolderAddition: Bool = false,
         auxiliaryFailures: [IndexingAuxiliaryFailure],
         refreshedAuxiliaryData: Bool,
         status: IndexingStatus
@@ -421,6 +459,7 @@ extension IndexingStore {
         coordinator?.applyCompletedIndexRun(
             aggregateResult,
             folders: folders,
+            isForFolderAddition: isForFolderAddition,
             refreshedAuxiliaryData: refreshedAuxiliaryData
         )
     }

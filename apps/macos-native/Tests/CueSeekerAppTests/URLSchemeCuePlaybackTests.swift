@@ -323,7 +323,7 @@ private func makeURLSchemeCuePlaybackFixture(
     )
     #expect(FileManager.default.createFile(
         atPath: root.appendingPathComponent("Episode.mkv").path,
-        contents: Data()
+        contents: TestPlayableVideoFixtures.playableMKVData
     ))
     _ = NSApplication.shared
     let app = AppCoordinator(

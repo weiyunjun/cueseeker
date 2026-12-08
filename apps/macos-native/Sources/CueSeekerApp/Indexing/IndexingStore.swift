@@ -119,13 +119,22 @@ final class IndexingStore: ObservableObject {
         removedFolderNotice = nil
     }
 
+    func containsFolder(_ folder: URL) -> Bool {
+        let targetPath = folder.mediaPath
+        return selectedFolders.contains { $0.mediaPath == targetPath }
+    }
+
     func appendFolder(_ folder: URL) {
+        guard !containsFolder(folder) else {
+            return
+        }
         selectedFolders.append(folder)
         persistSelectedFolders()
     }
 
     func removeFolder(_ folder: URL) {
-        selectedFolders.removeAll { $0 == folder }
+        let targetPath = folder.mediaPath
+        selectedFolders.removeAll { $0.mediaPath == targetPath }
         persistSelectedFolders()
     }
 

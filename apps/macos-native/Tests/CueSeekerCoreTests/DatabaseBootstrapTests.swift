@@ -13,9 +13,13 @@ func createsFreshDatabaseAtCurrentSchemaVersion() throws {
 
     #expect(result.didCreateSchema)
     #expect(try sqliteSchemaVersion(at: databaseURL) == DatabaseBootstrap.currentSchemaVersion)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
     #expect(try sqliteColumnNames(in: "video_files", databaseURL: databaseURL).contains("hdr_metadata"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
+    #expect(try sqliteColumnNames(in: "library_root_folders", databaseURL: databaseURL).isSuperset(of: [
+        "volume_mount_point", "volume_fs_type", "volume_uuid"
+    ]))
     #expect(try sqliteIndexExists("idx_subtitle_cue_lines_subtitle_file", databaseURL: databaseURL))
     #expect(try !sqliteTableExists("ass_render_segments", databaseURL: databaseURL))
     #expect(try sqliteTableExists("ass_event_offset_indexes", databaseURL: databaseURL))
@@ -60,6 +64,13 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
     try executeDatabaseTestSQLite(
         at: databaseURL,
         """
+        CREATE TABLE library_root_folders (
+            path TEXT NOT NULL PRIMARY KEY,
+            created_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        INSERT INTO library_root_folders (path, created_at, updated_at)
+        VALUES ('/Media/Show', '2026-11-20T10:00:00Z', '2026-11-20T10:01:00Z');
         CREATE TABLE task_records (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             kind TEXT NOT NULL,
@@ -89,18 +100,87 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
+    #expect(try sqliteColumnNames(in: "library_root_folders", databaseURL: databaseURL).isSuperset(of: [
+        "volume_mount_point", "volume_fs_type", "volume_uuid"
+    ]))
 
     let records = try TaskRecordDatabase(path: databaseURL).records()
     #expect(records.count == 2)
     #expect(records.map(\.fileName) == ["Show", "LegacyDone.apkg"])
     #expect(records.allSatisfy { !$0.isUnread })
+    #expect(records.allSatisfy { $0.videoCount == 0 })
 
-    // Running prepare again on migrated v71 is a no-op.
+    // Running prepare again on migrated v72 is a no-op.
     let secondResult = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!secondResult.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+}
+
+@Test
+func migratesSchema71To72AddingVolumeIdentityAndTaskVideoCount() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        CREATE TABLE library_root_folders (
+            path TEXT NOT NULL PRIMARY KEY,
+            created_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        INSERT INTO library_root_folders (path, created_at, updated_at)
+        VALUES ('/Volumes/External/Anime', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+        CREATE TABLE task_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            folder_path TEXT NOT NULL,
+            item_count INTEGER NOT NULL,
+            state TEXT NOT NULL,
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            state_changed_at TEXT NOT NULL,
+            old_paths TEXT,
+            new_paths TEXT,
+            started_at TEXT,
+            failed_count INTEGER NOT NULL DEFAULT 0,
+            is_unread INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO task_records (
+            kind, file_name, folder_path, item_count, state, error_message,
+            created_at, state_changed_at, old_paths, started_at, failed_count, is_unread
+        ) VALUES (
+            'index', 'Anime', '', 4, 'completed', NULL,
+            '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z',
+            '/Volumes/External/Anime', '2026-12-01T00:00:05Z', 0, 1
+        );
+        PRAGMA user_version = 71;
+        """
+    )
+
+    let result = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!result.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+
+    let records = try TaskRecordDatabase(path: databaseURL).records()
+    #expect(records.count == 1)
+    #expect(records[0].itemCount == 4)
+    #expect(records[0].videoCount == 0)
+    #expect(records[0].isUnread)
+
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    #expect(try indexingDB.rootFolderVolumeIdentity(for: URL(fileURLWithPath: "/Volumes/External/Anime")) == nil)
+
+    // Re-running prepare on v72 is idempotent.
+    let second = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!second.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
 }
 
 @Test

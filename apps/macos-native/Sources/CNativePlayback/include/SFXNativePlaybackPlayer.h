@@ -225,6 +225,17 @@ pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame
 
 @end
 
+typedef NS_ENUM(NSInteger, SFXMediaMetadataErrorCode) {
+    SFXMediaMetadataErrorCodeInvalidPath = 200,
+    SFXMediaMetadataErrorCodeOpenFailed = 201,
+    SFXMediaMetadataErrorCodeStreamInfoFailed = 202,
+    SFXMediaMetadataErrorCodeNoVideoStream = 203,
+    SFXMediaMetadataErrorCodeNoVideoDecoder = 204,
+    SFXMediaMetadataErrorCodeBlockingIO = 205,
+    SFXMediaMetadataErrorCodeHTTPUnauthorized = 206,
+    SFXMediaMetadataErrorCodeHTTPServerError = 207
+};
+
 @interface SFXMediaMetadataInspector : NSObject
 
 - (instancetype)init NS_UNAVAILABLE;
@@ -238,6 +249,10 @@ pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame
                                        httpHeaders:(nullable NSString *)httpHeaders
                                              error:(NSError **)error
     NS_SWIFT_NAME(metadata(atMediaPath:httpHeaders:));
++ (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
+                                                    httpHeaders:(nullable NSString *)httpHeaders
+                                                          error:(NSError **)error
+    NS_SWIFT_NAME(playableVideoMetadata(atMediaPath:httpHeaders:));
 + (nullable SFXMediaContainerProbe *)containerProbeAtMediaPath:(NSString *)mediaPath
                                                    httpHeaders:(nullable NSString *)httpHeaders
                                                          error:(NSError **)error

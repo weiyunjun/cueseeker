@@ -477,7 +477,7 @@ struct FileRouteNavigationTests {
         // 3. In Progress state opens the currently running File status task without opening TaskPanel
         app.tasks.runIndexFolder = { _, _ in
             try await Task.sleep(nanoseconds: 3_600_000_000_000)
-            return 0
+            return .zero
         }
         _ = app.tasks.enqueueIndexFolder(URL(fileURLWithPath: "/Volumes/Media/Anime"))
         let runningEntry = try #require(app.tasks.current.first)
@@ -493,7 +493,7 @@ struct FileRouteNavigationTests {
         app.tasks.closeTaskDetail()
 
         // 4. Completed task updates both lastFileStatusNoticeTaskID and indexing.lastUpdatedTaskID
-        app.tasks.runIndexFolder = { _, _ in 5 }
+        app.tasks.runIndexFolder = { _, _ in TaskIndexResult(videoCount: 3, subtitleCount: 5) }
         app.indexing.recordLastUpdatedDate(Date(timeIntervalSince1970: 1_727_856_000))
         _ = app.tasks.enqueueIndexFolder(URL(fileURLWithPath: "/Volumes/Media/Anime"))
         await app.tasks.waitUntilIdle()

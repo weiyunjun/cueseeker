@@ -1071,4 +1071,105 @@ struct WebDAVSupportTests {
         let encodedJSON = String(decoding: encodedData, as: UTF8.self)
         #expect(!encodedJSON.contains("\"port\""))
     }
+
+    @Test
+    func webDAVDirectoryScanNarrowsErrorsAcrossRootAuthMissingChild403And5xx() throws {
+        let suiteName = "WebDAVErrorNarrowing-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = WebDAVConfigurationStore(userDefaults: defaults)
+
+        func makeClient(
+            handler: @escaping @Sendable (URLRequest) throws -> (Data, HTTPURLResponse)
+        ) -> WebDAVClient {
+            WebDAVClient(configurationStore: store, customHTTPHandler: handler)
+        }
+
+        let rootURL = URL(string: "http://192.168.1.99:5244/dav/Media")!
+
+        // 1. Root 401 and Root 403 remain blocking authenticationFailed errors.
+        for statusCode in [401, 403] {
+            let client = makeClient { request in
+                (
+                    Data(),
+                    HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: nil)!
+                )
+            }
+            #expect(throws: WebDAVError.authenticationFailed) {
+                _ = try client.scanDirectoryTree(rootURL: rootURL)
+            }
+        }
+
+        // 2. Root 404 returns empty list (non-blocking).
+        let missingRootClient = makeClient { request in
+            (
+                Data(),
+                HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+            )
+        }
+        #expect(try missingRootClient.scanDirectoryTree(rootURL: rootURL).isEmpty)
+
+        // 3. Root succeeds, child subdir returns 403 -> skipped, sibling subdir still scanned.
+        let childForbiddenClient = makeClient { request in
+            let path = request.url?.path ?? ""
+            if path == "/dav/Media" || path == "/dav/Media/" {
+                let xml = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <D:multistatus xmlns:D="DAV:">
+                  <D:response><D:href>/dav/Media/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+                  <D:response><D:href>/dav/Media/Secret/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+                  <D:response><D:href>/dav/Media/Public/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+                </D:multistatus>
+                """
+                return (
+                    Data(xml.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: "HTTP/1.1", headerFields: nil)!
+                )
+            }
+            if path.hasPrefix("/dav/Media/Secret") {
+                return (
+                    Data(),
+                    HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: nil)!
+                )
+            }
+            let publicXML = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response><D:href>/dav/Media/Public/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+              <D:response><D:href>/dav/Media/Public/EP01.srt</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>42</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            </D:multistatus>
+            """
+            return (
+                Data(publicXML.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: "HTTP/1.1", headerFields: nil)!
+            )
+        }
+        let scanned = try childForbiddenClient.scanDirectoryTree(rootURL: rootURL)
+        #expect(scanned.map { $0.url.lastPathComponent } == ["EP01.srt"])
+
+        // 4. Child 500 server error aborts and throws blocking httpError(500).
+        let serverErrorClient = makeClient { request in
+            let path = request.url?.path ?? ""
+            if path == "/dav/Media" || path == "/dav/Media/" {
+                let xml = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <D:multistatus xmlns:D="DAV:">
+                  <D:response><D:href>/dav/Media/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+                  <D:response><D:href>/dav/Media/Broken/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+                </D:multistatus>
+                """
+                return (
+                    Data(xml.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: "HTTP/1.1", headerFields: nil)!
+                )
+            }
+            return (
+                Data(),
+                HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: "HTTP/1.1", headerFields: nil)!
+            )
+        }
+        #expect(throws: WebDAVError.httpError(statusCode: 500)) {
+            _ = try serverErrorClient.scanDirectoryTree(rootURL: rootURL)
+        }
+    }
 }

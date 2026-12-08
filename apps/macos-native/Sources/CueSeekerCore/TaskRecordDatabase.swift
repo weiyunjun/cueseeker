@@ -25,6 +25,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
     public let fileName: String
     public let folderPath: String
     public let itemCount: Int
+    public let videoCount: Int
     public let failedCount: Int
     public let state: TaskRecordState
     public let errorMessage: String?
@@ -47,6 +48,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         fileName: String,
         folderPath: String,
         itemCount: Int,
+        videoCount: Int = 0,
         failedCount: Int = 0,
         state: TaskRecordState,
         errorMessage: String?,
@@ -62,6 +64,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         self.fileName = fileName
         self.folderPath = folderPath
         self.itemCount = itemCount
+        self.videoCount = videoCount
         self.failedCount = failedCount
         self.state = state
         self.errorMessage = errorMessage
@@ -87,15 +90,38 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         return max(0, min(failedCount, max(0, itemCount)))
     }
 
-    /// An Index only knows how much it indexed once it has run, so its count
-    /// is written when it ends rather than when it is queued.
     public func withItemCount(_ itemCount: Int) -> TaskRecord {
+        withMediaCounts(videoCount: videoCount, itemCount: itemCount)
+    }
+
+    public func withMediaCounts(videoCount: Int, itemCount: Int) -> TaskRecord {
         TaskRecord(
             id: id,
             kind: kind,
             fileName: fileName,
             folderPath: folderPath,
             itemCount: itemCount,
+            videoCount: videoCount,
+            failedCount: failedCount,
+            state: state,
+            errorMessage: errorMessage,
+            createdAt: createdAt,
+            startedAt: startedAt,
+            stateChangedAt: stateChangedAt,
+            oldPaths: oldPaths,
+            newPaths: newPaths,
+            isUnread: isUnread
+        )
+    }
+
+    public func withOldPaths(_ oldPaths: [String]) -> TaskRecord {
+        TaskRecord(
+            id: id,
+            kind: kind,
+            fileName: fileName,
+            folderPath: folderPath,
+            itemCount: itemCount,
+            videoCount: videoCount,
             failedCount: failedCount,
             state: state,
             errorMessage: errorMessage,
@@ -115,6 +141,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             fileName: fileName,
             folderPath: folderPath,
             itemCount: itemCount,
+            videoCount: videoCount,
             failedCount: failedCount,
             state: state,
             errorMessage: errorMessage,
@@ -131,7 +158,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         _ state: TaskRecordState,
         errorMessage: String?,
         changedAt: Date,
-        isUnread: Bool? = nil
+        isUnread: Bool? = nil,
+        oldPaths: [String]? = nil
     ) -> TaskRecord {
         TaskRecord(
             id: id,
@@ -139,13 +167,14 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             fileName: fileName,
             folderPath: folderPath,
             itemCount: itemCount,
+            videoCount: videoCount,
             failedCount: (kind == .ankiExport && state == .incomplete) ? itemCount : failedCount,
             state: state,
             errorMessage: errorMessage,
             createdAt: createdAt,
             startedAt: state == .running ? (startedAt ?? changedAt) : startedAt,
             stateChangedAt: changedAt,
-            oldPaths: oldPaths,
+            oldPaths: oldPaths ?? self.oldPaths,
             newPaths: newPaths,
             isUnread: isUnread ?? self.isUnread
         )
@@ -158,6 +187,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             fileName: fileName,
             folderPath: folderPath,
             itemCount: itemCount,
+            videoCount: videoCount,
             failedCount: failedCount,
             state: state,
             errorMessage: errorMessage,
@@ -197,7 +227,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                new_paths,
                started_at,
                failed_count,
-               is_unread
+               is_unread,
+               video_count
         FROM task_records
         """
 
@@ -235,6 +266,7 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         fileName: String,
         folderPath: String,
         itemCount: Int,
+        videoCount: Int = 0,
         oldPaths: [String] = [],
         newPaths: [String] = [],
         createdAt: Date = Date()
@@ -243,22 +275,23 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         let statement = try database.prepare(
             """
             INSERT INTO task_records(
-                kind, file_name, folder_path, item_count,
+                kind, file_name, folder_path, item_count, video_count,
                 state, error_message, created_at, state_changed_at,
                 old_paths, new_paths
             )
-            VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?);
             """
         )
         try statement.bind(kind.rawValue, at: 1)
         try statement.bind(fileName, at: 2)
         try statement.bind(folderPath, at: 3)
         try statement.bind(itemCount, at: 4)
-        try statement.bind(TaskRecordState.queued.rawValue, at: 5)
-        try statement.bind(timestamp, at: 6)
+        try statement.bind(videoCount, at: 5)
+        try statement.bind(TaskRecordState.queued.rawValue, at: 6)
         try statement.bind(timestamp, at: 7)
-        try statement.bind(oldPaths.isEmpty ? nil : oldPaths.joined(separator: "\n"), at: 8)
-        try statement.bind(newPaths.isEmpty ? nil : newPaths.joined(separator: "\n"), at: 9)
+        try statement.bind(timestamp, at: 8)
+        try statement.bind(oldPaths.isEmpty ? nil : oldPaths.joined(separator: "\n"), at: 9)
+        try statement.bind(newPaths.isEmpty ? nil : newPaths.joined(separator: "\n"), at: 10)
         try statement.run()
 
         return TaskRecord(
@@ -267,6 +300,7 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             fileName: fileName,
             folderPath: folderPath,
             itemCount: itemCount,
+            videoCount: videoCount,
             state: .queued,
             errorMessage: nil,
             createdAt: createdAt,
@@ -288,7 +322,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         to state: TaskRecordState,
         errorMessage: String? = nil,
         changedAt: Date = Date(),
-        isUnread: Bool? = nil
+        isUnread: Bool? = nil,
+        oldPaths: [String]? = nil
     ) throws {
         let statement = try database.prepare(
             """
@@ -301,7 +336,11 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                     WHEN ? = 'incomplete' AND kind = 'anki_export' THEN item_count
                     ELSE failed_count
                 END,
-                is_unread = COALESCE(?, is_unread)
+                is_unread = COALESCE(?, is_unread),
+                old_paths = CASE
+                    WHEN ? = 1 THEN ?
+                    ELSE old_paths
+                END
             WHERE id = ?;
             """
         )
@@ -312,16 +351,19 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.bind(state == .running ? changedTimestamp : nil, at: 4)
         try statement.bind(state.rawValue, at: 5)
         try statement.bind(isUnread.map { $0 ? 1 : 0 }, at: 6)
-        try statement.bind(id, at: 7)
+        try statement.bind(oldPaths != nil ? 1 : 0, at: 7)
+        try statement.bind(oldPaths.flatMap { $0.isEmpty ? nil : $0.joined(separator: "\n") }, at: 8)
+        try statement.bind(id, at: 9)
         try statement.run()
     }
 
-    public func updateItemCount(id: Int64, to itemCount: Int) throws {
+    public func updateMediaCounts(id: Int64, videoCount: Int, itemCount: Int) throws {
         let statement = try database.prepare(
-            "UPDATE task_records SET item_count = ? WHERE id = ?;"
+            "UPDATE task_records SET video_count = ?, item_count = ? WHERE id = ?;"
         )
-        try statement.bind(itemCount, at: 1)
-        try statement.bind(id, at: 2)
+        try statement.bind(videoCount, at: 1)
+        try statement.bind(itemCount, at: 2)
+        try statement.bind(id, at: 3)
         try statement.run()
     }
 
@@ -399,6 +441,7 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             fileName: statement.stringColumn(2),
             folderPath: statement.stringColumn(3),
             itemCount: statement.intColumn(4),
+            videoCount: statement.intColumn(14),
             failedCount: statement.intColumn(12),
             state: state,
             errorMessage: statement.nullableStringColumn(6),

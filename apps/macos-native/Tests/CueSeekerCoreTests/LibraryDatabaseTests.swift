@@ -1578,7 +1578,7 @@ func playbackHistoryAndWatchStateTransitionsUpdateWatchStatusFacetCountsIncremen
 
 @Test
 func indexingPersistsStableBatchCreatedAtAndExtensionStrippedDisplayTitles() throws {
-    #expect(DatabaseBootstrap.currentSchemaVersion == 71)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
 
     let container = FileManager.default.temporaryDirectory
         .appendingPathComponent("CueSeekerBatchSortTests-\(UUID().uuidString)", isDirectory: true)

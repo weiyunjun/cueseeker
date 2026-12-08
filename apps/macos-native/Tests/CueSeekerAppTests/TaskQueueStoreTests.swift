@@ -22,7 +22,7 @@ private let neverFinishingRename: TaskRenameRunner = { _, _ in
 
 private let neverFinishingIndex: TaskIndexRunner = { _, _ in
     try await Task.sleep(nanoseconds: .max)
-    return 0
+    return .zero
 }
 
 private let neverFinishingRemoveFolder: TaskRemoveFolderRunner = { _ in
@@ -197,7 +197,7 @@ func removingAQueuedTaskRecordsItAsCancelled() throws {
 
 @MainActor
 @Test
-func deletingARecordRemovesItFromTheHistoryAndTheDatabase() throws {
+func deletingARecordRemovesItFromTheHistoryAndTheDatabase() async throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
@@ -218,7 +218,11 @@ func deletingARecordRemovesItFromTheHistoryAndTheDatabase() throws {
 
     #expect(store.incomplete.isEmpty)
     let database = try TaskRecordDatabase(path: databaseURL)
-    #expect(try database.records().map(\.id) == [store.current.first?.id])
+    let expectedIDs = [store.current.first?.id]
+    await waitUntil {
+        (try? database.records().map(\.id)) == expectedIDs
+    }
+    #expect(try database.records().map(\.id) == expectedIDs)
 }
 
 /// What a launch after a crash or a quit has to show.
@@ -558,7 +562,7 @@ func aLibraryTaskRefusesEveryOtherWhileItExists() throws {
 @Test
 func aLibraryTaskCanStartOnceTheLastOneEnds() async throws {
     let (store, databaseURL) = try makeTaskQueueStore(
-        runIndex: { _, _ in 0 },
+        runIndex: { _, _ in .zero },
         runRemoveFolder: { _ in }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
@@ -621,8 +625,8 @@ func aRunningFolderRemovalCannotBeRemoved() throws {
 @Test
 func aFinishedIndexRecordsWhatItIndexed() async throws {
     let (store, databaseURL) = try makeTaskQueueStore(
-        runIndex: { _, _ in 42 },
-        runAddFolder: { _, _ in 7 }
+        runIndex: { _, _ in TaskIndexResult(videoCount: 18, subtitleCount: 42) },
+        runAddFolder: { _, _ in TaskIndexResult(videoCount: 3, subtitleCount: 7) }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
@@ -632,8 +636,10 @@ func aFinishedIndexRecordsWhatItIndexed() async throws {
     store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other"))
     await waitUntil { store.current.isEmpty }
 
+    #expect(store.completed.map(\.videoCount) == [3, 18])
     #expect(store.completed.map(\.itemCount) == [7, 42])
     let database = try TaskRecordDatabase(path: databaseURL)
+    #expect(try database.records().map(\.videoCount).sorted() == [3, 18])
     #expect(try database.records().map(\.itemCount).sorted() == [7, 42])
 }
 
@@ -869,7 +875,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     var indexedFolders: [URL] = []
     store.runIndexFolder = { folders, _ in
         indexedFolders = folders
-        return 3
+        return TaskIndexResult(videoCount: 2, subtitleCount: 3)
     }
 
     #expect(store.enqueueIndexFolder(showRootFolder))
@@ -884,6 +890,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     await waitUntil { store.current.isEmpty }
     #expect(indexedFolders == [showRootFolder.standardizedMediaURL])
     #expect(store.completed.first?.displayTitle == "Index: Show")
+    #expect(store.completed.first?.videoCount == 2)
     #expect(store.completed.first?.itemCount == 3)
 }
 
@@ -911,7 +918,9 @@ func enqueueAddFoldersStartsFirstAndQueuesRemainingInOrder() async throws {
     #expect(cancelledQueuedFolders == ["/WebDAV/Anime/OVA"])
     #expect(holdingStore.current.count == 2)
 
-    let (finishingStore, finishingDBURL) = try makeTaskQueueStore(runAddFolder: { _, _ in 1 })
+    let (finishingStore, finishingDBURL) = try makeTaskQueueStore(
+        runAddFolder: { _, _ in TaskIndexResult(videoCount: 1, subtitleCount: 1) }
+    )
     defer { removeTemporaryDatabase(at: finishingDBURL) }
 
     #expect(finishingStore.enqueueAddFolders([
@@ -1327,17 +1336,17 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     let databaseURL = taskQueueTestDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
-    #expect(DatabaseBootstrap.currentSchemaVersion == 71)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
 
     let cases: [(name: String, error: Error, requiredArgs: [String])] = [
         ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),
         ("ProcessExit.apkg", AnkiPackageExportError.processFailed("ffmpeg", 2), ["ffmpeg", "2"]),
         ("RenameConflict", LibraryRenameConflict.destinationExists(name: "Show Renamed"), ["Show Renamed"]),
-        ("LocalMissing", SubtitleFileScanningError.rootIsNotReadableDirectory("/Videos/Missing"), ["/Videos/Missing"]),
+        ("LocalMissing", SubtitleFileScanningError.volumeDisconnected("/Volumes/External/Missing"), ["/Volumes/External/Missing"]),
         ("VideoMatch", SubtitleIndexingError.incomplete(
             path: "/Videos/Show",
             stage: .videoMatching,
-            cause: .videoMatching(.directoryEnumerationFailed("/Videos/Show"))
+            cause: .scanning(.diskIOError("/Videos/Show"))
         ), ["/Videos/Show"]),
         ("WebDAV503", SubtitleIndexingError.incomplete(
             path: "webdav://nas/Shows",
@@ -1370,7 +1379,7 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
             if let match = cases.first(where: { target.hasSuffix($0.name) }) {
                 throw match.error
             }
-            return 0
+            return .zero
         },
         runRemoveFolder: { _ in throw LibraryTaskFailure.folderIndexRemovalFailed(SQLiteDatabaseError.executeFailed("disk full")) }
     )
@@ -1802,5 +1811,58 @@ func workbenchTabsLayoutPreservesBadgeMinimumWidthsUnderNarrowProposals() {
             gap: gap
         ) == minimumWidths
     )
+}
+
+@MainActor
+@Test
+func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async throws {
+    let databaseURL = taskQueueTestDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    var dynamicRoots: [URL] = [
+        URL(fileURLWithPath: "/Videos/Alpha"),
+        URL(fileURLWithPath: "/Videos/Beta")
+    ]
+    var observedRunFolders: [[URL]] = []
+    let store = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runIndex: { folders, _ in
+            await MainActor.run { observedRunFolders.append(folders) }
+            return TaskIndexResult(videoCount: 4, subtitleCount: 6)
+        }
+    )
+    store.resolveIndexAllFolders = { dynamicRoots }
+
+    #expect(store.enqueueIndexAll())
+    await store.waitUntilIdle()
+
+    #expect(observedRunFolders.count == 1)
+    #expect(observedRunFolders[0].map(\.path) == ["/Videos/Alpha", "/Videos/Beta"])
+    let firstRecord = try #require(store.completed.first)
+    #expect(firstRecord.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
+    #expect(firstRecord.videoCount == 4)
+    #expect(firstRecord.itemCount == 6)
+
+    // When all roots are gone before Index All starts, it locks empty targets and completes with 0/0.
+    dynamicRoots = []
+    #expect(store.enqueueIndexAll())
+    await store.waitUntilIdle()
+
+    #expect(observedRunFolders.count == 1)
+    let emptyRecord = try #require(store.completed.first)
+    #expect(emptyRecord.oldPaths.isEmpty)
+    #expect(emptyRecord.startedAt != nil)
+    #expect(emptyRecord.videoCount == 0)
+    #expect(emptyRecord.itemCount == 0)
+
+    // Persisted oldPaths and videoCount survive database reload.
+    let reloaded = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reloaded.loadPersistedRecords()
+    #expect(reloaded.completed.count == 2)
+    #expect(reloaded.completed.first?.oldPaths.isEmpty == true)
+    #expect(reloaded.completed.last?.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
+    #expect(reloaded.completed.last?.videoCount == 4)
+    #expect(reloaded.completed.last?.itemCount == 6)
 }
 

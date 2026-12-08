@@ -41,7 +41,7 @@ func detectsCommonUnmarkedEastAsianSubtitleEncodings() throws {
         let data = try #require(contents.data(using: stringEncoding(encoding)))
 
         let decoded = try SubtitleTextDecoder.decode(data, format: .ass)
-        let groups = try ASSParser.parseCueGroupsForIndexing(decoded)
+        let groups = ASSParser.parseCueGroupsForIndexing(decoded)
 
         #expect(decoded == contents)
         #expect(groups.first?.cueLines.first?.content == String(repeating: text, count: 3))
@@ -60,7 +60,7 @@ func sharesDecodedSRTTextBetweenIndexingAndPlaybackParsing() throws {
     let data = try #require(contents.data(using: stringEncoding(.dosJapanese)))
 
     let decoded = try SubtitleTextDecoder.decode(data, format: .srt)
-    let indexedGroups = try SRTParser.parseCueGroupsForIndexing(decoded)
+    let indexedGroups = SRTParser.parseCueGroupsForIndexing(decoded)
     let playbackEntries = try SRTParser.parseForRendering(data)
 
     #expect(indexedGroups.first?.cueLines.first?.content == text)

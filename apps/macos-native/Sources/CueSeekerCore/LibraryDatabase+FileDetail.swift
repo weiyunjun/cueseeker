@@ -409,6 +409,43 @@ extension LibraryDatabase {
             updatedAt: updatedAt
         )
     }
+
+    public func indexedMediaCounts(under folders: [URL]) throws -> IndexedMediaCounts {
+        var uniquePrefixes: [String] = []
+        var seen = Set<String>()
+        for folder in folders {
+            let scope = Self.folderScopeStrings(for: folder.mediaPath)
+            for prefix in scope.prefixes where seen.insert(prefix).inserted {
+                uniquePrefixes.append(prefix)
+            }
+        }
+        guard !uniquePrefixes.isEmpty else {
+            return IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+        }
+
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: uniquePrefixes.count
+        )
+        let statement = try database.prepare(
+            """
+            SELECT COUNT(DISTINCT vf.id),
+                   COUNT(DISTINCT sf.id)
+            FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
+            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            JOIN video_files vf ON vf.id = m.video_file_id
+            WHERE (\(scopeCondition));
+            """
+        )
+        try statement.bindPathPrefixRanges(uniquePrefixes)
+        guard try statement.step() else {
+            return IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+        }
+        return IndexedMediaCounts(
+            videoCount: statement.intColumn(0),
+            subtitleCount: statement.intColumn(1)
+        )
+    }
 }
 
 public struct MediaDetailPropertyItem: Equatable, Sendable {

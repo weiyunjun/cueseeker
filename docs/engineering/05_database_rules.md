@@ -30,9 +30,10 @@ This document defines SQLite storage, connection concurrency, maintenance, schem
 
 - **Mechanism**: SQLite `PRAGMA user_version`.
 - **Supported baseline**:
-  - Version `0` creates the complete current schema (`71`).
-  - **Minimum supported migration baseline is Schema `70`**. Legacy pre-`70` migrations were collapsed into Schema `70`, and Schema `70` migrates deterministically to Schema `71` (adding `task_records.is_unread INTEGER NOT NULL DEFAULT 0`).
-  - Historical native schemas `1..69` and archived Flutter databases are unsupported; any version `< 70` (except `0`) or `> 71` must fail cleanly without mutating `user_version` or silently deleting the file. Do not retain legacy pre-`70` migration SQL or hidden runtime compatibility fallbacks.
+  - Version `0` creates the complete current schema (`72`).
+  - **Minimum supported migration baseline is Schema `70`**. Legacy pre-`70` migrations were collapsed into Schema `70`; Schema `70` migrates deterministically to Schema `71` (adding `task_records.is_unread INTEGER NOT NULL DEFAULT 0`), and Schema `71` migrates deterministically to Schema `72` (adding local volume identity columns `volume_mount_point`, `volume_fs_type`, and `volume_uuid` to `library_root_folders`, plus `task_records.video_count INTEGER NOT NULL DEFAULT 0`).
+  - **Permanent production baseline (Schema `72`)**: Schema `72` is the first permanent production compatibility baseline for official release. Every future application release after launch must permanently preserve lossless forward migration chains starting from Schema `72` onward.
+  - Historical native schemas `1..69` and archived Flutter databases are unsupported; any version `< 70` (except `0`) or `> 72` must fail cleanly without mutating `user_version` or silently deleting the file. Do not retain legacy pre-`70` migration SQL or hidden runtime compatibility fallbacks.
 - **Change governance (upgrades & downgrades)**:
   - **Mandatory pre-requirement confirmation**: Any database schema upgrade or downgrade (whether additive or destructive) requires explicit owner confirmation **before finalizing requirements**. Never silently bump or lower `PRAGMA user_version` inside a seemingly UI-only or feature change.
   - **Explicit requirement declaration**: The covering requirement under `docs/human/requirements/` must explicitly declare that the change upgrades or downgrades the database schema and state its compatibility impact on older client builds (in product-level prose, without leaking SQL/code internals).

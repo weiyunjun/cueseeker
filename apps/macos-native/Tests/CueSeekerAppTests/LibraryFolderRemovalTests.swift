@@ -408,7 +408,7 @@ func unchangedFolderIndexPreservesLoadedSearchState() async throws {
     Stable incremental search text.
 
     """.write(to: subtitleURL, atomically: true, encoding: .utf8)
-    try Data([0]).write(to: videoURL)
+    try TestPlayableVideoFixtures.playableMKVData.write(to: videoURL)
     defer {
         userDefaults.removePersistentDomainAndPlist(forName: suiteName)
         try? FileManager.default.removeItem(at: root)
@@ -529,7 +529,7 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
     Outcome based refresh line.
 
     """.write(to: subtitleURL, atomically: true, encoding: .utf8)
-    try Data([0]).write(to: videoURL)
+    try TestPlayableVideoFixtures.playableMKVData.write(to: videoURL)
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let indexingDatabase = try IndexingDatabase(path: databaseURL)
@@ -541,20 +541,9 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
     await app.search.searchTask?.value
     #expect(app.search.searchResultTotalCount == 1)
 
-    // Add an empty folder while staying on File Level 2 of mediaFolder
+    // Adding an empty folder is rejected without entering selectedFolders or marking pages stale.
     app.navigateWorkbench(to: .fileFolder(rootPath: mediaFolder.mediaPath))
     app.addFolder(emptyFolder)
-    await app.tasks.waitUntilIdle()
-
-    #expect(app.indexing.selectedFolders.contains(emptyFolder))
-    #expect(app.search.pendingReappearanceRefreshMode == .none)
-    #expect(app.library.recentNeedsReloadAfterIndexedMutation == false)
-    #expect(app.library.libraryNeedsReloadAfterIndexedMutation == false)
-    #expect(app.excerpt.needsReloadAfterIndexedContentMutation == false)
-    #expect(app.library.fileNeedsReloadAfterIndexedMutation == false)
-
-    // Remove the empty folder while staying on mediaFolder's File Level 2
-    app.removeFolder(emptyFolder)
     await app.tasks.waitUntilIdle()
 
     #expect(!app.indexing.selectedFolders.contains(emptyFolder))
@@ -565,23 +554,19 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
     #expect(app.library.fileNeedsReloadAfterIndexedMutation == false)
     #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
 
-    // Add the empty folder again, navigate into emptyFolder's File Level 2, and remove it
-    app.addFolder(emptyFolder)
-    await app.tasks.waitUntilIdle()
-    let emptyFolderRoute = WorkbenchRoute.fileFolder(rootPath: emptyFolder.mediaPath)
-    app.navigateWorkbench(to: emptyFolderRoute)
-    app.removeFolder(emptyFolder)
+    // Navigate into mediaFolder's File Level 2 and remove it -> route stays held until navigation away.
+    let mediaFolderRoute = WorkbenchRoute.fileFolder(rootPath: mediaFolder.mediaPath)
+    app.navigateWorkbench(to: mediaFolderRoute)
+    app.removeFolder(mediaFolder)
     await app.tasks.waitUntilIdle()
 
-    // While staying on emptyFolder's File Level 2, the route stays held (not unknown)
-    #expect(app.workbenchLayout.route.heldWorkbenchRoute == emptyFolderRoute)
-    #expect(app.workbenchLayout.route.isHeld(emptyFolderRoute))
+    #expect(app.workbenchLayout.route.heldWorkbenchRoute == mediaFolderRoute)
+    #expect(app.workbenchLayout.route.isHeld(mediaFolderRoute))
 
-    // Once the user navigates away, emptyFolder's File Level 2 becomes unknown on reappearance
     app.navigateWorkbench(to: .file)
     #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
-    #expect(!app.workbenchLayout.route.isHeld(emptyFolderRoute))
-    #expect(app.indexing.isRootFolderMissing(emptyFolder.mediaPath))
+    #expect(!app.workbenchLayout.route.isHeld(mediaFolderRoute))
+    #expect(app.indexing.isRootFolderMissing(mediaFolder.mediaPath))
 }
 
 @MainActor
@@ -614,7 +599,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     Welcome to the masquerade.
 
     """.write(to: subtitleURL, atomically: true, encoding: .utf8)
-    try Data([0]).write(to: videoURL)
+    try TestPlayableVideoFixtures.playableMKVData.write(to: videoURL)
 
     let otherSubtitleURL = otherFolder.appendingPathComponent("MyGO - 01.srt")
     let otherVideoURL = otherFolder.appendingPathComponent("MyGO - 01.mkv")
@@ -624,7 +609,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     Haruhikage.
 
     """.write(to: otherSubtitleURL, atomically: true, encoding: .utf8)
-    try Data([0]).write(to: otherVideoURL)
+    try TestPlayableVideoFixtures.playableMKVData.write(to: otherVideoURL)
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let indexingDatabase = try IndexingDatabase(path: databaseURL)
@@ -680,7 +665,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
             folderPath: newFolder.mediaPath
         )
     )
-    #expect(app.indexing.selectedFolders == [newFolder, otherFolder])
+    #expect(app.indexing.selectedFolders.map(\.mediaPath) == [newFolder.mediaPath, otherFolder.mediaPath])
     #expect(
         app.library.fileObjects(for: newFolder.mediaPath).first?.displayTitle
             == "BanG Dream! Ave Mujica - 01"

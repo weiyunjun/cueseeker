@@ -372,6 +372,7 @@ public final class NFSClient: RemoteProtocolClient, @unchecked Sendable {
         try RemoteDirectoryListingHelper.scanDirectoryRecursive(
             directoryURL: endpoint.url,
             relativePath: endpoint.relativePath,
+            isRoot: true,
             appendChild: { dirURL, name in
                 RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
                     NFSAddress.parseURL(from: $0)
@@ -383,6 +384,7 @@ public final class NFSClient: RemoteProtocolClient, @unchecked Sendable {
                     relativePath: relPath
                 )
             },
+            shouldSkipError: RemoteMediaRouter.isSkippableDirectoryScanError,
             cacheFileSize: { [fileSizeCache] size, path in
                 fileSizeCache.store(size, forMediaPath: path)
             },

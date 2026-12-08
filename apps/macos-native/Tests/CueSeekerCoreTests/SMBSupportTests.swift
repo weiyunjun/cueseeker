@@ -466,4 +466,48 @@ struct SMBSupportTests {
         let postRenameResults = try SearchDatabase(path: databaseURL).searchPage("designed", limit: 10).results
         #expect(postRenameResults.first?.videoPath == "smb://nas.local/Media/动漫/NieR Automata Ver1.1a/Episode 01.mkv")
     }
+
+    @Test
+    func smbScanTreatsMissingRootAsEmptyAndKeepsRootAuthBlocking() throws {
+        let missingRootURL = URL.fromMediaPath("smb://nas.local/Media/DoesNotExist")
+        let backend = InMemorySMBBackend()
+        backend.addShare(host: "nas.local", share: "Media")
+        backend.requiredCredentials = (username: "mediauser", password: "secret")
+
+        let smbClient = SMBClient(customBackend: backend)
+        let config = SMBRootConfig(
+            rootPath: missingRootURL.mediaPath,
+            name: "DoesNotExist",
+            address: missingRootURL.mediaPath,
+            port: 445,
+            username: "mediauser",
+            password: "secret"
+        )
+        SMBConfigurationStore.shared.save(config)
+        defer { SMBConfigurationStore.shared.remove(url: missingRootURL) }
+
+        #expect(try smbClient.scanDirectoryTree(rootURL: missingRootURL).isEmpty)
+
+        // Wrong credentials at root must still throw blocking authenticationFailed.
+        SMBConfigurationStore.shared.save(
+            SMBRootConfig(
+                rootPath: missingRootURL.mediaPath,
+                name: "DoesNotExist",
+                address: missingRootURL.mediaPath,
+                port: 445,
+                username: "mediauser",
+                password: "wrong"
+            )
+        )
+        #expect(throws: SMBError.authenticationFailed) {
+            try smbClient.scanDirectoryTree(rootURL: missingRootURL)
+        }
+
+        // Error narrowing classification: root auth blocks, child auth skips, network always blocks.
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.authenticationFailed, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.authenticationFailed, isRoot: false))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.directoryNotFound, isRoot: true))
+        #expect(!RemoteMediaRouter.isBlockingSingleFileError(SMBError.authenticationFailed))
+        #expect(RemoteMediaRouter.isBlockingSingleFileError(SMBError.networkError("dropped")))
+    }
 }

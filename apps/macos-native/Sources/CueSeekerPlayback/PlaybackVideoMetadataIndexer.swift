@@ -29,6 +29,118 @@ public struct PlaybackVideoMetadataIndexer {
         )
     }
 
+    public static func probePlayableVideo(
+        for videoFile: URL,
+        remoteRouter: RemoteMediaRouter = .shared
+    ) throws -> VideoPlayabilityProbeOutcome {
+        if !videoFile.isRemoteMediaURL {
+            guard try SubtitleFileScanner.checkLocalRegularFileReadable(videoFile) else {
+                return .invalid
+            }
+            let attributes: [FileAttributeKey: Any]
+            do {
+                attributes = try FileManager.default.attributesOfItem(atPath: videoFile.path)
+            } catch {
+                if let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
+                    throw blocking
+                }
+                return .invalid
+            }
+            let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            guard size > 0 else {
+                return .invalid
+            }
+
+            do {
+                let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
+                    atMediaPath: videoFile.path,
+                    httpHeaders: nil
+                )
+                return .playable(convertMetadata(metadata, videoFile: videoFile))
+            } catch {
+                let nsError = error as NSError
+                if nsError.domain == SFXNativePlaybackErrorDomain,
+                   nsError.code == SFXMediaMetadataErrorCode.blockingIO.rawValue {
+                    throw SubtitleFileScanner.blockingError(from: error, path: videoFile.path)
+                        ?? SubtitleFileScanningError.diskIOError(videoFile.path)
+                }
+                if let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
+                    throw blocking
+                }
+                return .invalid
+            }
+        }
+
+        if videoFile.isWebDAVURL {
+            let playableInput: WebDAVPlayableInput
+            do {
+                playableInput = try remoteRouter.webdavClient.resolvePlayableInputThrowing(for: videoFile)
+            } catch {
+                if RemoteMediaRouter.isBlockingSingleFileError(error) {
+                    throw error
+                }
+                return .invalid
+            }
+            do {
+                let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
+                    atMediaPath: playableInput.inputPath,
+                    httpHeaders: playableInput.httpHeaders
+                )
+                return .playable(convertMetadata(metadata, videoFile: videoFile))
+            } catch {
+                let nsError = error as NSError
+                if nsError.domain == SFXNativePlaybackErrorDomain {
+                    switch nsError.code {
+                    case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue:
+                        throw WebDAVError.authenticationFailed
+                    case SFXMediaMetadataErrorCode.httpServerError.rawValue:
+                        throw WebDAVError.httpError(statusCode: 500)
+                    case SFXMediaMetadataErrorCode.blockingIO.rawValue:
+                        throw WebDAVError.networkError(nsError.localizedDescription)
+                    default:
+                        return .invalid
+                    }
+                }
+                return .invalid
+            }
+        }
+
+        remoteRouter.clearLastStreamTransportError(for: videoFile)
+        let playableInput = remoteRouter.resolvePlayableInput(for: videoFile)
+        do {
+            let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
+                atMediaPath: playableInput.inputPath,
+                httpHeaders: playableInput.httpHeaders
+            )
+            _ = remoteRouter.consumeLastStreamTransportError(for: videoFile)
+            return .playable(convertMetadata(metadata, videoFile: videoFile))
+        } catch {
+            if let transportError = remoteRouter.consumeLastStreamTransportError(for: videoFile) {
+                throw transportError
+            }
+            let nsError = error as NSError
+            if nsError.domain == SFXNativePlaybackErrorDomain,
+               (nsError.code == SFXMediaMetadataErrorCode.blockingIO.rawValue
+                || nsError.code == SFXMediaMetadataErrorCode.httpServerError.rawValue) {
+                throw remoteNetworkError(for: videoFile, message: nsError.localizedDescription)
+            }
+            return .invalid
+        }
+    }
+
+    private static func remoteNetworkError(for videoFile: URL, message: String) -> Error {
+        switch videoFile.remoteMediaProtocol {
+        case .smb:
+            return SMBError.networkError(message)
+        case .ftp:
+            return FTPError.networkError(message)
+        case .nfs:
+            return NFSError.networkError(message)
+        case .webdav, nil:
+            return WebDAVError.networkError(message)
+        }
+    }
+
     private static func probeMetadata(for videoFile: URL) throws -> ProbedVideoMediaMetadata {
         let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: videoFile
@@ -37,6 +149,13 @@ public struct PlaybackVideoMetadataIndexer {
             atMediaPath: playableInput.inputPath,
             httpHeaders: playableInput.httpHeaders
         )
+        return convertMetadata(metadata, videoFile: videoFile)
+    }
+
+    private static func convertMetadata(
+        _ metadata: SFXMediaMetadata,
+        videoFile: URL
+    ) -> ProbedVideoMediaMetadata {
         let containerFormat: String?
         if let formatName = metadata.formatName?.trimmingCharacters(in: .whitespacesAndNewlines),
            !formatName.isEmpty {

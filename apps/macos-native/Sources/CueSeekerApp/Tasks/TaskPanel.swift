@@ -629,33 +629,25 @@ struct TaskDetailDialog: View {
                         label: L("task_detail.path"),
                         value: Self.decodedPathOrDash(record.oldPaths.first)
                     )
-                    if record.state == .completed {
-                        SettingsRowDivider()
-                        FileDetailRow(
-                            label: L("task_detail.indexed_subtitles"),
-                            value: "\(record.itemCount)"
-                        )
-                    }
+                    completedIndexMediaCountRows
                 }
             } else {
+                let hasLockedTargets = record.state != .queued
+                    && (record.startedAt != nil || !record.oldPaths.isEmpty)
                 SettingsGroup(title: L("task_detail.section.index_info")) {
                     FileDetailRow(
                         label: L("task_detail.folder_count"),
-                        value: "\(record.oldPaths.count)"
+                        value: hasLockedTargets ? "\(record.oldPaths.count)" : "-"
                     )
-                    if record.state == .completed {
-                        SettingsRowDivider()
-                        FileDetailRow(
-                            label: L("task_detail.indexed_subtitles"),
-                            value: "\(record.itemCount)"
-                        )
-                    }
+                    completedIndexMediaCountRows
                 }
 
-                SettingsGroup(title: L("task_detail.section.target_folders")) {
-                    WorkbenchDetailIndexedRows(
-                        values: record.oldPaths.map { RemoteAddressParser.decodedDisplayAddress($0) }
-                    )
+                if hasLockedTargets && !record.oldPaths.isEmpty {
+                    SettingsGroup(title: L("task_detail.section.target_folders")) {
+                        WorkbenchDetailIndexedRows(
+                            values: record.oldPaths.map { RemoteAddressParser.decodedDisplayAddress($0) }
+                        )
+                    }
                 }
             }
         case .addFolder:
@@ -664,13 +656,7 @@ struct TaskDetailDialog: View {
                     label: L("task_detail.path"),
                     value: Self.decodedPathOrDash(record.oldPaths.first)
                 )
-                if record.state == .completed {
-                    SettingsRowDivider()
-                    FileDetailRow(
-                        label: L("task_detail.indexed_subtitles"),
-                        value: "\(record.itemCount)"
-                    )
-                }
+                completedIndexMediaCountRows
             }
         case .removeFolder:
             SettingsGroup(title: L("task_detail.section.folder_info")) {
@@ -679,6 +665,22 @@ struct TaskDetailDialog: View {
                     value: Self.decodedPathOrDash(record.oldPaths.first)
                 )
             }
+        }
+    }
+
+    @ViewBuilder
+    private var completedIndexMediaCountRows: some View {
+        if record.state == .completed {
+            SettingsRowDivider()
+            FileDetailRow(
+                label: L("file_detail.video_count"),
+                value: "\(record.videoCount)"
+            )
+            SettingsRowDivider()
+            FileDetailRow(
+                label: L("file_detail.subtitle_count"),
+                value: "\(record.itemCount)"
+            )
         }
     }
 
