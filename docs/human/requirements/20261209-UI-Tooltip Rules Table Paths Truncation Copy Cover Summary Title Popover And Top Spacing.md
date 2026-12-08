@@ -8,6 +8,7 @@
 - `docs/human/design/ui/UI Design Rules.md`
 - `docs/human/design/ui/UI Interaction Rules.md`
 - `docs/human/design/ui/UI Text Selection Rules.md`
+- `docs/human/design/ui/UI Accessibility Rules.md`
 - `docs/human/design/ui/UI Components - Controls.md`
 - `docs/human/design/ui/UI Components - Domain.md`
 - `docs/human/design/ui/UI Layouts - Workbench.md`
@@ -16,7 +17,7 @@
 
 # 需求描述
 
-统一全应用 Tooltip（`C-08.6`）的顶栏避让边界、最大宽度与长文本自动折行、带快捷键帽时的右侧内边距光学收紧及说明类文案句号规则；为表格「显示标题」列新增表头说明与单元格字幕路径 Tooltip 并对齐滚轮 `300ms` 防抖恢复节奏；补齐各界面截断省略文字的 Tooltip；支持 `Library` 二级与 `Excerpt` 二级 `Cover Summary`（`C-11.2`）截断标题点击原地展开详情浮层，并将 `Workbench`、`Settings` 与 `Playback Overlay` 内容区域距顶栏的顶部间距统一为 `20px`。本次变更不涉及数据库结构变更。
+统一全应用 Tooltip（`C-08.6`）的顶栏避让边界、最大宽度与长文本自动折行、带快捷键帽时的右侧内边距光学收紧及说明类文案句号规则；为表格「显示标题」列新增表头说明与单元格字幕路径 Tooltip 并对齐滚轮 `300ms` 防抖恢复节奏；补齐各界面截断省略文字的 Tooltip；支持 `Library` 二级与 `Excerpt` 二级 `Cover Summary`（`C-11.2`）截断标题点击原地展开详情浮层（锁定统一行高消除展开跳变）；并将 `Workbench`、`Settings`、`Playback Overlay` 与 `Command Panel` 的顶部间距、左侧边栏边距、整页空状态居中基准、底部留白（统一 `16px`）及键盘/无障碍滚动定位安全边距统一对齐。本次变更不涉及数据库结构变更。
 
 ## 1. Tooltip 顶栏禁入、排版度量与说明类句号规范（`C-08.6`）
 
@@ -60,19 +61,22 @@
 | **明确排除** | **下拉菜单触发器**（`File Info` 配对文件切换框、`Settings` 下拉选择框）及全部弹出菜单项 | 遵循菜单不展示 Tooltip 规则 |
 | **明确排除** | `Command Panel` 一级「粘贴当前台词」预览、播放字幕流底部单行元数据、`Task Panel` 窄宽裁切角标标签 | 保持无 Tooltip |
 
-## 4. 二级页 `Cover Summary` 标题详情浮层与全界面 `20px` 顶部间距统一
+## 4. 二级页 `Cover Summary` 标题详情浮层与全界面顶底间距及滚动导航定位统一
 
 1. **`Library` 二级与 `Excerpt` 二级 `Cover Summary` 截断标题点击展开详情浮层（`C-11.2`）**：
    - **触发与状态**：仅当 `Library` 二级（`L-04.3`）或 `Excerpt` 二级（`L-05.3`）`Cover Summary` 的主标题因宽度不足实际发生单行尾部省略（`...`）时，悬停显示 `Grab` 手型指针与同色下划线（完整显示时保持普通 `I-beam` 静态可选文本，无下划线且不可点击）；单击（或无障碍激活）在标题原位展开详情浮层。
-   - **几何与交互**：浮层内文字保持标题字号与字重（`22px` Bold，多行自然折行，文字颜色与容器表面按 `Split Form` / `Backdrop Form` 与描述详情浮层一致），首行文字起点及折行宽度与展开前标题严格重合，外框向左右外扩 `12px`、向上下外扩 `8px`，下外框最高延伸至底部按钮行（Action Row）下外沿；内部支持 `I-beam` 划选复制，超出最大高度时右侧悬浮显示垂直滚动条，点击浮层外部或按 `Esc` 收起（遵循菜单模态屏蔽规则，标题浮层与描述浮层同一时刻最多展开 1 个）。
+   - **几何与零跳变基线**：收起态单行标题与展开态详情浮层统一锁定 `22px` Bold 字号、**固定行高 `28px`** 与完整内容列折行宽度（文字颜色与容器表面按 `Split Form` / `Backdrop Form` 与描述详情浮层一致），确保点击展开与收起时首行文字水平起点与垂直基线严格重合、零跳动；外框向左右外扩 `12px`、向上下外扩 `8px`，下外框最高延伸至底部按钮行（Action Row）下外沿；内部支持 `I-beam` 划选复制，超出最大高度时右侧悬浮显示垂直滚动条，点击浮层外部或按 `Esc` 收起（遵循菜单模态屏蔽规则，标题浮层与描述浮层同一时刻最多展开 1 个）。
    - **滚动防越界**：在 `Excerpt` 二级页已发生部分向上滚动、点击标题时若标题浮层上外沿会越过 `45px` 顶栏下沿，自动将页面滚回顶部（或最小回滚至完整露出标题浮层上外沿且不侵入顶栏区域）并展开浮层。
-2. **`Workbench`、`Settings` 与 `Playback Overlay` 内容区域顶部间距统一为 `20px`（`--spacing-5`）**：
+2. **全界面顶底间距、左侧边栏、整页空状态居中与键盘/无障碍滚动定位统一**（底部距离统一按控件外框 / 卡片选中框起算为 `16px` `--spacing-4`，不计 `3px` 外圈无障碍光圈）：
 
-| 界面范围 | 顶部间距调整规则（自 `45px` 顶栏下沿起算） | 保持不变的关联间距 |
-| --- | --- | --- |
-| **`Workbench` 全页面**（`Search`、`Recent`、`Library` 一/二级、`File` 一/二/三级、`Excerpt` 一/二级） | 顶部操作栏、`Recent` 滚动视口顶部呼吸带、二级页 `Cover Summary`、整页空状态，以及 `Excerpt` 二级滚动后**吸顶工具栏距顶栏下沿**统一由 `12px` 调整为 `20px` | 页面底部边距 `24px`、`Excerpt` 二级未滚动时 `Cover Summary` 到下方工具栏总间距 `24px`、左侧 `Sidebar` 内边距 `12px` 保持不变 |
-| **`Settings` 设置窗口**（`General`、`Play`、`Shortcuts`、`Subtitle`、`About`） | 右侧分类内容滚动视口在顶栏下沿的恒定顶部呼吸带由 `12px` 统一调整为 `20px`；**移除 `About` 页项目信息头部内部额外叠加的 `16px` 上内边距**，与其余分类页统一 `20px` 顶部基准 | 右侧分类页左右与底部边距 `24px`、左侧分类边栏四边内边距 `12px` 保持不变 |
-| **`Playback Overlay` 播放浮层**（`Current`、`Subtitle Playlist`、`Video Playlist`、`Collage Editor` 左右双栏） | 内容滚动视口在顶栏下沿内侧的顶部恒定呼吸带由 `12px` 统一调整为 `20px` | 底栏横线上方的底部呼吸带维持 `12px`、`Command Panel` 二级视图头部横线下方缩进维持 `12px`、垂直滚动条从顶栏横线贯通至底栏/底边且呼吸带响应滚轮保持不变 |
+| 界面范围 | 顶部间距与向上导航规则 | 底部间距（统一 `16px`）与向下导航规则 | 保持不变与关联约束 |
+| --- | --- | --- | --- |
+| **主窗口与 `Settings` 左侧边栏**（`C-05.1`、`L-01.1`、`L-02.1`） | 顶部内边距由 `12px` 调整为 `20px`（使左侧首项与右侧距顶栏 `20px` 的首行控件水平对齐） | 底部内边距由 `12px` 调整为 `16px` | 边栏宽度、左右内边距 `12px` 与导航项间距 `4px` 保持不变 |
+| **`Workbench` 各滚动页**（`Recent`、`Library` 一/二级、`File` 一/二/三级、`Excerpt` 一级） | 距 `45px` 顶栏下沿统一为 `20px`；滚动区距上方固定组件的初始距离与向上导航停止距离一致（`Library` / `Excerpt` 一级距操作栏 `16px`，`Library` 二级距 `Cover Summary` `24px`，`File` 一/二/三级距标题或面包屑 `12px`，`Recent` 未滚动首组标题距顶栏 `20px`；向上导航均保留 `4px` 视口安全余量不裁切光圈） | 内容末尾底距由 `24px` 统一改为 `16px`，且键盘方向键 / `Tab` / `Shift + Tab` 向下滚动定位安全距离同步设为 `16px`（滚轮触底或导航至底部项时，卡片选中框或列表卡片外框距窗口底边恒为 `16px`，光圈外沿距底边 `13px`） | 中途滚轮滚动时内容自然贴窗口底边穿过裁切；页面左右边距与滚动条槽位保持不变 |
+| **`Workbench` 表格页与整页空状态**（`Search`、`Excerpt` 二级、`C-09.2`） | `Search` 顶部工具栏、`Excerpt` 二级 `Cover Summary` 及滚动后吸顶工具栏距 `45px` 顶栏下沿统一为 `20px` | `Search` 与 `Excerpt` 二级表格外框距窗口底边由 `24px` 统一改为 `16px`；**`Search`、`Recent`、`Library`、`File`、`Excerpt` 全部整页空状态统一扣除顶部 `20px` 与底部 `16px` 计算垂直居中区域**，跨页切换零垂直跳动 | `Excerpt` 二级未滚动时 `Cover Summary` 到工具栏总间距 `24px`、工具栏到表头间距 `8px` 及表格内部行滚动维持不变 |
+| **`Settings` 右侧分类页**（`General`、`Play`、`Shortcuts`、`Subtitle`、`About`） | 分类滚动视口距 `45px` 顶栏下沿的恒定顶部呼吸带统一为 `20px`，并移除 `About` 页项目信息头部内部额外叠加的 `16px` 上内边距 | 右侧内容末尾底距由 `24px` 改为 `16px`；无障碍 `Tab` / `Shift + Tab` 聚焦设置行内控件时按整行容器揭示，末行卡片底边框距窗口底边保持 `16px` | 右侧左右边距 `24px` 与预留滚动条槽位保持不变 |
+| **`Playback Overlay` 播放浮层**（`Current`、`Subtitle Playlist`、`Video Playlist`、`Collage Editor` 双栏） | 全部模块距 `45px` 顶栏分割线统一为 `20px`（`Current`、`Subtitle Playlist`、`Collage Editor` 双栏顶部呼吸带为 `20px`；`Video Playlist` 扣除网格内部 `4px` 焦点内边距后，未滚动首行与向上导航卡片选中框距顶栏分割线精确为 `20px`） | 全部模块距 `Playback Footer` 顶部分割线统一为 `16px`（`Current`、`Subtitle Playlist`、`Collage Editor` 左右双栏底部呼吸带由 `12px` 改为 `16px`；`Video Playlist` 维持 `12px` 外呼吸带 + `4px` 内安全距离 = `16px`） | 垂直滚动条从顶栏分割线贯通至底栏分割线、呼吸带滚轮穿透保持不变 |
+| **`Command Panel` 命令面板**（一级选项列表、二级 `Search Results` / `Recent Videos` / `Recent Excerpt Lists`） | **一级**：搜索框距面板顶边 `20px`、距下方选项首行 `20px`（补齐向上导航 `4px` 视口安全余量）；**二级**：头部横线下方统一为 `16px`（`Search Results` 顶部呼吸带改为 `16px`；两个 `Recent` 页补齐网格顶部 `4px` 内边距使未滚动首组标题与向上导航卡片选中框距头部横线均为 `16px`） | **一级**：选项列表补齐底部 `16px`（`12px` 外呼吸带 + `4px` 内安全距离），最小窗口高度下末项选中框距底栏分割线 `16px`；**二级**：底栏横线上方统一为 `16px`（`Search Results` 底部呼吸带改为 `16px`；两个 `Recent` 页维持 `16px`） | 对话框内部 `24px` 边距及面板外围窗口安全边距保持不变 |
 
 # 验收标准
 
@@ -85,6 +89,7 @@
 3. **截断省略文字 Tooltip 与排除边界校验**：
    - 缩窄窗口或构造超长名称，依次悬停被省略的 `Library` 二级路径、`Excerpt` 二级进度台词预览（含多行台词首行省略）与统计行、`File` 及远程文件夹 Step 2 面包屑节点、远程文件夹 Step 2 列表卡片（同时点击未添加文件夹确认多选不受影响）、`File` 右上角状态文字、`Task Panel` 卡片标题/副标题/失败红字、`Folder Info` 顶部超 2 行文件夹名：确认实际省略时悬停 `1s` 展示完整原文，完整可见时不触发。
    - 悬停各界面媒体封面卡片、`Cover Summary` 截断标题与描述、`File Info` 配对文件下拉框及 `Settings -> Subtitle -> Font` 下拉框，确认均不弹出 Tooltip。
-4. **`Cover Summary` 标题详情浮层与全界面 `20px` 顶部间距校验**：
-   - 在 `Library` 二级与 `Excerpt` 二级页构造超长标题使其单行省略（分别在宽窗 `Split Form` 与窄窗 `Backdrop Form` 下验证）：确认悬停标题显示手型与下划线，点击后在标题原位以 `22px` 粗体展开可选词详情浮层（首行零跳变，外框距顶栏分割线留有充足间距，点外部或按 `Esc` 收起；在 `Excerpt` 二级轻微上滚使标题贴近顶栏后点击标题，页面自动回滚露出完整浮层且不越过顶栏底线）；拉宽窗口使标题完整显示后恢复 `I-beam` 且不可点击。
-   - 依次切换检查 `Workbench` 全部一级/二级页（含 `Excerpt` 二级滚至工具栏吸顶态）、`Settings` 全部分类页（对比 `General` 与 `About` 顶部起点）以及 `Playback Overlay` 三个模块页：确认内容区距 `45px` 顶栏分割线的顶部留白统一为 `20px`，视觉舒展一致。
+4. **`Cover Summary` 标题浮层、整页空状态、边栏与全界面顶底间距及滚动定位校验**：
+   - 在 `Library` 二级与 `Excerpt` 二级页构造超长标题使其单行省略（分别在宽窗 `Split Form` 与窄窗 `Backdrop Form` 下验证）：点击标题展开详情浮层与关闭浮层时，确认首行文字水平位置与垂直基线完全静止无跳动，点外部或按 `Esc` 收起；在 `Excerpt` 二级上滚使标题贴近顶栏后点击标题，页面自动回滚露出完整浮层且不越过顶栏底线。
+   - 在未添加任何文件夹的状态下，依次点击主窗口左侧 `Search` → `Recent` → `Library` → `File` → `Excerpt`：确认中间整页空状态垂直位置完全固定无上下跳动；同时确认主窗口与 `Settings` 左侧边栏首项与右侧 `20px` 顶部基准水平对齐、底部留白 `16px`。
+   - 依次检查 `Workbench` 各页（含表格页外框底距）、`Settings` 各分类页、`Playback Overlay` 四个模块（对比 `Video Playlist` 与相邻模块顶部 `20px`、底部 `16px`）及 `Command Panel` 一/二级（含将主窗口缩至 `560px` 最小高度下的一级选项列表）：分别用滚轮滚到底、方向键及 `Tab` / `Shift + Tab` 导航至顶部与底部项，确认底部卡片选中框/列表行/设置分组卡片底边框距窗口底边或底栏分割线统一为 `16px`（无障碍外圈光圈完整留有 `13px` 余量不贴边），`Command Panel` 二级顶/底间距对称 `16px`。
