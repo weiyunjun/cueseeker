@@ -1375,8 +1375,8 @@
       - Export to Anki：`Export Info`（File Name、Location、Card Count，以及 In Progress / Completed / Incomplete 状态下展示 Succeeded、Failed；Incomplete 状态下 Succeeded 固定为 0、Failed 固定为总数量）
       - Rename Folder：`Rename Info`（Original Path、New Path）
       - Rename Files：`Rename Info`（Location、File Count）、`Original File Names`（`#1`、`#2`... 完整文件名含扩展名）、`New File Names`（`#1`、`#2`... 完整文件名含扩展名）
-      - Index：单文件夹为 `Index Info`（Path，以及仅 Completed 展示 Subtitle Count）；Index All 为 `Index Info`（Folder Count，以及仅 Completed 展示 Subtitle Count）、`Target Folders`（`#1`、`#2`... 完整文件夹路径）
-      - Add Folder：`Folder Info`（Path，以及仅 Completed 展示 Subtitle Count）
+      - Index：单文件夹为 `Index Info`（Path，以及仅 Completed 展示当前目标范围在库的 Video Count、Subtitle Count）；Index All 为 `Index Info`（Folder Count，Queued 未锁定目标时为 `-`，进入执行锁定目标后为实际目标根目录数；以及仅 Completed 展示当前目标范围在库的 Video Count、Subtitle Count）、`Target Folders`（仅已锁定目标且 Folder Count > 0 时展示，`#1`、`#2`... 完整文件夹路径）
+      - Add Folder：`Folder Info`（Path，以及仅 Completed 展示当前目标范围在库的 Video Count、Subtitle Count；因无有效配对未入库时均为 `0`）
       - Remove Folder：`Folder Info`（Path）
       - Task Status：
         - In Progress：Status、Current Stage、Progress（胶囊进度条与百分比，Remove Folder 无此行）、Created、Started
