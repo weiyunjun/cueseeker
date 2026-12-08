@@ -83,6 +83,24 @@ struct WebDAVFolderDialogTests {
         #expect(!session.isSubmitting)
         #expect(session.validationMessage == WebDAVError.authenticationFailed.errorDescription)
         #expect(app.toast.visibleItems.isEmpty)
+
+        // Switching language while the dialog stays open immediately re-localizes the error,
+        // and encoding under a non-English language renders localized copy directly.
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.simplifiedChinese)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == "WebDAV 认证失败，请检查用户名和密码。")
+
+        AppLocalization.apply(.traditionalChinese)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == "WebDAV 驗證失敗，請檢查使用者名稱和密碼。")
+
+        session.setEncodedValidationError(TaskErrorCodec.encoded(for: WebDAVError.authenticationFailed))
+        #expect(session.validationMessage == "WebDAV 驗證失敗，請檢查使用者名稱和密碼。")
+
+        AppLocalization.apply(.english)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == WebDAVError.authenticationFailed.errorDescription)
     }
 
     @Test
@@ -402,13 +420,26 @@ struct WebDAVFolderDialogTests {
         #expect(session.targetFoldersToAdd() == [showAURL.standardizedMediaURL, showCURL.standardizedMediaURL])
 
         // Double-clicking a subfolder clears selection and updates breadcrumb; failure disables Add
+        // and localizes directory errors dynamically across languages.
         shouldFailSubfolderLoad = true
         app.library.dialogs.openRemoteSubfolder(folder1, in: session)
         #expect(session.selectedFolderPaths.isEmpty)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫", "01. 进击的巨人"])
-        #expect(session.directoryErrorMessage != nil)
+        #expect(session.directoryErrorMessage == "WebDAV server returned HTTP 500.")
         #expect(!session.canAddInBrowser)
+        do {
+            defer { AppLocalization.apply(.english) }
+            AppLocalization.apply(.simplifiedChinese)
+            session.refreshLocalizedValidationMessage()
+            #expect(session.directoryErrorMessage == "WebDAV 服务器返回 HTTP 500。")
+            AppLocalization.apply(.traditionalChinese)
+            session.refreshLocalizedValidationMessage()
+            #expect(session.directoryErrorMessage == "WebDAV 伺服器傳回 HTTP 500。")
+            AppLocalization.apply(.english)
+            session.refreshLocalizedValidationMessage()
+            #expect(session.directoryErrorMessage == "WebDAV server returned HTTP 500.")
+        }
 
         // Clicking root breadcrumb node navigates back to root and clears error
         shouldFailSubfolderLoad = false

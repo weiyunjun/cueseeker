@@ -1664,4 +1664,62 @@ func indexingPersistsStableBatchCreatedAtAndExtensionStrippedDisplayTitles() thr
     #expect(latestPaths == [showNew.mediaPath, showB.mediaPath, showA.mediaPath])
 }
 
+@Test
+func completeLibraryFolderDetailCountsSingleLayerPairedSubtitlesOnly() throws {
+    let container = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerFolderSubtitleCountTests-\(UUID().uuidString)", isDirectory: true)
+    defer {
+        try? FileManager.default.removeItem(at: container)
+    }
+    try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+
+    let databaseURL = container.appendingPathComponent("CueSeeker.sqlite")
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    let libraryDB = try LibraryDatabase(path: databaseURL)
+    let indexer = SubtitleIndexer()
+
+    func writeSRT(_ text: String, at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try "1\n00:00:01,000 --> 00:00:02,000\n\(text)\n"
+            .write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func writeVideo(at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data([0x00, 0x01]).write(to: url)
+    }
+
+    let root = container.appendingPathComponent("Root", isDirectory: true)
+    let nested = root.appendingPathComponent("Season 2", isDirectory: true)
+    // Current folder has 1 video paired with 2 subtitles, plus 1 unpaired orphan subtitle.
+    try writeVideo(at: root.appendingPathComponent("ep01.mkv"))
+    try writeSRT("english line", at: root.appendingPathComponent("ep01.en.srt"))
+    try writeSRT("japanese line", at: root.appendingPathComponent("ep01.ja.srt"))
+    try writeSRT("orphan line", at: root.appendingPathComponent("unpaired.srt"))
+    // Subfolder has 1 video paired with 1 subtitle; must not be counted in root's single-layer total.
+    try writeVideo(at: nested.appendingPathComponent("s2e01.mkv"))
+    try writeSRT("season 2 line", at: nested.appendingPathComponent("s2e01.srt"))
+
+    let result = try indexer.index(folder: root, into: indexingDB)
+    if let libraryID = result.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let rootDetail = try #require(try libraryDB.completeLibraryFolderDetail(folderPath: root.mediaPath))
+    #expect(rootDetail.videos.count == 1)
+    #expect(rootDetail.subtitleCount == 2)
+
+    let nestedDetail = try #require(try libraryDB.completeLibraryFolderDetail(folderPath: nested.mediaPath))
+    #expect(nestedDetail.videos.count == 1)
+    #expect(nestedDetail.subtitleCount == 1)
+}
+
+
 

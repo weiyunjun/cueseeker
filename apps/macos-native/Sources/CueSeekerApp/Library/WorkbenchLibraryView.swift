@@ -243,7 +243,7 @@ struct WorkbenchLibraryView: View {
             .background(WorkbenchRedesignColors.bgSurface)
 
             if detail.videos.isEmpty {
-                WorkbenchEmptyHint(icon: .video, message: L("library.episodes_empty"))
+                WorkbenchEmptyHint(icon: .video, message: L("library.empty"))
                     .padding(.top, topFocusClearance)
                     .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                     .workbenchPageInlinePadding()
@@ -301,7 +301,6 @@ struct WorkbenchLibraryView: View {
         activeMenuOwnerID: String?
     ) -> some View {
         let recentItem = detail.recentWatchingPresentation(includesNeverPlayed: false)
-        let itemCount = detail.videos.count
         let moreMenuOwnerID = "cover-summary-more:\(folder.id)"
         let progress = recentItem.map { item in
             LibraryCoverProgressPresentation(
@@ -313,10 +312,11 @@ struct WorkbenchLibraryView: View {
         return CoverSummaryCard(
             title: detail.folderTitle,
             supportingContent: libraryFolderCoverSummarySupportingContent(
-                itemCount: itemCount,
+                videoCount: detail.videos.count,
+                subtitleCount: detail.subtitleCount,
                 folderPath: detail.folderPath,
                 onOpenPath: {
-                    library.openFolder(atPath: detail.folderPath)
+                    library.revealFile(atPath: detail.folderPath)
                 }
             ),
             progress: progress,
@@ -329,7 +329,7 @@ struct WorkbenchLibraryView: View {
                 title: L("library.open_folder"),
                 icon: .folder,
                 action: {
-                    library.openFolder(atPath: detail.folderPath)
+                    library.revealFile(atPath: detail.folderPath)
                 }
             ),
             moreMenuAnchor: folderSummaryMoreMenuAnchor,
@@ -415,15 +415,24 @@ enum WorkbenchLibraryMetrics {
 }
 
 func libraryFolderCoverSummarySupportingContent(
-    itemCount: Int,
+    videoCount: Int,
+    subtitleCount: Int,
     folderPath: String,
     onOpenPath: @escaping () -> Void = {}
 ) -> CoverSummarySupportingContent {
     let interaction: CoverSummarySecondaryMetadataInteraction = folderPath.isRemoteMediaPath
         ? .none
         : .clickablePath(id: folderPath, action: onOpenPath)
+    let safeVideoCount = max(0, videoCount)
+    let safeSubtitleCount = max(0, subtitleCount)
+    let videoText = safeVideoCount == 1
+        ? L("library.video_count.one")
+        : L("library.video_count.other", safeVideoCount)
+    let subtitleText = safeSubtitleCount == 1
+        ? L("library.subtitle_count.one")
+        : L("library.subtitle_count.other", safeSubtitleCount)
     return .metadata(
-        primary: L("library.video_subtitle_count", itemCount, itemCount),
+        primary: "\(videoText)  \(subtitleText)",
         secondary: folderPath,
         secondaryInteraction: interaction
     )

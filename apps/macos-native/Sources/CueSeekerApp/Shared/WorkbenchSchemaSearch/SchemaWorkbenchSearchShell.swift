@@ -68,7 +68,11 @@ func schemaWorkbenchSelectedCountText(
     selectedRowCount: Int,
     selectableRowCount: Int
 ) -> String {
-    L("table.selected_count", max(0, selectedRowCount), max(0, selectableRowCount))
+    let selected = max(0, selectedRowCount)
+    let selectable = max(0, selectableRowCount)
+    return selectable == 1
+        ? L("table.selected_count.one", selected)
+        : L("table.selected_count.other", selected, selectable)
 }
 
 /// Select Mode needs the exact result set and at least one row it can select.

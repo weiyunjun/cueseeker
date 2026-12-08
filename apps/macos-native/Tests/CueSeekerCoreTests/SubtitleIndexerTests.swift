@@ -2558,3 +2558,26 @@ func publishLibraryIndicesSettlesEmptyAndEmptiedRootsInSingleTransaction() throw
     let tombstoneStatement = try database.database.prepare("SELECT COUNT(*) FROM video_tombstones;")
     #expect(try tombstoneStatement.step() && tombstoneStatement.intColumn(0) == 1)
 }
+
+@Test
+func subtitleIndexingIncompleteErrorDescriptionsMatchRefinedEnglishCopy() {
+    let scanError = SubtitleIndexingError.incomplete(
+        path: "/Media/Show",
+        stage: .libraryScan,
+        cause: .webdav(.httpError(statusCode: 404))
+    )
+    #expect(
+        scanError.errorDescription
+            == "Couldn’t finish scanning “/Media/Show”. Index was not updated: \(SubtitleIndexingError.Cause.webdav(.httpError(statusCode: 404)).errorDescription)"
+    )
+
+    let matchError = SubtitleIndexingError.incomplete(
+        path: "/Media/Show",
+        stage: .videoMatching,
+        cause: .webdav(.authenticationFailed)
+    )
+    #expect(
+        matchError.errorDescription
+            == "Couldn’t finish matching videos in “/Media/Show”. Index was not updated: \(SubtitleIndexingError.Cause.webdav(.authenticationFailed).errorDescription)"
+    )
+}

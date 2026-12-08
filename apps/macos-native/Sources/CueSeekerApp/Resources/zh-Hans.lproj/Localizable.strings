@@ -65,15 +65,16 @@
 "table.state.changed_after_reindex" = "该台词在重新索引后发生了变化";
 "table.state.previous" = "变更前";
 "table.state.current" = "当前";
-"table.state.library_unavailable" = "媒体库来源当前不可用";
-"table.state.video_missing" = "视频文件缺失，字幕文件仍然可用";
-"table.state.subtitle_missing" = "字幕文件缺失或无法重新连接";
+"table.state.library_unavailable" = "文件夹不在媒体库中";
+"table.state.video_missing" = "视频文件缺失，字幕仍可用";
+"table.state.subtitle_missing" = "字幕文件缺失";
 "table.state.cue_missing" = "在当前字幕文件中找不到该台词";
 "table.result_count.one" = "1 条结果";
 "table.result_count.other" = "%d 条结果";
 "table.excerpt_count.one" = "1 条台词";
 "table.excerpt_count.other" = "%d 条台词";
-"table.selected_count" = "已选 %d / %d 行";
+"table.selected_count.one" = "已选 %1$d / 1 行";
+"table.selected_count.other" = "已选 %1$d / %2$d 行";
 "table.filter" = "筛选";
 "filter_dialog.show_results.one" = "显示 1 条结果";
 "filter_dialog.show_results.other" = "显示 %d 条结果";
@@ -83,7 +84,7 @@
 "filter_dialog.apply_filters.other" = "应用 %d 个筛选条件";
 "table.select" = "选择";
 "table.exit_select" = "退出选择";
-"table.batch_selection_banner_hint" = "已进入批量选择状态：点击任意行即可勾选，支持 Shift 连选";
+"table.batch_selection_banner_hint" = "点击行选择，Shift+点击连选";
 "table.search_placeholder" = "搜索台词";
 "table.search_empty_hint" = "输入关键词以搜索台词。";
 "table.search_no_results" = "未找到匹配的台词。";
@@ -101,7 +102,6 @@
 
 /* Row action menu */
 "row_menu.play" = "播放";
-"row_menu.open_subtitle_folder" = "打开字幕文件夹";
 "row_menu.save_to_excerpt" = "保存到摘录集";
 "row_menu.copy_cue_text" = "复制台词文本";
 "row_menu.copy_deep_link" = "复制 Deep Link";
@@ -109,7 +109,7 @@
 "row_menu.copy_time_range" = "复制时间范围";
 "row_menu.move_to" = "移动到";
 "row_menu.duplicate_to" = "复制到";
-"row_menu.remove_excerpt" = "移除摘录";
+"row_menu.remove_excerpt" = "移除台词";
 
 /* Facet filter */
 "facet.duration" = "时长";
@@ -136,18 +136,18 @@
 
 /* Excerpt table */
 "excerpt.table.search_placeholder" = "搜索台词";
-"excerpt.table.empty_hint" = "从搜索结果中或在播放时保存台词，即可收集摘录。";
-"excerpt.table.no_results" = "未找到匹配的摘录。";
-"excerpt.remove.title" = "移除摘录";
-"excerpt.remove.message" = "该台词将从当前摘录集中移除。原始台词不会被删除。";
-"excerpt.remove.batch_message.one" = "确定要从“%@”中移除这条摘录吗？";
-"excerpt.remove.batch_message.other" = "确定要从“%2$@”中移除这 %1$d 条摘录吗？";
+"excerpt.table.empty_hint" = "可从搜索、播放浮层或命令面板保存台词。";
+"excerpt.table.no_results" = "未找到匹配的台词。";
+"excerpt.remove.title" = "移除台词";
+"excerpt.remove.message" = "该台词将从“%@”中移除。原始台词不会被删除。";
+"excerpt.remove.batch_message.one" = "确定要从“%@”中移除这条台词吗？";
+"excerpt.remove.batch_message.other" = "确定要从“%2$@”中移除这 %1$d 条台词吗？";
 
 /* Library */
 "library.play" = "播放";
 "library.resume" = "继续播放";
 "library.resume_progress" = "继续 %1$@ / %2$@";
-"library.open_folder" = "打开文件夹";
+"library.open_folder" = "在访达中显示";
 "library.edit_cover" = "编辑封面";
 "library.mark_finished" = "标记为已看完";
 "library.mark_unwatched" = "标记为未观看";
@@ -155,21 +155,21 @@
 "library.mark_all_finished" = "全部标记为已看完";
 "library.mark_all_unwatched" = "全部标记为未观看";
 "library.mark_all_watching" = "全部标记为观看中";
-"library.episode_count.one" = "1 集";
-"library.episode_count.other" = "%d 集";
+"library.video_count.one" = "1 个视频";
+"library.video_count.other" = "%d 个视频";
 "library.folder_summary" = "%1$d 个文件夹  %2$d 个视频  ";
 "library.subtitle_count" = "%d 个字幕";
-"library.video_subtitle_count" = "%1$d 个视频  %2$d 个字幕";
+"library.subtitle_count.one" = "1 个字幕";
+"library.subtitle_count.other" = "%d 个字幕";
 "library.view_in_file" = "在文件中查看";
 "library.view_in_library" = "在媒体库中查看";
-"library.empty" = "还没有媒体库视频。";
+"library.empty" = "暂无视频。";
 "library.recent_watching_empty" = "没有最近视频。";
 "library.recent_excerpts_empty" = "没有最近的摘录集。";
 "recent.section.last_7_days" = "最近 7 天";
 "recent.section.last_30_days" = "最近 30 天";
 "recent.section.earlier" = "更早";
 "recent.section.never_played" = "从未播放";
-"library.episodes_empty" = "还没有剧集。";
 "library.activate" = "激活";
 "library.sort.default" = "默认排序";
 "library.sort.latest_added" = "最晚入库";
@@ -191,7 +191,7 @@
 "excerpt.overview.summary" = "%1$@  %2$@";
 "excerpt.overview.search_placeholder" = "搜索摘录集";
 "excerpt.overview.search_no_results" = "未找到匹配的摘录集。";
-"excerpt.overview.empty_hint" = "创建摘录集以收集摘录。";
+"excerpt.overview.empty_hint" = "创建摘录集以保存台词。";
 "excerpt.overview.sort.oldest_created" = "最早创建";
 "excerpt.overview.sort.latest_created" = "最晚创建";
 "excerpt.list_count.one" = "1 个摘录集";
@@ -199,10 +199,10 @@
 "excerpt.cue_count.one" = "1 条台词";
 "excerpt.cue_count.other" = "%d 条台词";
 "excerpt.new_list" = "新建摘录集";
-"excerpt.view_in_excerpt" = "在摘录中查看";
+"excerpt.view_in_excerpt" = "前往摘录集";
 "excerpt.edit_list" = "编辑摘录集";
 "excerpt.delete_list" = "删除摘录集";
-"excerpt.delete_list.message" = "摘录集“%@”及其中的摘录将被删除。原始台词不会被删除。";
+"excerpt.delete_list.message" = "摘录集“%@”将被删除。原始台词不会被删除。";
 "excerpt.delete" = "删除";
 "excerpt.create" = "创建";
 "excerpt.save" = "保存";
@@ -222,10 +222,10 @@
 "toast.excerpt.saved" = "已保存到“%@”";
 "toast.excerpt.duplicated" = "已复制到“%@”";
 "toast.excerpt.destination_unavailable" = "“%@”已不存在";
-"toast.excerpt.move_failed" = "移动摘录出错";
+"toast.excerpt.move_failed" = "移动台词出错";
 "toast.excerpt.save_failed" = "保存到“%@”出错";
-"toast.excerpt.duplicate_failed" = "复制摘录出错";
-"toast.excerpt.already_exists" = "“%@”中已存在该摘录";
+"toast.excerpt.duplicate_failed" = "复制台词出错";
+"toast.excerpt.already_exists" = "“%@”中已存在该台词";
 "toast.table.cue_text_copied" = "已复制台词文本";
 "toast.table.deep_link_copied" = "已复制 Deep Link";
 "toast.table.cue_group_text_copied" = "已复制台词组文本";
@@ -238,7 +238,7 @@
 "toast.library.video_not_in_library" = "视频不在媒体库中";
 "toast.library.subtitle_not_in_library" = "字幕不在媒体库中";
 "toast.library.excerpt_list_not_in_library" = "摘录集不在媒体库中";
-"toast.library.remote_folder_open_unsupported" = "仅支持打开本地文件夹";
+"toast.library.remote_folder_open_unsupported" = "仅本地项目支持在访达中显示";
 "toast.deep_link.invalid" = "无效的 Deep Link";
 "toast.deep_link.close_dialog_first" = "请先关闭当前弹窗";
 "toast.deep_link.close_command_panel_first" = "请先关闭命令面板";
@@ -275,7 +275,7 @@
 "playback.error.video_load_failed" = "无法加载视频文件：%@";
 "playback.error.subtitle_load_failed" = "无法加载字幕文件：%@";
 "playback.error.playback_failed" = "播放出错：%@";
-"playback.error.not_in_library" = "此项目已不在媒体库中";
+"playback.error.not_in_library" = "此项目已不在媒体库中。";
 "playback.hud.collage_not_ready" = "长截图未就绪";
 "playback.hud.collage_copied" = "已复制长截图";
 "playback.hud.collage_exported" = "已导出长截图";
@@ -283,35 +283,28 @@
 "playback.hud.collage_no_cue_selected" = "请至少选择一条台词";
 "playback.hud.no_subtitle" = "无字幕";
 "playback.hud.auto_pause" = "自动暂停";
-"playback.hud.excerpt_removed" = "已移除摘录";
-"playback.hud.previous_result" = "上一条结果";
-"playback.hud.previous_result.multiple" = "上一条结果 ×%d";
-"playback.hud.next_result" = "下一条结果";
-"playback.hud.next_result.multiple" = "下一条结果 ×%d";
-"playback.hud.first_result" = "已经是第一条结果";
-"playback.hud.last_result" = "已经是最后一条结果";
+"playback.hud.excerpt_removed" = "已移除台词";
+"playback.hud.previous_cue" = "上一条台词";
+"playback.hud.previous_cue.multiple" = "上一条台词 ×%d";
+"playback.hud.next_cue" = "下一条台词";
+"playback.hud.next_cue.multiple" = "下一条台词 ×%d";
+"playback.hud.first_cue" = "已经是第一条台词";
+"playback.hud.last_cue" = "已经是最后一条台词";
 "playback.hud.previous_video" = "上一个视频";
 "playback.hud.previous_video.multiple" = "上一个视频 ×%d";
 "playback.hud.next_video" = "下一个视频";
 "playback.hud.next_video.multiple" = "下一个视频 ×%d";
 "playback.hud.first_video" = "已经是第一个视频";
 "playback.hud.last_video" = "已经是最后一个视频";
-"playback.hud.previous_excerpt" = "上一条摘录";
-"playback.hud.previous_excerpt.multiple" = "上一条摘录 ×%d";
-"playback.hud.next_excerpt" = "下一条摘录";
-"playback.hud.next_excerpt.multiple" = "下一条摘录 ×%d";
-"playback.hud.first_excerpt" = "已经是第一条摘录";
-"playback.hud.last_excerpt" = "已经是最后一条摘录";
-"playback.hud.no_available_results" = "没有可用的结果";
-"playback.hud.no_available_excerpts" = "没有可用的摘录";
+"playback.hud.no_available_cues" = "没有可用的台词";
 "playback.hud.no_available_videos" = "没有可用的视频";
 "playback.hud.not_in_library" = "台词不在媒体库中";
 "playback.hud.subtitles_on" = "字幕已开";
 "playback.hud.subtitles_off" = "字幕已关";
 "playback.hud.subtitle_switched" = "字幕已切换";
 "playback.hud.muted" = "已静音";
-"playback.hud.seek_forward" = "快进 %d秒";
-"playback.hud.seek_backward" = "快退 %d秒";
+"playback.hud.seek_forward" = "快进 %d 秒";
+"playback.hud.seek_backward" = "快退 %d 秒";
 "playback.hud.start_of_video" = "已经在视频开头";
 "playback.hud.end_of_video" = "已经在视频末尾";
 "playback.hud.loading" = "加载中";
@@ -321,7 +314,8 @@
 "playback.search_selected_text" = "搜索选中文本";
 "playback.collage.copy" = "复制长截图";
 "playback.collage.export" = "导出长截图";
-"playback.collage.selected_cue_count" = "已选 %d / %d 条台词";
+"playback.collage.selected_cue_count.one" = "已选 %1$d / 1 条台词";
+"playback.collage.selected_cue_count.other" = "已选 %1$d / %2$d 条台词";
 "playback.collage.empty_hint" = "选择台词以预览长截图。";
 "playback.select" = "选择";
 "playback.source.current" = "当前";
@@ -339,7 +333,7 @@
 "playback.open" = "打开";
 "playback.back" = "返回";
 "playback.current.left_library" = "此字幕已不在媒体库中。";
-"playback.playlist.left_library" = "此播放列表中没有仍在媒体库中的项目。";
+"playback.playlist.left_library" = "此播放列表中没有已入库的项目。";
 "playback.video_count.one" = "1 个视频";
 "playback.video_count.other" = "%d 个视频";
 "playback.excerpt_list_count.one" = "1 个摘录集";
@@ -374,8 +368,8 @@
 
 /* File page */
 "file.breadcrumb.home" = "首页";
-"file.status.indexed" = "已完成索引：%@";
-"file.status.indexed_all" = "已完成全部索引";
+"file.status.indexed" = "已索引：%@";
+"file.status.indexed_all" = "已索引全部文件夹";
 "file.status.indexing" = "正在索引：%@";
 "file.status.indexing_all" = "正在索引全部文件夹";
 "file.status.failed" = "索引失败：%@";
@@ -387,7 +381,7 @@
 "file.status.last_updated" = "上次更新：%@";
 "file.status.last_updated_never" = "上次更新：-";
 "file.description" = "字幕文件与同名的视频文件配对。同一个文件夹下的视频和字幕算作一组，并以该文件夹的名称作为组名，子文件夹不计入其中。";
-"file.empty_folder_items" = "此文件夹中没有仍在媒体库中的项目。";
+"file.empty_folder_items" = "此文件夹中没有已入库的项目。";
 "file.direct_content_suffix" = "（根目录直属内容）";
 "file.card.raw_cue_count.one" = "1 条原始台词";
 "file.card.raw_cue_count.other" = "%d 条原始台词";
@@ -398,9 +392,9 @@
 "settings.library.description" = "管理用于索引和搜索的字幕文件夹。";
 "settings.library.add_folder" = "添加文件夹";
 "settings.library.index_now" = "索引全部";
-"settings.library.choose_folder" = "选择字幕文件夹";
-"settings.library.remove_folder_title" = "移除文件夹？";
-"settings.library.remove_folder_message" = "要从字幕求索中移除“%@”吗？这不会删除本地文件。";
+"settings.library.choose_folder" = "选择文件夹";
+"settings.library.remove_folder_title" = "移除文件夹";
+"settings.library.remove_folder_message" = "要从字幕求索中移除“%@”吗？原始文件不会被删除。";
 "settings.library.database_path" = "数据库：%@";
 "settings.library.removed" = "已移除 %@";
 "settings.library.indexed" = "已索引 %@";
@@ -415,7 +409,7 @@
 "settings.library.unreadable" = "%d 个无法读取";
 
 /* Settings: Play */
-"settings.play.auto_pause" = "台词结束后自动暂停";
+"settings.play.auto_pause" = "当前台词结束后自动暂停";
 "settings.play.auto_switch" = "自动切换到播放列表中的下一条台词";
 "settings.play.auto_switch_gap" = "自动切换间隔";
 "settings.play.seek_forward_interval" = "快进间隔";
@@ -428,12 +422,12 @@
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "通用";
 "settings.shortcuts.section.playback" = "播放";
-"settings.shortcuts.section.overlay" = "播放覆盖层与命令面板";
+"settings.shortcuts.section.overlay" = "播放浮层与命令面板";
 "settings.shortcuts.placeholder" = "按下按键";
 "settings.shortcuts.conflict" = "与%@冲突";
 "settings.shortcuts.quoted_name" = "“%@”";
 "settings.shortcuts.name_separator" = "，";
-"settings.shortcuts.action.toggleSidebar" = "开关边栏";
+"settings.shortcuts.action.toggleSidebar" = "显示 / 隐藏边栏";
 "settings.shortcuts.action.openTasks" = "打开任务面板";
 "settings.shortcuts.action.previousTab" = "上一个标签页";
 "settings.shortcuts.action.nextTab" = "下一个标签页";
@@ -447,11 +441,11 @@
 "settings.shortcuts.action.speedUp" = "提高播放速度";
 "settings.shortcuts.action.previous" = "上一个";
 "settings.shortcuts.action.next" = "下一个";
-"settings.shortcuts.action.toggleSubtitles" = "开关字幕";
+"settings.shortcuts.action.toggleSubtitles" = "显示 / 隐藏字幕";
 "settings.shortcuts.action.repeatCue" = "重播当前台词";
 "settings.shortcuts.action.copyScreenshot" = "复制截图";
-"settings.shortcuts.action.toggleFullscreen" = "开关全屏";
-"settings.shortcuts.action.openPlaybackOverlay" = "打开播放覆盖层";
+"settings.shortcuts.action.toggleFullscreen" = "进入 / 退出全屏";
+"settings.shortcuts.action.openPlaybackOverlay" = "打开播放浮层";
 "settings.shortcuts.action.saveToExcerpt" = "保存到摘录集";
 "settings.shortcuts.action.copyCueText" = "复制台词文本";
 "settings.shortcuts.action.copyDeepLink" = "复制 Deep Link";
@@ -475,7 +469,7 @@
 "settings.subtitle.line_spacing" = "行距";
 "settings.subtitle.border_type" = "类型";
 "settings.subtitle.border_type.outline" = "描边";
-"settings.subtitle.border_type.background_box" = "整体背景框";
+"settings.subtitle.border_type.background_box" = "背景框";
 "settings.subtitle.outline_color" = "描边颜色";
 "settings.subtitle.outline_width" = "描边粗细";
 "settings.subtitle.background_color" = "背景颜色";
@@ -497,7 +491,7 @@
 
 /* Settings: Appearance */
 "settings.appearance.description" = "选择字幕求索如何跟随浅色和深色模式。";
-"settings.appearance.mode" = "外观模式";
+"settings.appearance.mode" = "外观";
 "settings.appearance.note" = "“自动”会跟随当前 macOS 系统外观。";
 "settings.appearance.light" = "浅色";
 "settings.appearance.dark" = "深色";
@@ -565,15 +559,13 @@
 "export.screenshot" = "导出截图";
 "export.screenshots" = "导出截图";
 "export.collage" = "导出长截图";
-"export.error.no_items" = "没有可导出的 Anki 条目。";
+"export.error.no_items" = "没有可导出的 Anki 卡片。";
 "export.error.ffmpeg_missing" = "未找到 ffmpeg。";
-"export.error.database_create" = "无法创建 Anki 数据库：%@";
-"export.error.database_execute" = "无法执行 Anki 数据库 SQL：%@";
-"export.error.database_prepare" = "无法准备 Anki 数据库 SQL：%@";
-"export.error.database_bind" = "无法绑定 Anki 数据库 SQL：%@";
-"export.error.database_write" = "无法写入 Anki 数据库 SQL：%@";
-"export.error.process_exit" = "%1$@ 退出，状态码 %2$d。";
-"export.error.all_cards_failed" = "全部卡片导出失败";
+"export.error.database_create" = "无法创建 Anki 导出包：%@";
+"export.error.package_write" = "无法写入 Anki 导出数据：%@";
+"export.error.process_exit" = "%1$@ 失败（错误码 %2$d）。";
+"export.error.all_cards_failed.one" = "全部卡片导出失败。";
+"export.error.all_cards_failed" = "全部卡片导出失败。";
 
 /* Running status */
 "status.indexing_running" = "正在索引";
@@ -602,8 +594,10 @@
 "task.status.in_progress" = "进行中";
 "task.status.queued" = "排队中";
 "task.name.anki_export" = "导出到 Anki";
-"task.progress.exported" = "已导出 %1$d / %2$d 张卡片，%3$d 张失败";
-"task.card_count" = "%d 张卡片";
+"task.progress.exported.one" = "已导出 %1$d / 1 张卡片，%2$d 张失败";
+"task.progress.exported.other" = "已导出 %1$d / %2$d 张卡片，%3$d 张失败";
+"task.card_count.one" = "1 张卡片";
+"task.card_count.other" = "%d 张卡片";
 "task.files_count" = "%d 个文件";
 "task.progress.removing" = "正在移除文件夹";
 "task.title.anki_export" = "导出到 Anki：";
@@ -613,10 +607,10 @@
 "task.title.index_folder" = "索引：";
 "task.title.add_folder" = "添加文件夹：";
 "task.title.remove" = "移除：";
-"task.error.cancelled" = "已被用户取消";
-"task.error.interrupted" = "任务未完成即被中断";
-"task.error.indexing.library_scan_incomplete" = "媒体库扫描未完成：%1$@ 已取消“%2$@”的索引发布。";
-"task.error.indexing.video_matching_incomplete" = "视频匹配扫描未完成：%1$@ 已取消“%2$@”的索引发布。";
+"task.error.cancelled" = "已被用户取消。";
+"task.error.interrupted" = "任务未完成即被中断。";
+"task.error.indexing.library_scan_incomplete" = "未能完成扫描“%2$@”，索引未更新：%1$@";
+"task.error.indexing.video_matching_incomplete" = "未能完成匹配“%2$@”中的视频，索引未更新：%1$@";
 "task.error.scan.volume_disconnected" = "所属存储卷未连接或已断开：%@";
 "task.error.scan.disk_io_error" = "磁盘读写错误：%@";
 "task.error.remote.invalid_address" = "无效的 %@ 文件夹地址。";
@@ -640,7 +634,7 @@
 "task.name.remove_folder" = "移除文件夹";
 "task.confirm.remove.index" = "索引将停止并移入未完成。已完成索引的文件夹会保留数据。";
 "task.confirm.remove.add_folder" = "添加“%@”将停止并移入未完成。该文件夹不会被添加，已索引的内容会被清除。";
-"task.confirm.delete.other" = "只删除这条记录，不会撤销任务的结果。";
+"task.confirm.delete.other" = "仅删除此条记录，不会撤销该任务已做的更改。";
 "task.menu.remove" = "移除任务";
 "task.menu.delete" = "删除记录";
 "toast.task_status_changed" = "任务状态已经改变";
@@ -664,28 +658,28 @@
 "rename.extensions" = "后缀名";
 "rename.folder_path" = "文件夹路径";
 "rename.new_name" = "新名称";
-"rename.hint.folder" = "此操作会直接修改源位置中的真实文件夹名称";
-"rename.hint.files" = "此操作会同步修改源位置中视频与配对字幕的真实文件名";
+"rename.hint.folder" = "文件夹本身会被重命名。";
+"rename.hint.files" = "视频和字幕文件会被重命名。";
 "rename.confirm" = "重命名";
 "rename.stage.checking" = "正在检测冲突";
 "rename.stage.renaming" = "正在重命名";
-"rename.validation.empty" = "请输入名称";
-"rename.validation.unchanged" = "名称未改变";
-"rename.validation.invalid" = "名称不能以 . 开头，不能以空格或 . 结尾，不能包含 \\ / : * ? \" < > |，也不能是 Windows 保留名";
-"rename.error.files_changed" = "文件在上次索引后已变化，请先重新索引";
-"rename.error.exists" = "文件夹中已存在“%@”";
+"rename.validation.empty" = "请输入名称。";
+"rename.validation.unchanged" = "名称未改变。";
+"rename.validation.invalid" = "名称不能以 . 开头，不能以空格或 . 结尾，不能包含 \\ / : * ? \" < > |，也不能是 Windows 保留名。";
+"rename.error.files_changed" = "文件在上次索引后已变化，请先重新索引。";
+"rename.error.exists" = "文件夹中已存在“%@”。";
 "rename.error.pairing" = "改为“%@”会改变视频与字幕的匹配关系";
 "rename.error.playing" = "该视频正在播放";
 "rename.error.export_queued" = "导出任务正在使用这些文件";
-"rename.error.rename_failed" = "无法重命名“%@”，文件已恢复";
-"rename.error.database_failed" = "无法更新数据库，文件已恢复";
+"rename.error.rename_failed" = "无法重命名“%@”，文件已恢复。";
+"rename.error.database_failed" = "无法更新数据库，文件已恢复。";
 "anki_export.title" = "导出到 Anki";
-"anki_export.error.rename_running" = "重命名任务正在移动这些文件";
+"anki_export.error.rename_running" = "这些文件正在重命名。";
 "anki_export.side.front" = "正面";
 "anki_export.side.back" = "背面";
-"anki_export.validation.front_empty" = "正面不能为空";
-"anki_export.validation.back_empty" = "背面不能为空";
-"anki_export.validation.location_invalid" = "请输入有效的文件夹路径";
+"anki_export.validation.front_empty" = "正面不能为空。";
+"anki_export.validation.back_empty" = "背面不能为空。";
+"anki_export.validation.location_invalid" = "请输入有效的文件夹路径。";
 "anki_export.item.cue_text" = "台词文本";
 "anki_export.item.audio" = "音频";
 "anki_export.item.screenshot" = "截图";
@@ -800,7 +794,7 @@
 "webdav.empty_folder_items" = "此文件夹中没有文件夹、视频或字幕文件。";
 "common.back" = "返回";
 "webdav.error.name_empty" = "请输入名称";
-"webdav.error.invalid_address" = "请输入有效的 WebDAV 地址";
+"webdav.error.invalid_address" = "请输入有效的 WebDAV 地址。";
 "webdav.error.username_empty" = "请输入用户名";
 "webdav.error.password_empty" = "请输入密码";
 
@@ -813,8 +807,8 @@
 "smb.field.password" = "密码";
 "smb.connect" = "连接";
 "smb.empty_folder_items" = "此文件夹中没有文件夹、视频或字幕文件。";
-"smb.error.invalid_address" = "请输入有效的 SMB 地址";
-"smb.error.invalid_port" = "请输入有效的端口号（1–65535）";
+"smb.error.invalid_address" = "请输入有效的 SMB 地址。";
+"smb.error.invalid_port" = "请输入有效的端口号（1–65535）。";
 
 /* FTP Folder Support */
 "file.add_folder.ftp" = "FTP 文件夹";
@@ -825,8 +819,8 @@
 "ftp.field.password" = "密码";
 "ftp.connect" = "连接";
 "ftp.empty_folder_items" = "此文件夹中没有文件夹、视频或字幕文件。";
-"ftp.error.invalid_address" = "请输入有效的 FTP 地址";
-"ftp.error.invalid_port" = "请输入有效的端口号（1–65535）";
+"ftp.error.invalid_address" = "请输入有效的 FTP 地址。";
+"ftp.error.invalid_port" = "请输入有效的端口号（1–65535）。";
 
 /* NFS Folder Support */
 "file.add_folder.nfs" = "NFS 文件夹";
@@ -834,11 +828,12 @@
 "nfs.field.address" = "地址";
 "nfs.connect" = "连接";
 "nfs.empty_folder_items" = "此文件夹中没有文件夹、视频或字幕文件。";
-"nfs.error.invalid_address" = "请输入有效的 NFS 地址";
+"nfs.error.invalid_address" = "请输入有效的 NFS 地址。";
 
 /* Tooltips */
 "tooltip.topbar.back.disabled" = "没有可后退的页面";
 "tooltip.topbar.forward.disabled" = "没有可前进的页面";
+"tooltip.topbar.command_panel" = "命令面板";
 "tooltip.playback.return_to_workbench" = "返回工作台";
 "tooltip.playback_overlay.return_to_playback" = "返回播放";
 "tooltip.command_panel.back" = "返回上一级";
@@ -851,12 +846,13 @@
 "tooltip.player.next.video" = "下一个视频";
 "tooltip.player.next.video.disabled" = "已经是最后一个视频";
 "tooltip.player.unmute" = "取消静音";
+"tooltip.player.playback_overlay" = "播放浮层";
 "tooltip.player.repeat.disabled" = "当前没有可重播的台词";
-"tooltip.player.copy_screenshot" = "复制当前截图";
+"tooltip.player.copy_screenshot" = "复制截图";
 "tooltip.player.speed" = "播放速度";
 "tooltip.player.fullscreen.enter" = "进入全屏";
 "tooltip.player.fullscreen.exit" = "退出全屏";
-"tooltip.player.fullscreen.disabled" = "当前无法切换全屏";
+"tooltip.player.fullscreen.disabled" = "无法切换全屏";
 "tooltip.input.search.clear" = "清除已输入内容";
 "tooltip.input.shortcut.clear" = "清除快捷键";
 "tooltip.settings.shortcuts.restore_default" = "恢复默认快捷键";
@@ -865,17 +861,17 @@
 "tooltip.anki_export.remove_item" = "移除项目";
 "tooltip.disabled.anki_export.all_items_added" = "已添加全部项目";
 "tooltip.disabled.cover_summary.no_playable_content" = "没有可播放的内容";
-"tooltip.disabled.file.task_or_compaction_running" = "任务或数据库压缩进行期间不可用";
+"tooltip.disabled.file.task_or_compaction_running" = "任务运行期间不可用";
 "tooltip.disabled.file.index_now.no_folder" = "请先添加文件夹后再索引";
 "tooltip.disabled.filter.reset" = "当前没有可重置的筛选条件";
-"tooltip.disabled.settings.play.auto_switch" = "请先开启“台词结束后自动暂停”";
+"tooltip.disabled.settings.play.auto_switch" = "请先开启“当前台词结束后自动暂停”";
 "tooltip.player.auto_switch_gap.disabled" = "请先开启“自动切换到播放列表中的下一条台词”";
-"tooltip.player.auto_switch_gap.decrease" = "减少自动切换间隔 (%dms)";
-"tooltip.player.auto_switch_gap.decrease.disabled" = "已达到最小间隔 (%dms)";
-"tooltip.player.auto_switch_gap.increase" = "增加自动切换间隔 (%dms)";
-"tooltip.player.auto_switch_gap.increase.disabled" = "已达到最大间隔 (%dms)";
-"tooltip.player.cue_queue.pin" = "固定显示台词队列控制栏";
-"tooltip.player.cue_queue.unpin" = "取消固定台词队列控制栏";
+"tooltip.player.auto_switch_gap.decrease" = "减少自动切换间隔 (%d ms)";
+"tooltip.player.auto_switch_gap.decrease.disabled" = "已达到最小间隔 (%d ms)";
+"tooltip.player.auto_switch_gap.increase" = "增加自动切换间隔 (%d ms)";
+"tooltip.player.auto_switch_gap.increase.disabled" = "已达到最大间隔 (%d ms)";
+"tooltip.player.cue_queue.pin" = "固定控制栏";
+"tooltip.player.cue_queue.unpin" = "取消固定控制栏";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "当前全部字幕设置均为默认值";
 "tooltip.disabled.settings.maintenance.actions" = "移除文件夹或压缩数据库期间不可用";
 "tooltip.disabled.edit_cover.save" = "请先选择一张图片";

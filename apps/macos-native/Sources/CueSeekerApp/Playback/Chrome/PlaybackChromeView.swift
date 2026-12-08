@@ -242,12 +242,12 @@ struct PlaybackChromeView: View {
             PlaybackChromeIconButton(
                 icon: .list,
                 accessibilityNodeID: AccessibilityNodeID.playerPlaybackOverlay,
-                accessibilityLabel: L("settings.shortcuts.action.openPlaybackOverlay"),
+                accessibilityLabel: L("tooltip.player.playback_overlay"),
                 action: controls.openPlaybackOverlay
             )
             .workbenchTooltip(
                 scenarioID: "player.control.playback_overlay",
-                label: L("settings.shortcuts.action.openPlaybackOverlay"),
+                label: L("tooltip.player.playback_overlay"),
                 shortcut: .action(.openPlaybackOverlay)
             )
 

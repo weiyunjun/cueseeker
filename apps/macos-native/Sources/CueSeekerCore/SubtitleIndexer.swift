@@ -115,13 +115,12 @@ public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .incomplete(path, stage, cause):
-            let prefix = switch stage {
+            switch stage {
             case .libraryScan:
-                "Library scan did not complete"
+                return "Couldn’t finish scanning “\(path)”. Index was not updated: \(cause.errorDescription)"
             case .videoMatching:
-                "Video matching scan did not complete"
+                return "Couldn’t finish matching videos in “\(path)”. Index was not updated: \(cause.errorDescription)"
             }
-            return "\(prefix): \(cause.errorDescription) Index publication was cancelled for \(path)."
         }
     }
 }

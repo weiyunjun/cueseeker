@@ -992,6 +992,19 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
     public let folderPath: String
     public let folderTitle: String
     public let videos: [CompleteLibraryVideoPresentation]
+    public let subtitleCount: Int
+
+    public init(
+        folderPath: String,
+        folderTitle: String,
+        videos: [CompleteLibraryVideoPresentation],
+        subtitleCount: Int? = nil
+    ) {
+        self.folderPath = folderPath
+        self.folderTitle = folderTitle
+        self.videos = videos
+        self.subtitleCount = subtitleCount ?? videos.count
+    }
 
     public var id: String {
         folderPath
@@ -1009,7 +1022,8 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
                 video.videoPath == videoPath
                     ? video.replacingCover(path: coverPath, revision: coverRevision)
                     : video
-            }
+            },
+            subtitleCount: subtitleCount
         )
     }
 
@@ -1027,7 +1041,8 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
                     return video
                 }
                 return video.replacingPlaybackHistory(history)
-            }
+            },
+            subtitleCount: subtitleCount
         )
     }
 

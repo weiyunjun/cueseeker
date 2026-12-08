@@ -108,7 +108,6 @@ struct LibraryCardActionHandlers {
     let hasFolderPlaybackHistory: (String) -> Bool
     let playFolder: (String) -> Void
     let revealFile: (String) -> Void
-    let openFolder: (String) -> Void
     let viewVideoInFile: (String) -> Void
     let viewFolderInFile: (String) -> Void
     let showVideoInfo: (String) -> Void
@@ -122,7 +121,6 @@ struct LibraryCardActionHandlers {
             hasFolderPlaybackHistory: { appState.library.hasFolderPlaybackHistory(forFolderPath: $0) },
             playFolder: { _ = appState.openLibraryFolderSummaryPlayback(forFolderPath: $0) },
             revealFile: { appState.library.revealFile(atPath: $0) },
-            openFolder: { appState.library.openFolder(atPath: $0) },
             viewVideoInFile: { appState.openLibraryVideoInFile(videoPath: $0) },
             viewFolderInFile: { appState.openLibraryFolderInFile(folderPath: $0) },
             showVideoInfo: { appState.library.requestVideoDetail(for: $0) },
@@ -483,7 +481,7 @@ struct LibraryFolderCard: View {
         if includesOpenFolder {
             items.append(
                 LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
-                    actions.openFolder(folder.folderPath)
+                    actions.revealFile(folder.folderPath)
                 }
             )
         }
@@ -520,8 +518,8 @@ struct LibraryFolderCard: View {
 
     private var episodeCountText: String {
         folder.episodeCount == 1
-            ? L("library.episode_count.one")
-            : L("library.episode_count.other", folder.episodeCount)
+            ? L("library.video_count.one")
+            : L("library.video_count.other", folder.episodeCount)
     }
 }
 
@@ -538,7 +536,7 @@ struct CompleteLibraryEpisodeGrid: View {
             if videos.isEmpty {
                 WorkbenchEmptyHint(
                     icon: .video,
-                    message: L("library.episodes_empty")
+                    message: L("library.empty")
                 )
             } else {
                 LibraryVideoCardGrid(

@@ -328,7 +328,7 @@ extension AppCoordinator {
             videoPath: result.videoPath,
             subtitlePath: result.subtitlePath,
             startMilliseconds: result.startMilliseconds,
-            emptyPlaylistFeedbackText: L("playback.hud.no_available_results"),
+            emptyPlaylistFeedbackText: L("playback.hud.no_available_cues"),
             probeFromSurface: probeContext.fromSurface,
             probeToSurface: "playback_search_cue",
             probeTrigger: "open_search_result",

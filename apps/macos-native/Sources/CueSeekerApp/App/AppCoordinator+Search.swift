@@ -247,7 +247,7 @@ extension AppCoordinator {
             return
         }
         guard !isCueDeepLinkPlaybackSource else {
-            playback.playbackViewModel?.showSearchNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: false,
                 position: 1,
@@ -271,7 +271,7 @@ extension AppCoordinator {
                 let targetPosition = snapshot.currentPosition.map {
                     direction == .previous ? max(1, $0 - 1) : min(snapshot.totalCount, $0 + 1)
                 }
-                playback.playbackViewModel?.showSearchNavigationFeedback(
+                playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
@@ -281,7 +281,7 @@ extension AppCoordinator {
                 return
             } else if (direction == .previous && !canOpenPreviousSearchResult)
                 || (direction == .next && !canOpenNextSearchResult) {
-                playback.playbackViewModel?.showSearchNavigationFeedback(
+                playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: false,
                     position: snapshot.currentPosition,
@@ -395,7 +395,7 @@ extension AppCoordinator {
         else {
             search.updateNavigationSnapshot(nil)
             if let direction {
-                playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: false)
+                playback.playbackViewModel?.showCueNavigationFeedback(direction: direction, hasResult: false)
             }
             return
         }
@@ -430,7 +430,7 @@ extension AppCoordinator {
                 }
             ) else {
                 if let direction {
-                    self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    self.playback.playbackViewModel?.showCueNavigationFeedback(
                         direction: direction,
                         hasResult: false
                     )
@@ -454,7 +454,7 @@ extension AppCoordinator {
                         ? max(1, $0 - 1)
                         : min(resolvedSnapshot.totalCount, $0 + 1)
                 }
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                self.playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
@@ -462,7 +462,7 @@ extension AppCoordinator {
                 )
                 self.openSearchResult(target)
             } else if let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                self.playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: false,
                     position: resolvedSnapshot.currentPosition,
@@ -481,7 +481,7 @@ extension AppCoordinator {
         guard totalCount > 0 else {
             search.updateNavigationSnapshot(nil)
             if let direction {
-                playback.playbackViewModel?.showSearchNavigationFeedback(direction: direction, hasResult: false)
+                playback.playbackViewModel?.showCueNavigationFeedback(direction: direction, hasResult: false)
             }
             return
         }
@@ -525,7 +525,7 @@ extension AppCoordinator {
                 }
             ) else {
                 if let direction {
-                    self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                    self.playback.playbackViewModel?.showCueNavigationFeedback(
                         direction: direction,
                         hasResult: false
                     )
@@ -549,7 +549,7 @@ extension AppCoordinator {
                         ? max(1, $0 - 1)
                         : min(resolvedSnapshot.totalCount, $0 + 1)
                 }
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                self.playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
@@ -557,7 +557,7 @@ extension AppCoordinator {
                 )
                 self.openSearchResult(target)
             } else if let direction {
-                self.playback.playbackViewModel?.showSearchNavigationFeedback(
+                self.playback.playbackViewModel?.showCueNavigationFeedback(
                     direction: direction,
                     hasResult: false,
                     position: resolvedSnapshot.currentPosition,

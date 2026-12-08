@@ -1567,14 +1567,6 @@ extension LibraryStore {
 
     // MARK: - Single-Domain Playback Navigation, History & Local File Reveal
 
-    func openFolder(atPath path: String) {
-        guard !path.isRemoteMediaPath else {
-            toast?.show(LibraryToastRequest.remoteFolderOpenUnsupported)
-            return
-        }
-        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
-    }
-
     func revealFile(atPath path: String) {
         guard !path.isRemoteMediaPath else {
             toast?.show(LibraryToastRequest.remoteFolderOpenUnsupported)

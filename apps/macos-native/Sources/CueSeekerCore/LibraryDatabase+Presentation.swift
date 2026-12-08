@@ -466,11 +466,39 @@ extension LibraryDatabase {
         guard let resolvedFolderPath else {
             return nil
         }
+        let subtitleCount = try pairedSubtitleCount(inFolderPath: resolvedFolderPath)
         return CompleteLibraryFolderDetailPresentation(
             folderPath: resolvedFolderPath,
             folderTitle: folderTitle,
-            videos: videos
+            videos: videos,
+            subtitleCount: subtitleCount
         )
+    }
+
+    private func pairedSubtitleCount(inFolderPath folderPath: String) throws -> Int {
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(forPath: folderPath)
+        guard !pathPrefixes.isEmpty else {
+            return 0
+        }
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: pathPrefixes.count
+        )
+        let statement = try database.prepare(
+            """
+            SELECT COUNT(DISTINCT sf.id)
+            FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
+            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            JOIN library_video_rows lvr ON lvr.video_file_id = m.video_file_id
+            JOIN subtitle_files primary_sf ON primary_sf.id = lvr.subtitle_file_id
+            JOIN video_files vf ON vf.id = lvr.video_file_id
+            WHERE (\(scopeCondition))
+              AND lvr.folder_path = ?;
+            """
+        )
+        let nextIndex = try statement.bindPathPrefixRanges(pathPrefixes)
+        try statement.bind(folderPath, at: nextIndex)
+        return (try statement.step()) ? max(0, statement.intColumn(0)) : 0
     }
 
     public func refreshPresentationAfterIndexedContentChange() throws {

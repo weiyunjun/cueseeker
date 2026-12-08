@@ -92,6 +92,7 @@ struct AnkiExportOptions: Equatable, Codable, Sendable {
 
 enum AnkiPackageExportError: Error, Equatable, CustomStringConvertible {
     case emptyItems
+    case singleCardFailed
     case allCardsFailed
     case ffmpegNotFound
     case sqliteOpenFailed(String)
@@ -105,20 +106,19 @@ enum AnkiPackageExportError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .emptyItems:
             L("export.error.no_items")
+        case .singleCardFailed:
+            L("export.error.all_cards_failed.one")
         case .allCardsFailed:
             L("export.error.all_cards_failed")
         case .ffmpegNotFound:
             L("export.error.ffmpeg_missing")
         case .sqliteOpenFailed(let message):
             L("export.error.database_create", message)
-        case .sqliteExecuteFailed(let message):
-            L("export.error.database_execute", message)
-        case .sqlitePrepareFailed(let message):
-            L("export.error.database_prepare", message)
-        case .sqliteBindFailed(let message):
-            L("export.error.database_bind", message)
-        case .sqliteStepFailed(let message):
-            L("export.error.database_write", message)
+        case .sqliteExecuteFailed(let message),
+             .sqlitePrepareFailed(let message),
+             .sqliteBindFailed(let message),
+             .sqliteStepFailed(let message):
+            L("export.error.package_write", message)
         case .processFailed(let executable, let status):
             L("export.error.process_exit", executable, status)
         }
@@ -387,7 +387,9 @@ enum AnkiPackageExporter {
 
         try Task.checkCancellation()
         guard !notes.isEmpty else {
-            throw AnkiPackageExportError.allCardsFailed
+            throw items.count == 1
+                ? AnkiPackageExportError.singleCardFailed
+                : AnkiPackageExportError.allCardsFailed
         }
 
         let collectionURL = workspaceURL.appendingPathComponent("collection.anki2")

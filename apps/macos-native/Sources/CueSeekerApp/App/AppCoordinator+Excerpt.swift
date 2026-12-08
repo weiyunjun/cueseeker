@@ -48,7 +48,7 @@ extension AppCoordinator {
                 displayTitle: target.displayTitle
             )
         case .noAvailableExcerpts:
-            toast.show(PlaybackToastRequest.noAvailableExcerpts)
+            toast.show(PlaybackToastRequest.noAvailableCues)
         }
     }
 
@@ -197,7 +197,7 @@ extension AppCoordinator {
             videoPath: resolvedExcerpt.videoPath,
             subtitlePath: resolvedExcerpt.subtitlePath,
             startMilliseconds: resolvedExcerpt.startMilliseconds,
-            emptyPlaylistFeedbackText: L("playback.hud.no_available_excerpts"),
+            emptyPlaylistFeedbackText: L("playback.hud.no_available_cues"),
             probeFromSurface: probeContext.fromSurface,
             probeToSurface: "playback_excerpt_cue",
             probeTrigger: "open_excerpt",
@@ -268,7 +268,7 @@ extension AppCoordinator {
         guard let targetItem,
               case .excerpt(let targetExcerpt) = targetItem.target
         else {
-            playback.playbackViewModel?.showExcerptNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: false,
                 position: active.map { $0.ordinal + 1 },
@@ -276,7 +276,7 @@ extension AppCoordinator {
             )
             return
         }
-        playback.playbackViewModel?.showExcerptNavigationFeedback(
+        playback.playbackViewModel?.showCueNavigationFeedback(
             direction: direction,
             hasResult: true,
             position: targetItem.ordinal + 1,

@@ -295,4 +295,59 @@ struct FTPNFSFolderDialogTests {
         #expect(session.currentDirectoryURL?.mediaPath == "nfs://192.168.1.200/volume1/video")
         #expect(session.items.map(\.name) == ["01. Anime", "02. Drama", "Sample.mkv"])
     }
+
+    @Test
+    func ftpAndNFSDialogErrorsLocalizeAndRefreshOnLanguageChange() async throws {
+        let fixture = try DialogTestFixture()
+        defer { fixture.cleanUp() }
+
+        let ftpBackend = MockDialogFTPBackend()
+        ftpBackend.shouldFailAuth = true
+        let nfsBackend = MockDialogNFSBackend()
+        nfsBackend.shouldFailPermission = true
+
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            ftpClient: FTPClient(customBackend: ftpBackend),
+            nfsClient: NFSClient(customBackend: nfsBackend)
+        )
+
+        app.library.dialogs.openRemoteFolderDialog(for: .ftp)
+        let ftpSession = try #require(app.library.ftpDialogSession)
+        ftpSession.address = "ftp.local"
+        app.library.dialogs.confirmRemoteFolderDialog(ftpSession)
+        await ftpSession.validationTask?.value
+        do {
+            defer { AppLocalization.apply(.english) }
+            AppLocalization.apply(.simplifiedChinese)
+            ftpSession.refreshLocalizedValidationMessage()
+            #expect(ftpSession.validationMessage == "FTP 认证失败，请检查用户名和密码。")
+            AppLocalization.apply(.traditionalChinese)
+            ftpSession.refreshLocalizedValidationMessage()
+            #expect(ftpSession.validationMessage == "FTP 驗證失敗，請檢查使用者名稱和密碼。")
+            AppLocalization.apply(.english)
+            ftpSession.refreshLocalizedValidationMessage()
+            #expect(ftpSession.validationMessage == FTPError.authenticationFailed.errorDescription)
+        }
+        app.library.dialogs.closeRemoteFolderDialog()
+
+        app.library.dialogs.openRemoteFolderDialog(for: .nfs)
+        let nfsSession = try #require(app.library.nfsDialogSession)
+        nfsSession.address = "192.168.1.200"
+        app.library.dialogs.confirmRemoteFolderDialog(nfsSession)
+        await nfsSession.validationTask?.value
+        do {
+            defer { AppLocalization.apply(.english) }
+            AppLocalization.apply(.simplifiedChinese)
+            nfsSession.refreshLocalizedValidationMessage()
+            #expect(nfsSession.validationMessage == "NFS 访问被拒绝，请检查 NAS 上针对本设备的 NFS 权限。")
+            AppLocalization.apply(.traditionalChinese)
+            nfsSession.refreshLocalizedValidationMessage()
+            #expect(nfsSession.validationMessage == "NFS 存取被拒，請檢查 NAS 上針對此裝置的 NFS 權限。")
+            AppLocalization.apply(.english)
+            nfsSession.refreshLocalizedValidationMessage()
+            #expect(nfsSession.validationMessage == NFSError.authenticationFailed.errorDescription)
+        }
+    }
 }

@@ -442,7 +442,7 @@ extension AppCoordinator {
         }
         switch resolution {
         case .noAvailableExcerpts:
-            toast.show(PlaybackToastRequest.noAvailableExcerpts)
+            toast.show(PlaybackToastRequest.noAvailableCues)
             return true
         case .resolved(let target, let cueID, let cueIDs, let listID, let resolvedOrdinal):
             guard playback.dismissPlaybackCommandPanelForAction() else {

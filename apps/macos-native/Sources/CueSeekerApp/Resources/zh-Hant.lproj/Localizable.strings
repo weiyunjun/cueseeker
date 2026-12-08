@@ -65,15 +65,16 @@
 "table.state.changed_after_reindex" = "此台詞在重新索引後已變更";
 "table.state.previous" = "變更前";
 "table.state.current" = "目前";
-"table.state.library_unavailable" = "媒體庫來源目前無法使用";
-"table.state.video_missing" = "影片檔案遺失，字幕檔案仍可使用";
-"table.state.subtitle_missing" = "字幕檔案遺失或無法重新連接";
+"table.state.library_unavailable" = "資料夾不在媒體庫中";
+"table.state.video_missing" = "影片檔案遺失，字幕仍可使用";
+"table.state.subtitle_missing" = "字幕檔案遺失";
 "table.state.cue_missing" = "在目前的字幕檔案中找不到此台詞";
 "table.result_count.one" = "1 筆結果";
 "table.result_count.other" = "%d 筆結果";
 "table.excerpt_count.one" = "1 條台詞";
 "table.excerpt_count.other" = "%d 條台詞";
-"table.selected_count" = "已選 %d / %d 行";
+"table.selected_count.one" = "已選 %1$d / 1 行";
+"table.selected_count.other" = "已選 %1$d / %2$d 行";
 "table.filter" = "篩選";
 "filter_dialog.show_results.one" = "顯示 1 筆結果";
 "filter_dialog.show_results.other" = "顯示 %d 筆結果";
@@ -83,7 +84,7 @@
 "filter_dialog.apply_filters.other" = "套用 %d 個篩選條件";
 "table.select" = "選取";
 "table.exit_select" = "退出選取";
-"table.batch_selection_banner_hint" = "已進入批量選取狀態：點擊任意行即可勾選，支援 Shift 連選";
+"table.batch_selection_banner_hint" = "點擊行選取，Shift+點擊連選";
 "table.search_placeholder" = "搜尋台詞";
 "table.search_empty_hint" = "輸入關鍵字以搜尋台詞。";
 "table.search_no_results" = "未找到相符的台詞。";
@@ -101,7 +102,6 @@
 
 /* Row action menu */
 "row_menu.play" = "播放";
-"row_menu.open_subtitle_folder" = "打開字幕資料夾";
 "row_menu.save_to_excerpt" = "儲存到摘錄集";
 "row_menu.copy_cue_text" = "拷貝台詞文字";
 "row_menu.copy_deep_link" = "拷貝 Deep Link";
@@ -109,7 +109,7 @@
 "row_menu.copy_time_range" = "拷貝時間範圍";
 "row_menu.move_to" = "移動至";
 "row_menu.duplicate_to" = "複製至";
-"row_menu.remove_excerpt" = "移除摘錄";
+"row_menu.remove_excerpt" = "移除台詞";
 
 /* Facet filter */
 "facet.duration" = "時長";
@@ -136,18 +136,18 @@
 
 /* Excerpt table */
 "excerpt.table.search_placeholder" = "搜尋台詞";
-"excerpt.table.empty_hint" = "從搜尋結果中或在播放時儲存台詞，即可收集摘錄。";
-"excerpt.table.no_results" = "未找到相符的摘錄。";
-"excerpt.remove.title" = "移除摘錄";
-"excerpt.remove.message" = "此台詞將從目前的摘錄集中移除。原始台詞不會被刪除。";
-"excerpt.remove.batch_message.one" = "確定要從「%@」中移除這條摘錄嗎？";
-"excerpt.remove.batch_message.other" = "確定要從「%2$@」中移除這 %1$d 條摘錄嗎？";
+"excerpt.table.empty_hint" = "可從搜尋、播放浮層或指令面板儲存台詞。";
+"excerpt.table.no_results" = "找不到相符的台詞。";
+"excerpt.remove.title" = "移除台詞";
+"excerpt.remove.message" = "此台詞將從「%@」中移除。原始台詞不會被刪除。";
+"excerpt.remove.batch_message.one" = "確定要從「%@」中移除這條台詞嗎？";
+"excerpt.remove.batch_message.other" = "確定要從「%2$@」中移除這 %1$d 條台詞嗎？";
 
 /* Library */
 "library.play" = "播放";
 "library.resume" = "繼續播放";
 "library.resume_progress" = "繼續 %1$@ / %2$@";
-"library.open_folder" = "打開資料夾";
+"library.open_folder" = "在 Finder 中顯示";
 "library.edit_cover" = "編輯封面";
 "library.mark_finished" = "標示為已看完";
 "library.mark_unwatched" = "標示為未觀看";
@@ -155,21 +155,21 @@
 "library.mark_all_finished" = "全部標示為已看完";
 "library.mark_all_unwatched" = "全部標示為未觀看";
 "library.mark_all_watching" = "全部標示為觀看中";
-"library.episode_count.one" = "1 集";
-"library.episode_count.other" = "%d 集";
+"library.video_count.one" = "1 部影片";
+"library.video_count.other" = "%d 部影片";
 "library.folder_summary" = "%1$d 個資料夾  %2$d 部影片  ";
 "library.subtitle_count" = "%d 個字幕";
-"library.video_subtitle_count" = "%1$d 部影片  %2$d 個字幕";
+"library.subtitle_count.one" = "1 個字幕";
+"library.subtitle_count.other" = "%d 個字幕";
 "library.view_in_file" = "在檔案中檢視";
 "library.view_in_library" = "在媒體庫中檢視";
-"library.empty" = "尚無媒體庫影片。";
+"library.empty" = "尚無影片。";
 "library.recent_watching_empty" = "尚無最近影片。";
 "library.recent_excerpts_empty" = "尚無最近的摘錄集。";
 "recent.section.last_7_days" = "最近 7 天";
 "recent.section.last_30_days" = "最近 30 天";
 "recent.section.earlier" = "更早";
 "recent.section.never_played" = "從未播放";
-"library.episodes_empty" = "尚無單集。";
 "library.activate" = "啟用";
 "library.sort.default" = "預設排序";
 "library.sort.latest_added" = "最晚入庫";
@@ -191,7 +191,7 @@
 "excerpt.overview.summary" = "%1$@  %2$@";
 "excerpt.overview.search_placeholder" = "搜尋摘錄集";
 "excerpt.overview.search_no_results" = "找不到相符的摘錄集。";
-"excerpt.overview.empty_hint" = "建立摘錄集以收集摘錄。";
+"excerpt.overview.empty_hint" = "建立摘錄集以儲存台詞。";
 "excerpt.overview.sort.oldest_created" = "最早建立";
 "excerpt.overview.sort.latest_created" = "最晚建立";
 "excerpt.list_count.one" = "1 個摘錄集";
@@ -199,10 +199,10 @@
 "excerpt.cue_count.one" = "1 條台詞";
 "excerpt.cue_count.other" = "%d 條台詞";
 "excerpt.new_list" = "新增摘錄集";
-"excerpt.view_in_excerpt" = "在摘錄中檢視";
+"excerpt.view_in_excerpt" = "前往摘錄集";
 "excerpt.edit_list" = "編輯摘錄集";
 "excerpt.delete_list" = "刪除摘錄集";
-"excerpt.delete_list.message" = "摘錄集「%@」及其中的摘錄將被刪除。原始台詞不會被刪除。";
+"excerpt.delete_list.message" = "摘錄集「%@」將被刪除。原始台詞不會被刪除。";
 "excerpt.delete" = "刪除";
 "excerpt.create" = "建立";
 "excerpt.save" = "儲存";
@@ -222,10 +222,10 @@
 "toast.excerpt.saved" = "已儲存至「%@」";
 "toast.excerpt.duplicated" = "已複製至「%@」";
 "toast.excerpt.destination_unavailable" = "「%@」已不存在";
-"toast.excerpt.move_failed" = "移動摘錄時發生錯誤";
+"toast.excerpt.move_failed" = "移動台詞時發生錯誤";
 "toast.excerpt.save_failed" = "儲存至「%@」時發生錯誤";
-"toast.excerpt.duplicate_failed" = "複製摘錄時發生錯誤";
-"toast.excerpt.already_exists" = "「%@」中已有此摘錄";
+"toast.excerpt.duplicate_failed" = "複製台詞時發生錯誤";
+"toast.excerpt.already_exists" = "「%@」中已有此台詞";
 "toast.table.cue_text_copied" = "已拷貝台詞文字";
 "toast.table.deep_link_copied" = "已拷貝 Deep Link";
 "toast.table.cue_group_text_copied" = "已拷貝台詞組文字";
@@ -238,7 +238,7 @@
 "toast.library.video_not_in_library" = "影片不在媒體庫中";
 "toast.library.subtitle_not_in_library" = "字幕不在媒體庫中";
 "toast.library.excerpt_list_not_in_library" = "摘錄集不在媒體庫中";
-"toast.library.remote_folder_open_unsupported" = "僅支援開啟本機資料夾";
+"toast.library.remote_folder_open_unsupported" = "僅本機項目支援在 Finder 中顯示";
 "toast.deep_link.invalid" = "無效的 Deep Link";
 "toast.deep_link.close_dialog_first" = "請先關閉目前對話框";
 "toast.deep_link.close_command_panel_first" = "請先關閉命令面板";
@@ -275,7 +275,7 @@
 "playback.error.video_load_failed" = "無法載入影片檔案：%@";
 "playback.error.subtitle_load_failed" = "無法載入字幕檔案：%@";
 "playback.error.playback_failed" = "播放出錯：%@";
-"playback.error.not_in_library" = "此項目已不在媒體庫中";
+"playback.error.not_in_library" = "此項目已不在媒體庫中。";
 "playback.hud.collage_not_ready" = "長截圖未就緒";
 "playback.hud.collage_copied" = "已拷貝長截圖";
 "playback.hud.collage_exported" = "已匯出長截圖";
@@ -283,45 +283,39 @@
 "playback.hud.collage_no_cue_selected" = "請至少選擇一條台詞";
 "playback.hud.no_subtitle" = "沒有字幕";
 "playback.hud.auto_pause" = "自動暫停";
-"playback.hud.excerpt_removed" = "已移除摘錄";
-"playback.hud.previous_result" = "上一筆結果";
-"playback.hud.previous_result.multiple" = "上一筆結果 ×%d";
-"playback.hud.next_result" = "下一筆結果";
-"playback.hud.next_result.multiple" = "下一筆結果 ×%d";
-"playback.hud.first_result" = "已經是第一筆結果";
-"playback.hud.last_result" = "已經是最後一筆結果";
+"playback.hud.excerpt_removed" = "已移除台詞";
+"playback.hud.previous_cue" = "上一條台詞";
+"playback.hud.previous_cue.multiple" = "上一條台詞 ×%d";
+"playback.hud.next_cue" = "下一條台詞";
+"playback.hud.next_cue.multiple" = "下一條台詞 ×%d";
+"playback.hud.first_cue" = "已經是第一條台詞";
+"playback.hud.last_cue" = "已經是最後一條台詞";
 "playback.hud.previous_video" = "上一部影片";
 "playback.hud.previous_video.multiple" = "上一部影片 ×%d";
 "playback.hud.next_video" = "下一部影片";
 "playback.hud.next_video.multiple" = "下一部影片 ×%d";
 "playback.hud.first_video" = "已經是第一部影片";
 "playback.hud.last_video" = "已經是最後一部影片";
-"playback.hud.previous_excerpt" = "上一條摘錄";
-"playback.hud.previous_excerpt.multiple" = "上一條摘錄 ×%d";
-"playback.hud.next_excerpt" = "下一條摘錄";
-"playback.hud.next_excerpt.multiple" = "下一條摘錄 ×%d";
-"playback.hud.first_excerpt" = "已經是第一條摘錄";
-"playback.hud.last_excerpt" = "已經是最後一條摘錄";
-"playback.hud.no_available_results" = "沒有可用的結果";
-"playback.hud.no_available_excerpts" = "沒有可用的摘錄";
+"playback.hud.no_available_cues" = "沒有可用的台詞";
 "playback.hud.no_available_videos" = "沒有可用的影片";
 "playback.hud.not_in_library" = "台詞不在媒體庫中";
 "playback.hud.subtitles_on" = "字幕已開";
 "playback.hud.subtitles_off" = "字幕已關";
 "playback.hud.subtitle_switched" = "字幕已切換";
 "playback.hud.muted" = "已靜音";
-"playback.hud.seek_forward" = "快轉 %d秒";
-"playback.hud.seek_backward" = "倒轉 %d秒";
+"playback.hud.seek_forward" = "快轉 %d 秒";
+"playback.hud.seek_backward" = "倒轉 %d 秒";
 "playback.hud.start_of_video" = "已經在影片開頭";
 "playback.hud.end_of_video" = "已經在影片結尾";
-"playback.hud.loading" = "加載中";
+"playback.hud.loading" = "載入中";
 
 /* Playback subtitle focus, collage and command panel */
 "playback.copy_selected_text" = "拷貝選取文字";
 "playback.search_selected_text" = "搜尋選取文字";
 "playback.collage.copy" = "拷貝長截圖";
 "playback.collage.export" = "匯出長截圖";
-"playback.collage.selected_cue_count" = "已選 %d / %d 條台詞";
+"playback.collage.selected_cue_count.one" = "已選 %1$d / 1 條台詞";
+"playback.collage.selected_cue_count.other" = "已選 %1$d / %2$d 條台詞";
 "playback.collage.empty_hint" = "選取台詞以預覽長截圖。";
 "playback.select" = "選取";
 "playback.source.current" = "目前";
@@ -339,7 +333,7 @@
 "playback.open" = "打開";
 "playback.back" = "返回";
 "playback.current.left_library" = "此字幕已不在媒體庫中。";
-"playback.playlist.left_library" = "此播放列表中沒有仍在媒體庫中的項目。";
+"playback.playlist.left_library" = "此播放列表中沒有已入庫的項目。";
 "playback.video_count.one" = "1 部影片";
 "playback.video_count.other" = "%d 部影片";
 "playback.excerpt_list_count.one" = "1 個摘錄集";
@@ -374,8 +368,8 @@
 
 /* File page */
 "file.breadcrumb.home" = "首頁";
-"file.status.indexed" = "已完成索引：%@";
-"file.status.indexed_all" = "已完成全部索引";
+"file.status.indexed" = "已索引：%@";
+"file.status.indexed_all" = "已索引全部資料夾";
 "file.status.indexing" = "正在索引：%@";
 "file.status.indexing_all" = "正在索引全部資料夾";
 "file.status.failed" = "索引失敗：%@";
@@ -387,7 +381,7 @@
 "file.status.last_updated" = "上次更新：%@";
 "file.status.last_updated_never" = "上次更新：-";
 "file.description" = "字幕檔案與同名的影片檔案配對。同一個資料夾下的影片與字幕算作一組，並以該資料夾的名稱作為組名，子資料夾不計入其中。";
-"file.empty_folder_items" = "此資料夾中沒有仍在媒體庫中的項目。";
+"file.empty_folder_items" = "此資料夾中沒有已入庫的項目。";
 "file.direct_content_suffix" = "（根目錄直屬內容）";
 "file.card.raw_cue_count.one" = "1 條原始台詞";
 "file.card.raw_cue_count.other" = "%d 條原始台詞";
@@ -398,9 +392,9 @@
 "settings.library.description" = "管理用於索引與搜尋的字幕資料夾。";
 "settings.library.add_folder" = "加入資料夾";
 "settings.library.index_now" = "索引全部";
-"settings.library.choose_folder" = "選擇字幕資料夾";
-"settings.library.remove_folder_title" = "移除資料夾？";
-"settings.library.remove_folder_message" = "要從字幕求索中移除「%@」嗎？這不會刪除本機檔案。";
+"settings.library.choose_folder" = "選擇資料夾";
+"settings.library.remove_folder_title" = "移除資料夾";
+"settings.library.remove_folder_message" = "要從字幕求索中移除「%@」嗎？原始檔案不會被刪除。";
 "settings.library.database_path" = "資料庫：%@";
 "settings.library.removed" = "已移除 %@";
 "settings.library.indexed" = "已索引 %@";
@@ -415,7 +409,7 @@
 "settings.library.unreadable" = "%d 個無法讀取";
 
 /* Settings: Play */
-"settings.play.auto_pause" = "台詞結束後自動暫停";
+"settings.play.auto_pause" = "目前台詞結束後自動暫停";
 "settings.play.auto_switch" = "自動切換至播放列表中的下一條台詞";
 "settings.play.auto_switch_gap" = "自動切換間隔";
 "settings.play.seek_forward_interval" = "快轉間隔";
@@ -428,12 +422,12 @@
 /* Settings: Shortcuts */
 "settings.shortcuts.section.general" = "一般";
 "settings.shortcuts.section.playback" = "播放";
-"settings.shortcuts.section.overlay" = "播放覆蓋層與指令面板";
+"settings.shortcuts.section.overlay" = "播放浮層與指令面板";
 "settings.shortcuts.placeholder" = "按下按鍵";
 "settings.shortcuts.conflict" = "與%@衝突";
 "settings.shortcuts.quoted_name" = "「%@」";
 "settings.shortcuts.name_separator" = "，";
-"settings.shortcuts.action.toggleSidebar" = "開關側邊欄";
+"settings.shortcuts.action.toggleSidebar" = "顯示 / 隱藏側邊欄";
 "settings.shortcuts.action.openTasks" = "開啟任務面板";
 "settings.shortcuts.action.previousTab" = "上一個標籤頁";
 "settings.shortcuts.action.nextTab" = "下一個標籤頁";
@@ -447,11 +441,11 @@
 "settings.shortcuts.action.speedUp" = "提高播放速度";
 "settings.shortcuts.action.previous" = "上一個";
 "settings.shortcuts.action.next" = "下一個";
-"settings.shortcuts.action.toggleSubtitles" = "開關字幕";
+"settings.shortcuts.action.toggleSubtitles" = "顯示 / 隱藏字幕";
 "settings.shortcuts.action.repeatCue" = "重播目前台詞";
 "settings.shortcuts.action.copyScreenshot" = "拷貝截圖";
-"settings.shortcuts.action.toggleFullscreen" = "開關全螢幕";
-"settings.shortcuts.action.openPlaybackOverlay" = "開啟播放覆蓋層";
+"settings.shortcuts.action.toggleFullscreen" = "進入 / 退出全螢幕";
+"settings.shortcuts.action.openPlaybackOverlay" = "開啟播放浮層";
 "settings.shortcuts.action.saveToExcerpt" = "儲存到摘錄集";
 "settings.shortcuts.action.copyCueText" = "拷貝台詞文字";
 "settings.shortcuts.action.copyDeepLink" = "拷貝 Deep Link";
@@ -475,7 +469,7 @@
 "settings.subtitle.line_spacing" = "行距";
 "settings.subtitle.border_type" = "類型";
 "settings.subtitle.border_type.outline" = "描邊";
-"settings.subtitle.border_type.background_box" = "整體背景框";
+"settings.subtitle.border_type.background_box" = "背景框";
 "settings.subtitle.outline_color" = "描邊顏色";
 "settings.subtitle.outline_width" = "描邊粗細";
 "settings.subtitle.background_color" = "背景顏色";
@@ -497,7 +491,7 @@
 
 /* Settings: Appearance */
 "settings.appearance.description" = "選擇字幕求索如何跟隨淺色與深色模式。";
-"settings.appearance.mode" = "外觀模式";
+"settings.appearance.mode" = "外觀";
 "settings.appearance.note" = "「自動」會跟隨目前的 macOS 系統外觀。";
 "settings.appearance.light" = "淺色";
 "settings.appearance.dark" = "深色";
@@ -565,15 +559,13 @@
 "export.screenshot" = "匯出截圖";
 "export.screenshots" = "匯出截圖";
 "export.collage" = "匯出長截圖";
-"export.error.no_items" = "沒有可匯出的 Anki 項目。";
+"export.error.no_items" = "沒有可匯出的 Anki 卡片。";
 "export.error.ffmpeg_missing" = "找不到 ffmpeg。";
-"export.error.database_create" = "無法建立 Anki 資料庫：%@";
-"export.error.database_execute" = "無法執行 Anki 資料庫 SQL：%@";
-"export.error.database_prepare" = "無法準備 Anki 資料庫 SQL：%@";
-"export.error.database_bind" = "無法綁定 Anki 資料庫 SQL：%@";
-"export.error.database_write" = "無法寫入 Anki 資料庫 SQL：%@";
-"export.error.process_exit" = "%1$@ 結束，狀態碼 %2$d。";
-"export.error.all_cards_failed" = "全部卡片匯出失敗";
+"export.error.database_create" = "無法建立 Anki 匯出包：%@";
+"export.error.package_write" = "無法寫入 Anki 匯出資料：%@";
+"export.error.process_exit" = "%1$@ 失敗（錯誤碼 %2$d）。";
+"export.error.all_cards_failed.one" = "全部卡片匯出失敗。";
+"export.error.all_cards_failed" = "全部卡片匯出失敗。";
 
 /* Running status */
 "status.indexing_running" = "正在索引";
@@ -602,8 +594,10 @@
 "task.status.in_progress" = "進行中";
 "task.status.queued" = "排隊中";
 "task.name.anki_export" = "匯出至 Anki";
-"task.progress.exported" = "已匯出 %1$d / %2$d 張卡片，%3$d 張失敗";
-"task.card_count" = "%d 張卡片";
+"task.progress.exported.one" = "已匯出 %1$d / 1 張卡片，%2$d 張失敗";
+"task.progress.exported.other" = "已匯出 %1$d / %2$d 張卡片，%3$d 張失敗";
+"task.card_count.one" = "1 張卡片";
+"task.card_count.other" = "%d 張卡片";
 "task.files_count" = "%d 個檔案";
 "task.progress.removing" = "正在移除資料夾";
 "task.title.anki_export" = "匯出至 Anki：";
@@ -613,10 +607,10 @@
 "task.title.index_folder" = "索引：";
 "task.title.add_folder" = "加入資料夾：";
 "task.title.remove" = "移除：";
-"task.error.cancelled" = "已被使用者取消";
-"task.error.interrupted" = "任務未完成即被中斷";
-"task.error.indexing.library_scan_incomplete" = "媒體庫掃描未完成：%1$@ 已取消「%2$@」的索引發佈。";
-"task.error.indexing.video_matching_incomplete" = "影片配對掃描未完成：%1$@ 已取消「%2$@」的索引發佈。";
+"task.error.cancelled" = "已被使用者取消。";
+"task.error.interrupted" = "任務未完成即被中斷。";
+"task.error.indexing.library_scan_incomplete" = "未能完成掃描「%2$@」，索引未更新：%1$@";
+"task.error.indexing.video_matching_incomplete" = "未能完成配對「%2$@」中的影片，索引未更新：%1$@";
 "task.error.scan.volume_disconnected" = "所屬儲存卷未連接或已斷開：%@";
 "task.error.scan.disk_io_error" = "磁碟讀寫錯誤：%@";
 "task.error.remote.invalid_address" = "無效的 %@ 資料夾位址。";
@@ -640,7 +634,7 @@
 "task.name.remove_folder" = "移除資料夾";
 "task.confirm.remove.index" = "索引將停止並移入未完成。已完成索引的資料夾會保留資料。";
 "task.confirm.remove.add_folder" = "加入「%@」將停止並移入未完成。該資料夾不會被加入，已索引的內容會被清除。";
-"task.confirm.delete.other" = "只刪除這筆記錄，不會復原任務的結果。";
+"task.confirm.delete.other" = "僅刪除此筆記錄，不會復原該任務已做的變更。";
 "task.menu.remove" = "移除任務";
 "task.menu.delete" = "刪除記錄";
 "toast.task_status_changed" = "任務狀態已經改變";
@@ -664,28 +658,28 @@
 "rename.extensions" = "副檔名";
 "rename.folder_path" = "資料夾路徑";
 "rename.new_name" = "新名稱";
-"rename.hint.folder" = "此操作會直接修改來源位置中的真實資料夾名稱";
-"rename.hint.files" = "此操作會同步修改來源位置中影片與配對字幕的真實檔案名稱";
+"rename.hint.folder" = "資料夾本身會被重新命名。";
+"rename.hint.files" = "影片與字幕檔案會被重新命名。";
 "rename.confirm" = "重新命名";
 "rename.stage.checking" = "正在檢查衝突";
 "rename.stage.renaming" = "正在重新命名";
-"rename.validation.empty" = "請輸入名稱";
-"rename.validation.unchanged" = "名稱未變更";
-"rename.validation.invalid" = "名稱不能以 . 開頭，不能以空格或 . 結尾，不能包含 \\ / : * ? \" < > |，也不能是 Windows 保留名稱";
-"rename.error.files_changed" = "檔案在上次索引後已變更，請先重新索引";
-"rename.error.exists" = "資料夾中已存在「%@」";
+"rename.validation.empty" = "請輸入名稱。";
+"rename.validation.unchanged" = "名稱未變更。";
+"rename.validation.invalid" = "名稱不能以 . 開頭，不能以空格或 . 結尾，不能包含 \\ / : * ? \" < > |，也不能是 Windows 保留名稱。";
+"rename.error.files_changed" = "檔案在上次索引後已變更，請先重新索引。";
+"rename.error.exists" = "資料夾中已存在「%@」。";
 "rename.error.pairing" = "改為「%@」會改變影片與字幕的配對關係";
 "rename.error.playing" = "該影片正在播放";
 "rename.error.export_queued" = "匯出任務正在使用這些檔案";
-"rename.error.rename_failed" = "無法重新命名「%@」，檔案已還原";
-"rename.error.database_failed" = "無法更新資料庫，檔案已還原";
+"rename.error.rename_failed" = "無法重新命名「%@」，檔案已還原。";
+"rename.error.database_failed" = "無法更新資料庫，檔案已還原。";
 "anki_export.title" = "匯出至 Anki";
-"anki_export.error.rename_running" = "重新命名任務正在移動這些檔案";
+"anki_export.error.rename_running" = "這些檔案正在重新命名。";
 "anki_export.side.front" = "正面";
 "anki_export.side.back" = "背面";
-"anki_export.validation.front_empty" = "正面不能為空";
-"anki_export.validation.back_empty" = "背面不能為空";
-"anki_export.validation.location_invalid" = "請輸入有效的資料夾路徑";
+"anki_export.validation.front_empty" = "正面不能為空。";
+"anki_export.validation.back_empty" = "背面不能為空。";
+"anki_export.validation.location_invalid" = "請輸入有效的資料夾路徑。";
 "anki_export.item.cue_text" = "台詞文字";
 "anki_export.item.audio" = "音訊";
 "anki_export.item.screenshot" = "截圖";
@@ -800,7 +794,7 @@
 "webdav.empty_folder_items" = "此資料夾中沒有資料夾、影片或字幕檔案。";
 "common.back" = "返回";
 "webdav.error.name_empty" = "請輸入名稱";
-"webdav.error.invalid_address" = "請輸入有效的 WebDAV 位址";
+"webdav.error.invalid_address" = "請輸入有效的 WebDAV 位址。";
 "webdav.error.username_empty" = "請輸入使用者名稱";
 "webdav.error.password_empty" = "請輸入密碼";
 
@@ -813,8 +807,8 @@
 "smb.field.password" = "密碼";
 "smb.connect" = "連線";
 "smb.empty_folder_items" = "此資料夾中沒有資料夾、影片或字幕檔案。";
-"smb.error.invalid_address" = "請輸入有效的 SMB 位址";
-"smb.error.invalid_port" = "請輸入有效的連接埠號碼（1–65535）";
+"smb.error.invalid_address" = "請輸入有效的 SMB 位址。";
+"smb.error.invalid_port" = "請輸入有效的連接埠號碼（1–65535）。";
 
 /* FTP Folder Support */
 "file.add_folder.ftp" = "FTP 資料夾";
@@ -825,8 +819,8 @@
 "ftp.field.password" = "密碼";
 "ftp.connect" = "連線";
 "ftp.empty_folder_items" = "此資料夾中沒有資料夾、影片或字幕檔案。";
-"ftp.error.invalid_address" = "請輸入有效的 FTP 位址";
-"ftp.error.invalid_port" = "請輸入有效的連接埠號碼（1–65535）";
+"ftp.error.invalid_address" = "請輸入有效的 FTP 位址。";
+"ftp.error.invalid_port" = "請輸入有效的連接埠號碼（1–65535）。";
 
 /* NFS Folder Support */
 "file.add_folder.nfs" = "NFS 資料夾";
@@ -834,11 +828,12 @@
 "nfs.field.address" = "位址";
 "nfs.connect" = "連線";
 "nfs.empty_folder_items" = "此資料夾中沒有資料夾、影片或字幕檔案。";
-"nfs.error.invalid_address" = "請輸入有效的 NFS 位址";
+"nfs.error.invalid_address" = "請輸入有效的 NFS 位址。";
 
 /* Tooltips */
 "tooltip.topbar.back.disabled" = "沒有可後退的頁面";
 "tooltip.topbar.forward.disabled" = "沒有可前進的頁面";
+"tooltip.topbar.command_panel" = "指令面板";
 "tooltip.playback.return_to_workbench" = "返回工作台";
 "tooltip.playback_overlay.return_to_playback" = "返回播放";
 "tooltip.command_panel.back" = "返回上一級";
@@ -851,12 +846,13 @@
 "tooltip.player.next.video" = "下一部影片";
 "tooltip.player.next.video.disabled" = "已經是最後一部影片";
 "tooltip.player.unmute" = "取消靜音";
+"tooltip.player.playback_overlay" = "播放浮層";
 "tooltip.player.repeat.disabled" = "目前沒有可重播的台詞";
-"tooltip.player.copy_screenshot" = "拷貝目前截圖";
+"tooltip.player.copy_screenshot" = "拷貝截圖";
 "tooltip.player.speed" = "播放速度";
 "tooltip.player.fullscreen.enter" = "進入全螢幕";
 "tooltip.player.fullscreen.exit" = "退出全螢幕";
-"tooltip.player.fullscreen.disabled" = "目前無法切換全螢幕";
+"tooltip.player.fullscreen.disabled" = "無法切換全螢幕";
 "tooltip.input.search.clear" = "清除已輸入內容";
 "tooltip.input.shortcut.clear" = "清除快速鍵";
 "tooltip.settings.shortcuts.restore_default" = "恢復預設快速鍵";
@@ -865,17 +861,17 @@
 "tooltip.anki_export.remove_item" = "移除項目";
 "tooltip.disabled.anki_export.all_items_added" = "已加入全部項目";
 "tooltip.disabled.cover_summary.no_playable_content" = "沒有可播放的內容";
-"tooltip.disabled.file.task_or_compaction_running" = "任務或資料庫壓縮進行期間無法使用";
+"tooltip.disabled.file.task_or_compaction_running" = "任務執行期間無法使用";
 "tooltip.disabled.file.index_now.no_folder" = "請先加入資料夾後再索引";
 "tooltip.disabled.filter.reset" = "目前沒有可重設的篩選條件";
-"tooltip.disabled.settings.play.auto_switch" = "請先開啟「台詞結束後自動暫停」";
+"tooltip.disabled.settings.play.auto_switch" = "請先開啟「目前台詞結束後自動暫停」";
 "tooltip.player.auto_switch_gap.disabled" = "請先開啟「自動切換至播放列表中的下一條台詞」";
-"tooltip.player.auto_switch_gap.decrease" = "減少自動切換間隔 (%dms)";
-"tooltip.player.auto_switch_gap.decrease.disabled" = "已達到最小間隔 (%dms)";
-"tooltip.player.auto_switch_gap.increase" = "增加自動切換間隔 (%dms)";
-"tooltip.player.auto_switch_gap.increase.disabled" = "已達到最大間隔 (%dms)";
-"tooltip.player.cue_queue.pin" = "固定顯示台詞隊列控制欄";
-"tooltip.player.cue_queue.unpin" = "取消固定台詞隊列控制欄";
+"tooltip.player.auto_switch_gap.decrease" = "減少自動切換間隔 (%d ms)";
+"tooltip.player.auto_switch_gap.decrease.disabled" = "已達到最小間隔 (%d ms)";
+"tooltip.player.auto_switch_gap.increase" = "增加自動切換間隔 (%d ms)";
+"tooltip.player.auto_switch_gap.increase.disabled" = "已達到最大間隔 (%d ms)";
+"tooltip.player.cue_queue.pin" = "固定控制欄";
+"tooltip.player.cue_queue.unpin" = "取消固定控制欄";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "目前全部字幕設定皆為預設值";
 "tooltip.disabled.settings.maintenance.actions" = "移除資料夾或壓縮資料庫期間無法使用";
 "tooltip.disabled.edit_cover.save" = "請先選擇一張圖片";

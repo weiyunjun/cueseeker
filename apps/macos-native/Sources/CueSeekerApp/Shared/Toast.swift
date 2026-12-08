@@ -133,6 +133,10 @@ enum TableToastRequest {
         copy("table.selection.copy_deep_links", L("toast.table.deep_links_copied"))
     }
 
+    static func copyDeepLinks(count: Int) -> ToastRequest {
+        count == 1 ? copyDeepLink : copyDeepLinks
+    }
+
     static var copyTable: ToastRequest {
         copy("table.selection.copy_table", L("toast.table.table_copied"))
     }
@@ -294,12 +298,8 @@ enum PlaybackToastRequest {
         alert("playback.feedback.not_in_library", L("playback.hud.not_in_library"))
     }
 
-    static var noAvailableResults: ToastRequest {
-        alert("playback.hud.no_available_results", L("playback.hud.no_available_results"))
-    }
-
-    static var noAvailableExcerpts: ToastRequest {
-        alert("playback.hud.no_available_excerpts", L("playback.hud.no_available_excerpts"))
+    static var noAvailableCues: ToastRequest {
+        alert("playback.hud.no_available_cues", L("playback.hud.no_available_cues"))
     }
 
     static func subtitleCopy(copied: Bool) -> ToastRequest {

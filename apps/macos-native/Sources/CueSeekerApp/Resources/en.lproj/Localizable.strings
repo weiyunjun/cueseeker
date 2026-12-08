@@ -9,7 +9,7 @@
 
 /* Menu bar */
 "menu.about" = "About %@";
-"menu.settings" = "Settings...";
+"menu.settings" = "Settings…";
 "menu.quit" = "Quit %@";
 "menu.edit" = "Edit";
 "menu.edit.undo" = "Undo";
@@ -65,15 +65,16 @@
 "table.state.changed_after_reindex" = "This cue changed after reindexing";
 "table.state.previous" = "Previous";
 "table.state.current" = "Current";
-"table.state.library_unavailable" = "The library source is currently unavailable";
-"table.state.video_missing" = "The video file is missing. The subtitle file is still available";
-"table.state.subtitle_missing" = "The subtitle file is missing or could not be reconnected";
+"table.state.library_unavailable" = "Folder Not in Library";
+"table.state.video_missing" = "Video file is missing; subtitle is still available";
+"table.state.subtitle_missing" = "Subtitle file is missing";
 "table.state.cue_missing" = "This cue could not be found in the current subtitle file";
 "table.result_count.one" = "1 result";
 "table.result_count.other" = "%d results";
 "table.excerpt_count.one" = "1 cue";
 "table.excerpt_count.other" = "%d cues";
-"table.selected_count" = "%d / %d rows selected";
+"table.selected_count.one" = "%1$d / 1 row selected";
+"table.selected_count.other" = "%1$d / %2$d rows selected";
 "table.filter" = "Filter";
 "filter_dialog.show_results.one" = "Show 1 result";
 "filter_dialog.show_results.other" = "Show %d results";
@@ -83,7 +84,7 @@
 "filter_dialog.apply_filters.other" = "Apply %d filters";
 "table.select" = "Select";
 "table.exit_select" = "Exit Selection";
-"table.batch_selection_banner_hint" = "Batch selection active: click any row to select, Shift+click for range";
+"table.batch_selection_banner_hint" = "Click a row to select, Shift+click for a range";
 "table.search_placeholder" = "Search cues";
 "table.search_empty_hint" = "Enter keywords to search cues.";
 "table.search_no_results" = "No matching cues found.";
@@ -101,7 +102,6 @@
 
 /* Row action menu */
 "row_menu.play" = "Play";
-"row_menu.open_subtitle_folder" = "Open Subtitle Folder";
 "row_menu.save_to_excerpt" = "Save to Excerpt List";
 "row_menu.copy_cue_text" = "Copy Cue Text";
 "row_menu.copy_deep_link" = "Copy Deep Link";
@@ -109,11 +109,11 @@
 "row_menu.copy_time_range" = "Copy Time Range";
 "row_menu.move_to" = "Move to";
 "row_menu.duplicate_to" = "Duplicate to";
-"row_menu.remove_excerpt" = "Remove Excerpt";
+"row_menu.remove_excerpt" = "Remove Cue";
 
 /* Facet filter */
 "facet.duration" = "Duration";
-"facet.character" = "Character";
+"facet.character" = "Characters";
 "facet.language" = "Language";
 "facet.watch_status" = "Watch Status";
 "facet.folder" = "Folder";
@@ -136,18 +136,18 @@
 
 /* Excerpt table */
 "excerpt.table.search_placeholder" = "Search cues";
-"excerpt.table.empty_hint" = "Save cues from search results or playback to collect excerpts.";
-"excerpt.table.no_results" = "No matching excerpts found.";
-"excerpt.remove.title" = "Remove Excerpt";
-"excerpt.remove.message" = "This cue will be removed from this excerpt list. The original cue will not be deleted.";
-"excerpt.remove.batch_message.one" = "Remove this excerpt from “%@”?";
-"excerpt.remove.batch_message.other" = "Remove %1$d excerpts from “%2$@”?";
+"excerpt.table.empty_hint" = "Save cues from Search, Playback Overlay, or Command Panel.";
+"excerpt.table.no_results" = "No matching cues found.";
+"excerpt.remove.title" = "Remove Cue";
+"excerpt.remove.message" = "This cue will be removed from “%@”. The original cue will not be deleted.";
+"excerpt.remove.batch_message.one" = "Remove this cue from “%@”?";
+"excerpt.remove.batch_message.other" = "Remove %1$d cues from “%2$@”?";
 
 /* Library */
 "library.play" = "Play";
 "library.resume" = "Resume";
 "library.resume_progress" = "Resume %1$@ / %2$@";
-"library.open_folder" = "Open Folder";
+"library.open_folder" = "Reveal in Finder";
 "library.edit_cover" = "Edit Cover";
 "library.mark_finished" = "Mark as Finished";
 "library.mark_unwatched" = "Mark as Unwatched";
@@ -155,21 +155,21 @@
 "library.mark_all_finished" = "Mark All as Finished";
 "library.mark_all_unwatched" = "Mark All as Unwatched";
 "library.mark_all_watching" = "Mark All as Watching";
-"library.episode_count.one" = "1 episode";
-"library.episode_count.other" = "%d episodes";
+"library.video_count.one" = "1 video";
+"library.video_count.other" = "%d videos";
 "library.folder_summary" = "%1$d Folders  %2$d Videos  ";
 "library.subtitle_count" = "%d Subtitles";
-"library.video_subtitle_count" = "%1$d videos  %2$d subtitles";
+"library.subtitle_count.one" = "1 subtitle";
+"library.subtitle_count.other" = "%d subtitles";
 "library.view_in_file" = "View in File";
 "library.view_in_library" = "View in Library";
-"library.empty" = "No library videos yet.";
+"library.empty" = "No videos yet.";
 "library.recent_watching_empty" = "No recent videos yet.";
 "library.recent_excerpts_empty" = "No recent excerpt lists yet.";
 "recent.section.last_7_days" = "Last 7 Days";
 "recent.section.last_30_days" = "Last 30 Days";
 "recent.section.earlier" = "Earlier";
 "recent.section.never_played" = "Never Played";
-"library.episodes_empty" = "No episodes yet.";
 "library.activate" = "Activate";
 "library.sort.default" = "Default Order";
 "library.sort.latest_added" = "Latest Added";
@@ -183,7 +183,7 @@
 "cover.edit_title" = "Edit Cover";
 "cover.choose_image" = "Choose Image";
 "cover.choose_cover_image" = "Choose Cover Image";
-"cover.support_note" = "Support: JPG, JPEG, PNG, and GIF no more than 20 MB.";
+"cover.support_note" = "Supports JPG, JPEG, PNG, and GIF up to 20 MB.";
 "cover.crop_editor" = "Cover crop editor";
 "cover.save" = "Save";
 
@@ -191,7 +191,7 @@
 "excerpt.overview.summary" = "%1$@  %2$@";
 "excerpt.overview.search_placeholder" = "Search excerpt lists";
 "excerpt.overview.search_no_results" = "No matching excerpt lists found.";
-"excerpt.overview.empty_hint" = "Create an excerpt list to collect excerpts.";
+"excerpt.overview.empty_hint" = "Create an excerpt list to save cues.";
 "excerpt.overview.sort.oldest_created" = "Oldest Created";
 "excerpt.overview.sort.latest_created" = "Latest Created";
 "excerpt.list_count.one" = "1 excerpt list";
@@ -199,10 +199,10 @@
 "excerpt.cue_count.one" = "1 cue";
 "excerpt.cue_count.other" = "%d cues";
 "excerpt.new_list" = "New Excerpt List";
-"excerpt.view_in_excerpt" = "View in Excerpt";
+"excerpt.view_in_excerpt" = "Go to Excerpt List";
 "excerpt.edit_list" = "Edit Excerpt List";
 "excerpt.delete_list" = "Delete Excerpt List";
-"excerpt.delete_list.message" = "The excerpt list “%@” and its excerpts will be deleted. The original cues will not be deleted.";
+"excerpt.delete_list.message" = "The excerpt list “%@” will be deleted. The original cues will not be deleted.";
 "excerpt.delete" = "Delete";
 "excerpt.create" = "Create";
 "excerpt.save" = "Save";
@@ -211,7 +211,7 @@
 "excerpt.description" = "Description";
 "excerpt.description.placeholder" = "Add a description (optional)";
 "excerpt.no_description" = "No description";
-"excerpt.created_date" = "Created %@";
+"excerpt.created_date" = "Created on %@";
 "excerpt.validation.name_required" = "Enter an excerpt list name.";
 "excerpt.validation.name_too_long" = "Excerpt list name must be 30 characters or fewer.";
 "excerpt.validation.description_too_long" = "Description must be 100 characters or fewer.";
@@ -222,10 +222,10 @@
 "toast.excerpt.saved" = "Saved to “%@”";
 "toast.excerpt.duplicated" = "Duplicated to “%@”";
 "toast.excerpt.destination_unavailable" = "“%@” is no longer available";
-"toast.excerpt.move_failed" = "Couldn’t move the excerpt";
+"toast.excerpt.move_failed" = "Couldn’t move the cue";
 "toast.excerpt.save_failed" = "Couldn’t save to “%@”";
-"toast.excerpt.duplicate_failed" = "Couldn’t duplicate the excerpt";
-"toast.excerpt.already_exists" = "This excerpt already exists in “%@”";
+"toast.excerpt.duplicate_failed" = "Couldn’t duplicate the cue";
+"toast.excerpt.already_exists" = "This cue already exists in “%@”";
 "toast.table.cue_text_copied" = "Cue Text Copied";
 "toast.table.deep_link_copied" = "Deep Link Copied";
 "toast.table.cue_group_text_copied" = "Cue Group Text Copied";
@@ -238,7 +238,7 @@
 "toast.library.video_not_in_library" = "Video Not in Library";
 "toast.library.subtitle_not_in_library" = "Subtitle Not in Library";
 "toast.library.excerpt_list_not_in_library" = "Excerpt List Not in Library";
-"toast.library.remote_folder_open_unsupported" = "Only local folders can be opened";
+"toast.library.remote_folder_open_unsupported" = "Only local items can be revealed in Finder";
 "toast.deep_link.invalid" = "Invalid Deep Link";
 "toast.deep_link.close_dialog_first" = "Close Current Dialog First";
 "toast.deep_link.close_command_panel_first" = "Close Command Panel First";
@@ -275,7 +275,7 @@
 "playback.error.video_load_failed" = "Couldn’t load the video file: %@";
 "playback.error.subtitle_load_failed" = "Couldn’t load the subtitle file: %@";
 "playback.error.playback_failed" = "Playback error: %@";
-"playback.error.not_in_library" = "This item is no longer in the library";
+"playback.error.not_in_library" = "This item is no longer in the library.";
 "playback.hud.collage_not_ready" = "Collage Not Ready";
 "playback.hud.collage_copied" = "Collage Copied";
 "playback.hud.collage_exported" = "Collage Exported";
@@ -283,35 +283,28 @@
 "playback.hud.collage_no_cue_selected" = "Select at Least One Cue";
 "playback.hud.no_subtitle" = "No Subtitle";
 "playback.hud.auto_pause" = "Auto Pause";
-"playback.hud.excerpt_removed" = "Excerpt Removed";
-"playback.hud.previous_result" = "Previous Result";
-"playback.hud.previous_result.multiple" = "Previous Result ×%d";
-"playback.hud.next_result" = "Next Result";
-"playback.hud.next_result.multiple" = "Next Result ×%d";
-"playback.hud.first_result" = "Already at First Result";
-"playback.hud.last_result" = "Already at Last Result";
+"playback.hud.excerpt_removed" = "Cue Removed";
+"playback.hud.previous_cue" = "Previous Cue";
+"playback.hud.previous_cue.multiple" = "Previous Cue ×%d";
+"playback.hud.next_cue" = "Next Cue";
+"playback.hud.next_cue.multiple" = "Next Cue ×%d";
+"playback.hud.first_cue" = "Already at First Cue";
+"playback.hud.last_cue" = "Already at Last Cue";
 "playback.hud.previous_video" = "Previous Video";
 "playback.hud.previous_video.multiple" = "Previous Video ×%d";
 "playback.hud.next_video" = "Next Video";
 "playback.hud.next_video.multiple" = "Next Video ×%d";
 "playback.hud.first_video" = "Already at First Video";
 "playback.hud.last_video" = "Already at Last Video";
-"playback.hud.previous_excerpt" = "Previous Excerpt";
-"playback.hud.previous_excerpt.multiple" = "Previous Excerpt ×%d";
-"playback.hud.next_excerpt" = "Next Excerpt";
-"playback.hud.next_excerpt.multiple" = "Next Excerpt ×%d";
-"playback.hud.first_excerpt" = "Already at First Excerpt";
-"playback.hud.last_excerpt" = "Already at Last Excerpt";
-"playback.hud.no_available_results" = "No Available Results";
-"playback.hud.no_available_excerpts" = "No Available Excerpts";
+"playback.hud.no_available_cues" = "No Available Cues";
 "playback.hud.no_available_videos" = "No Available Videos";
 "playback.hud.not_in_library" = "Cue Not in Library";
 "playback.hud.subtitles_on" = "Subtitles On";
 "playback.hud.subtitles_off" = "Subtitles Off";
 "playback.hud.subtitle_switched" = "Subtitle Switched";
 "playback.hud.muted" = "Muted";
-"playback.hud.seek_forward" = "Forward %ds";
-"playback.hud.seek_backward" = "Backward %ds";
+"playback.hud.seek_forward" = "Forward %d s";
+"playback.hud.seek_backward" = "Backward %d s";
 "playback.hud.start_of_video" = "Already at Start of Video";
 "playback.hud.end_of_video" = "Already at End of Video";
 "playback.hud.loading" = "Loading";
@@ -321,7 +314,8 @@
 "playback.search_selected_text" = "Search Selected Text";
 "playback.collage.copy" = "Copy Collage";
 "playback.collage.export" = "Export Collage";
-"playback.collage.selected_cue_count" = "%d / %d cues selected";
+"playback.collage.selected_cue_count.one" = "%1$d / 1 cue selected";
+"playback.collage.selected_cue_count.other" = "%1$d / %2$d cues selected";
 "playback.collage.empty_hint" = "Select cues to preview the collage.";
 "playback.select" = "Select";
 "playback.source.current" = "Current";
@@ -335,11 +329,11 @@
 "playback.command_panel.search_placeholder" = "Search cues";
 "playback.command_panel.paste_current_cue" = "Paste Current Cue";
 "playback.command_panel.return_to_workbench" = "Return to Workbench";
-"playback.command_panel.exit_cueseeker" = "Exit CueSeeker";
+"playback.command_panel.exit_cueseeker" = "Quit CueSeeker";
 "playback.open" = "Open";
 "playback.back" = "Back";
 "playback.current.left_library" = "This subtitle is no longer in the library.";
-"playback.playlist.left_library" = "No items in this playlist are in the library.";
+"playback.playlist.left_library" = "No indexed items in this playlist.";
 "playback.video_count.one" = "1 video";
 "playback.video_count.other" = "%d videos";
 "playback.excerpt_list_count.one" = "1 excerpt list";
@@ -368,7 +362,7 @@
 "settings.about.update.up_to_date" = "CueSeeker is up to date";
 "settings.about.update.available" = "New version %@ available";
 "settings.about.update.download" = "Download %@";
-"settings.about.update.failed" = "Failed to check for updates";
+"settings.about.update.failed" = "Couldn’t check for updates. Please try again later.";
 "settings.about.repository.title" = "Repository";
 "settings.about.repository.link" = "GitHub Repository";
 
@@ -387,7 +381,7 @@
 "file.status.last_updated" = "Last Updated: %@";
 "file.status.last_updated_never" = "Last Updated: -";
 "file.description" = "A subtitle file is paired with the video that shares its file name. Videos and subtitles in the same folder form one group, named after that folder; subfolders are not included.";
-"file.empty_folder_items" = "No items in this folder are in the library.";
+"file.empty_folder_items" = "No indexed items in this folder.";
 "file.direct_content_suffix" = " (Direct Content)";
 "file.card.raw_cue_count.one" = "1 raw cue";
 "file.card.raw_cue_count.other" = "%d raw cues";
@@ -398,9 +392,9 @@
 "settings.library.description" = "Manage subtitle folders used for indexing and search.";
 "settings.library.add_folder" = "Add Folder";
 "settings.library.index_now" = "Index All";
-"settings.library.choose_folder" = "Choose Subtitle Folder";
-"settings.library.remove_folder_title" = "Remove Folder?";
-"settings.library.remove_folder_message" = "Remove “%@” from CueSeeker? This will not delete local files.";
+"settings.library.choose_folder" = "Choose Folder";
+"settings.library.remove_folder_title" = "Remove Folder";
+"settings.library.remove_folder_message" = "Remove “%@” from CueSeeker? Original files will not be deleted.";
 "settings.library.database_path" = "Database: %@";
 "settings.library.removed" = "Removed %@";
 "settings.library.indexed" = "Indexed %@";
@@ -415,8 +409,8 @@
 "settings.library.unreadable" = "%d unreadable";
 
 /* Settings: Play */
-"settings.play.auto_pause" = "Auto Pause After a Cue Finishes";
-"settings.play.auto_switch" = "Auto Switch to Next Cues in Playlist";
+"settings.play.auto_pause" = "Auto Pause After Current Cue Finishes";
+"settings.play.auto_switch" = "Auto Switch to Next Cue in Playlist";
 "settings.play.auto_switch_gap" = "Auto Switch Gap";
 "settings.play.seek_forward_interval" = "Seek Forward Interval";
 "settings.play.seek_backward_interval" = "Seek Backward Interval";
@@ -433,7 +427,7 @@
 "settings.shortcuts.conflict" = "Conflicts with %@";
 "settings.shortcuts.quoted_name" = "“%@”";
 "settings.shortcuts.name_separator" = ", ";
-"settings.shortcuts.action.toggleSidebar" = "Toggle Sidebar";
+"settings.shortcuts.action.toggleSidebar" = "Show / Hide Sidebar";
 "settings.shortcuts.action.openTasks" = "Open Tasks";
 "settings.shortcuts.action.previousTab" = "Previous Tab";
 "settings.shortcuts.action.nextTab" = "Next Tab";
@@ -443,14 +437,14 @@
 "settings.shortcuts.action.seekForward" = "Seek Forward";
 "settings.shortcuts.action.volumeUp" = "Volume Up";
 "settings.shortcuts.action.volumeDown" = "Volume Down";
-"settings.shortcuts.action.speedDown" = "Speed Down";
-"settings.shortcuts.action.speedUp" = "Speed Up";
+"settings.shortcuts.action.speedDown" = "Decrease Speed";
+"settings.shortcuts.action.speedUp" = "Increase Speed";
 "settings.shortcuts.action.previous" = "Previous";
 "settings.shortcuts.action.next" = "Next";
-"settings.shortcuts.action.toggleSubtitles" = "Toggle Subtitles";
+"settings.shortcuts.action.toggleSubtitles" = "Show / Hide Subtitles";
 "settings.shortcuts.action.repeatCue" = "Replay Current Cue";
 "settings.shortcuts.action.copyScreenshot" = "Copy Screenshot";
-"settings.shortcuts.action.toggleFullscreen" = "Toggle Fullscreen";
+"settings.shortcuts.action.toggleFullscreen" = "Enter / Exit Full Screen";
 "settings.shortcuts.action.openPlaybackOverlay" = "Open Playback Overlay";
 "settings.shortcuts.action.saveToExcerpt" = "Save to Excerpt List";
 "settings.shortcuts.action.copyCueText" = "Copy Cue Text";
@@ -497,7 +491,7 @@
 
 /* Settings: Appearance */
 "settings.appearance.description" = "Choose how CueSeeker follows light and dark mode.";
-"settings.appearance.mode" = "Appearance Mode";
+"settings.appearance.mode" = "Appearance";
 "settings.appearance.note" = "Auto follows the current macOS system appearance.";
 "settings.appearance.light" = "Light";
 "settings.appearance.dark" = "Dark";
@@ -565,15 +559,13 @@
 "export.screenshot" = "Export Screenshot";
 "export.screenshots" = "Export Screenshots";
 "export.collage" = "Export Collage";
-"export.error.no_items" = "No Anki export items.";
+"export.error.no_items" = "No Anki cards to export.";
 "export.error.ffmpeg_missing" = "ffmpeg was not found.";
-"export.error.database_create" = "Could not create Anki database: %@";
-"export.error.database_execute" = "Could not execute Anki database SQL: %@";
-"export.error.database_prepare" = "Could not prepare Anki database SQL: %@";
-"export.error.database_bind" = "Could not bind Anki database SQL: %@";
-"export.error.database_write" = "Could not write Anki database SQL: %@";
-"export.error.process_exit" = "%1$@ exited with status %2$d.";
-"export.error.all_cards_failed" = "All cards failed to export";
+"export.error.database_create" = "Couldn’t create Anki package: %@";
+"export.error.package_write" = "Couldn’t write Anki package data: %@";
+"export.error.process_exit" = "%1$@ failed (code %2$d).";
+"export.error.all_cards_failed.one" = "Failed to export card.";
+"export.error.all_cards_failed" = "All cards failed to export.";
 
 /* Running status */
 "status.indexing_running" = "Indexing is running";
@@ -595,15 +587,17 @@
 
 /* Tasks */
 "task.entry" = "Tasks";
-"task.title" = "Task";
+"task.title" = "Tasks";
 "task.tab.current" = "Current";
 "task.tab.completed" = "Completed";
 "task.tab.incomplete" = "Incomplete";
 "task.status.in_progress" = "In Progress";
 "task.status.queued" = "Queued";
 "task.name.anki_export" = "Export to Anki";
-"task.progress.exported" = "%1$d / %2$d cards exported, %3$d unsuccessful";
-"task.card_count" = "%d cards";
+"task.progress.exported.one" = "%1$d / 1 card exported, %2$d failed";
+"task.progress.exported.other" = "%1$d / %2$d cards exported, %3$d failed";
+"task.card_count.one" = "1 card";
+"task.card_count.other" = "%d cards";
 "task.files_count" = "%d files";
 "task.progress.removing" = "Removing folder";
 "task.title.anki_export" = "Export to Anki: ";
@@ -613,10 +607,10 @@
 "task.title.index_folder" = "Index: ";
 "task.title.add_folder" = "Add Folder: ";
 "task.title.remove" = "Remove: ";
-"task.error.cancelled" = "Cancelled by user";
-"task.error.interrupted" = "Interrupted before the task finished";
-"task.error.indexing.library_scan_incomplete" = "Library scan did not complete: %1$@ Index publication was cancelled for %2$@.";
-"task.error.indexing.video_matching_incomplete" = "Video matching scan did not complete: %1$@ Index publication was cancelled for %2$@.";
+"task.error.cancelled" = "Cancelled by user.";
+"task.error.interrupted" = "Interrupted before the task finished.";
+"task.error.indexing.library_scan_incomplete" = "Couldn’t finish scanning “%2$@”. Index was not updated: %1$@";
+"task.error.indexing.video_matching_incomplete" = "Couldn’t finish matching videos in “%2$@”. Index was not updated: %1$@";
 "task.error.scan.volume_disconnected" = "Storage volume is not connected or has been disconnected: %@";
 "task.error.scan.disk_io_error" = "Disk read/write error: %@";
 "task.error.remote.invalid_address" = "Invalid %@ folder address.";
@@ -629,7 +623,7 @@
 "task.error.webdav.invalid_response" = "Invalid response from WebDAV server.";
 "task.error.nfs.authentication_failed" = "NFS access denied. Check NAS NFS permissions for this device.";
 "task.confirm.remove.title" = "Remove Task";
-"task.confirm.remove.message" = "“%@” will stop and move to Incomplete. The cards it already exported are discarded.";
+"task.confirm.remove.message" = "Exporting “%@” will stop and move to Incomplete. Any exported cards will be discarded.";
 "task.confirm.delete.title" = "Delete Record";
 "task.confirm.delete.message" = "The record for “%@” will be deleted. The exported file is not deleted.";
 "task.empty.current" = "No tasks running or waiting.";
@@ -638,9 +632,9 @@
 "task.name.index" = "Index";
 "task.name.add_folder" = "Add Folder";
 "task.name.remove_folder" = "Remove Folder";
-"task.confirm.remove.index" = "Index will stop and move to Incomplete. Folders already indexed keep their data.";
-"task.confirm.remove.add_folder" = "Adding “%@” will stop and move to Incomplete. The folder is not added, and what it already indexed is removed.";
-"task.confirm.delete.other" = "Only the record is deleted. What the task did is not undone.";
+"task.confirm.remove.index" = "Indexing will stop and move to Incomplete. Already-indexed folders will keep their data.";
+"task.confirm.remove.add_folder" = "Adding “%@” will stop and move to Incomplete. The folder will not be added, and any indexed data will be removed.";
+"task.confirm.delete.other" = "Only this record will be deleted. Changes made by the task will not be undone.";
 "task.menu.remove" = "Remove Task";
 "task.menu.delete" = "Delete Record";
 "toast.task_status_changed" = "Task status has changed";
@@ -664,28 +658,28 @@
 "rename.extensions" = "Extensions";
 "rename.folder_path" = "Folder Path";
 "rename.new_name" = "New Name";
-"rename.hint.folder" = "This modifies the actual folder name in its source location.";
-"rename.hint.files" = "This modifies the actual file names of the video and paired subtitles.";
+"rename.hint.folder" = "The folder itself will be renamed.";
+"rename.hint.files" = "The video and subtitle files will be renamed.";
 "rename.confirm" = "Rename";
 "rename.stage.checking" = "Checking for conflicts";
 "rename.stage.renaming" = "Renaming";
-"rename.validation.empty" = "Enter a name";
-"rename.validation.unchanged" = "The name is unchanged";
-"rename.validation.invalid" = "The name can't start with a period, end with a space or period, contain \\ / : * ? \" < > |, or be a Windows reserved name";
-"rename.error.files_changed" = "Files changed since the last index. Index again first";
-"rename.error.exists" = "“%@” already exists in this folder";
+"rename.validation.empty" = "Enter a name.";
+"rename.validation.unchanged" = "The name is unchanged.";
+"rename.validation.invalid" = "The name can’t start with a period, end with a space or period, contain \\ / : * ? \" < > |, or be a Windows reserved name.";
+"rename.error.files_changed" = "Files changed since the last index. Index again first.";
+"rename.error.exists" = "“%@” already exists in this folder.";
 "rename.error.pairing" = "Renaming to “%@” would change how videos and subtitles are paired";
 "rename.error.playing" = "The video is playing";
 "rename.error.export_queued" = "An export task is using these files";
-"rename.error.rename_failed" = "Couldn’t rename “%@”. Files were restored";
-"rename.error.database_failed" = "Couldn’t update the database. Files were restored";
+"rename.error.rename_failed" = "Couldn’t rename “%@”. Files were restored.";
+"rename.error.database_failed" = "Couldn’t update the database. Files were restored.";
 "anki_export.title" = "Export to Anki";
-"anki_export.error.rename_running" = "A rename task is moving these files";
+"anki_export.error.rename_running" = "These files are being renamed.";
 "anki_export.side.front" = "Front";
 "anki_export.side.back" = "Back";
-"anki_export.validation.front_empty" = "Front cannot be empty";
-"anki_export.validation.back_empty" = "Back cannot be empty";
-"anki_export.validation.location_invalid" = "Enter a valid folder path";
+"anki_export.validation.front_empty" = "Front cannot be empty.";
+"anki_export.validation.back_empty" = "Back cannot be empty.";
+"anki_export.validation.location_invalid" = "Enter a valid folder path.";
 "anki_export.item.cue_text" = "Cue Text";
 "anki_export.item.audio" = "Audio";
 "anki_export.item.screenshot" = "Screenshot";
@@ -718,7 +712,7 @@
 "file_detail.associated_video" = "Associated Video";
 "file_detail.audio" = "Audio";
 "file_detail.subtitles" = "Associated Subtitles";
-"file_detail.file_details" = "File Details";
+"file_detail.file_details" = "Details";
 "file_detail.subtitle_specs" = "Subtitle Specifications";
 "file_detail.resolution" = "Resolution";
 "file_detail.frame_rate" = "Frame Rate";
@@ -736,7 +730,7 @@
 "file_detail.channels" = "Channels";
 "file_detail.sample_rate" = "Sample Rate";
 "file_detail.language" = "Language";
-"file_detail.track_title" = "Title";
+"file_detail.track_title" = "Track Name";
 "file_detail.encoding" = "Encoding";
 "file_detail.cue_count" = "Cue Count";
 "file_detail.raw_lines" = "Raw Cues";
@@ -744,7 +738,7 @@
 "file_detail.lines_count" = "%lld lines";
 "file_detail.file_size" = "File Size";
 "file_detail.format" = "Format";
-"file_detail.path" = "Path";
+"file_detail.path" = "Location";
 "file_detail.created" = "Created";
 "file_detail.modified" = "Modified";
 "file_detail.none" = "None";
@@ -768,7 +762,7 @@
 "task_detail.original_path" = "Original Path";
 "task_detail.new_path" = "New Path";
 "task_detail.file_count" = "File Count";
-"task_detail.path" = "Path";
+"task_detail.path" = "Location";
 "task_detail.status" = "Status";
 "task_detail.status.in_progress" = "In Progress";
 "task_detail.status.queued" = "Queued";
@@ -800,7 +794,7 @@
 "webdav.empty_folder_items" = "No folders, videos, or subtitles in this folder.";
 "common.back" = "Back";
 "webdav.error.name_empty" = "Enter a name";
-"webdav.error.invalid_address" = "Enter a valid WebDAV address";
+"webdav.error.invalid_address" = "Enter a valid WebDAV address.";
 "webdav.error.username_empty" = "Enter a username";
 "webdav.error.password_empty" = "Enter a password";
 
@@ -813,8 +807,8 @@
 "smb.field.password" = "Password";
 "smb.connect" = "Connect";
 "smb.empty_folder_items" = "No folders, videos, or subtitles in this folder.";
-"smb.error.invalid_address" = "Enter a valid SMB address";
-"smb.error.invalid_port" = "Enter a valid port (1–65535)";
+"smb.error.invalid_address" = "Enter a valid SMB address.";
+"smb.error.invalid_port" = "Enter a valid port (1–65535).";
 
 /* FTP Folder Support */
 "file.add_folder.ftp" = "FTP Folder";
@@ -825,8 +819,8 @@
 "ftp.field.password" = "Password";
 "ftp.connect" = "Connect";
 "ftp.empty_folder_items" = "No folders, videos, or subtitles in this folder.";
-"ftp.error.invalid_address" = "Enter a valid FTP address";
-"ftp.error.invalid_port" = "Enter a valid port (1–65535)";
+"ftp.error.invalid_address" = "Enter a valid FTP address.";
+"ftp.error.invalid_port" = "Enter a valid port (1–65535).";
 
 /* NFS Folder Support */
 "file.add_folder.nfs" = "NFS Folder";
@@ -834,11 +828,12 @@
 "nfs.field.address" = "Address";
 "nfs.connect" = "Connect";
 "nfs.empty_folder_items" = "No folders, videos, or subtitles in this folder.";
-"nfs.error.invalid_address" = "Enter a valid NFS address";
+"nfs.error.invalid_address" = "Enter a valid NFS address.";
 
 /* Tooltips */
 "tooltip.topbar.back.disabled" = "No previous page";
 "tooltip.topbar.forward.disabled" = "No next page";
+"tooltip.topbar.command_panel" = "Command Panel";
 "tooltip.playback.return_to_workbench" = "Return to Workbench";
 "tooltip.playback_overlay.return_to_playback" = "Return to Playback";
 "tooltip.command_panel.back" = "Back";
@@ -851,12 +846,13 @@
 "tooltip.player.next.video" = "Next Video";
 "tooltip.player.next.video.disabled" = "Already at last video";
 "tooltip.player.unmute" = "Unmute";
+"tooltip.player.playback_overlay" = "Playback Overlay";
 "tooltip.player.repeat.disabled" = "No active cue to replay";
-"tooltip.player.copy_screenshot" = "Copy Current Screenshot";
+"tooltip.player.copy_screenshot" = "Copy Screenshot";
 "tooltip.player.speed" = "Playback Speed";
-"tooltip.player.fullscreen.enter" = "Enter Fullscreen";
-"tooltip.player.fullscreen.exit" = "Exit Fullscreen";
-"tooltip.player.fullscreen.disabled" = "Fullscreen is currently unavailable";
+"tooltip.player.fullscreen.enter" = "Enter Full Screen";
+"tooltip.player.fullscreen.exit" = "Exit Full Screen";
+"tooltip.player.fullscreen.disabled" = "Full Screen is unavailable";
 "tooltip.input.search.clear" = "Clear Input";
 "tooltip.input.shortcut.clear" = "Clear Shortcut";
 "tooltip.settings.shortcuts.restore_default" = "Restore Default Shortcut";
@@ -865,17 +861,17 @@
 "tooltip.anki_export.remove_item" = "Remove Item";
 "tooltip.disabled.anki_export.all_items_added" = "All items added";
 "tooltip.disabled.cover_summary.no_playable_content" = "No playable content available";
-"tooltip.disabled.file.task_or_compaction_running" = "Unavailable while a task or database compaction is running";
+"tooltip.disabled.file.task_or_compaction_running" = "Unavailable while a task is running";
 "tooltip.disabled.file.index_now.no_folder" = "Add a folder before indexing";
 "tooltip.disabled.filter.reset" = "No active filters to reset";
-"tooltip.disabled.settings.play.auto_switch" = "Enable “Auto Pause After a Cue Finishes” first";
-"tooltip.player.auto_switch_gap.disabled" = "Enable “Auto Switch to Next Cues in Playlist” first";
-"tooltip.player.auto_switch_gap.decrease" = "Decrease Auto Switch Gap (%dms)";
-"tooltip.player.auto_switch_gap.decrease.disabled" = "Already at minimum gap (%dms)";
-"tooltip.player.auto_switch_gap.increase" = "Increase Auto Switch Gap (%dms)";
-"tooltip.player.auto_switch_gap.increase.disabled" = "Already at maximum gap (%dms)";
-"tooltip.player.cue_queue.pin" = "Keep Cue Queue Control Bar Visible";
-"tooltip.player.cue_queue.unpin" = "Unpin Cue Queue Control Bar";
+"tooltip.disabled.settings.play.auto_switch" = "Enable “Auto Pause After Current Cue Finishes” first";
+"tooltip.player.auto_switch_gap.disabled" = "Enable “Auto Switch to Next Cue in Playlist” first";
+"tooltip.player.auto_switch_gap.decrease" = "Decrease Auto Switch Gap (%d ms)";
+"tooltip.player.auto_switch_gap.decrease.disabled" = "Already at minimum gap (%d ms)";
+"tooltip.player.auto_switch_gap.increase" = "Increase Auto Switch Gap (%d ms)";
+"tooltip.player.auto_switch_gap.increase.disabled" = "Already at maximum gap (%d ms)";
+"tooltip.player.cue_queue.pin" = "Pin Control Bar";
+"tooltip.player.cue_queue.unpin" = "Unpin Control Bar";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "All subtitle settings are already at default values";
 "tooltip.disabled.settings.maintenance.actions" = "Unavailable while folder removal or database compaction is running";
 "tooltip.disabled.edit_cover.save" = "Choose an image first";

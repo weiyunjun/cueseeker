@@ -22,6 +22,14 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(PlaybackCueFooterStatus.searchResults(totalCount: -1) == "0 results")
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: 1,
+            totalCount: 1
+        ) == "1 / 1 cue selected")
+        #expect(PlaybackCueFooterStatus.collageCues(
+            selectedCount: 0,
+            totalCount: 1
+        ) == "0 / 1 cue selected")
+        #expect(PlaybackCueFooterStatus.collageCues(
+            selectedCount: 1,
             totalCount: 245
         ) == "1 / 245 cues selected")
         #expect(PlaybackCueFooterStatus.collageCues(

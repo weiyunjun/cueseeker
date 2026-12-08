@@ -110,10 +110,10 @@ struct CommandPanelEntryButton: View {
         )
         .workbenchTooltip(
             scenarioID: "topbar.entry.command_panel",
-            label: L("settings.shortcuts.action.openCommandPanel"),
+            label: L("tooltip.topbar.command_panel"),
             shortcut: .action(.openCommandPanel)
         )
-        .accessibilityLabel(L("settings.shortcuts.action.openCommandPanel"))
+        .accessibilityLabel(L("tooltip.topbar.command_panel"))
         .accessibilityIdentifier("topbar-command-panel-button")
     }
 }

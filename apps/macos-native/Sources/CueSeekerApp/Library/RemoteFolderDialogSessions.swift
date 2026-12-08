@@ -77,6 +77,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
     }
     @Published var validationMessage: String? = nil
     var validationMessageKey: String? = nil
+    private var validationErrorPayload: String? = nil
     @Published var isSubmitting: Bool = false
 
     @Published var breadcrumbNodes: [RemoteFolderBreadcrumbNode] = []
@@ -85,6 +86,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
     @Published var existingRootFolders: [URL] = []
     @Published var isLoadingDirectory: Bool = false
     @Published var directoryErrorMessage: String? = nil
+    private var directoryErrorPayload: String? = nil
 
     var validationTask: Task<Void, Never>?
     var directoryTask: Task<Void, Never>?
@@ -222,7 +224,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         items = initialItems
         selectedFolderPaths.removeAll()
         isLoadingDirectory = false
-        directoryErrorMessage = nil
+        clearDirectoryError()
         step = .browser
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
     }
@@ -257,7 +259,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         directoryTask = nil
         selectedFolderPaths.removeAll()
         isLoadingDirectory = false
-        directoryErrorMessage = nil
+        clearDirectoryError()
         step = .connection
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
     }
@@ -273,24 +275,41 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
 
     func setValidationError(key: String) {
         validationMessageKey = key
+        validationErrorPayload = nil
         validationMessage = L(key)
     }
 
-    func setRawValidationError(_ message: String) {
+    func setEncodedValidationError(_ payload: String) {
         validationMessageKey = nil
-        validationMessage = message
+        validationErrorPayload = payload
+        validationMessage = TaskErrorCodec.displayText(for: payload)
     }
 
     func clearValidationError() {
         validationMessageKey = nil
+        validationErrorPayload = nil
         validationMessage = nil
     }
 
+    func setEncodedDirectoryError(_ payload: String) {
+        directoryErrorPayload = payload
+        directoryErrorMessage = TaskErrorCodec.displayText(for: payload)
+    }
+
+    func clearDirectoryError() {
+        directoryErrorPayload = nil
+        directoryErrorMessage = nil
+    }
+
     func refreshLocalizedValidationMessage() {
-        guard let key = validationMessageKey, validationMessage != nil else {
-            return
+        if let key = validationMessageKey, validationMessage != nil {
+            validationMessage = L(key)
+        } else if let payload = validationErrorPayload, validationMessage != nil {
+            validationMessage = TaskErrorCodec.displayText(for: payload)
         }
-        validationMessage = L(key)
+        if let payload = directoryErrorPayload, directoryErrorMessage != nil {
+            directoryErrorMessage = TaskErrorCodec.displayText(for: payload)
+        }
     }
 }
 
@@ -725,8 +744,8 @@ extension LibraryDialogCenter {
                 }
                 session.isSubmitting = false
                 session.validationTask = nil
-                let errorText = appErrorMessage(for: error)
-                session.setRawValidationError(errorText)
+                let encodedError = TaskErrorCodec.encoded(for: error)
+                session.setEncodedValidationError(encodedError)
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
                     transition: "step1_connect_failed",
@@ -738,7 +757,7 @@ extension LibraryDialogCenter {
                 AppLogger.shared.warn(
                     .network,
                     "Remote folder connection failed",
-                    details: "error=\"\(errorText)\""
+                    details: "error=\"\(TaskErrorCodec.englishText(for: encodedError))\""
                 )
             }
         }
@@ -752,7 +771,7 @@ extension LibraryDialogCenter {
         let startedAt = DebugInteractionLatencyProbe.now()
         session.directoryTask?.cancel()
         session.selectedFolderPaths.removeAll()
-        session.directoryErrorMessage = nil
+        session.clearDirectoryError()
         session.isLoadingDirectory = true
         let syncPrepFinishedAt = DebugInteractionLatencyProbe.now()
         let targetID = folderURL.standardizedMediaURL.mediaPath
@@ -774,7 +793,7 @@ extension LibraryDialogCenter {
                 }
                 session.items = loadedItems
                 session.isLoadingDirectory = false
-                session.directoryErrorMessage = nil
+                session.clearDirectoryError()
                 session.directoryTask = nil
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
@@ -798,8 +817,8 @@ extension LibraryDialogCenter {
                 }
                 session.items = []
                 session.isLoadingDirectory = false
-                let errorText = appErrorMessage(for: error)
-                session.directoryErrorMessage = errorText
+                let encodedError = TaskErrorCodec.encoded(for: error)
+                session.setEncodedDirectoryError(encodedError)
                 session.directoryTask = nil
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
@@ -812,7 +831,7 @@ extension LibraryDialogCenter {
                 AppLogger.shared.warn(
                     .network,
                     "Remote directory browse failed",
-                    details: "folder=\"\(folderURL.lastPathComponent)\" error=\"\(errorText)\""
+                    details: "folder=\"\(folderURL.lastPathComponent)\" error=\"\(TaskErrorCodec.englishText(for: encodedError))\""
                 )
             }
         }

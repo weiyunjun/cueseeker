@@ -65,10 +65,10 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             #expect(app.currentPlaybackItemLeftLibrary == true)
             #expect(app.playback.playbackStatus == .loadFailed)
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
             #expect(app.playback.isPlaybackSurfaceExpanded == true)
             #expect(app.playback.playlistPosition == nil)
-            #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Excerpts")
+            #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
             #expect(app.playback.playbackViewModel?.feedback?.icon == .warning)
 
             // Exiting playback dismisses error banner
@@ -106,7 +106,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             #expect(app.currentPlaybackItemLeftLibrary == true)
             #expect(app.playback.playbackStatus == .loadFailed)
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
             #expect(app.playback.isPlaybackSurfaceExpanded == true)
             #expect(app.playback.player != nil)
             #expect(app.playback.playbackViewModel != nil)
@@ -157,7 +157,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(app.playback.playlistSource != nil)
             #expect(app.playback.playlistSource?.boundary.totalCount == 1)
             #expect(app.playback.playlistSource?.item(at: 0)?.identity == .excerpt(cue2.entryID))
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
 
             // Navigate to next available excerpt (Episode2)
             app.goNext()
@@ -377,7 +377,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(emptyRecentSummary.list.recentPlayedAt == nil)
             app.openExcerptListPlayback(emptyRecentSummary)
             #expect(app.playback.isPlaybackSurfaceExpanded == false)
-            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableExcerpts)
+            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableCues)
             #expect(try excerptDB.excerptList(id: emptyList.id)?.recentPlayedAt == nil)
 
             // 2. Frozen Excerpt Detail Play (resumeExcerpt == nil) and Resume (resumeExcerpt != nil) buttons,
@@ -403,19 +403,19 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             app.toast.dismissAll()
             app.openExcerptListPlayback(frozenPlaySummary)
             #expect(app.playback.isPlaybackSurfaceExpanded == false)
-            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableExcerpts)
+            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableCues)
             #expect(try excerptDB.excerptList(id: playedList.id)?.recentPlayedAt == expectedPlayedAt)
 
             app.toast.dismissAll()
             app.openExcerptListPlayback(frozenResumeSummary)
             #expect(app.playback.isPlaybackSurfaceExpanded == false)
-            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableExcerpts)
+            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableCues)
             #expect(try excerptDB.excerptList(id: playedList.id)?.recentPlayedAt == expectedPlayedAt)
 
             app.toast.dismissAll()
             app.openExcerptListPlayback(frozenResumeSummary)
             #expect(app.playback.isPlaybackSurfaceExpanded == false)
-            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableExcerpts)
+            #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.noAvailableCues)
             #expect(try excerptDB.excerptList(id: playedList.id)?.recentPlayedAt == expectedPlayedAt)
 
             // 3. Reconciled Excerpt Detail hides progress/resume and disables Play, while Recent retains playedList in its played group

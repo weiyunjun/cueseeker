@@ -164,7 +164,7 @@ struct SMBFolderDialogTests {
         #expect(session.validationMessage == L("smb.error.invalid_port"))
         #expect(app.toast.visibleItems.isEmpty)
 
-        // Auth failure -> stays on Step 1 with inline auth error
+        // Auth failure -> stays on Step 1 with localized inline auth error that refreshes live on language change
         session.port = "445"
         app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
@@ -172,6 +172,19 @@ struct SMBFolderDialogTests {
         #expect(!session.isSubmitting)
         #expect(session.validationMessage == SMBError.authenticationFailed.errorDescription)
         #expect(app.toast.visibleItems.isEmpty)
+
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.simplifiedChinese)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == "SMB 认证失败，请检查用户名和密码。")
+
+        AppLocalization.apply(.traditionalChinese)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == "SMB 驗證失敗，請檢查使用者名稱和密碼。")
+
+        AppLocalization.apply(.english)
+        session.refreshLocalizedValidationMessage()
+        #expect(session.validationMessage == SMBError.authenticationFailed.errorDescription)
     }
 
     @Test

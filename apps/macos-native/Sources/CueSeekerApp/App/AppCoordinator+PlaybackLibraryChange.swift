@@ -123,20 +123,14 @@ extension AppCoordinator {
         guard let source = playback.playlistSource,
               let item = firstPlaylistItemInLibrary(in: source)
         else {
-            let isExcerptPlaylist = playback.playlistSource?.kind == .excerpt
-                || activePlaybackSource == .excerpt
             playback.playbackViewModel?.showNoAvailableNavigationFeedback(
-                text: L(
-                    isExcerptPlaylist
-                        ? "playback.hud.no_available_excerpts"
-                        : "playback.hud.no_available_results"
-                )
+                text: L("playback.hud.no_available_cues")
             )
             return
         }
         switch item.target {
         case .search(let result):
-            playback.playbackViewModel?.showSearchNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: true,
                 position: item.ordinal + 1,
@@ -158,7 +152,7 @@ extension AppCoordinator {
                 playlistSourceOverride: source
             )
         case .excerpt(let target):
-            playback.playbackViewModel?.showExcerptNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: true,
                 position: item.ordinal + 1,

@@ -552,15 +552,15 @@ struct FileDetailDialogTests {
             ("rename.folder_path", "Folder Path", "文件夹路径", "資料夾路徑"),
             (
                 "rename.hint.folder",
-                "This modifies the actual folder name in its source location.",
-                "此操作会直接修改源位置中的真实文件夹名称",
-                "此操作會直接修改來源位置中的真實資料夾名稱"
+                "The folder itself will be renamed.",
+                "文件夹本身会被重命名。",
+                "資料夾本身會被重新命名。"
             ),
             (
                 "rename.hint.files",
-                "This modifies the actual file names of the video and paired subtitles.",
-                "此操作会同步修改源位置中视频与配对字幕的真实文件名",
-                "此操作會同步修改來源位置中影片與配對字幕的真實檔案名稱"
+                "The video and subtitle files will be renamed.",
+                "视频和字幕文件会被重命名。",
+                "影片與字幕檔案會被重新命名。"
             )
         ]
         for (key, en, hans, hant) in expectedCopy {
@@ -614,11 +614,11 @@ struct FileDetailDialogTests {
         AppLocalization.apply(.english)
         #expect(filesSession.validationError == nil)
         #expect(filesSession.validationMessage == nil)
-        #expect(filesSession.hintMessage == "This modifies the actual file names of the video and paired subtitles.")
+        #expect(filesSession.hintMessage == "The video and subtitle files will be renamed.")
 
         #expect(!filesSession.validate())
         #expect(filesSession.validationError == .unchanged)
-        #expect(filesSession.validationMessage == "The name is unchanged")
+        #expect(filesSession.validationMessage == "The name is unchanged.")
 
         // No-op assignment keeps the active error.
         let unchangedValue = filesSession.newName
@@ -628,8 +628,8 @@ struct FileDetailDialogTests {
         // Switching language re-localizes the stored error without clearing or re-validating.
         AppLocalization.apply(.simplifiedChinese)
         #expect(filesSession.validationError == .unchanged)
-        #expect(filesSession.validationMessage == "名称未改变")
-        #expect(filesSession.hintMessage == "此操作会同步修改源位置中视频与配对字幕的真实文件名")
+        #expect(filesSession.validationMessage == "名称未改变。")
+        #expect(filesSession.hintMessage == "视频和字幕文件会被重命名。")
 
         // Any actual text edit clears the error immediately without live re-validation.
         filesSession.newName = "   "
@@ -639,7 +639,7 @@ struct FileDetailDialogTests {
         // Next submit validates the edited value; invalid characters re-localize across languages.
         #expect(!filesSession.validate())
         #expect(filesSession.validationError == .empty)
-        #expect(filesSession.validationMessage == "请输入名称")
+        #expect(filesSession.validationMessage == "请输入名称。")
 
         filesSession.newName = "bad/name"
         #expect(filesSession.validationError == nil)

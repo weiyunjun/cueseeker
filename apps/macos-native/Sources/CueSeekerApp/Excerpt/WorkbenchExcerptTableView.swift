@@ -648,13 +648,19 @@ private struct WorkbenchExcerptTableContent: View {
         )
     }
 
+    private var activeListName: String {
+        excerptStore.activeListSummary?.list.name
+            ?? excerptStore.activeListID.map { excerptStore.listName(id: $0) }
+            ?? ""
+    }
+
     private func requestRemoveExcerpt(_ row: SubtitleTableRow) {
         guard let item = rowStore.snapshot.excerpt(entryID: row.id) else {
             return
         }
         appState.confirmation.session = WorkbenchConfirmationSession(
             title: L("excerpt.remove.title"),
-            message: L("excerpt.remove.message"),
+            message: L("excerpt.remove.message", activeListName),
             destructiveTitle: L("common.remove"),
             cancelTitle: L("common.cancel"),
             onDestructive: {
@@ -810,7 +816,7 @@ private struct WorkbenchExcerptTableContent: View {
         }
 
         SubtitleTableClipboard.copyDeepLinks(rows: validRows)
-        appState.toast.show(TableToastRequest.copyDeepLinks)
+        appState.toast.show(TableToastRequest.copyDeepLinks(count: validRows.count))
     }
 
     private func selectedValidExcerptsForBatchAction() -> (selectedCount: Int, validItems: [Excerpt])? {
@@ -889,9 +895,7 @@ private struct WorkbenchExcerptTableContent: View {
             return rowStore.snapshot.excerpt(entryID: tableRow.id)
         }
         guard !items.isEmpty else { return }
-        let listName = excerptStore.activeListSummary?.list.name
-            ?? excerptStore.activeListID.map { excerptStore.listName(id: $0) }
-            ?? ""
+        let listName = activeListName
         appState.confirmation.session = WorkbenchConfirmationSession(
             title: L("excerpt.remove.title"),
             message: items.count == 1

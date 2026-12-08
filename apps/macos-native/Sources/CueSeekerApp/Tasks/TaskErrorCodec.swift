@@ -60,10 +60,23 @@ enum TaskErrorCodec {
               payload.cueSeekerTaskError == TaskErrorPayload.currentVersion,
               !payload.key.isEmpty
         else { return stored }
-        let template = bundle.localizedString(forKey: payload.key, value: missingKeySentinel, table: nil)
+        let lookupKey = resolvedLocalizationKey(for: payload.key)
+        let template = bundle.localizedString(forKey: lookupKey, value: missingKeySentinel, table: nil)
         guard template != missingKeySentinel, !template.isEmpty else { return stored }
         let args = (payload.args ?? []).map { displayText(for: $0, bundle: bundle, depth: depth + 1) }
-        return format(template: template, key: payload.key, args: args) ?? stored
+        return format(template: template, key: lookupKey, args: args) ?? stored
+    }
+
+    private static func resolvedLocalizationKey(for key: String) -> String {
+        switch key {
+        case "export.error.database_execute",
+             "export.error.database_prepare",
+             "export.error.database_bind",
+             "export.error.database_write":
+            return "export.error.package_write"
+        default:
+            return key
+        }
     }
 
     private static func format(template: String, key: String, args: [String]) -> String? {
@@ -108,13 +121,15 @@ enum TaskErrorCodec {
     private static func payload(for error: Error) -> TaskErrorPayload? {
         switch error {
         case AnkiPackageExportError.emptyItems: return TaskErrorPayload(key: "export.error.no_items")
+        case AnkiPackageExportError.singleCardFailed: return TaskErrorPayload(key: "export.error.all_cards_failed.one")
         case AnkiPackageExportError.allCardsFailed: return TaskErrorPayload(key: "export.error.all_cards_failed")
         case AnkiPackageExportError.ffmpegNotFound: return TaskErrorPayload(key: "export.error.ffmpeg_missing")
         case AnkiPackageExportError.sqliteOpenFailed(let m): return TaskErrorPayload(key: "export.error.database_create", args: [m])
-        case AnkiPackageExportError.sqliteExecuteFailed(let m): return TaskErrorPayload(key: "export.error.database_execute", args: [m])
-        case AnkiPackageExportError.sqlitePrepareFailed(let m): return TaskErrorPayload(key: "export.error.database_prepare", args: [m])
-        case AnkiPackageExportError.sqliteBindFailed(let m): return TaskErrorPayload(key: "export.error.database_bind", args: [m])
-        case AnkiPackageExportError.sqliteStepFailed(let m): return TaskErrorPayload(key: "export.error.database_write", args: [m])
+        case AnkiPackageExportError.sqliteExecuteFailed(let m),
+             AnkiPackageExportError.sqlitePrepareFailed(let m),
+             AnkiPackageExportError.sqliteBindFailed(let m),
+             AnkiPackageExportError.sqliteStepFailed(let m):
+            return TaskErrorPayload(key: "export.error.package_write", args: [m])
         case AnkiPackageExportError.processFailed(let exe, let code): return TaskErrorPayload(key: "export.error.process_exit", args: [exe, "\(code)"])
         case AnkiExportRefusal.renameRunning: return TaskErrorPayload(key: "anki_export.error.rename_running")
         case LibraryRenameConflict.filesChangedSinceIndex: return TaskErrorPayload(key: "rename.error.files_changed")

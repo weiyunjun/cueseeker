@@ -1274,10 +1274,14 @@ extension TaskRecord {
         "\(titleActionPrefix)\(titleTargetName)"
     }
 
+    private static func cardCountText(_ count: Int) -> String {
+        count == 1 ? L("task.card_count.one") : L("task.card_count.other", count)
+    }
+
     var queuedSummaryText: String {
         switch kind {
         case .ankiExport:
-            return "\(L("task.status.queued"))  \(L("task.card_count", itemCount))"
+            return "\(L("task.status.queued"))  \(Self.cardCountText(itemCount))"
         case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
             return L("task.status.queued")
         }
@@ -1288,7 +1292,7 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             let displayedCardCount = state == .completed ? ankiSucceededCount : itemCount
-            return "\(L("task.card_count", displayedCardCount))  \(time)"
+            return "\(Self.cardCountText(displayedCardCount))  \(time)"
         case .renameFolder, .index, .addFolder, .removeFolder:
             return time
         case .renameFiles:
@@ -1400,7 +1404,9 @@ extension TaskRecord {
     func runningStageText(progress: TaskProgressModel) -> String {
         switch kind {
         case .ankiExport:
-            return L("task.progress.exported", progress.exportedCount, itemCount, progress.failedCount)
+            return itemCount == 1
+                ? L("task.progress.exported.one", progress.exportedCount, progress.failedCount)
+                : L("task.progress.exported.other", progress.exportedCount, itemCount, progress.failedCount)
         case .renameFolder, .renameFiles:
             return progress.renameStage.label
         case .index, .addFolder:

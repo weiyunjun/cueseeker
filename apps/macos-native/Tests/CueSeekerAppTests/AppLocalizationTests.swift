@@ -142,9 +142,9 @@ struct AppLocalizationTests {
         #expect(zhHans["library.view_in_library"] == "在媒体库中查看")
         #expect(zhHant["library.view_in_library"] == "在媒體庫中檢視")
 
-        #expect(en["excerpt.view_in_excerpt"] == "View in Excerpt")
-        #expect(zhHans["excerpt.view_in_excerpt"] == "在摘录中查看")
-        #expect(zhHant["excerpt.view_in_excerpt"] == "在摘錄中檢視")
+        #expect(en["excerpt.view_in_excerpt"] == "Go to Excerpt List")
+        #expect(zhHans["excerpt.view_in_excerpt"] == "前往摘录集")
+        #expect(zhHant["excerpt.view_in_excerpt"] == "前往摘錄集")
 
         let toastCases: [(AppLanguage, folder: String, video: String, subtitle: String, excerptList: String)] = [
             (
@@ -198,14 +198,14 @@ struct AppLocalizationTests {
             ("excerpt.delete_list", "Delete Excerpt List"),
             (
                 "excerpt.delete_list.message",
-                "The excerpt list “%@” and its excerpts will be deleted. The original cues will not be deleted."
+                "The excerpt list “%@” will be deleted. The original cues will not be deleted."
             ),
             ("excerpt.list_count.one", "1 excerpt list"),
             ("excerpt.list_count.other", "%d excerpt lists"),
             ("excerpt.list.not_found", "This excerpt list is no longer in the library."),
             (
                 "excerpt.remove.message",
-                "This cue will be removed from this excerpt list. The original cue will not be deleted."
+                "This cue will be removed from “%@”. The original cue will not be deleted."
             ),
             ("excerpt.list_name", "Excerpt List Name"),
             ("excerpt.list_name.placeholder", "Enter an excerpt list name"),
@@ -240,7 +240,7 @@ struct AppLocalizationTests {
         #expect(zhHans["playback.command_panel.return_to_workbench"] == "返回工作台")
         #expect(zhHant["playback.command_panel.return_to_workbench"] == "返回工作台")
 
-        #expect(en["playback.command_panel.exit_cueseeker"] == "Exit CueSeeker")
+        #expect(en["playback.command_panel.exit_cueseeker"] == "Quit CueSeeker")
         #expect(zhHans["playback.command_panel.exit_cueseeker"] == "退出字幕求索")
         #expect(zhHant["playback.command_panel.exit_cueseeker"] == "結束字幕求索")
 
@@ -264,13 +264,17 @@ struct AppLocalizationTests {
         #expect(zhHans["settings.play.auto_play_next_video"] == "自动播放下一个视频")
         #expect(zhHant["settings.play.auto_play_next_video"] == "自動播放下一部影片")
 
-        #expect(en["playback.hud.seek_forward"] == "Forward %ds")
-        #expect(zhHans["playback.hud.seek_forward"] == "快进 %d秒")
-        #expect(zhHant["playback.hud.seek_forward"] == "快轉 %d秒")
+        #expect(en["playback.hud.seek_forward"] == "Forward %d s")
+        #expect(zhHans["playback.hud.seek_forward"] == "快进 %d 秒")
+        #expect(zhHant["playback.hud.seek_forward"] == "快轉 %d 秒")
 
-        #expect(en["playback.hud.seek_backward"] == "Backward %ds")
-        #expect(zhHans["playback.hud.seek_backward"] == "快退 %d秒")
-        #expect(zhHant["playback.hud.seek_backward"] == "倒轉 %d秒")
+        #expect(en["playback.hud.seek_backward"] == "Backward %d s")
+        #expect(zhHans["playback.hud.seek_backward"] == "快退 %d 秒")
+        #expect(zhHant["playback.hud.seek_backward"] == "倒轉 %d 秒")
+
+        #expect(en["playback.hud.loading"] == "Loading")
+        #expect(zhHans["playback.hud.loading"] == "加载中")
+        #expect(zhHant["playback.hud.loading"] == "載入中")
 
         #expect(en["playback.hud.start_of_video"] == "Already at Start of Video")
         #expect(zhHans["playback.hud.start_of_video"] == "已经在视频开头")
@@ -288,21 +292,33 @@ struct AppLocalizationTests {
         #expect(zhHans["playback.hud.next_video"] == "下一个视频")
         #expect(zhHant["playback.hud.next_video"] == "下一部影片")
 
-        #expect(en["playback.hud.previous_result.multiple"] == "Previous Result ×%d")
-        #expect(zhHans["playback.hud.previous_result.multiple"] == "上一条结果 ×%d")
-        #expect(zhHant["playback.hud.previous_result.multiple"] == "上一筆結果 ×%d")
+        #expect(en["playback.hud.previous_cue"] == "Previous Cue")
+        #expect(zhHans["playback.hud.previous_cue"] == "上一条台词")
+        #expect(zhHant["playback.hud.previous_cue"] == "上一條台詞")
 
-        #expect(en["playback.hud.next_result.multiple"] == "Next Result ×%d")
-        #expect(zhHans["playback.hud.next_result.multiple"] == "下一条结果 ×%d")
-        #expect(zhHant["playback.hud.next_result.multiple"] == "下一筆結果 ×%d")
+        #expect(en["playback.hud.next_cue"] == "Next Cue")
+        #expect(zhHans["playback.hud.next_cue"] == "下一条台词")
+        #expect(zhHant["playback.hud.next_cue"] == "下一條台詞")
 
-        #expect(en["playback.hud.previous_excerpt.multiple"] == "Previous Excerpt ×%d")
-        #expect(zhHans["playback.hud.previous_excerpt.multiple"] == "上一条摘录 ×%d")
-        #expect(zhHant["playback.hud.previous_excerpt.multiple"] == "上一條摘錄 ×%d")
+        #expect(en["playback.hud.previous_cue.multiple"] == "Previous Cue ×%d")
+        #expect(zhHans["playback.hud.previous_cue.multiple"] == "上一条台词 ×%d")
+        #expect(zhHant["playback.hud.previous_cue.multiple"] == "上一條台詞 ×%d")
 
-        #expect(en["playback.hud.next_excerpt.multiple"] == "Next Excerpt ×%d")
-        #expect(zhHans["playback.hud.next_excerpt.multiple"] == "下一条摘录 ×%d")
-        #expect(zhHant["playback.hud.next_excerpt.multiple"] == "下一條摘錄 ×%d")
+        #expect(en["playback.hud.next_cue.multiple"] == "Next Cue ×%d")
+        #expect(zhHans["playback.hud.next_cue.multiple"] == "下一条台词 ×%d")
+        #expect(zhHant["playback.hud.next_cue.multiple"] == "下一條台詞 ×%d")
+
+        #expect(en["playback.hud.first_cue"] == "Already at First Cue")
+        #expect(zhHans["playback.hud.first_cue"] == "已经是第一条台词")
+        #expect(zhHant["playback.hud.first_cue"] == "已經是第一條台詞")
+
+        #expect(en["playback.hud.last_cue"] == "Already at Last Cue")
+        #expect(zhHans["playback.hud.last_cue"] == "已经是最后一条台词")
+        #expect(zhHant["playback.hud.last_cue"] == "已經是最後一條台詞")
+
+        #expect(en["playback.hud.no_available_cues"] == "No Available Cues")
+        #expect(zhHans["playback.hud.no_available_cues"] == "没有可用的台词")
+        #expect(zhHant["playback.hud.no_available_cues"] == "沒有可用的台詞")
 
         #expect(en["playback.hud.previous_video.multiple"] == "Previous Video ×%d")
         #expect(zhHans["playback.hud.previous_video.multiple"] == "上一个视频 ×%d")
@@ -317,7 +333,65 @@ struct AppLocalizationTests {
             #expect(entries["playback.hud.exit_fullscreen"] == nil)
             #expect(entries["playback.hud.previous_library_video"] == nil)
             #expect(entries["playback.hud.next_library_video"] == nil)
+            #expect(entries["playback.hud.previous_result"] == nil)
+            #expect(entries["playback.hud.next_result"] == nil)
+            #expect(entries["playback.hud.previous_result.multiple"] == nil)
+            #expect(entries["playback.hud.next_result.multiple"] == nil)
+            #expect(entries["playback.hud.first_result"] == nil)
+            #expect(entries["playback.hud.last_result"] == nil)
+            #expect(entries["playback.hud.no_available_results"] == nil)
+            #expect(entries["playback.hud.previous_excerpt"] == nil)
+            #expect(entries["playback.hud.next_excerpt"] == nil)
+            #expect(entries["playback.hud.previous_excerpt.multiple"] == nil)
+            #expect(entries["playback.hud.next_excerpt.multiple"] == nil)
+            #expect(entries["playback.hud.first_excerpt"] == nil)
+            #expect(entries["playback.hud.last_excerpt"] == nil)
+            #expect(entries["playback.hud.no_available_excerpts"] == nil)
+            #expect(entries["row_menu.open_subtitle_folder"] == nil)
+            #expect(entries["library.video_subtitle_count"] == nil)
+            #expect(entries["library.episode_count.one"] == nil)
+            #expect(entries["library.episode_count.other"] == nil)
+            #expect(entries["library.episodes_empty"] == nil)
+            #expect(entries["table.selected_count"] == nil)
+            #expect(entries["playback.collage.selected_cue_count"] == nil)
+            #expect(entries["task.card_count"] == nil)
+            #expect(entries["task.progress.exported"] == nil)
+            #expect(entries["export.error.database_execute"] == nil)
+            #expect(entries["export.error.database_prepare"] == nil)
+            #expect(entries["export.error.database_bind"] == nil)
+            #expect(entries["export.error.database_write"] == nil)
         }
+    }
+
+    @Test
+    func trilingualRefinementsKeepPanelTooltipsSeparateFromShortcutActionsAndPreserveEllipsis() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["menu.settings"] == "Settings…")
+        #expect(en["library.open_folder"] == "Reveal in Finder")
+        #expect(zhHans["library.open_folder"] == "在访达中显示")
+        #expect(zhHant["library.open_folder"] == "在 Finder 中顯示")
+
+        #expect(en["tooltip.topbar.command_panel"] == "Command Panel")
+        #expect(zhHans["tooltip.topbar.command_panel"] == "命令面板")
+        #expect(zhHant["tooltip.topbar.command_panel"] == "指令面板")
+        #expect(en["settings.shortcuts.action.openCommandPanel"] == "Open Command Panel")
+        #expect(zhHans["settings.shortcuts.action.openCommandPanel"] == "打开命令面板")
+        #expect(zhHant["settings.shortcuts.action.openCommandPanel"] == "開啟指令面板")
+
+        #expect(en["tooltip.player.playback_overlay"] == "Playback Overlay")
+        #expect(zhHans["tooltip.player.playback_overlay"] == "播放浮层")
+        #expect(zhHant["tooltip.player.playback_overlay"] == "播放浮層")
+        #expect(en["settings.shortcuts.action.openPlaybackOverlay"] == "Open Playback Overlay")
+        #expect(zhHans["settings.shortcuts.action.openPlaybackOverlay"] == "打开播放浮层")
+        #expect(zhHant["settings.shortcuts.action.openPlaybackOverlay"] == "開啟播放浮層")
+
+        #expect(en["export.error.all_cards_failed.one"] == "Failed to export card.")
+        #expect(en["export.error.all_cards_failed"] == "All cards failed to export.")
+        #expect(zhHans["export.error.all_cards_failed.one"] == "全部卡片导出失败。")
+        #expect(zhHant["export.error.all_cards_failed.one"] == "全部卡片匯出失敗。")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

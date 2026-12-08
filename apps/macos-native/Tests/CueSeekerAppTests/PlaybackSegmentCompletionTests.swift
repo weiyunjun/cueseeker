@@ -1768,7 +1768,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
 
         app.goNext()
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Result")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
         // 2. Single-cue Deep Link (1/1): Auto Pause fires, Auto Switch stays silent; manual Next still shows edge HUD.
         let deepLinkSource = app.makeCueDeepLinkPlaybackPlaylistSource(result: results[0])
@@ -1791,7 +1791,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
 
         app.goNext()
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Result")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
         // 3. Stale current cue with remaining valid item (-/1) still auto-switches to 1/1;
         //    once all items leave library (-/0), Auto Switch stays silent while manual Next shows No Available Results.
@@ -1859,7 +1859,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
 
         app.goNext()
-        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Results")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
     }
 }
 
@@ -1942,7 +1942,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
         app.goNext()
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Excerpt")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
         // Excerpt all items removed (-/0) Auto Switch stays silent while manual Next shows No Available Excerpts.
         app.playback.playbackStatus = .playing
@@ -1969,7 +1969,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
         app.goNext()
-        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Excerpts")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
     }
 }
 

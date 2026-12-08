@@ -937,7 +937,7 @@ struct WorkbenchFileView: View {
         }
         var items: [WorkbenchCardMenuItem] = [
             WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
-                library.openFolder(atPath: rootPath)
+                library.revealFile(atPath: rootPath)
             }
         ]
         if includesViewInLibrary {
@@ -982,7 +982,7 @@ struct WorkbenchFileView: View {
     private func subfolderMenuItems(for folder: IndexedContentFolder) -> [WorkbenchCardMenuItem] {
         [
             WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
-                library.openFolder(atPath: folder.folderPath)
+                library.revealFile(atPath: folder.folderPath)
             },
             WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
                 appState.openFileFolderInLibrary(folderPath: folder.folderPath)

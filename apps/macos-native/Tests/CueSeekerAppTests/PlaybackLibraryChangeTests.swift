@@ -100,7 +100,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
         #expect(app.search.selectedSearchResult?.entryID == results[2].entryID)
         #expect(
             app.playback.playbackViewModel?.feedback?.text
-                == "No Available Results"
+                == "No Available Cues"
         )
     }
 }
@@ -223,7 +223,7 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
         #expect(app.excerpt.selectedPlaybackCueID == cueIDs[2])
         #expect(
             app.playback.playbackViewModel?.feedback?.text
-                == "No Available Excerpts"
+                == "No Available Cues"
         )
         #expect(app.playback.playbackViewModel?.feedback?.icon == .warning)
     }
@@ -387,7 +387,7 @@ func anOpenOverlayKeepsItsPlaylistAndRefusesWhatLeftTheLibrary() async throws {
         #expect(app.playback.subtitleFocusSession == nil)
         #expect(
             app.playback.errorMessages[.notInLibrary]
-                == "This item is no longer in the library"
+                == "This item is no longer in the library."
         )
         #expect(app.currentPlaybackItemLeftLibrary == true)
 
@@ -424,7 +424,7 @@ func openingInvalidSearchResultEntersPlaybackWithStoppedPlayerAndNotInLibraryErr
         #expect(app.playback.playbackStatus == .loadFailed)
         #expect(
             app.playback.errorMessages[.notInLibrary]
-                == "This item is no longer in the library"
+                == "This item is no longer in the library."
         )
         // Playlist must only contain A (valid item)
         #expect(app.playback.playlistSource?.boundary.totalCount == 1)
@@ -536,7 +536,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
         #expect(app.playback.commandPanelPresentation?.page == .recentVideos)
         #expect(
             app.playback.errorMessages[.notInLibrary]
-                == "This item is no longer in the library"
+                == "This item is no longer in the library."
         )
 
         #expect(app.returnPlaybackCommandPanelToRoot())
@@ -585,7 +585,7 @@ func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async t
         #expect(app.search.selectedSearchResult?.entryID == results[0].entryID)
         #expect(
             app.playback.errorMessages[.notInLibrary]
-                == "This item is no longer in the library"
+                == "This item is no longer in the library."
         )
     }
 }
@@ -682,11 +682,11 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
         #expect(app.playback.commandPanelPresentation?.page == .recentExcerpts)
         #expect(
             app.toast.visibleItems.last?.request
-                == PlaybackToastRequest.noAvailableExcerpts
+                == PlaybackToastRequest.noAvailableCues
         )
         #expect(
             app.toast.visibleItems.last?.request.message
-                == "No Available Excerpts"
+                == "No Available Cues"
         )
         #expect(try excerptDatabase.excerptList(id: list.id)?.recentPlayedAt == expectedPlayedAt)
     }

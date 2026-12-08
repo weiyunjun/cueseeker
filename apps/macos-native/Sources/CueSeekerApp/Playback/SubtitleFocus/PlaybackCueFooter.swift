@@ -227,11 +227,11 @@ enum PlaybackCueFooterStatus {
     }
 
     static func collageCues(selectedCount: Int, totalCount: Int) -> String {
-        L(
-            "playback.collage.selected_cue_count",
-            max(0, selectedCount),
-            max(0, totalCount)
-        )
+        let selected = max(0, selectedCount)
+        let total = max(0, totalCount)
+        return total == 1
+            ? L("playback.collage.selected_cue_count.one", selected)
+            : L("playback.collage.selected_cue_count.other", selected, total)
     }
 
     static func videos(totalCount: Int) -> String {

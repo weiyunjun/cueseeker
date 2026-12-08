@@ -8,9 +8,8 @@ enum ExcerptFeedbackState {
 }
 
 enum PlaybackNavigationFeedbackKind: Equatable {
-    case search
+    case cue
     case video
-    case excerpt
 }
 
 struct PlaybackNavigationFeedbackSession: Equatable {
@@ -218,18 +217,18 @@ extension PlaybackViewModel {
         consecutiveCount: Int
     ) -> String {
         switch (kind, direction, hasResult) {
-        case (.search, .previous, true):
+        case (.cue, .previous, true):
             return consecutiveCount >= 2
-                ? L("playback.hud.previous_result.multiple", consecutiveCount)
-                : L("playback.hud.previous_result")
-        case (.search, .next, true):
+                ? L("playback.hud.previous_cue.multiple", consecutiveCount)
+                : L("playback.hud.previous_cue")
+        case (.cue, .next, true):
             return consecutiveCount >= 2
-                ? L("playback.hud.next_result.multiple", consecutiveCount)
-                : L("playback.hud.next_result")
-        case (.search, .previous, false):
-            return L("playback.hud.first_result")
-        case (.search, .next, false):
-            return L("playback.hud.last_result")
+                ? L("playback.hud.next_cue.multiple", consecutiveCount)
+                : L("playback.hud.next_cue")
+        case (.cue, .previous, false):
+            return L("playback.hud.first_cue")
+        case (.cue, .next, false):
+            return L("playback.hud.last_cue")
         case (.video, .previous, true):
             return consecutiveCount >= 2
                 ? L("playback.hud.previous_video.multiple", consecutiveCount)
@@ -242,18 +241,6 @@ extension PlaybackViewModel {
             return L("playback.hud.first_video")
         case (.video, .next, false):
             return L("playback.hud.last_video")
-        case (.excerpt, .previous, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.previous_excerpt.multiple", consecutiveCount)
-                : L("playback.hud.previous_excerpt")
-        case (.excerpt, .next, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.next_excerpt.multiple", consecutiveCount)
-                : L("playback.hud.next_excerpt")
-        case (.excerpt, .previous, false):
-            return L("playback.hud.first_excerpt")
-        case (.excerpt, .next, false):
-            return L("playback.hud.last_excerpt")
         }
     }
 
@@ -302,14 +289,14 @@ extension PlaybackViewModel {
         )
     }
 
-    func showSearchNavigationFeedback(
+    func showCueNavigationFeedback(
         direction: SearchResultNavigationDirection,
         hasResult: Bool,
         position: Int? = nil,
         totalCount: Int? = nil
     ) {
         showNavigationFeedback(
-            kind: .search,
+            kind: .cue,
             direction: direction,
             hasResult: hasResult,
             position: position,
@@ -356,21 +343,6 @@ extension PlaybackViewModel {
                 text: text
             ),
             durationMilliseconds: 1_000
-        )
-    }
-
-    func showExcerptNavigationFeedback(
-        direction: SearchResultNavigationDirection,
-        hasResult: Bool,
-        position: Int? = nil,
-        totalCount: Int? = nil
-    ) {
-        showNavigationFeedback(
-            kind: .excerpt,
-            direction: direction,
-            hasResult: hasResult,
-            position: position,
-            totalCount: totalCount
         )
     }
 

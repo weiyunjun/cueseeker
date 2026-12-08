@@ -678,7 +678,8 @@ func ankiPackageExporterSkipsFailedCardsContinuesRemainingCardsAndFailsTaskWhenA
     #expect(mediaMap.count == 4)
     #expect(!FileManager.default.fileExists(atPath: unpackedDir.appendingPathComponent("4").path))
 
-    // When all cards fail, no .apkg is generated and allCardsFailed is thrown.
+    // When all cards fail, no .apkg is generated and allCardsFailed is thrown for multiple cards,
+    // while a single failed card throws singleCardFailed.
     let allFailedApkgURL = directory.appendingPathComponent("AllFailed.apkg")
     await #expect(throws: AnkiPackageExportError.allCardsFailed) {
         try await AnkiPackageExporter.export(
@@ -689,4 +690,15 @@ func ankiPackageExporterSkipsFailedCardsContinuesRemainingCardsAndFailsTaskWhenA
         )
     }
     #expect(!FileManager.default.fileExists(atPath: allFailedApkgURL.path))
+
+    let singleFailedApkgURL = directory.appendingPathComponent("SingleFailed.apkg")
+    await #expect(throws: AnkiPackageExportError.singleCardFailed) {
+        try await AnkiPackageExporter.export(
+            items: [failedMedia],
+            options: options,
+            to: singleFailedApkgURL,
+            customFFmpegExecutableURL: fakeFFmpeg
+        )
+    }
+    #expect(!FileManager.default.fileExists(atPath: singleFailedApkgURL.path))
 }

@@ -1125,7 +1125,7 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
     let runningRename = try #require(store.current.first(where: { $0.record.kind == .renameFolder }))
     await store.waitUntilIdle()
 
-    #expect(runningExport.record.runningStageText(progress: runningExport.progress) == L("task.progress.exported", 2, 4, 0))
+    #expect(runningExport.record.runningStageText(progress: runningExport.progress) == L("task.progress.exported.other", 2, 4, 0))
     #expect(runningExport.record.runningProgressFraction(progress: runningExport.progress) == 0.5)
     #expect(runningRename.record.runningStageText(progress: runningRename.progress) == TaskRenameStage.renaming.label)
     #expect(runningRename.record.runningProgressFraction(progress: runningRename.progress) == 0.5)
@@ -1166,7 +1166,7 @@ func ankiExportTracksSucceededAndFailedCountsAcrossRunningCompletedAndIncomplete
     progress.failedCount = 1
     #expect(
         sampleRunningRecord.runningStageText(progress: progress)
-            == L("task.progress.exported", 3, 10, 1)
+            == L("task.progress.exported.other", 3, 10, 1)
     )
     #expect(sampleRunningRecord.runningProgressFraction(progress: progress) == 0.4)
 
@@ -1471,7 +1471,7 @@ func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
         #"{"cueSeekerTaskError":1,"key":"task.error.nonexistent_key"}"#,
         #"{"cueSeekerTaskError":1,"key":"rename.error.exists"}"#,
         #"{"cueSeekerTaskError":1,"key":"task.error.cancelled","args":["extra"]}"#,
-        #"{"cueSeekerTaskError":1,"key":"task.progress.exported","args":["1","2"]}"#,
+        #"{"cueSeekerTaskError":1,"key":"task.progress.exported.other","args":["1","2"]}"#,
         #"{"cueSeekerTaskError":1,"key":"export.error.process_exit","args":["ffmpeg","not_an_int"]}"#,
     ]
     for input in fallbackInputs {
@@ -1497,7 +1497,83 @@ func taskErrorDiagnosticLogTextUsesReadableEnglishWithoutRawJSON() {
         #expect(!logText.hasPrefix("{"))
         #expect(!logText.contains("cueSeekerTaskError"))
     }
-    #expect(TaskErrorCodec.englishText(for: TaskErrorCodec.encoded(for: AnkiPackageExportError.processFailed("ffmpeg", 1))) == "ffmpeg exited with status 1.")
+    #expect(TaskErrorCodec.englishText(for: TaskErrorCodec.encoded(for: AnkiPackageExportError.processFailed("ffmpeg", 1))) == "ffmpeg failed (code 1).")
+}
+
+@MainActor
+@Test
+func ankiExportSingleCardPluralizationAndHistoricalErrorPayloadsDecodeAcrossLanguages() {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.english)
+
+    let singleCardQueued = TaskRecord(
+        id: 101,
+        kind: .ankiExport,
+        fileName: "One.apkg",
+        folderPath: "/Exports",
+        itemCount: 1,
+        state: .queued,
+        errorMessage: nil,
+        createdAt: Date(),
+        startedAt: nil,
+        stateChangedAt: Date()
+    )
+    #expect(singleCardQueued.queuedSummaryText == "Queued  1 card")
+
+    let singleCardProgress = TaskProgressModel()
+    singleCardProgress.exportedCount = 0
+    singleCardProgress.failedCount = 1
+    #expect(singleCardQueued.runningStageText(progress: singleCardProgress) == "0 / 1 card exported, 1 failed")
+
+    let singleCardCompleted = TaskRecord(
+        id: 102,
+        kind: .ankiExport,
+        fileName: "One.apkg",
+        folderPath: "/Exports",
+        itemCount: 1,
+        failedCount: 0,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: Date(),
+        startedAt: Date(),
+        stateChangedAt: Date()
+    )
+    #expect(singleCardCompleted.historySubtitleText.hasPrefix("1 card  "))
+
+    // Single-card failure vs historical persisted multi-card failure payload.
+    let encodedSingleFail = TaskErrorCodec.encoded(for: AnkiPackageExportError.singleCardFailed)
+    let legacyAllFailed = #"{"cueSeekerTaskError":1,"key":"export.error.all_cards_failed"}"#
+    #expect(TaskErrorCodec.displayText(for: encodedSingleFail) == "Failed to export card.")
+    #expect(TaskErrorCodec.displayText(for: legacyAllFailed) == "All cards failed to export.")
+
+    // Historical 4 SQLite write error keys decode through the unified package_write key.
+    for legacyKey in [
+        "export.error.database_execute",
+        "export.error.database_prepare",
+        "export.error.database_bind",
+        "export.error.database_write",
+    ] {
+        let payload = #"{"cueSeekerTaskError":1,"key":"\#(legacyKey)","args":["disk full"]}"#
+        AppLocalization.apply(.english)
+        #expect(TaskErrorCodec.displayText(for: payload) == "Couldn’t write Anki package data: disk full")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(TaskErrorCodec.displayText(for: payload) == "无法写入 Anki 导出数据：disk full")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(TaskErrorCodec.displayText(for: payload) == "無法寫入 Anki 匯出資料：disk full")
+    }
+
+    // Historical indexing incomplete payload retains args=[cause, path] ordering (%2$@ path, %1$@ cause).
+    let legacyScanPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.library_scan_incomplete","args":["Permission denied.","/Media"]}"#
+    let legacyMatchPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.video_matching_incomplete","args":["Permission denied.","/Media"]}"#
+    AppLocalization.apply(.english)
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "Couldn’t finish scanning “/Media”. Index was not updated: Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "Couldn’t finish matching videos in “/Media”. Index was not updated: Permission denied.")
+    AppLocalization.apply(.simplifiedChinese)
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "未能完成扫描“/Media”，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "未能完成匹配“/Media”中的视频，索引未更新：Permission denied.")
+    AppLocalization.apply(.traditionalChinese)
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "未能完成掃描「/Media」，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "未能完成配對「/Media」中的影片，索引未更新：Permission denied.")
 }
 
 #if DEBUG

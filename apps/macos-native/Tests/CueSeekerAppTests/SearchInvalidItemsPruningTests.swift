@@ -313,7 +313,7 @@ struct SearchInvalidItemsPruningTests {
 
             #expect(app.currentPlaybackItemLeftLibrary == true)
             #expect(app.playback.playbackStatus == .loadFailed)
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
             #expect(app.playback.isPlaybackSurfaceExpanded == true)
             #expect(app.playback.playlistPosition == nil)
             #expect(app.playback.playlistSource?.boundary.totalCount == 2)
@@ -353,9 +353,9 @@ struct SearchInvalidItemsPruningTests {
 
             #expect(app.currentPlaybackItemLeftLibrary == true)
             #expect(app.playback.playbackStatus == .loadFailed)
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
             #expect(app.playback.playlistSource?.boundary.totalCount == 0)
-            #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Results")
+            #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
             #expect(app.playback.playbackViewModel?.feedback?.icon == .warning)
 
             // Stop playback dismisses error banner
@@ -392,7 +392,7 @@ struct SearchInvalidItemsPruningTests {
 
             // Open invalid result A
             app.openSearchResult(results[0])
-            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
+            #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library.")
 
             // Open Command Panel search with valid item B
             app.playback.presentCommandPanel(

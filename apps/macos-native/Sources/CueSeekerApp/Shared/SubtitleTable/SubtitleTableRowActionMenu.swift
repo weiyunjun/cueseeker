@@ -15,7 +15,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
         case .play:
             return L("row_menu.play")
         case .openSubtitleFolder:
-            return L("row_menu.open_subtitle_folder")
+            return L("library.open_folder")
         case .saveToExcerpt:
             return L("row_menu.save_to_excerpt")
         case .copyCueText:

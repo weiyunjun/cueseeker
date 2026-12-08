@@ -79,7 +79,7 @@ extension AppCoordinator {
               let selectedResult = search.selectedSearchResult,
               playback.playbackSearchPlaylistOrdinal == context.selectedOrdinal
         else {
-            playback.playbackViewModel?.showSearchNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: false
             )
@@ -96,7 +96,7 @@ extension AppCoordinator {
               let targetItem = source.item(at: targetOrdinal),
               case .search(let targetResult) = targetItem.target
         else {
-            playback.playbackViewModel?.showSearchNavigationFeedback(
+            playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
                 hasResult: false,
                 position: anchorOrdinal + 1,
@@ -105,7 +105,7 @@ extension AppCoordinator {
             return
         }
 
-        playback.playbackViewModel?.showSearchNavigationFeedback(
+        playback.playbackViewModel?.showCueNavigationFeedback(
             direction: direction,
             hasResult: true,
             position: targetOrdinal + 1,

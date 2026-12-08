@@ -40,6 +40,14 @@ func schemaWorkbenchFormatsSearchAndSelectionCounts() {
 
     AppLocalization.apply(.english)
     #expect(
+        schemaWorkbenchSelectedCountText(selectedRowCount: 0, selectableRowCount: 1)
+            == "0 / 1 row selected"
+    )
+    #expect(
+        schemaWorkbenchSelectedCountText(selectedRowCount: 1, selectableRowCount: 1)
+            == "1 / 1 row selected"
+    )
+    #expect(
         schemaWorkbenchSelectedCountText(selectedRowCount: 0, selectableRowCount: 4)
             == "0 / 4 rows selected"
     )
@@ -51,6 +59,40 @@ func schemaWorkbenchFormatsSearchAndSelectionCounts() {
         schemaWorkbenchSelectedCountText(selectedRowCount: -1, selectableRowCount: -1)
             == "0 / 0 rows selected"
     )
+
+    // Library folder detail supporting metadata independently pluralizes video and subtitle counts.
+    let librarySummaryExpectations: [(AppLanguage, Int, Int, String)] = [
+        (.english, 1, 2, "1 video  2 subtitles"),
+        (.english, 2, 1, "2 videos  1 subtitle"),
+        (.english, 1, 1, "1 video  1 subtitle"),
+        (.simplifiedChinese, 1, 2, "1 个视频  2 个字幕"),
+        (.traditionalChinese, 2, 1, "2 部影片  1 個字幕"),
+    ]
+    for (language, videos, subtitles, expectedPrimary) in librarySummaryExpectations {
+        AppLocalization.apply(language)
+        let content = libraryFolderCoverSummarySupportingContent(
+            videoCount: videos,
+            subtitleCount: subtitles,
+            folderPath: "/Media/Show"
+        )
+        if case .metadata(let primary, _, _) = content {
+            #expect(primary == expectedPrimary)
+        } else {
+            Issue.record("Expected metadata supporting content for \(language)")
+        }
+    }
+
+    // Batch Deep Link copy toast selects singular for 1 item and plural for multiple items.
+    let deepLinkToastExpectations: [(AppLanguage, String, String)] = [
+        (.english, "Deep Link Copied", "Deep Links Copied"),
+        (.simplifiedChinese, "已复制 Deep Link", "已复制 Deep Links"),
+        (.traditionalChinese, "已拷貝 Deep Link", "已拷貝 Deep Links"),
+    ]
+    for (language, expectedSingular, expectedPlural) in deepLinkToastExpectations {
+        AppLocalization.apply(language)
+        #expect(TableToastRequest.copyDeepLinks(count: 1).message == expectedSingular)
+        #expect(TableToastRequest.copyDeepLinks(count: 2).message == expectedPlural)
+    }
 }
 
 @Test
