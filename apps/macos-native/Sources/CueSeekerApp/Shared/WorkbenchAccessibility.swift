@@ -1359,6 +1359,31 @@ final class AccessibilityRevealContainerBox {
     var reveal: ((NSView) -> Void)?
 }
 
+struct AccessibilityRevealAnchor: NSViewRepresentable {
+    let box: AccessibilityRevealContainerBox
+
+    func makeNSView(context _: Context) -> AnchorView {
+        let view = AnchorView()
+        view.box = box
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: AnchorView, context _: Context) {
+        nsView.box = box
+        box.view = nsView
+    }
+
+    static func dismantleNSView(_ nsView: AnchorView, coordinator _: Void) {
+        if let box = nsView.box, box.view === nsView { box.view = nil }
+    }
+
+    final class AnchorView: NSView {
+        weak var box: AccessibilityRevealContainerBox?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 extension EnvironmentValues {
     var workbenchAccessibility: WorkbenchAccessibilityCoordinator? {
         get { self[WorkbenchAccessibilityCoordinatorKey.self] }
@@ -1421,10 +1446,11 @@ extension NSView {
                   documentBounds: documentView.bounds, isDocumentFlipped: documentView.isFlipped
               )
         else { return }
+        let revealInsets = scrollView.workbenchAccessibilityRevealInsets
         let currentOffset = scrollView.scrollbarVerticalOffset(visibleRect: visible, documentView: documentView)
         guard let targetOffset = WorkbenchScrollViewController.verticalOffset(
             rowMinY: range.minY, rowMaxY: range.maxY,
-            alignment: .minimal(edgePadding: WorkbenchControlMetrics.redesignSpacing1),
+            alignment: .minimal(topPadding: revealInsets.top, bottomPadding: revealInsets.bottom),
             currentOffset: currentOffset, contentHeight: contentHeight, viewportHeight: viewportHeight
         ), abs(targetOffset - currentOffset) > 0.25 else { return }
         CATransaction.begin()

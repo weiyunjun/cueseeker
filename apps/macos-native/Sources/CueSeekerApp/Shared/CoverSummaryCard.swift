@@ -132,22 +132,11 @@ struct CoverSummaryCardLayout: Equatable {
             : backdropLayout(width: width)
     }
 
-    @MainActor
-    static let secondaryMetadataTopOffset: CGFloat = {
-        let host = NSHostingView(
-            rootView: Text("Ag")
-                .font(
-                    .system(
-                        size: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
-                        weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle
-                    )
-                )
-        )
-        return host.fittingSize.height
+    static let secondaryMetadataTopOffset: CGFloat =
+        WorkbenchControlMetrics.redesignLineHeightCoverSummaryTitle
             + WorkbenchControlMetrics.redesignCoverSummaryTitleMetaGap
             + WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription
             + WorkbenchControlMetrics.redesignCoverSummaryMetaLinesGap
-    }()
 
     private static func splitLayout(width: CGFloat) -> CoverSummaryCardLayout {
         let coverWidth = WorkbenchControlMetrics.redesignCoverSummarySplitCoverWidth
@@ -535,7 +524,7 @@ struct CoverSummaryCard<Cover: View>: View {
                     descriptionTopOffset: 0,
                     descriptionText: title,
                     font: CoverSummaryDescriptionPopoverLayout.titleFont,
-                    lineHeight: nil
+                    lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryTitle
                 )
             )
         case .description:
@@ -683,6 +672,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
                 color: renderKey.form.titleColor,
                 lineLimit: 1,
+                lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryTitle,
                 truncationMode: .tail,
                 preferredPointerShape: .grab,
                 showsUnderline: isTitleHovered && !isPopoverOpen,
@@ -717,6 +707,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
                 color: renderKey.form.titleColor,
                 lineLimit: 1,
+                lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryTitle,
                 truncationMode: .tail
             )
         }
@@ -980,7 +971,7 @@ private struct CoverSummaryDetailPopover: View {
                 color: isTitle ? form.titleColor : form.supportingColor,
                 lineLimit: nil,
                 lineHeight: isTitle
-                    ? nil
+                    ? WorkbenchControlMetrics.redesignLineHeightCoverSummaryTitle
                     : WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
                 alignment: .leading,
                 isSelectable: true,

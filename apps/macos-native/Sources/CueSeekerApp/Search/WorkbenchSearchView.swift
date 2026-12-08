@@ -74,7 +74,7 @@ struct WorkbenchSearchView: View {
                     appState.goToFileFromNoFolderOnboarding()
                 }
             )
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
             .background(WorkbenchRedesignColors.bgSurface)
             .onAppear {
                 exitSelectionMode()

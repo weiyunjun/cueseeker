@@ -809,6 +809,45 @@ struct MenuPlacementTests {
             viewportHeight: 60
         ) == 100)
 
+        // Asymmetric minimal reveal keeps 4px top clearance and 16px bottom clearance
+        // on full-height scroll pages without clipping the last row's 16px bottom margin.
+        let asymmetric = WorkbenchScrollViewController.ScrollAlignment.minimal(
+            topPadding: WorkbenchControlMetrics.redesignSpacing1,
+            bottomPadding: WorkbenchControlMetrics.redesignSpacing4
+        )
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 320,
+            rowMaxY: 380,
+            alignment: asymmetric,
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 360
+        ) == 36)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 732,
+            rowMaxY: 784,
+            alignment: asymmetric,
+            currentOffset: 200,
+            contentHeight: 800,
+            viewportHeight: 360
+        ) == 440)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 120,
+            rowMaxY: 172,
+            alignment: asymmetric,
+            currentOffset: 200,
+            contentHeight: 800,
+            viewportHeight: 360
+        ) == 116)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 150,
+            alignment: asymmetric,
+            currentOffset: 0,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 98)
+
         // Centered alignment ignores minimal edgePadding and remains unchanged.
         #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 454,

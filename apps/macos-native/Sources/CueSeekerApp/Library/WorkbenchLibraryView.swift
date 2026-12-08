@@ -216,9 +216,7 @@ struct WorkbenchLibraryView: View {
 
     private func folderEmptyPage(message: String) -> some View {
         WorkbenchEmptyHint(icon: .videoQuestion, message: message)
-            .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
-            .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
     }
 
     private func folderDetailStack(
@@ -265,7 +263,7 @@ struct WorkbenchLibraryView: View {
                         }
                     )
                 }()
-                WorkbenchScrollView(bridge: detailScrollBridge) {
+                WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding, bridge: detailScrollBridge) {
                     CompleteLibraryEpisodeGrid(
                         folderTitle: detail.folderTitle,
                         videos: detail.videos,

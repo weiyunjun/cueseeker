@@ -359,7 +359,7 @@ struct LibraryOverviewLayout<Content: View>: View {
                         .workbenchPageInlinePadding()
                         .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                 } else {
-                    WorkbenchScrollView(bridge: scrollBridge) {
+                    WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding, bridge: scrollBridge) {
                         content
                             .padding(.top, topFocusClearance)
                             .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
@@ -1446,7 +1446,7 @@ final class LibraryGridScrollCoordinator: Equatable {
         DispatchQueue.main.async { [weak self] in guard let self else { return }; self.pendingFallbackSync = false; self.syncScrollIfNeeded(allowStaleFrameFallback: true) }
     }
 
-    func revealItemSynchronously(at index: Int, isFirstRow: Bool, edgePadding: CGFloat = WorkbenchControlMetrics.redesignSpacing1) {
+    func revealItemSynchronously(at index: Int, isFirstRow: Bool) {
         guard let plan = currentSteadyPlan, plan.slots.indices.contains(index),
               let observerView, observerView.window != nil, observerView.superview != nil,
               let scrollView = observerView.enclosingScrollView, let documentView = scrollView.documentView
@@ -1457,9 +1457,10 @@ final class LibraryGridScrollCoordinator: Equatable {
         let slot = plan.slots[index]
         let itemFrame = CGRect(x: slot.minX, y: observerView.verticalInsets(in: documentView).top + slot.minY, width: slot.width, height: slot.height)
         let currentOffset = scrollView.scrollbarVerticalOffset(visibleRect: visibleRect, documentView: documentView)
+        let revealInsets = scrollView.workbenchAccessibilityRevealInsets
         guard let rawTarget = PlaybackMediaSelectionStore.targetScrollOffsetY(
             for: itemFrame, isFirstRow: isFirstRow, currentOffsetY: currentOffset,
-            viewportHeight: viewportHeight, topPadding: edgePadding, bottomPadding: edgePadding
+            viewportHeight: viewportHeight, topPadding: revealInsets.top, bottomPadding: revealInsets.bottom
         ) else { return }
         let clampedTarget = min(max(0, rawTarget), max(0, contentHeight - viewportHeight))
         guard abs(clampedTarget - currentOffset) > 0.25 else { return }

@@ -68,7 +68,7 @@ struct ExcerptListOverviewView: View {
                             appState.goToFileFromNoFolderOnboarding()
                         }
                     )
-                    .workbenchPageInlinePadding()
+                    .workbenchFullPageEmptyPadding()
                     .onAppear {
                         if !excerptStore.overviewSearchDraft.isEmpty {
                             excerptStore.overviewSearchDraft = ""
@@ -83,7 +83,7 @@ struct ExcerptListOverviewView: View {
                         actionNodeID: AccessibilityNodeID.workbenchExcerptNewList,
                         action: { excerptStore.beginCreatingExcerptList() }
                     )
-                    .workbenchPageInlinePadding()
+                    .workbenchFullPageEmptyPadding()
                     .onAppear {
                         if !excerptStore.overviewSearchDraft.isEmpty {
                             excerptStore.overviewSearchDraft = ""

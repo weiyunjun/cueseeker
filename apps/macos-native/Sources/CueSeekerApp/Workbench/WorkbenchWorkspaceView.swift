@@ -415,7 +415,7 @@ private struct WorkbenchExcerptListSurfaceView: View {
                 icon: .excerptQuestion,
                 message: L("excerpt.list.not_found")
             )
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
         } else {
             WorkbenchExcerptTableView(
                 isTableResponseActive: isTableResponseActive

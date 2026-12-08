@@ -44,7 +44,7 @@ struct WorkbenchRecentView: View {
                     0,
                     scrollViewportHeight - WorkbenchLibraryMetrics.pageBottomPadding
                 ) : 0
-                WorkbenchScrollView(bridge: recentScrollBridge) {
+                WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding, bridge: recentScrollBridge) {
                     activeSectionStack(emptyMinHeight: emptyMinHeight)
                         .frame(
                             minWidth: AppShellLayout.pageContentMinimumWidth,

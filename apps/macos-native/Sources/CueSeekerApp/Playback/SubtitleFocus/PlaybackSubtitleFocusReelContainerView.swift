@@ -36,7 +36,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private static let playbackOverlayTopViewportInset = WorkbenchControlMetrics.redesignSpacing5
-    private static let standardVerticalViewportInset = WorkbenchControlMetrics.redesignSpacing3
+    private static let standardVerticalViewportInset = WorkbenchControlMetrics.redesignSpacing4
 
     private var topViewportInset: CGFloat {
         menuOwner == .playbackOverlay

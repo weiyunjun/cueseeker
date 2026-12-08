@@ -728,9 +728,9 @@ private struct AppSidebar: View {
                 }
             }
         }
-        .padding(.top, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
+        .padding(.top, WorkbenchControlMetrics.redesignSpacing5)
         .padding(.horizontal, WorkbenchControlMetrics.redesignAppSidebarHorizontalPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
+        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.appSidebarBg)
         .overlay(alignment: .trailing) {

@@ -305,6 +305,7 @@ private struct PlaybackCommandPanelRoot: View {
     let onClose: () -> Void
     let onOpenSelectedItem: () -> Void
     let onAccessibilitySelectOption: (Int) -> Void
+    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -329,7 +330,7 @@ private struct PlaybackCommandPanelRoot: View {
                     - WorkbenchControlMetrics.redesignSpacing1
             )
 
-            WorkbenchScrollView {
+            WorkbenchScrollView(bridge: scrollBridge) {
                 VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
                     ForEach(
                         Array(presentation.rootOptions.enumerated()),
@@ -431,13 +432,14 @@ private struct PlaybackCommandPanelRoot: View {
                             return
                         }
                         onAccessibilitySelectOption(ordinal)
-                    },
-                    revealItemID: { $0 }
+                    }
                 )
                 .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
             }
+            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing3)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .workbenchScrollbarOverlay(scrollBridge)
 
             PlaybackCommandPanelFooter(
                 status: nil,
@@ -466,8 +468,8 @@ private struct PlaybackCommandPanelRootRow: View {
     let allowsHover: Bool
     let accessibilityNodeID: String
     let action: () -> Void
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
     @State private var isHovered = false
+    @State private var revealBox = AccessibilityRevealContainerBox()
 
     /// Hover only counts while the pointer is visible, and never stacks on top
     /// of `Select` (`isSelected`).
@@ -545,6 +547,7 @@ private struct PlaybackCommandPanelRootRow: View {
                 )
                 .fill(backgroundFill)
             }
+            .background(AccessibilityRevealAnchor(box: revealBox))
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 cornerRadius: PlaybackCommandPanelMetrics.rowRadius,
@@ -558,10 +561,9 @@ private struct PlaybackCommandPanelRootRow: View {
         .buttonStyle(StaticButtonStyle())
         .focusable(false)
         .onPointerHover { isHovered = $0 }
-        .id(accessibilityNodeID)
         .onChange(of: isSelected) { selected in
             if selected {
-                scrollProxy?.scrollTo(accessibilityNodeID)
+                revealBox.view?.revealAccessibilityInEnclosingScrollView()
             }
         }
     }
@@ -917,7 +919,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     PlaybackCommandPanelMetrics.contentInset
                                 )
                                 .padding(
-                                    .bottom,
+                                    .vertical,
                                     WorkbenchControlMetrics.redesignSpacing1
                                 )
                                 .frame(maxWidth: .infinity, alignment: .topLeading)

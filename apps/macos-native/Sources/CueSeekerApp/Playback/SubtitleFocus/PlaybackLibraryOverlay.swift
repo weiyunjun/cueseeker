@@ -124,7 +124,7 @@ private struct PlaybackLibraryEpisodeList: View {
                 .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing5)
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing4)
             .padding(.bottom, WorkbenchControlMetrics.redesignSpacing3)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchScrollbarOverlay(scrollBridge)

@@ -155,6 +155,7 @@ struct WorkbenchFileView: View {
         ScrollViewReader { scrollProxy in
             WorkbenchScrollView(
                 [.vertical],
+                accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
                 lazyTextItems: lazyTextItems,
                 bridge: fileScrollBridge
             ) {
@@ -256,8 +257,8 @@ struct WorkbenchFileView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("file-empty-status-slot")
         }
-        .workbenchPageInlinePadding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .workbenchFullPageEmptyPadding()
     }
 
     /// Only one library task exists at a time, so every control that would

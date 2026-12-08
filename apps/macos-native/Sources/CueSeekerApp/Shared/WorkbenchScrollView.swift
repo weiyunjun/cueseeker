@@ -10,7 +10,11 @@ final class WorkbenchScrollViewController {
 
     enum ScrollAlignment {
         case centered
-        case minimal(edgePadding: CGFloat = 0)
+        case minimal(topPadding: CGFloat = 0, bottomPadding: CGFloat = 0)
+
+        static func minimal(edgePadding: CGFloat) -> ScrollAlignment {
+            .minimal(topPadding: edgePadding, bottomPadding: edgePadding)
+        }
     }
 
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
@@ -32,26 +36,19 @@ final class WorkbenchScrollViewController {
         switch alignment {
         case .centered:
             targetOffset = (rowMinY + rowMaxY) * 0.5 - viewportHeight * 0.5
-        case .minimal(let edgePadding):
-            let rowHeight = max(0, rowMaxY - rowMinY)
-            let effectivePadding = min(max(0, edgePadding), max(0, (viewportHeight - rowHeight) * 0.5))
-            var paddedMinY = min(max(0, rowMinY - effectivePadding), contentHeight)
-            var paddedMaxY = min(max(0, rowMaxY + effectivePadding), contentHeight)
-            if effectivePadding > 0 {
-                if paddedMinY <= 0.5, paddedMaxY <= viewportHeight {
-                    paddedMinY = 0
-                }
-                if contentHeight - paddedMaxY <= 0.5, contentHeight - paddedMinY <= viewportHeight {
-                    paddedMaxY = contentHeight
-                }
-            }
-            if paddedMinY < currentOffset {
-                targetOffset = paddedMinY
-            } else if paddedMaxY > currentOffset + viewportHeight {
-                targetOffset = paddedMaxY - viewportHeight
-            } else {
-                return nil
-            }
+        case .minimal(let topPadding, let bottomPadding):
+            let slack = max(0, viewportHeight - max(0, rowMaxY - rowMinY))
+            let rawTop = max(0, topPadding), rawBottom = max(0, bottomPadding)
+            let totalPadding = rawTop + rawBottom
+            let scale = totalPadding > slack && totalPadding > 0 ? slack / totalPadding : 1
+            let effectiveTop = rawTop * scale, effectiveBottom = rawBottom * scale
+            var paddedMinY = min(max(0, rowMinY - effectiveTop), contentHeight)
+            var paddedMaxY = min(max(0, rowMaxY + effectiveBottom), contentHeight)
+            if effectiveTop > 0, paddedMinY <= 0.5, paddedMaxY <= viewportHeight { paddedMinY = 0 }
+            if effectiveBottom > 0, contentHeight - paddedMaxY <= 0.5, contentHeight - paddedMinY <= viewportHeight { paddedMaxY = contentHeight }
+            if paddedMinY < currentOffset { targetOffset = paddedMinY }
+            else if paddedMaxY > currentOffset + viewportHeight { targetOffset = paddedMaxY - viewportHeight }
+            else { return nil }
         }
         return min(max(0, targetOffset), max(0, contentHeight - viewportHeight))
     }
@@ -139,6 +136,8 @@ struct WorkbenchScrollView<Content: View>: View {
     private let scrollbarInset: CGFloat
     private let scrollbarAppearanceMode: TableScrollbarAppearanceMode
     private let ignoresLayerFreeze: Bool
+    private let accessibilityRevealTopInset: CGFloat
+    private let accessibilityRevealBottomInset: CGFloat
     private let controller: WorkbenchScrollViewController?
     private let lazyTextItems: [WorkbenchLazyTextItem]?
     private let externalBridge: WorkbenchScrollViewBridge?
@@ -160,6 +159,8 @@ struct WorkbenchScrollView<Content: View>: View {
         scrollbarInset: CGFloat = TableScrollbarPrimitiveMetrics.inset,
         scrollbarAppearanceMode: TableScrollbarAppearanceMode = .inherited,
         ignoresLayerFreeze: Bool = false,
+        accessibilityRevealTopInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1,
+        accessibilityRevealBottomInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1,
         controller: WorkbenchScrollViewController? = nil,
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         bridge: WorkbenchScrollViewBridge? = nil,
@@ -169,6 +170,8 @@ struct WorkbenchScrollView<Content: View>: View {
         self.scrollbarInset = scrollbarInset
         self.scrollbarAppearanceMode = scrollbarAppearanceMode
         self.ignoresLayerFreeze = ignoresLayerFreeze
+        self.accessibilityRevealTopInset = accessibilityRevealTopInset
+        self.accessibilityRevealBottomInset = accessibilityRevealBottomInset
         self.controller = controller
         self.lazyTextItems = lazyTextItems
         self.externalBridge = bridge
@@ -183,8 +186,11 @@ struct WorkbenchScrollView<Content: View>: View {
                     .environment(\.workbenchScrollProxy, scrollProxy)
                     .background(alignment: .topLeading) {
                         WorkbenchScrollViewBindingRepresentable(
-                            axes: axes, bridge: activeBridge, controller: controller,
-                            lazyTextItems: lazyTextItems, layerContext: layerContext, dialogID: dialogID
+                            axes: axes, bridge: activeBridge,
+                            accessibilityRevealTopInset: accessibilityRevealTopInset,
+                            accessibilityRevealBottomInset: accessibilityRevealBottomInset,
+                            controller: controller, lazyTextItems: lazyTextItems,
+                            layerContext: layerContext, dialogID: dialogID
                         )
                         .frame(width: 0, height: 0)
                     }
@@ -225,6 +231,8 @@ extension View {
 private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
     let axes: Axis.Set
     let bridge: WorkbenchScrollViewBridge
+    let accessibilityRevealTopInset: CGFloat
+    let accessibilityRevealBottomInset: CGFloat
     let controller: WorkbenchScrollViewController?
     let lazyTextItems: [WorkbenchLazyTextItem]?
     let layerContext: InterfaceLayerContext
@@ -405,6 +413,8 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private var isObserving = false
     private var lastReportedOffset: CGFloat = -1
     private var lastReportedViewportHeight: CGFloat = -1
+    private(set) var accessibilityRevealTopInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1
+    private(set) var accessibilityRevealBottomInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1
     private(set) var lazyTextItems: [WorkbenchLazyTextItem]?
     private var lazyItemIndexByID: [AnyHashable: Int] = [:]
     private(set) var layerContext = InterfaceLayerContext()
@@ -509,6 +519,8 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         self.axes = config.axes
         self.bindingView = bindingView
+        self.accessibilityRevealTopInset = max(0, config.accessibilityRevealTopInset)
+        self.accessibilityRevealBottomInset = max(0, config.accessibilityRevealBottomInset)
         self.controller = config.controller
         self.layerContext = config.layerContext
         self.dialogID = config.dialogID
@@ -759,5 +771,14 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         scrollView.setScrollbarVerticalOffset(0)
         updatePresentation()
+    }
+}
+
+@MainActor
+extension NSScrollView {
+    var workbenchAccessibilityRevealInsets: (top: CGFloat, bottom: CGFloat) {
+        let fallback = WorkbenchControlMetrics.redesignSpacing1
+        guard let bridge = WorkbenchScrollViewBridge.bridge(for: self) else { return (fallback, fallback) }
+        return (bridge.accessibilityRevealTopInset, bridge.accessibilityRevealBottomInset)
     }
 }

@@ -489,8 +489,6 @@ enum WorkbenchControlMetrics {
     static let redesignAppSidebarItemRadius: CGFloat = 8
     /// --padding-app-sidebar-x: 12px
     static let redesignAppSidebarHorizontalPadding: CGFloat = 12
-    /// --padding-app-sidebar-y: 12px
-    static let redesignAppSidebarVerticalPadding: CGFloat = 12
     /// --padding-app-sidebar-item-x: 10px
     static let redesignAppSidebarItemHorizontalPadding: CGFloat = 10
     /// Trailing padding for App topbars: leading margin (`--spacing-6`: 24px)
@@ -774,6 +772,8 @@ enum WorkbenchControlMetrics {
     static let redesignFontSizeCoverSummaryTitle: CGFloat = 22
     /// --font-weight-cover-summary-title: 700
     static let redesignFontWeightCoverSummaryTitle: Font.Weight = .bold
+    /// --line-height-cover-summary-title: 28px
+    static let redesignLineHeightCoverSummaryTitle: CGFloat = 28
     /// --line-height-cover-summary-description: 20px
     static let redesignLineHeightCoverSummaryDescription: CGFloat = 20
     /// --padding-cover-summary-description-popover-x: 12px
@@ -817,7 +817,7 @@ enum WorkbenchControlMetrics {
     /// Shared top padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageTopPadding = redesignSpacing5
     /// Shared bottom padding for Workbench pages with an explicit page title.
-    static let redesignWorkbenchPageBottomPadding = redesignSpacing6
+    static let redesignWorkbenchPageBottomPadding = redesignSpacing4
 
     /// Available horizontal width for a media card grid inside a Workbench page
     /// after applying the page's minimum width floor and media card grid inline padding.
@@ -928,6 +928,14 @@ extension View {
     func workbenchPageInlinePadding() -> some View {
         padding(.leading, WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding)
             .padding(.trailing, WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding)
+    }
+
+    /// Applies standard Workbench full-page empty-state insets (20px top, 16px bottom,
+    /// and page inline padding) so empty states align across all primary pages.
+    func workbenchFullPageEmptyPadding() -> some View {
+        padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
+            .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+            .workbenchPageInlinePadding()
     }
 
     /// Applies the Workbench media card grid inline padding (leading 20px, trailing 36px),

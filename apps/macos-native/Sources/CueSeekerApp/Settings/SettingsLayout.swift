@@ -16,7 +16,7 @@ struct SettingsPage<Content: View>: View {
     }
 
     var body: some View {
-        WorkbenchScrollView(bridge: scrollBridge) {
+        WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignSpacing4, bridge: scrollBridge) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                 content
             }
@@ -26,7 +26,7 @@ struct SettingsPage<Content: View>: View {
                 WorkbenchControlMetrics.redesignSpacing6
                     + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
             )
-            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing6)
+            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .padding(.top, WorkbenchControlMetrics.redesignSpacing5)
@@ -93,6 +93,7 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Leading: View, Trailing: View>: View {
     private let leading: Leading
     private let trailing: Trailing
+    @State private var revealBox = AccessibilityRevealContainerBox()
 
     init(
         @ViewBuilder leading: () -> Leading,
@@ -114,6 +115,8 @@ struct SettingsRow<Leading: View, Trailing: View>: View {
             maxWidth: .infinity,
             minHeight: WorkbenchControlMetrics.redesignSettingsRowMinHeight
         )
+        .environment(\.workbenchAccessibilityRevealContainer, revealBox)
+        .background(AccessibilityRevealAnchor(box: revealBox))
     }
 }
 

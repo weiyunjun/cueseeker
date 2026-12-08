@@ -71,7 +71,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
     private static let topContentPadding = WorkbenchControlMetrics.redesignSpacing5
-    private static let bottomContentPadding = WorkbenchControlMetrics.redesignSpacing3
+    private static let bottomContentPadding = WorkbenchControlMetrics.redesignSpacing4
 
     private let scrollView = NSScrollView()
     private let imageDocumentView = PlaybackCollagePreviewImageDocumentView()
