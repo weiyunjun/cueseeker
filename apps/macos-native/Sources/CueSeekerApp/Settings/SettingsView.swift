@@ -67,18 +67,18 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HStack(spacing: 0) {
-                categoryList
-                    .environment(\.workbenchAccessibilitySection, 1)
-                    .frame(width: WorkbenchControlMetrics.redesignSettingsSidebarWidth)
+            VStack(spacing: 0) {
+                settingsTopbar
+                    .environment(\.workbenchAccessibilitySection, 0)
 
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.borderDivider)
-                    .frame(width: WorkbenchControlMetrics.redesignControlBorderWidth)
+                HStack(spacing: 0) {
+                    categoryList
+                        .environment(\.workbenchAccessibilitySection, 1)
+                        .frame(width: WorkbenchControlMetrics.redesignSettingsSidebarWidth)
 
-                VStack(spacing: 0) {
-                    settingsTopbar
-                        .environment(\.workbenchAccessibilitySection, 0)
+                    Rectangle()
+                        .fill(WorkbenchRedesignColors.borderDivider)
+                        .frame(width: WorkbenchControlMetrics.redesignControlBorderWidth)
 
                     SettingsPage {
                         selectedContent
@@ -150,7 +150,12 @@ struct SettingsView: View {
 
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, WorkbenchControlMetrics.redesignSpacing6)
+                .padding(
+                    .leading,
+                    WorkbenchControlMetrics.redesignSettingsSidebarWidth
+                        + WorkbenchControlMetrics.redesignControlBorderWidth
+                        + WorkbenchControlMetrics.redesignSpacing6
+                )
                 .padding(
                     .trailing,
                     WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding
@@ -162,7 +167,7 @@ struct SettingsView: View {
                     .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
                     .allowsHitTesting(false)
             }
-            .frame(height: WorkbenchControlMetrics.redesignSettingsTitlebarHeight)
+            .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
     }
 
     private var backButton: some View {
@@ -311,17 +316,12 @@ struct SettingsView: View {
                     }
                 )
             }
-
-            Spacer()
         }
-        .padding(.top, WorkbenchControlMetrics.redesignSettingsTitlebarHeight)
+        .padding(.top, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
         .padding(.horizontal, WorkbenchControlMetrics.redesignAppSidebarHorizontalPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.appSidebarBg)
-        .overlay(alignment: .top) {
-            TitlebarBackgroundView(backgroundColor: NSColor.clear)
-                .frame(height: WorkbenchControlMetrics.redesignSettingsTitlebarHeight)
-        }
     }
 
     /// The groups on the selected category's page. General and Play gather
@@ -358,7 +358,7 @@ private struct SettingsDialogLayerHost: View {
     var body: some View {
         WorkbenchDialogLayer(
             stackedDialogIDs: confirmation.session.map { ["settings_confirmation:\($0.id)"] } ?? [],
-            topBandHeight: WorkbenchControlMetrics.redesignSettingsTitlebarHeight
+            topBandHeight: WorkbenchControlMetrics.redesignAppTopbarHeight
         ) {
             if let session = confirmation.session {
                 WorkbenchConfirmationDialog(

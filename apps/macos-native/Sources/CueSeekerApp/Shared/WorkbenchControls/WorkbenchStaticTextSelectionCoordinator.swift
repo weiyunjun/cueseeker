@@ -932,19 +932,14 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         if let layers = window.interfaceLayers, layers.hasOpenDialog {
             let activeDialogLayer: InterfaceLayer = layers.isOpen(.stackedDialog) ? .stackedDialog : .dialog
-            let dialogTopBandHeight: CGFloat = (window is CueSeekerMainWindow)
-                ? (layers.isOpen(.playbackPage)
-                    ? WorkbenchControlMetrics.redesignAppTopbarHeight
-                    : AppShellLayout.topBarHeight)
-                : WorkbenchControlMetrics.redesignSettingsTitlebarHeight
             if let size = layers.topDialogSize, size.width > 0, size.height > 0, centeredRect(size).contains(windowPoint) {
                 return .dialog(activeDialogLayer)
             }
-            return topOffset < dialogTopBandHeight ? .nonContentChrome : .modalBackdrop
+            return topOffset < WorkbenchControlMetrics.redesignAppTopbarHeight ? .nonContentChrome : .modalBackdrop
         }
 
         guard let mainWindow = window as? CueSeekerMainWindow else {
-            if topOffset < WorkbenchControlMetrics.redesignSettingsTitlebarHeight {
+            if topOffset < WorkbenchControlMetrics.redesignAppTopbarHeight {
                 return .nonContentChrome
             }
             return leadingOffset < WorkbenchControlMetrics.redesignSettingsSidebarWidth ? .settingsSidebar : .settingsContent
@@ -952,16 +947,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         if let layers = mainWindow.interfaceLayers {
             if layers.isOpen(.commandPanel) {
-                let panelSize = CGSize(
-                    width: min(
-                        WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
-                        max(0, contentFrame.width - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
-                    ),
-                    height: min(
-                        WorkbenchControlMetrics.redesignCommandPanelMaxHeight,
-                        max(0, contentFrame.height - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
-                    )
-                )
+                let panelSize = WorkbenchControlMetrics.commandPanelSize(in: contentFrame.size)
                 if centeredRect(panelSize).contains(windowPoint) {
                     return .commandPanel
                 }

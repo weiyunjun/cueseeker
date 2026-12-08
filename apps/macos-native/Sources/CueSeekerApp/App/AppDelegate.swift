@@ -488,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Measured and placed before the content view is hosted: the top bar
         // reads the window controls' width on its first layout, and a reading
         // taken later would not reach a layout that never changes again.
-        AppWindowControls.attach(to: window)
+        AppWindowControls.attach(to: window, isPrimary: true)
         let hostingView = CueSeekerHostingView(rootView: contentView)
         hostingView.sizingOptions = []
         // The window controls' band is not a safe area to the pages: every
@@ -594,6 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
 
         if let settingsWindow {
+            AppWindowControls.attach(to: settingsWindow)
             refreshSettledWindowSizeSnapshot(for: settingsWindow)
             activateWindowForForeground(settingsWindow, sender: sender)
             DebugInteractionLatencyProbe.completeImmediateNavigation(
@@ -672,8 +673,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.minFullScreenContentSize = minSize
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.delegate = self
+        AppWindowControls.attach(to: settingsWindow)
         let hostingView = CueSeekerHostingView(rootView: contentView)
         hostingView.sizingOptions = []
+        if #available(macOS 13.3, *) {
+            hostingView.safeAreaRegions = []
+        }
         settingsWindow.contentView = hostingView
         settingsWindow.center()
         refreshSettledWindowSizeSnapshot(for: settingsWindow)
@@ -689,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func handleSettingsWindowWillClose(_ closingWindow: NSWindow, restoresMainWindowFocus: Bool = true) {
+        AppWindowControls.detach(from: closingWindow)
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
         PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .settings)
         if pendingForegroundWindow === closingWindow {
@@ -946,11 +952,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         guard let closingWindow = managedWindow(from: notification.object) else { return }
-        AppWindowControls.clearFullscreenHostWindow(for: closingWindow)
         if closingWindow === settingsWindow {
             handleSettingsWindowWillClose(closingWindow)
             return
         }
+        AppWindowControls.detach(from: closingWindow)
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
         PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .main)
         if pendingForegroundWindow === closingWindow { pendingForegroundWindow = nil }
@@ -966,7 +972,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         {
             let isSettingsFullscreen = settingsWindow.styleMask.contains(.fullScreen)
                 || windowResizeStates[ObjectIdentifier(settingsWindow)]?.isFullscreenTransitioning == true
-            AppWindowControls.clearFullscreenHostWindow(for: settingsWindow)
             handleSettingsWindowWillClose(settingsWindow, restoresMainWindowFocus: false)
             if !isSettingsFullscreen, !settingsWindow.isMiniaturized { settingsWindow.orderOut(nil) }
             NSApp.terminate(nil)

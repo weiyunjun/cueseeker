@@ -53,9 +53,15 @@ enum AppWindowControls {
     /// inset; there is no token for it.
     private(set) static var clusterWidth: CGFloat = 0
 
-    private final class WeakHostWindow {
-        weak var value: NSWindow?
-        init(_ value: NSWindow) { self.value = value }
+    private struct WindowState {
+        weak var window: NSWindow?
+        var placement: Placement = .workbench
+        /// The system owns the titlebar in fullscreen; placements wait until it
+        /// is handed back.
+        var isSystemTitlebar = false
+        var nativeLeadingEdge: CGFloat
+        var nativeTitlebarHeight: CGFloat
+        weak var fullscreenHostWindow: NSWindow?
     }
 
     enum FullscreenChromePhase {
@@ -67,34 +73,69 @@ enum AppWindowControls {
         case didFailToExit
     }
 
-    private static weak var window: NSWindow?
-    private static var fullscreenHostWindows: [ObjectIdentifier: WeakHostWindow] = [:]
-    private static var placement: Placement = .workbench
-    /// The system owns the titlebar in fullscreen; placements wait until it
-    /// is handed back.
-    private static var isSystemTitlebar = false
-    private static var nativeLeadingEdge: CGFloat = 0
-    private static var nativeTitlebarHeight: CGFloat = 0
+    private static weak var primaryWindow: NSWindow?
+    private static var states: [ObjectIdentifier: WindowState] = [:]
+    /// Cached native measurements from a freshly constructed standard window so
+    /// re-attaching a cached window (such as Settings) never treats customized
+    /// offsets as native defaults.
+    private static var nativeBaseline: (leadingEdge: CGFloat, titlebarHeight: CGFloat)?
 
     private static let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
-    static func attach(to window: NSWindow) {
-        self.window = window
-        if let close = window.standardWindowButton(.closeButton),
-           let zoom = window.standardWindowButton(.zoomButton) {
-            nativeLeadingEdge = close.frame.minX
+    static func attach(to window: NSWindow, isPrimary: Bool = false) {
+        if isPrimary || primaryWindow == nil {
+            primaryWindow = window
+        }
+        if clusterWidth == 0,
+           let close = window.standardWindowButton(.closeButton),
+           let zoom = window.standardWindowButton(.zoomButton)
+        {
             clusterWidth = zoom.frame.maxX - close.frame.minX
         }
-        nativeTitlebarHeight = window.frame.height - window.contentLayoutRect.height
-        apply()
+        let id = ObjectIdentifier(window)
+        let existing = states[id]
+        let baseline: (leadingEdge: CGFloat, titlebarHeight: CGFloat)
+        if let existing {
+            baseline = (existing.nativeLeadingEdge, existing.nativeTitlebarHeight)
+        } else if let cached = nativeBaseline {
+            baseline = cached
+        } else {
+            let measured = (
+                leadingEdge: window.standardWindowButton(.closeButton)?.frame.minX ?? 0,
+                titlebarHeight: window.frame.height - window.contentLayoutRect.height
+            )
+            nativeBaseline = measured
+            baseline = measured
+        }
+        states[id] = WindowState(
+            window: window,
+            placement: existing?.placement ?? .workbench,
+            isSystemTitlebar: window.styleMask.contains(.fullScreen),
+            nativeLeadingEdge: baseline.leadingEdge,
+            nativeTitlebarHeight: baseline.titlebarHeight,
+            fullscreenHostWindow: existing?.fullscreenHostWindow
+        )
+        apply(to: id)
+    }
+
+    static func detach(from window: NSWindow) {
+        states.removeValue(forKey: ObjectIdentifier(window))
+        if primaryWindow === window {
+            primaryWindow = nil
+        }
     }
 
     static func place(_ placement: Placement) {
-        guard self.placement != placement else {
+        guard let primaryWindow else {
             return
         }
-        self.placement = placement
-        apply()
+        let id = ObjectIdentifier(primaryWindow)
+        guard var state = states[id], state.placement != placement else {
+            return
+        }
+        state.placement = placement
+        states[id] = state
+        apply(to: id)
     }
 
     /// The red light is unavailable only while a Confirmation is open. No
@@ -102,7 +143,7 @@ enum AppWindowControls {
     /// `docs/human/requirements/20260911-UI-In-Window Dialogs And Only
     /// Confirmation Blocks Closing.md`.
     static func setCloseEnabled(_ isEnabled: Bool, for targetWindow: NSWindow? = nil) {
-        (targetWindow ?? window)?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
+        (targetWindow ?? primaryWindow)?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
     }
 
     private static func titlebarContainerView(for targetWindow: NSWindow) -> NSView? {
@@ -118,14 +159,10 @@ enum AppWindowControls {
     private static func resolvedFullscreenHostWindow(for targetWindow: NSWindow) -> NSWindow? {
         let id = ObjectIdentifier(targetWindow)
         if let host = targetWindow.standardWindowButton(.closeButton)?.window, host !== targetWindow {
-            fullscreenHostWindows[id] = WeakHostWindow(host)
+            states[id]?.fullscreenHostWindow = host
             return host
         }
-        return fullscreenHostWindows[id]?.value
-    }
-
-    static func clearFullscreenHostWindow(for targetWindow: NSWindow) {
-        fullscreenHostWindows.removeValue(forKey: ObjectIdentifier(targetWindow))
+        return states[id]?.fullscreenHostWindow
     }
 
     // MARK: - Fullscreen
@@ -137,21 +174,24 @@ enum AppWindowControls {
     // edge, while keeping desktop green-button hover tracking intact on enter.
 
     static func applyFullscreenChrome(_ phase: FullscreenChromePhase, for targetWindow: NSWindow) {
-        let isHidden = (phase == .willEnter || phase == .willExit)
-        if targetWindow === window {
+        let id = ObjectIdentifier(targetWindow)
+        if var state = states[id] {
             switch phase {
             case .willEnter:
-                isSystemTitlebar = true
-                setNative(hidden: true)
+                state.isSystemTitlebar = true
+                states[id] = state
+                setNative(hidden: true, for: state)
             case .didEnter, .didFailToExit:
-                setNative(hidden: false)
+                setNative(hidden: false, for: state)
             case .willExit:
-                setNative(hidden: true)
+                setNative(hidden: true, for: state)
             case .didExit, .didFailToEnter:
-                isSystemTitlebar = false
-                apply()
+                state.isSystemTitlebar = false
+                states[id] = state
+                apply(to: id)
             }
         } else {
+            let isHidden = (phase == .willEnter || phase == .willExit)
             for type in buttons {
                 targetWindow.standardWindowButton(type)?.isHidden = isHidden
             }
@@ -181,27 +221,33 @@ enum AppWindowControls {
             }
         case .didExit, .didFailToEnter:
             titlebarContainerView(for: targetWindow)?.isHidden = false
-            fullscreenHostWindows.removeValue(forKey: ObjectIdentifier(targetWindow))
+            states[id]?.fullscreenHostWindow = nil
         }
     }
 
-    private static func apply() {
-        guard !isSystemTitlebar else {
+    private static func apply(to id: ObjectIdentifier) {
+        guard let state = states[id], !state.isSystemTitlebar else {
             return
         }
         set(
             inset: WorkbenchControlMetrics.redesignSpacing6,
             height: WorkbenchControlMetrics.redesignWindowControlsBandHeight,
-            hidden: placement.isHidden
+            hidden: state.placement.isHidden,
+            for: state
         )
     }
 
-    private static func setNative(hidden: Bool) {
-        set(inset: nativeLeadingEdge, height: nativeTitlebarHeight, hidden: hidden)
+    private static func setNative(hidden: Bool, for state: WindowState) {
+        set(
+            inset: state.nativeLeadingEdge,
+            height: state.nativeTitlebarHeight,
+            hidden: hidden,
+            for: state
+        )
     }
 
-    private static func set(inset: CGFloat, height: CGFloat, hidden: Bool) {
-        guard let window else {
+    private static func set(inset: CGFloat, height: CGFloat, hidden: Bool, for state: WindowState) {
+        guard let window = state.window else {
             return
         }
         for type in buttons {
@@ -216,7 +262,9 @@ enum AppWindowControls {
         }
         let placing = unsafeBitCast(window, to: TitlebarPlacing.self)
         placing.setTitlebarHeight(height)
-        placing.setStandardWindowButtonGroupOffset(NSSize(width: inset - nativeLeadingEdge, height: 0))
+        placing.setStandardWindowButtonGroupOffset(
+            NSSize(width: inset - state.nativeLeadingEdge, height: 0)
+        )
     }
 }
 

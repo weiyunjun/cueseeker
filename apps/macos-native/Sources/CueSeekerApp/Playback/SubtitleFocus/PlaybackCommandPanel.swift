@@ -115,7 +115,8 @@ struct PlaybackCommandPanel: View {
             cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
         )
         .playbackExcerptDestinationPopover(surface: .commandPanel)
-        .padding(PlaybackCommandPanelMetrics.outerInset)
+        .padding(.horizontal, PlaybackCommandPanelMetrics.horizontalOuterInset)
+        .padding(.vertical, PlaybackCommandPanelMetrics.verticalOuterInset)
     }
 
     @ViewBuilder
@@ -281,8 +282,10 @@ private enum PlaybackCommandPanelMetrics {
         WorkbenchControlMetrics.redesignCommandPanelMaxWidth
     static let maximumHeight =
         WorkbenchControlMetrics.redesignCommandPanelMaxHeight
-    static let outerInset =
-        WorkbenchControlMetrics.redesignCommandPanelViewportInset
+    static let horizontalOuterInset =
+        WorkbenchControlMetrics.redesignDialogWindowHorizontalMargin
+    static let verticalOuterInset =
+        WorkbenchControlMetrics.redesignDialogWindowVerticalMargin
     static let cornerRadius =
         WorkbenchControlMetrics.redesignDialogCornerRadius
     static let contentInset =

@@ -77,10 +77,7 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         let hasOpenDialogs = !allDialogIDs.isEmpty
         let layerSize = resolvedLayerSize(hasOpenDialogs: hasOpenDialogs)
         let availableSize = layerSize.width > 0 && layerSize.height > 0
-            ? CGSize(
-                width: max(0, layerSize.width - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin),
-                height: max(0, layerSize.height - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin)
-            )
+            ? WorkbenchControlMetrics.dialogAvailableSize(in: layerSize)
             : WorkbenchDialogAvailableSizeKey.defaultValue
 
         ZStack {
@@ -203,7 +200,8 @@ private extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
-    /// The most a dialog may take: the window less `--spacing-6` on every side.
+    /// The most a dialog may take: the window less `--margin-dialog-window-x` horizontally
+    /// and `topbarHeight + --gap-dialog-window-topbar` symmetrically vertically.
     var workbenchDialogAvailableSize: CGSize {
         get { self[WorkbenchDialogAvailableSizeKey.self] }
         set { self[WorkbenchDialogAvailableSizeKey.self] = newValue }
@@ -222,7 +220,13 @@ private struct WorkbenchDialogWidth: ViewModifier {
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
 
     func body(content: Content) -> some View {
-        content.frame(width: min(width, availableSize.width), alignment: .topLeading)
+        content.frame(
+            width: WorkbenchControlMetrics.resolvedDialogWidth(
+                targetWidth: width,
+                availableWidth: availableSize.width
+            ),
+            alignment: .topLeading
+        )
     }
 }
 

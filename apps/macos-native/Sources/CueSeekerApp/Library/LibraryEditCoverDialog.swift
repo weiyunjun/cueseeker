@@ -18,17 +18,19 @@ struct LibraryEditCoverDialog: View {
             isCloseEnabled: !session.isSaving,
             onClose: onCancel
         ) {
-            coverEditor
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap) {
+                coverEditor
 
-            WorkbenchSelectableText(
-                LibraryCoverEditingCopy.hint,
-                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                weight: .regular,
-                color: WorkbenchRedesignColors.textMuted,
-                lineLimit: nil,
-                alignment: .leading
-            )
-            .fixedSize(horizontal: false, vertical: true)
+                WorkbenchSelectableText(
+                    LibraryCoverEditingCopy.hint,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                    weight: .regular,
+                    color: WorkbenchRedesignColors.textMuted,
+                    lineLimit: nil,
+                    alignment: .leading
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
         } footer: {
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 Spacer(minLength: 0)

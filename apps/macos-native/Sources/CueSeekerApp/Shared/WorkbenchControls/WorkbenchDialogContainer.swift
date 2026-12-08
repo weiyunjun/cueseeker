@@ -13,7 +13,6 @@ struct WorkbenchDialogContainer<
     private static var scrollAntiClipPadding: CGFloat { WorkbenchControlMetrics.redesignSpacing1 }
 
     enum LayoutMode {
-        case staticContent
         case scrollFitContent(
             scrollController: WorkbenchScrollViewController? = nil,
             scrollContentID: AnyHashable? = nil
@@ -24,7 +23,7 @@ struct WorkbenchDialogContainer<
     let title: String
     let width: CGFloat
     var spacing: CGFloat = WorkbenchControlMetrics.redesignSpacing4
-    var layoutMode: LayoutMode = .staticContent
+    var layoutMode: LayoutMode = .scrollFitContent()
     var isCloseEnabled: Bool = true
     var closesOnEscape: Bool = false
     var externalScrollBridge: WorkbenchScrollViewBridge? = nil
@@ -49,7 +48,7 @@ struct WorkbenchDialogContainer<
         title: String,
         width: CGFloat,
         spacing: CGFloat = WorkbenchControlMetrics.redesignSpacing4,
-        layoutMode: LayoutMode = .staticContent,
+        layoutMode: LayoutMode = .scrollFitContent(),
         isCloseEnabled: Bool = true,
         closesOnEscape: Bool = false,
         externalScrollBridge: WorkbenchScrollViewBridge? = nil,
@@ -94,7 +93,13 @@ struct WorkbenchDialogContainer<
             .workbenchDialogWidth(width)
 
         if case let .fixedHeight(targetHeight, _) = layoutMode {
-            base.frame(height: min(targetHeight, availableSize.height), alignment: .top)
+            base.frame(
+                height: WorkbenchControlMetrics.resolvedFixedDialogHeight(
+                    targetHeight: targetHeight,
+                    availableHeight: availableSize.height
+                ),
+                alignment: .top
+            )
         } else {
             base
         }
@@ -103,20 +108,15 @@ struct WorkbenchDialogContainer<
     @ViewBuilder
     private var dialogBody: some View {
         switch layoutMode {
-        case .staticContent:
-            VStack(alignment: .leading, spacing: spacing) {
-                headerSection
-                content
-                if hasFooter {
-                    footer
-                }
-            }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
         case let .scrollFitContent(scrollController, scrollContentID):
-            let maxHeight = availableSize.height
-                - WorkbenchControlMetrics.redesignDialogTopPadding
-                - outerBottomPadding
+            let maxHeight = max(
+                0,
+                WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(
+                    availableHeight: availableSize.height
+                )
+                    - WorkbenchControlMetrics.redesignDialogTopPadding
+                    - outerBottomPadding
+            )
 
             WorkbenchDialogColumn(
                 topSpacing: hasSubheader ? spacing : scrollAdjacentSpacing,
@@ -187,12 +187,7 @@ struct WorkbenchDialogContainer<
     }
 
     private var outerBottomPadding: CGFloat {
-        switch layoutMode {
-        case .staticContent:
-            return WorkbenchControlMetrics.redesignDialogInset
-        case .scrollFitContent, .fixedHeight:
-            return hasFooter ? WorkbenchControlMetrics.redesignDialogInset : 0
-        }
+        hasFooter ? WorkbenchControlMetrics.redesignDialogInset : 0
     }
 
     @ViewBuilder
@@ -257,6 +252,7 @@ struct WorkbenchDialogContainer<
     ) -> some View {
         let baseScroll = WorkbenchScrollView(controller: controller, bridge: bridge) {
             content
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Self.scrollAntiClipPadding)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                 .padding(.bottom, hasFooter ? Self.scrollAntiClipPadding : WorkbenchControlMetrics.redesignDialogInset)

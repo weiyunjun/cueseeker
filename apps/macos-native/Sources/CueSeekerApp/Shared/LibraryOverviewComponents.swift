@@ -849,10 +849,9 @@ enum LibraryMediaCardGridLayout {
         case .playbackOverlay:
             return max(0, windowWidth - PlaybackSubtitleFocusMetrics.contentInset * 2)
         case .commandPanel:
-            let panelWidth = min(
-                WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
-                max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
-            )
+            let panelWidth = WorkbenchControlMetrics.commandPanelSize(
+                in: CGSize(width: windowWidth, height: 0)
+            ).width
             return max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2)
         }
     }
@@ -863,7 +862,9 @@ enum LibraryMediaCardGridLayout {
         case .workbench: return max(0, windowHeight - AppShellLayout.topBarHeight)
         case .playbackOverlay: return max(0, windowHeight - PlaybackCueFooterMetrics.minimumHeight)
         case .commandPanel:
-            let panelHeight = min(WorkbenchControlMetrics.redesignCommandPanelMaxHeight, max(0, windowHeight - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
+            let panelHeight = WorkbenchControlMetrics.commandPanelSize(
+                in: CGSize(width: 0, height: windowHeight)
+            ).height
             return max(0, panelHeight - WorkbenchControlMetrics.redesignCommandPanelHeaderHeight - PlaybackCueFooterMetrics.minimumHeight)
         }
     }

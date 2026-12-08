@@ -107,8 +107,58 @@ enum WorkbenchControlMetrics {
     static let redesignDialogWidthLarge: CGFloat = 600
     /// --width-dialog-x-large: 720px
     static let redesignDialogWidthXLarge: CGFloat = 720
-    /// What a dialog keeps clear of the window's edges: --spacing-6.
-    static let redesignDialogWindowMargin = redesignSpacing6
+    /// --max-height-dialog: 720px
+    static let redesignDialogMaxHeight: CGFloat = 720
+    /// --margin-dialog-window-x: 24px (--spacing-6), shared by all Dialogs and Command Panel.
+    static let redesignDialogWindowHorizontalMargin = redesignSpacing6
+    /// --gap-dialog-window-topbar: 24px (--spacing-6) clearance below the 45px topbar.
+    static let redesignDialogWindowTopbarGap = redesignSpacing6
+    /// Symmetric vertical window margin shared by all Dialogs and Command Panel:
+    /// topbar height (45px) + topbar clearance (24px) = 69px.
+    static let redesignDialogWindowVerticalMargin =
+        redesignAppTopbarHeight + redesignDialogWindowTopbarGap
+
+    /// Unified available bounds inside a window for all modal Dialogs and Command Panel:
+    /// width = max(0, windowWidth - 48), height = max(0, windowHeight - 138).
+    static func dialogAvailableSize(in windowSize: CGSize) -> CGSize {
+        let width = windowSize.width.isFinite
+            ? max(0, windowSize.width - 2 * redesignDialogWindowHorizontalMargin)
+            : 0
+        let height = windowSize.height.isFinite
+            ? max(0, windowSize.height - 2 * redesignDialogWindowVerticalMargin)
+            : 0
+        return CGSize(width: width, height: height)
+    }
+
+    /// Actual displayed width of a Dialog or Command Panel: min(targetWidth, availableWidth).
+    static func resolvedDialogWidth(targetWidth: CGFloat, availableWidth: CGFloat) -> CGFloat {
+        min(max(0, targetWidth), max(0, availableWidth))
+    }
+
+    /// Maximum outer height for content-fitting dialogs: min(720, availableHeight).
+    static func resolvedScrollFitDialogMaxHeight(availableHeight: CGFloat) -> CGFloat {
+        min(redesignDialogMaxHeight, max(0, availableHeight))
+    }
+
+    /// Outer height for fixed-height dialogs and Command Panel: min(targetHeight, 720, availableHeight).
+    static func resolvedFixedDialogHeight(targetHeight: CGFloat, availableHeight: CGFloat) -> CGFloat {
+        min(max(0, targetHeight), redesignDialogMaxHeight, max(0, availableHeight))
+    }
+
+    /// Unified Command Panel outer size in a given window.
+    static func commandPanelSize(in windowSize: CGSize) -> CGSize {
+        let available = dialogAvailableSize(in: windowSize)
+        return CGSize(
+            width: resolvedDialogWidth(
+                targetWidth: redesignCommandPanelMaxWidth,
+                availableWidth: available.width
+            ),
+            height: resolvedFixedDialogHeight(
+                targetHeight: redesignCommandPanelMaxHeight,
+                availableHeight: available.height
+            )
+        )
+    }
     /// --gap-cover-dialog-region: 20px. The gap between the header, the main
     /// region and the footer of the two dialogs that carry a cover.
     static let redesignCoverDialogRegionGap: CGFloat = 20
@@ -362,7 +412,7 @@ enum WorkbenchControlMetrics {
     static let redesignChipVerticalPadding: CGFloat = 4
     /// --height-app-sidebar-item: 32px
     static let redesignAppSidebarItemHeight: CGFloat = 32
-    /// --height-app-topbar: 45px — unified topbar height across Playback and Playback Overlay (aligned with window controls band).
+    /// --height-app-topbar: 45px — unified topbar height across Workbench, Playback, Playback Overlay, and Settings.
     static let redesignAppTopbarHeight: CGFloat = 45
     /// Window controls band height: 45px — keeps native traffic light buttons centered at their original position.
     static let redesignWindowControlsBandHeight: CGFloat = 45
@@ -397,9 +447,6 @@ enum WorkbenchControlMetrics {
     static let redesignSettingsWindowHeight: CGFloat = 640
     /// --min-height-settings-window: 420px
     static let redesignSettingsWindowMinimumHeight: CGFloat = 420
-    /// --height-settings-titlebar: 48px, the band the window controls and
-    /// Settings right topbar sit in above the Settings sidebar and page
-    static let redesignSettingsTitlebarHeight: CGFloat = 48
     /// --size-number-stepper-button: 24px
     static let redesignNumberStepperButtonSize: CGFloat = 24
     /// --size-number-stepper-icon: 14px
@@ -538,9 +585,7 @@ enum WorkbenchControlMetrics {
     /// --width-command-panel-max: 720px
     static let redesignCommandPanelMaxWidth: CGFloat = 720
     /// --height-command-panel-max: 720px
-    static let redesignCommandPanelMaxHeight: CGFloat = 720
-    /// --inset-command-panel-viewport: 40px
-    static let redesignCommandPanelViewportInset: CGFloat = 40
+    static let redesignCommandPanelMaxHeight: CGFloat = redesignDialogMaxHeight
     /// --height-command-panel-item: 48px
     static let redesignCommandPanelItemHeight: CGFloat = 48
     /// --height-command-panel-header: 58px

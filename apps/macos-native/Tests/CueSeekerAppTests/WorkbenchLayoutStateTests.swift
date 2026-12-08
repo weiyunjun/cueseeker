@@ -662,6 +662,119 @@ struct WorkbenchLayoutStateTests {
         }
     }
 
+    @Test
+    func dialogAndCommandPanelUnifiedMarginsAndHeightClamping() {
+        #expect(WorkbenchControlMetrics.redesignAppTopbarHeight == 45)
+        #expect(WorkbenchControlMetrics.redesignWorkbenchTopbarHeight == 45)
+        #expect(WorkbenchControlMetrics.redesignDialogMaxHeight == 720)
+        #expect(WorkbenchControlMetrics.redesignCommandPanelMaxHeight == 720)
+        #expect(WorkbenchControlMetrics.redesignDialogWindowHorizontalMargin == 24)
+        #expect(WorkbenchControlMetrics.redesignDialogWindowTopbarGap == 24)
+        #expect(WorkbenchControlMetrics.redesignDialogWindowVerticalMargin == 69)
+
+        let mainMinAvailable = WorkbenchControlMetrics.dialogAvailableSize(
+            in: CGSize(width: 600, height: 560)
+        )
+        #expect(mainMinAvailable == CGSize(width: 552, height: 422))
+        #expect((560 - mainMinAvailable.height) / 2 - WorkbenchControlMetrics.redesignAppTopbarHeight == 24)
+
+        let wideAvailable = WorkbenchControlMetrics.dialogAvailableSize(
+            in: CGSize(width: 1200, height: 900)
+        )
+        #expect(wideAvailable == CGSize(width: 1152, height: 762))
+
+        let settingsMinAvailable = WorkbenchControlMetrics.dialogAvailableSize(
+            in: CGSize(width: 880, height: 420)
+        )
+        #expect(settingsMinAvailable == CGSize(width: 832, height: 282))
+        #expect((420 - settingsMinAvailable.height) / 2 - WorkbenchControlMetrics.redesignAppTopbarHeight == 24)
+
+        #expect(WorkbenchControlMetrics.dialogAvailableSize(in: CGSize(width: 20, height: 100)) == .zero)
+        #expect(WorkbenchControlMetrics.dialogAvailableSize(in: CGSize(width: CGFloat.infinity, height: CGFloat.nan)) == .zero)
+
+        // Fixed-height dialogs clamp to min(targetHeight, 720, availableHeight).
+        #expect(WorkbenchControlMetrics.resolvedFixedDialogHeight(
+            targetHeight: WorkbenchControlMetrics.redesignTaskPanelHeight,
+            availableHeight: mainMinAvailable.height
+        ) == 422)
+        #expect(WorkbenchControlMetrics.resolvedFixedDialogHeight(
+            targetHeight: WorkbenchControlMetrics.redesignTaskPanelHeight,
+            availableHeight: wideAvailable.height
+        ) == 500)
+        #expect(WorkbenchControlMetrics.resolvedFixedDialogHeight(
+            targetHeight: WorkbenchControlMetrics.redesignFilterDialogHeight,
+            availableHeight: mainMinAvailable.height
+        ) == 422)
+        #expect(WorkbenchControlMetrics.resolvedFixedDialogHeight(
+            targetHeight: WorkbenchControlMetrics.redesignFilterDialogHeight,
+            availableHeight: wideAvailable.height
+        ) == 600)
+        #expect(WorkbenchControlMetrics.resolvedFixedDialogHeight(
+            targetHeight: 900,
+            availableHeight: 1000
+        ) == 720)
+
+        // Content-fitting dialogs cap at min(720, availableHeight).
+        #expect(WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(availableHeight: mainMinAvailable.height) == 422)
+        #expect(WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(availableHeight: settingsMinAvailable.height) == 282)
+        #expect(WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(availableHeight: wideAvailable.height) == 720)
+        #expect(WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(availableHeight: .infinity) == 720)
+
+        // Filter (X-Large 720) and Command Panel stay identically wide across arbitrary window widths.
+        for windowWidth: CGFloat in [600, 650, 720, 767, 768, 880, 1000, 1200] {
+            let windowSize = CGSize(width: windowWidth, height: 900)
+            let available = WorkbenchControlMetrics.dialogAvailableSize(in: windowSize)
+            let filterWidth = WorkbenchControlMetrics.resolvedDialogWidth(
+                targetWidth: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+                availableWidth: available.width
+            )
+            let commandPanel = WorkbenchControlMetrics.commandPanelSize(in: windowSize)
+            #expect(filterWidth == commandPanel.width)
+            #expect(filterWidth == min(720, windowWidth - 48))
+            #expect(commandPanel.height == 720)
+        }
+        #expect(WorkbenchControlMetrics.commandPanelSize(in: CGSize(width: 600, height: 560)) == CGSize(width: 552, height: 422))
+
+        // Excerpt List Editor 2-column threshold stays at windowWidth >= 768 (availableWidth >= 720).
+        #expect(WorkbenchControlMetrics.dialogAvailableSize(in: CGSize(width: 767, height: 800)).width == 719)
+        #expect(WorkbenchControlMetrics.dialogAvailableSize(in: CGSize(width: 768, height: 800)).width == 720)
+    }
+
+    @Test
+    func commandPanelMediaCardGridUsesUnifiedMarginsAndColumnCounts() {
+        let minWidth = LibraryMediaCardGridLayout.containerWidth(
+            windowWidth: 600,
+            surface: .commandPanel,
+            isWorkbenchDockedSidebarVisible: false
+        )
+        #expect(minWidth == 512)
+        #expect(LibraryMediaCardGridLayout.gridColumnCount(
+            containerWidth: minWidth,
+            maxColumns: WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        ) == 2)
+        #expect(LibraryMediaCardGridLayout.estimatedViewportHeight(
+            windowHeight: 560,
+            surface: .commandPanel
+        ) == 316)
+
+        for windowSize in [CGSize(width: 768, height: 858), CGSize(width: 1200, height: 900)] {
+            let wideWidth = LibraryMediaCardGridLayout.containerWidth(
+                windowWidth: windowSize.width,
+                surface: .commandPanel,
+                isWorkbenchDockedSidebarVisible: false
+            )
+            #expect(wideWidth == 680)
+            #expect(LibraryMediaCardGridLayout.gridColumnCount(
+                containerWidth: wideWidth,
+                maxColumns: WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+            ) == 3)
+            #expect(LibraryMediaCardGridLayout.estimatedViewportHeight(
+                windowHeight: windowSize.height,
+                surface: .commandPanel
+            ) == 614)
+        }
+    }
+
     private func withTemporaryWorkbenchLayoutUserDefaults(_ body: (UserDefaults) -> Void) {
         let wasSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         let suiteName = "CueSeekerWorkbenchLayoutStateTests-\(UUID().uuidString)"
