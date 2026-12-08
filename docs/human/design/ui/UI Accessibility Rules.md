@@ -202,9 +202,9 @@
    - 其他页面（`Library`、`Excerpt`、`Search`）中的纯数量统计文本（如 `xx folders`、`xx results`）不参与无障碍。
 2. **`C-11.2 Cover Summary`**：
    - 第 2 行可点击链接文字按视觉顺序排在底部操作按钮行之前（围绕文字点击热区绘制圆角 `--radius-field` 外圈光环，`Split Form` 使用 `--color-focus-ring`、`Backdrop Form` 使用 `--color-player-focus-ring`，不显示 Hover 下划线）：
-     - `Library` 二级详情页：**本地文件夹路径文字**参与无障碍（远程路径不可点击，不参与），按触发键在 Finder 中打开；
+     - `Library` 二级详情页：**本地文件夹路径文字**参与无障碍（远程路径不可点击，不参与），按触发键在 Finder 中定位并高亮选中该文件夹；
      - `Excerpt` 二级详情页：**收起态发生单行截断或包含换行的简介文字**参与无障碍（完整单行描述与 `No description` 不参与），按触发键**展开简介详情气泡并立即退出无障碍**；气泡展开期间不可开启无障碍（按 `Esc` / 手柄 `◯` 或点击外部收起），收起后恢复可开启无障碍；
-   - 左下角操作按钮区（`Resume` / `Play` 按钮、`Open Folder` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
+   - 左下角操作按钮区（`Resume` / `Play` 按钮、`Reveal in Finder` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
 3. **`C-11.3 Cover Crop Editor`**：
    - 未选择新图片时，封面区域中间的选图触发按钮参与无障碍（选中时仅在封面外围套上无障碍光圈，不显示 Hover 态的 `Choose Image` 遮罩）；
    - 已选择图片进入裁剪状态时，裁剪框与四个角点手柄均不参与无障碍（直接跳过）。
@@ -257,7 +257,7 @@
 2. **`L-04.1 Library` 一级总览页**：
    - 展示无文件夹引导空状态时：居中 `Go to File` 按钮；已有已入库文件夹时：搜索框（及内部 `✕`） → 排序按钮 → 下方文件夹卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）。
 3. **`L-04.3 Library` 二级详情页**：
-   - `Cover Summary`（仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `Open Folder` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
+   - `Cover Summary`（仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `Reveal in Finder` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
 4. **`L-04.5 File` 一/二/三级页面**：
    - 一级无根目录空状态时：`Add Folder` 按钮 → 下方独立行可点击 `Status Indicator` 状态文字（仅正在索引或索引失败显示时）；
    - 其余带顶部操作行的状态：顶部操作行（`Add Folder` 按钮 → `Index All` 按钮 → 可点击 `Status Indicator` 状态文字） → 面包屑行（仅二/三级页面，从左到右依次选中未激活的上级链接节点） → 列表区（一级根目录文件夹卡片 / 二级子文件夹卡片从上到下每张先选卡片整体再选右侧 `dots-three` 按钮，其后为二/三级单集容器内各视频/字幕文件行右侧的 `dots-three` 按钮）。
@@ -267,7 +267,7 @@
    - `Search` 一级页面展示无文件夹引导空状态时：仅居中 `Go to File` 按钮；
    - `Excerpt` 二级详情页先遍历顶部 `Cover Summary`（仅截断或含换行时的收起态简介文字 → 操作按钮 `Resume` / `Play` → `More`）；
    - **普通模式（`Normal Mode`）下工具栏与表格**：搜索框（及内部 `✕`） → `Filter` 按钮 → `Sort` 按钮 → 表格表头首列 `#` 全选框（存在有效行时） → 表格各数据行（从上到下：有效行依次走「首列勾选框 → 台词文字 → 右侧 `dots-three` 按钮」；`Unavailable` 行仅走「右侧 `dots-three` 按钮」）；
-   - **批量选择模式（`Select Mode`）下工具栏与表格**：第一行右侧 `Exit Selection` 按钮 → 第二行批量操作按钮（按当前页面从左到右：`Export to Anki` → `Copy Deep Links` → `Copy Table` → Search 页 `Save to Excerpt List` / Excerpt 页 `Move to` → `Duplicate to` → `Remove Excerpt`） → 表格表头首列 `#` 全选框 → 表格各有效数据行的首列勾选框（从上到下；`Unavailable` 行跳过）。
+   - **批量选择模式（`Select Mode`）下工具栏与表格**：第一行右侧 `Exit Selection` 按钮 → 第二行批量操作按钮（按当前页面从左到右：`Export to Anki` → `Copy Deep Links` → `Copy Table` → Search 页 `Save to Excerpt List` / Excerpt 页 `Move to` → `Duplicate to` → `Remove Cue`） → 表格表头首列 `#` 全选框 → 表格各有效数据行的首列勾选框（从上到下；`Unavailable` 行跳过）。
 
 ## 3.2 设置窗口布局（`L-02 Settings`）
 
@@ -298,7 +298,7 @@
    - **Step 1（连接表单）**：右上角关闭按钮 → 从上到下当前协议显示的各输入框（`Address`、`Port`、`Username`、`Password`） → `Cancel` → `Connect`；
    - **Step 2（目录浏览）**：右上角关闭按钮 → 面包屑未激活上级链接节点（从左到右） → 目录列表内所有文件夹行（从上到下：未添加文件夹依次选左侧主卡片与右侧 `>` 按钮，已添加文件夹仅选右侧 `>` 按钮） → 底部 `Back` → `Cancel` → `Add Current Folder` / `Add 1 Folder` / `Add N Folders`。
 5. **`L-06.5 Export to Anki Dialog`**：右上角关闭按钮 → `Front` 列顶部 `+` 按钮 → `Front` 列卡片内各数据对象右侧 `✕` 删除按钮（从上到下；触发删除后该胶囊消失并自动退出无障碍） → `Back` 列顶部 `+` 按钮 → `Back` 列卡片内各数据对象右侧 `✕` 删除按钮（从上到下） → `File Name` 输入框 → `Location` 输入框 → `Location` 右侧文件夹选择图标按钮 → 底部 `Cancel` → `Export`。
-6. **`L-06.6 Filter Dialog`**：右上角关闭按钮 → 各筛选维度分组（`Duration` → `Character` → `Language` → `Watch Status` → `Folder`）下的所有 `Filter Chip`（每组内从左到右、换行从上到下） → 底部 `Reset` → `Cancel` → `Show`。
+6. **`L-06.6 Filter Dialog`**：右上角关闭按钮 → 各筛选维度分组（`Duration` → `Characters` → `Language` → `Watch Status` → `Folder`）下的所有 `Filter Chip`（每组内从左到右、换行从上到下） → 底部 `Reset` → `Cancel` → `Show`。
 7. **`L-06.7 Confirmation Dialog`**：打开时不带默认焦点且回车不直接触发主按钮；按 `Tab` 开启无障碍时循环顺序为：右上角关闭按钮 → `Cancel` → `Confirm`。
 8. **`L-06.8 File Detail Dialog` & `L-06.11 Task Detail Dialog`（Get Info）**：
    - `Folder Info` 与 `Task Info`：仅右上角关闭按钮 1 个可选中项；
@@ -332,7 +332,7 @@
 ### 3.4.3 命令面板（`L-09 Command Panel`）
 1. **一级根视图（`L-09.1 Root`）**：
    - 打开（含从二级视图返回）时默认聚焦顶部搜索框并全选已有文字（无外圈光圈）；
-   - 按 `Tab` 开启无障碍时从第 1 个组件（顶部搜索框整体，自动全选已有文字）开始依次遍历：顶部搜索框（及有文字时的内部 `✕`） → 中间选项列表（`Search Action`［Filled Query 时］ → `Paste Current Cue`［存在可用台词时］ → `Recent Videos` → `Recent Excerpt Lists` → `Return to Workbench` → `Exit CueSeeker`；无障碍位于该选项列表内时与 `Select` 双向跟随） → 底栏 `Close` 按钮 → `Open` / `Paste` 按钮；无论退出前光圈停留在首页哪个组件，只要退出无障碍后仍停在一级首页，均自动将普通输入焦点交还顶部搜索框（按 `Esc` / 手柄 `◯` 或鼠标左键点击面板空白处/外侧遮罩等留页非输入区退出时全选已有文字；触发 `✕` 时清空文字；触发 `Paste Current Cue` 或底栏 `Paste` 按钮时将光标停在刚粘贴台词之后、不全选；鼠标直接点击框内某位置时保持点击光标位置）。
+   - 按 `Tab` 开启无障碍时从第 1 个组件（顶部搜索框整体，自动全选已有文字）开始依次遍历：顶部搜索框（及有文字时的内部 `✕`） → 中间选项列表（`Search Action`［Filled Query 时］ → `Paste Current Cue`［存在可用台词时］ → `Recent Videos` → `Recent Excerpt Lists` → `Return to Workbench` → `Quit CueSeeker`；无障碍位于该选项列表内时与 `Select` 双向跟随） → 底栏 `Close` 按钮 → `Open` / `Paste` 按钮；无论退出前光圈停留在首页哪个组件，只要退出无障碍后仍停在一级首页，均自动将普通输入焦点交还顶部搜索框（按 `Esc` / 手柄 `◯` 或鼠标左键点击面板空白处/外侧遮罩等留页非输入区退出时全选已有文字；触发 `✕` 时清空文字；触发 `Paste Current Cue` 或底栏 `Paste` 按钮时将光标停在刚粘贴台词之后、不全选；鼠标直接点击框内某位置时保持点击光标位置）。
 2. **二级视图 — `Recent Videos` / `Recent Excerpt Lists`（`L-09.2`）**：
    - 顶部返回按钮 → 中间区域（展示无文件夹引导空状态时为居中 `Go to File` 按钮；有卡片时按分组从上到下、从左到右遍历封面卡片网格，在网格内与 `Select` 双向跟随，每张卡片先选整体再选右下角 `dots-three` 按钮） → 底栏 `Open` 按钮。
 3. **二级视图 — `Search Results`（`L-09.2` / `L-09.3`）**：

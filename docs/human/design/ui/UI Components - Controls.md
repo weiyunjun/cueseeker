@@ -819,19 +819,19 @@
 ##### Context Menu
 
 - Item：Menu Item / Action Menu Item、Destructive Menu Item、Submenu Trigger
-- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引、移除或重命名任务运行期间，被动操作（`Play` / `Resume`、`Open Folder`、`Get Info`、`View in File`、`View in Library`、`View in Excerpt`）均保持可用
-- Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Open Folder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
-- `Command Panel -> Recent -> Videos` 与 `Playback Overlay -> Playlist` 视频卡片菜单：Play / Resume、Open Folder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
-- Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Open Folder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
+- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引、移除或重命名任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in File`、`View in Library`、`Go to Excerpt List`）均保持可用
+- Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
+- `Command Panel -> Recent -> Videos` 与 `Playback Overlay -> Playlist` 视频卡片菜单：Play / Resume、Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
+- Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Library` 二级 `Cover Summary` `More` 菜单：View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
-- Workbench `Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）、View in Excerpt；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
+- Workbench `Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）、Go to Excerpt List；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 一级与 `Command Panel -> Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 二级 `Cover Summary` `More` 菜单：Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
-- Workbench `File` 一级根目录卡片菜单：Open Folder、View in Library（仅根目录自身直属含已配对入库视频时显示）、Get Info；Menu Divider；Index Folder、Rename Folder；Menu Divider；Remove Folder（Destructive）
-- Workbench `File` 二级子文件夹卡片菜单：Open Folder、View in Library、Get Info；Menu Divider；Rename Folder
-- Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Open Folder、View in Library、Get Info；Menu Divider；Rename Files
-- Workbench Search 表格行菜单：Play、Open Subtitle Folder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range
-- Workbench Excerpt 表格行菜单：Play、Open Subtitle Folder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Excerpt
+- Workbench `File` 一级根目录卡片菜单：Reveal in Finder、View in Library（仅根目录自身直属含已配对入库视频时显示）、Get Info；Menu Divider；Index Folder、Rename Folder；Menu Divider；Remove Folder（Destructive）
+- Workbench `File` 二级子文件夹卡片菜单：Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Folder
+- Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Files
+- Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range
+- Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
 - Copy Cue Group Text 只在显示 Cue Group 时出现
 
 ##### Player Subtitle Menu

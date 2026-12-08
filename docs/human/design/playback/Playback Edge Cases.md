@@ -12,8 +12,8 @@
 ## 2. 原则 2（边界刷新与失效拦截原则 / Boundary Reconciliation）
 - **离开又返回或主动更新视图触发刷新**：关闭再打开浮层、面包屑回退、从二级返回一级、跨 Sidebar Tab 切换再切回、在 Recent 顶栏切换 `Videos / Excerpt Lists`、在 Search 或 Excerpt 二级内输入搜索词或打开/修改 Filter 等行为，**以数据库实际内容变更结果为准拉取最新状态更新界面**（若任务未产生实质数据库内容变化，各界面均保持原样不刷新）。其中 Search 再次进入时：若期间仅因移除文件夹减少了库内容则只剔除失效结果；若因 Index 或 Add Folder 产生了数据库内容变化则按当前搜索词与已选 Filter 重新搜索。
 - **未刷新前的失效拦截**：在尚未刷新的冻结界面上点击已移出库的失效项，**严格拦截核心操作**：
-  - **尝试播放**：单条台词或视频统一进入播放页面并拦截播放（黑屏、进度归零），顶栏弹出红色报错横幅 `This item is no longer in the library`；摘录集入口（未刷新的 Excerpt 二级 `Play` / `Resume` 或两处 `Recent Excerpt Lists`）若在当前搜索与筛选下无有效摘录，则不进入播放页，直接在当前界面弹出 `No Available Excerpts` Toast。
-  - **数据操作与跨界面定位**（保存/移动/复制深链接、`View in File` / `View in Library` / `View in Excerpt` 等）：严格拦截操作且不切页，在当前界面弹出对应 Toast 提示。
+  - **尝试播放**：单条台词或视频统一进入播放页面并拦截播放（黑屏、进度归零），顶栏弹出红色报错横幅 `This item is no longer in the library.`；摘录集入口（未刷新的 Excerpt 二级 `Play` / `Resume` 或两处 `Recent Excerpt Lists`）若在当前搜索与筛选下无有效台词，则不进入播放页，直接在当前界面弹出 `No Available Cues` Toast。
+  - **数据操作与跨界面定位**（保存/移动/复制深链接、`View in File` / `View in Library` / `Go to Excerpt List` 等）：严格拦截操作且不切页，在当前界面弹出对应 Toast 提示。
 
 ## 3. 原则 3（父子层级回退与实体失效展示规则）
 - 当某个父级文件夹或摘录集被移出库，用户处于其子级视图并**触发返回该父级**时（例如 File 三级回退到二级文件夹，或处于已移出库的 Library / Excerpt 二级）：
@@ -67,7 +67,7 @@ flowchart TD
     SearchNext --> FindValid{"是否存在至少一个有效项?"}
 
     FindValid -- "存在有效项" --> JumpValid["自动跳转至第一个有效项播放<br>(恢复正常播放状态与写库追踪)"]
-    FindValid -- "无任何有效项 (手动切集 / 视频播完自动下一个)" --> NoValidFeedback["播放页左上角弹出 Playback Feedback (持续 1 秒):<br>- Search 来源: No Available Results<br>- Excerpt 来源: No Available Excerpts<br>- Library 来源: No Available Videos<br>(停留在当前界面，不强制退出)"]
+    FindValid -- "无任何有效项 (手动切集 / 视频播完自动下一个)" --> NoValidFeedback["播放页左上角弹出 Playback Feedback (持续 1 秒):<br>- Search / Excerpt 来源: No Available Cues<br>- Library 来源: No Available Videos<br>(停留在当前界面，不强制退出)"]
     FindValid -- "无任何有效项 (台词队列 Auto Switch)" --> SilentStop["Auto Pause 后直接静默保持暂停，不弹出提示<br>(停留在当前界面，不强制退出)"]
 ```
 
@@ -80,7 +80,7 @@ flowchart TD
     SurfaceCheck -- "处于浮层或特定模块内<br>(Playback Overlay / Command Panel / Recent 模块)" --> HoldState["原则 1 (数据冻结 Hold):<br>1. 保持当前显示内容不突变、不刷新、不关闭<br>2. Overlay 内 Current / Playlist / Collage 切换维持冻结<br>3. 数据库变更在后台待命 (awaiting reconcile)"]
 
     HoldState --> StaleClick{"用户在已冻结界面上点击已失效项"}
-    StaleClick -- "尝试播放" --> InterceptPlay["进入播放页面并拦截播放:<br>1. 停止播放解码并置为失败 (黑屏，进度归零)<br>2. 顶栏弹出红色报错横幅: This item is no longer in the library<br>(与 Search / Excerpt 现有失效播放体验完全一致)"]
+    StaleClick -- "尝试播放" --> InterceptPlay["进入播放页面并拦截播放:<br>1. 停止播放解码并置为失败 (黑屏，进度归零)<br>2. 顶栏弹出红色报错横幅: This item is no longer in the library.<br>(与 Search / Excerpt 现有失效播放体验完全一致)"]
     StaleClick -- "数据操作或跨界面定位 (保存/移动/复制链接/View in ...)" --> InterceptAction["拦截操作且不切页，在当前界面弹出 Toast 提示不在媒体库中"]
 
     HoldState --> CrossBoundary{"原则 2: 发生离开又返回的行为"}

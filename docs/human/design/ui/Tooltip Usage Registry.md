@@ -32,7 +32,7 @@
 - 简体中文（收起态下悬停）：显示边栏
 - 繁体中文（展开态下悬停）：隱藏側邊欄
 - 繁体中文（收起态下悬停）：顯示側邊欄
-- 快捷键：默认 `⌘B`（动态跟随 `Settings / Shortcuts -> Toggle Sidebar`）
+- 快捷键：默认 `⌘B`（动态跟随 `Settings / Shortcuts -> Show / Hide Sidebar`）
 - 触发延迟：1秒
 - Scenario ID：topbar.sidebar.toggle
 - 所在位置：App Topbar
@@ -62,9 +62,9 @@
 - 所在位置：App Topbar / Settings Topbar
 
 ### 3.1 命令面板入口（Command Panel Entry）
-- 英文：Open Command Panel
-- 简体中文：打开命令面板
-- 繁体中文：開啟指令面板
+- 英文：Command Panel
+- 简体中文：命令面板
+- 繁体中文：指令面板
 - 快捷键：默认 `K`（动态跟随 `Settings / Shortcuts -> Open Command Panel`）
 - 触发延迟：1秒
 - Scenario ID：topbar.entry.command_panel
@@ -97,7 +97,7 @@
 - Scenario ID：player.topbar.return
 - 所在位置：Player Topbar
 
-### 7. 播放覆盖层返回播放（Playback Overlay Return Action）
+### 7. 播放浮层返回播放（Playback Overlay Return Action）
 - 英文：Return to Playback
 - 简体中文：返回播放
 - 繁体中文：返回播放
@@ -185,10 +185,10 @@
 - Scenario ID：player.control.mute
 - 所在位置：Player Bottom Control Bar
 
-### 13.1 打开播放覆盖层（Open Playback Overlay）
-- 英文：Open Playback Overlay
-- 简体中文：打开播放覆盖层
-- 繁体中文：開啟播放覆蓋層
+### 13.1 播放浮层入口（Playback Overlay Entry）
+- 英文：Playback Overlay
+- 简体中文：播放浮层
+- 繁体中文：播放浮層
 - 快捷键：默认 `↩`（动态跟随 `Settings / Shortcuts -> Open Playback Overlay`）
 - 触发延迟：1秒
 - Scenario ID：player.control.playback_overlay
@@ -204,10 +204,10 @@
 - 所在位置：Player Bottom Control Bar
 - 交互说明：触发该操作时**不弹出 Toast / HUD 提示**
 
-### 15. 复制当前截图（Copy Current Screenshot）
-- 英文：Copy Current Screenshot
-- 简体中文：复制当前截图
-- 繁体中文：拷貝目前截圖
+### 15. 复制截图（Copy Screenshot）
+- 英文：Copy Screenshot
+- 简体中文：复制截图
+- 繁体中文：拷貝截圖
 - 快捷键：默认 `P`（动态跟随 `Settings / Shortcuts -> Copy Screenshot`）
 - 触发延迟：1秒
 - Scenario ID：player.control.copy_screenshot
@@ -222,68 +222,68 @@
 - Scenario ID：player.control.speed
 - 所在位置：Player Bottom Control Bar
 
-### 18. 全屏切换（Fullscreen Toggle）
-- 英文（未全屏时）：Enter Fullscreen
-- 英文（已全屏时）：Exit Fullscreen
+### 18. 全屏切换（Full Screen Toggle）
+- 英文（未全屏时）：Enter Full Screen
+- 英文（已全屏时）：Exit Full Screen
 - 简体中文（未全屏时）：进入全屏
 - 简体中文（已全屏时）：退出全屏
 - 繁体中文（未全屏时）：進入全螢幕
 - 繁体中文（已全屏时）：退出全螢幕
-- 快捷键：默认 `F`（动态跟随 `Settings / Shortcuts -> Toggle Fullscreen`）
-- 英文（Disabled）：Fullscreen is currently unavailable
-- 简体中文（Disabled）：当前无法切换全屏
-- 繁体中文（Disabled）：目前無法切換全螢幕
+- 快捷键：默认 `F`（动态跟随 `Settings / Shortcuts -> Enter / Exit Full Screen`）
+- 英文（Disabled）：Full Screen is unavailable
+- 简体中文（Disabled）：无法切换全屏
+- 繁体中文（Disabled）：無法切換全螢幕
 - 触发延迟：1秒
 - Scenario ID：player.control.fullscreen
 - 所在位置：Player Bottom Control Bar
 
-### 18.1 台词结束后自动暂停（Cue Queue Auto Pause）
-- 英文：Auto Pause After a Cue Finishes
-- 简体中文：台词结束后自动暂停
-- 繁体中文：台詞結束後自動暫停
+### 18.1 当前台词结束后自动暂停（Cue Queue Auto Pause）
+- 英文：Auto Pause After Current Cue Finishes
+- 简体中文：当前台词结束后自动暂停
+- 繁体中文：目前台詞結束後自動暫停
 - 快捷键：无
 - 触发延迟：1秒
 - Scenario ID：player.control.auto_pause
 - 所在位置：Player Cue Queue Control Bar
 
 ### 18.2 自动切换到下一条台词（Cue Queue Auto Switch）
-- 英文（可用）：Auto Switch to Next Cues in Playlist
+- 英文（可用）：Auto Switch to Next Cue in Playlist
 - 简体中文（可用）：自动切换到播放列表中的下一条台词
 - 繁体中文（可用）：自動切換至播放列表中的下一條台詞
-- 英文（Disabled - 未开启自动暂停）：Enable “Auto Pause After a Cue Finishes” first
-- 简体中文（Disabled - 未开启自动暂停）：请先开启“台词结束后自动暂停”
-- 繁体中文（Disabled - 未开启自动暂停）：請先開啟「台詞結束後自動暫停」
+- 英文（Disabled - 未开启自动暂停）：Enable “Auto Pause After Current Cue Finishes” first
+- 简体中文（Disabled - 未开启自动暂停）：请先开启“当前台词结束后自动暂停”
+- 繁体中文（Disabled - 未开启自动暂停）：請先開啟「目前台詞結束後自動暫停」
 - 快捷键：无
 - 触发延迟：1秒
 - Scenario ID：player.control.auto_switch
 - 所在位置：Player Cue Queue Control Bar
 
 ### 18.3 减少自动切换间隔（Decrease Auto Switch Gap）
-- 英文（可用）：Decrease Auto Switch Gap (100ms)
-- 简体中文（可用）：减少自动切换间隔 (100ms)
-- 繁体中文（可用）：減少自動切換間隔 (100ms)
-- 英文（Disabled - 已达最小间隔）：Already at minimum gap (0ms)
-- 简体中文（Disabled - 已达最小间隔）：已达到最小间隔 (0ms)
-- 繁体中文（Disabled - 已达最小间隔）：已達到最小間隔 (0ms)
+- 英文（可用）：Decrease Auto Switch Gap (100 ms)
+- 简体中文（可用）：减少自动切换间隔 (100 ms)
+- 繁体中文（可用）：減少自動切換間隔 (100 ms)
+- 英文（Disabled - 已达最小间隔）：Already at minimum gap (0 ms)
+- 简体中文（Disabled - 已达最小间隔）：已达到最小间隔 (0 ms)
+- 繁体中文（Disabled - 已达最小间隔）：已達到最小間隔 (0 ms)
 - 快捷键：无
 - 触发延迟：1秒
 - Scenario ID：player.control.auto_switch_gap.decrease
 - 所在位置：Player Cue Queue Control Bar（`Auto Switch` 开启时）
 
 ### 18.4 增加自动切换间隔（Increase Auto Switch Gap）
-- 英文（可用）：Increase Auto Switch Gap (100ms)
-- 简体中文（可用）：增加自动切换间隔 (100ms)
-- 繁体中文（可用）：增加自動切換間隔 (100ms)
-- 英文（Disabled - 已达最大间隔）：Already at maximum gap (10000ms)
-- 简体中文（Disabled - 已达最大间隔）：已达到最大间隔 (10000ms)
-- 繁体中文（Disabled - 已达最大间隔）：已達到最大間隔 (10000ms)
+- 英文（可用）：Increase Auto Switch Gap (100 ms)
+- 简体中文（可用）：增加自动切换间隔 (100 ms)
+- 繁体中文（可用）：增加自動切換間隔 (100 ms)
+- 英文（Disabled - 已达最大间隔）：Already at maximum gap (10000 ms)
+- 简体中文（Disabled - 已达最大间隔）：已达到最大间隔 (10000 ms)
+- 繁体中文（Disabled - 已达最大间隔）：已達到最大間隔 (10000 ms)
 - 快捷键：无
 - 触发延迟：1秒
 - Scenario ID：player.control.auto_switch_gap.increase
 - 所在位置：Player Cue Queue Control Bar（`Auto Switch` 开启时）
 
 ### 18.5 自动切换间隔步进框禁用（Auto Switch Gap Stepper Disabled）
-- 英文：Enable “Auto Switch to Next Cues in Playlist” first
+- 英文：Enable “Auto Switch to Next Cue in Playlist” first
 - 简体中文：请先开启“自动切换到播放列表中的下一条台词”
 - 繁体中文：請先開啟「自動切換至播放列表中的下一條台詞」
 - 快捷键：无
@@ -291,13 +291,13 @@
 - Scenario ID：player.control.auto_switch_gap.disabled
 - 所在位置：Player Cue Queue Control Bar（`Auto Switch` 关闭时整框触发）
 
-### 18.6 固定显示台词队列控制栏（Pin Cue Queue Control Bar）
-- 英文（未固定）：Keep Cue Queue Control Bar Visible
-- 英文（已固定）：Unpin Cue Queue Control Bar
-- 简体中文（未固定）：固定显示台词队列控制栏
-- 简体中文（已固定）：取消固定台词队列控制栏
-- 繁体中文（未固定）：固定顯示台詞隊列控制欄
-- 繁体中文（已固定）：取消固定台詞隊列控制欄
+### 18.6 固定控制栏（Pin Control Bar）
+- 英文（未固定）：Pin Control Bar
+- 英文（已固定）：Unpin Control Bar
+- 简体中文（未固定）：固定控制栏
+- 简体中文（已固定）：取消固定控制栏
+- 繁体中文（未固定）：固定控制欄
+- 繁体中文（已固定）：取消固定控制欄
 - 快捷键：无
 - 触发延迟：1秒
 - Scenario ID：player.control.cue_queue_pin
@@ -395,18 +395,18 @@
 - 所在位置：Excerpt 二级页表格行状态图标（`clock-counter-clockwise`）
 
 ### 31. 摘录台词不可用（Cue State: Unavailable）
-- 原因分支 1（媒体库不可用）：
-  - 英文：The library source is currently unavailable
-  - 简体中文：媒体库来源当前不可用
-  - 繁体中文：媒體庫來源目前無法使用
+- 原因分支 1（文件夹不在媒体库中）：
+  - 英文：Folder Not in Library
+  - 简体中文：文件夹不在媒体库中
+  - 繁体中文：資料夾不在媒體庫中
 - 原因分支 2（视频文件缺失）：
-  - 英文：The video file is missing. The subtitle file is still available
-  - 简体中文：视频文件缺失，字幕文件仍然可用
-  - 繁体中文：影片檔案遺失，字幕檔案仍可使用
+  - 英文：Video file is missing; subtitle is still available
+  - 简体中文：视频文件缺失，字幕仍可用
+  - 繁体中文：影片檔案遺失，字幕仍可使用
 - 原因分支 3（字幕文件缺失）：
-  - 英文：The subtitle file is missing or could not be reconnected
-  - 简体中文：字幕文件缺失或无法重新连接
-  - 繁体中文：字幕檔案遺失或無法重新連接
+  - 英文：Subtitle file is missing
+  - 简体中文：字幕文件缺失
+  - 繁体中文：字幕檔案遺失
 - 原因分支 4（字幕内找不到该台词）：
   - 英文：This cue could not be found in the current subtitle file
   - 简体中文：在当前字幕文件中找不到该台词
@@ -430,9 +430,9 @@
 - 所在位置：Library 二级页、Excerpt 二级页顶部 Cover Summary 的 `Play` / `Resume` 按钮
 
 ### 33. File 页面“添加文件夹”按钮禁用（Add Folder Disabled）
-- 英文：Unavailable while a task or database compaction is running
-- 简体中文：任务或数据库压缩进行期间不可用
-- 繁体中文：任務或資料庫壓縮進行期間無法使用
+- 英文：Unavailable while a task is running
+- 简体中文：任务运行期间不可用
+- 繁体中文：任務執行期間無法使用
 - 触发延迟：1秒
 - Scenario ID：disabled.file.add_folder
 - 所在位置：File 页面 `Add Folder` 按钮（顶部操作栏与一级空状态）
@@ -443,9 +443,9 @@
   - 简体中文：请先添加文件夹后再索引
   - 繁体中文：請先加入資料夾後再索引
 - 原因分支 B（存在进行中的任务或数据库压缩中）：
-  - 英文：Unavailable while a task or database compaction is running
-  - 简体中文：任务或数据库压缩进行期间不可用
-  - 繁体中文：任務或資料庫壓縮進行期間無法使用
+  - 英文：Unavailable while a task is running
+  - 简体中文：任务运行期间不可用
+  - 繁体中文：任務執行期間無法使用
 - 触发延迟：1秒
 - Scenario ID：disabled.file.index_now
 - 所在位置：File 页面左上角 `Index All` 按钮
@@ -459,15 +459,15 @@
 - 所在位置：Filter Dialog 左下角 `Reset` 按钮
 
 ### 36. 设置 -> 播放“自动切换到下一条台词”开关禁用（Auto Switch Disabled）
-- 英文：Enable “Auto Pause After a Cue Finishes” first
-- 简体中文：请先开启“台词结束后自动暂停”
-- 繁体中文：請先開啟「台詞結束後自動暫停」
+- 英文：Enable “Auto Pause After Current Cue Finishes” first
+- 简体中文：请先开启“当前台词结束后自动暂停”
+- 繁体中文：請先開啟「目前台詞結束後自動暫停」
 - 触发延迟：1秒
 - Scenario ID：disabled.settings.play.auto_switch
-- 所在位置：Settings -> Play -> `Auto Switch to Next Cues in Playlist` 开关
+- 所在位置：Settings -> Play -> `Auto Switch to Next Cue in Playlist` 开关
 
 ### 36.1 设置 -> 播放“自动切换间隔”步进框禁用（Settings Auto Switch Gap Disabled）
-- 英文：Enable “Auto Switch to Next Cues in Playlist” first
+- 英文：Enable “Auto Switch to Next Cue in Playlist” first
 - 简体中文：请先开启“自动切换到播放列表中的下一条台词”
 - 繁体中文：請先開啟「自動切換至播放列表中的下一條台詞」
 - 触发延迟：1秒

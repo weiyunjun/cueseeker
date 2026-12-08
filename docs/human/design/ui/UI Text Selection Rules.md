@@ -140,11 +140,11 @@
 | **App Shell & 通用反馈**（`L-01.1` ~ `L-01.4`、`C-09.2`） | 各处 `Empty State` 图标下方的提示语（`I-beam`） | 主窗口顶栏（红绿灯、前后退、侧栏开关、顶栏页面标题、任务/设置入口）、左侧 `Sidebar`、`Empty State` 操作按钮、`Toast`、`Tooltip` |
 | **Recent**（`L-03.1`） | 时间分组标题 `Last 7 Days` / `Last 30 Days` / `Earlier` / `Never Played`、空状态提示语（`I-beam`） | 顶栏 `Videos` / `Excerpt Lists` 标签页、全部 `C-11.5 Media Card` 封面卡片（含封面、进度、徽章、标题、集数、`dots-three`） |
 | **Library 一级**（`L-04.1`） | 搜索框（输入 `I-beam`）；`xx folders` 统计文字、空状态提示语（`I-beam`） | 排序按钮、全部文件夹封面卡片 |
-| **Library 二级详情**（`L-04.3`） | `Cover Summary` 主标题、`xx videos  yy subtitles`、远程文件夹路径、进度文字、空状态提示语（`I-beam`）；本地文件夹路径（`Grab`，单击在 Finder 打开） | `Cover Summary` 封面图、进度条、底部操作按钮；下方全部剧集封面卡片 |
+| **Library 二级详情**（`L-04.3`） | `Cover Summary` 主标题、`xx videos  yy subtitles`、远程文件夹路径、进度文字、空状态提示语（`I-beam`）；本地文件夹路径（`Grab`，单击在 Finder 定位选中） | `Cover Summary` 封面图、进度条、底部操作按钮；下方全部剧集封面卡片 |
 | **File 一/二/三级**（`L-04.5` / `L-04.6`） | 顶部状态文字中 `Last Updated: -`（`I-beam`）与其余可点击状态文字（`Grab`，单击打开 `Task Info`）；一级 `All Folders` 标题；二/三级 `C-05.6 Breadcrumb` 当前目录末级节点（`I-beam`）与上级可点击节点（默认箭头，单击返回上级，外部拖过可连选）；二/三级单集分组顶部 `Display Title` 标题栏、单集内视频/字幕文件行的文件名与副标题；空状态提示语（`I-beam`） | `Add Folder` / `Index All` 按钮、状态指示器左侧图标、面包屑 `caret-right` 分隔符图标（支持起手拖选）、一/二级独立文件夹卡片整体、文件行左侧大图标与右侧 `dots-three` 按钮 |
 | **Search**（`L-05.4` / `L-05.5`） | 搜索框（输入 `I-beam`）；工具栏 `xx results`、`Select Mode` 下 `xx / yy rows selected` 与批量选择提示文案、空状态提示语、普通模式表头数据列标题、表体 `Display Title` / `Time Range` 及失效行 `Cues` 文本（页面连续流 `I-beam`），有效行 `Cues` 文本（页面连续流 `Grab`，单击播放） | 工具栏全部按钮、`Select Mode` 下整张表格、普通模式表头与行首 `#` 字符/序号及正中央 `Checkbox` 圆圈控件、失效行 `?` 图标、行尾 `dots-three` 按钮 |
 | **Excerpt 一级**（`L-05.1`） | 搜索框（输入 `I-beam`）；`xx excerpt lists  yy cues` 统计文字、空状态提示语（`I-beam`） | 排序按钮、`+ New Excerpt List` 按钮、全部摘录集封面卡片 |
-| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 主标题、`xx cues  Created ...`、完整单行描述 / `No description`、进度文字（页面连续流 `I-beam`）；截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
+| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 主标题、`xx cues  Created on ...`、完整单行描述 / `No description`、进度文字（页面连续流 `I-beam`）；截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
 
 ## 5.2 Settings 设置窗口（`L-02.1` ~ `L-02.6`）
 
@@ -162,10 +162,10 @@
 | **Rename Folder / Files**（`L-06.3`） | 左上角标题、`Folder Info` / `File Info` 分组标题与每行左侧属性名/右侧属性值、`New Name` 标签、输入框下方默认提示文字或校验报错红字（`I-beam`）；`New Name` 输入框（输入 `I-beam`） | 关闭按钮、底部按钮 |
 | **WebDAV / SMB / FTP / NFS Folder**（`L-06.4`） | **Step 1**：左上角标题、左侧 `Address` / `Port` / `Username` / `Password` 标签、底部校验报错红字（`I-beam`）；各输入框（输入 `I-beam`）<br>**Step 2**：左上角标题、`C-05.6 Breadcrumb` 当前目录末级节点（`I-beam`）与上级可点击节点（默认箭头，单击返回上级，外部拖过可连选）、已添加（`Added`）文件夹主卡片标题、纯视频/字幕文件卡片标题、空状态提示语（`I-beam`） | 关闭按钮、底部按钮；**Step 2** 面包屑 `caret-right` 分隔符图标（支持起手拖选）、未添加文件夹主卡片、右侧 `Added` 徽章、所有文件夹右侧独立 `>` 进入按钮、卡片左侧大图标 |
 | **Export to Anki**（`L-06.5`） | 左上角标题、`Front` / `Back` 列标题、空卡片红色错误提示、底部 `File Name` / `Location` 标签与校验报错红字（`I-beam`）；`File Name` / `Location` 输入框（输入 `I-beam`） | 关闭按钮、`+` 添加按钮、白色卡片内可拖拽排序的数据胶囊（含手柄、名称与 `✕` 按钮）、右侧文件夹选择按钮、底部按钮 |
-| **Filter**（`L-06.6`） | 左上角标题 `Filter`、各筛选分组名称 `Duration` / `Character` / `Language` / `Watch Status` / `Folder`（`I-beam`） | 关闭按钮、分组标题左侧图标与右侧选中数量徽章、全部 `Filter Chip`、底部 `Reset` / `Cancel` / `Show` 按钮 |
+| **Filter**（`L-06.6`） | 左上角标题 `Filter`、各筛选分组名称 `Duration` / `Characters` / `Language` / `Watch Status` / `Folder`（`I-beam`） | 关闭按钮、分组标题左侧图标与右侧选中数量徽章、全部 `Filter Chip`、底部 `Reset` / `Cancel` / `Show` 按钮 |
 | **Confirmation Dialog**（`L-06.7`） | 标题、`Message` 说明正文（`I-beam`） | 底部 `Cancel` / `Confirm` 按钮 |
 | **Folder Info / File Info**（`L-06.8`） | 左上角标题、`Folder Info` 顶部文件夹图标右侧静态名称、所有属性分组标题、每行左侧属性名（含 `#1`、`#2`... 序号标签）与右侧属性值/文件名/路径全文（`I-beam`） | 关闭按钮、`File Info` 顶部固定带 `caret-down` 的配对文件下拉触发器及展开菜单、顶部大图标 |
-| **Task Panel & Task Card**（`L-06.9` / `L-06.10`） | 左上角标题 `Task`、任务卡片第 1 行标题、第 2 行进度/数量与时间副标题、`Incomplete` 第 3 行红色错误信息、空状态提示语（`I-beam`） | 顶栏 `Current` / `Completed` / `Incomplete` 标签页、关闭按钮、卡片左侧大图标、胶囊进度条、右侧 `dots-three` 按钮 |
+| **Task Panel & Task Card**（`L-06.9` / `L-06.10`） | 左上角标题 `Tasks`、任务卡片第 1 行标题、第 2 行进度/数量与时间副标题、`Incomplete` 第 3 行红色错误信息、空状态提示语（`I-beam`） | 顶栏 `Current` / `Completed` / `Incomplete` 标签页、关闭按钮、卡片左侧大图标、胶囊进度条、右侧 `dots-three` 按钮 |
 | **Task Info**（`L-06.11`） | 左上角标题 `Task Info`、顶部任务图标右侧任务类型名称、所有属性分组标题、每行左侧属性名（含 `#1`、`#2`... 序号标签）与右侧数值/路径/文件名/进度百分比 `xx%`/红色失败原因全文（`I-beam`） | 关闭按钮、顶部任务大图标、进度条图形 |
 
 ## 5.4 播放页、Playback Overlay 与 Command Panel（`L-07` ~ `L-09`）
@@ -176,5 +176,5 @@
 | **Playback Current & Subtitle Playlist**（`L-08.1` ~ `L-08.5`） | 底部 `Playback Footer` 左侧状态计数、空状态提示语（浮层流 `I-beam`）；字幕流可用台词文字 `Primary Cue` / `Cue Group`（单条单逻辑行拖选 `I-beam`，松手弹菜单） | 顶栏标签页与按钮、字幕流左侧序号与下方 `Playback Cue Metadata`、底部右侧 `Shortcut Action Button`（含 `Keycap`） |
 | **Playback Video Playlist**（`L-08.5`） | 底部 `Playback Footer` 左侧视频数、空状态提示语（浮层流 `I-beam`） | 顶栏标签页与按钮、全部剧集封面卡片、底部右侧动作按钮 |
 | **Playback Collage Editor**（`L-08.6`） | 底部 `Playback Footer` 左侧已选/总条数计数、左侧或整页空状态提示语（浮层流 `I-beam`） | 顶栏标签页与按钮、左侧拼图预览区、右侧带复选框的整套字幕流、底部右侧动作按钮 |
-| **Command Panel 一级**（`L-09.1`） | 顶部搜索框（输入 `I-beam`） | 选项列表（`Search Action`、`Paste Current Cue`、`Recent Videos`、`Recent Excerpt Lists`、`Return to Workbench`、`Exit CueSeeker`，含右侧预览与 `xx results`）、底部动作按钮 |
+| **Command Panel 一级**（`L-09.1`） | 顶部搜索框（输入 `I-beam`） | 选项列表（`Search Action`、`Paste Current Cue`、`Recent Videos`、`Recent Excerpt Lists`、`Return to Workbench`、`Quit CueSeeker`，含右侧预览与 `xx results`）、底部动作按钮 |
 | **Command Panel 二级**（`L-09.2` / `L-09.3`） | 顶部标题（搜索词 / `Recent Videos` / `Recent Excerpt Lists`）、时间分组标题、空状态提示语、底部左侧状态计数（面板流 `I-beam`）；`Search Results` 字幕流可用台词（单条单逻辑行拖选 `I-beam`，松手弹菜单） | 返回/筛选/排序按钮、`Search Results` 左侧序号与下方 `Playback Cue Metadata`、`Recent Videos` / `Recent Excerpt Lists` 封面卡片网格、底部右侧动作按钮 |

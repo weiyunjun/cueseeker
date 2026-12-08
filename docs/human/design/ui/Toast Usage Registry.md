@@ -58,10 +58,10 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 复制选中多行 Deep Links
-- 英文：Deep Links Copied
-- 简体中文：已复制 Deep Links
-- 繁体中文：已拷貝 Deep Links
+### 复制选中行 Deep Links（按实际复制有效条数区分单复数）
+- 英文（`1` 条 / 多条）：Deep Link Copied / Deep Links Copied
+- 简体中文（`1` 条 / 多条）：已复制 Deep Link / 已复制 Deep Links
+- 繁体中文（`1` 条 / 多条）：已拷貝 Deep Link / 已拷貝 Deep Links
 - 图标：copy
 - 持续时间：1.5秒
 - Scenario ID：table.selection.copy_deep_links
@@ -123,9 +123,9 @@
 - 动画：Default
 
 ### 目标列表已经包含同一CueID的目标
-- 英文：This excerpt already exists in “{List Name}”
-- 简体中文：“{List Name}”中已存在该摘录
-- 繁体中文：「{List Name}」中已有此摘錄
+- 英文：This cue already exists in “{List Name}”
+- 简体中文：“{List Name}”中已存在该台词
+- 繁体中文：「{List Name}」中已有此台詞
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：excerpt.destination.cue.already_exists
@@ -133,9 +133,9 @@
 - 动画：Default
 
 ### 非目标消失原因导致移动失败，来源数据保持不变
-- 英文：Couldn’t move the excerpt
-- 简体中文：移动摘录出错
-- 繁体中文：移動摘錄時發生錯誤
+- 英文：Couldn’t move the cue
+- 简体中文：移动台词出错
+- 繁体中文：移動台詞時發生錯誤
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：excerpt.move.failed
@@ -153,9 +153,9 @@
 - 动画：Default
 
 ### 非目标消失原因导致复制失败
-- 英文：Couldn’t duplicate the excerpt
-- 简体中文：复制摘录出错
-- 繁体中文：複製摘錄時發生錯誤
+- 英文：Couldn’t duplicate the cue
+- 简体中文：复制台词出错
+- 繁体中文：複製台詞時發生錯誤
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：excerpt.duplicate.failed
@@ -219,18 +219,18 @@
 - Scenario ID：library.excerpt_list.not_in_library
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：在工作台 `Recent -> Excerpt Lists` 卡片菜单点击 `View in Excerpt` 时，若目标摘录集已被删除，触发拦截且不切页。
+- 说明：在工作台 `Recent -> Excerpt Lists` 卡片菜单点击 `Go to Excerpt List` 时，若目标摘录集已被删除，触发拦截且不切页。
 
-### 远程文件夹不支持打开本地目录
-- 英文：Only local folders can be opened
-- 简体中文：仅支持打开本地文件夹
-- 繁体中文：僅支援開啟本機資料夾
+### 远程项目不支持在访达中显示
+- 英文：Only local items can be revealed in Finder
+- 简体中文：仅本地项目支持在访达中显示
+- 繁体中文：僅本機項目支援在 Finder 中顯示
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：library.folder.remote_open_unsupported
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留操作项并在点击 `Open Folder`（Library 二级顶部次按钮、媒体卡片菜单、File 一至三级卡片/文件行菜单）或 `Open Subtitle Folder`（Search / Excerpt 表格行菜单）时触发拦截。
+- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留操作项并在点击 `Reveal in Finder`（Library 二级顶部次按钮、媒体卡片菜单、File 一至三级卡片/文件行菜单）时触发拦截（Search / Excerpt 表格行菜单对远程字幕直接置灰禁用该项）。
 
 ---
 
@@ -372,7 +372,7 @@
 #### 加载中
 - 英文：Loading
 - 简体中文：加载中
-- 繁体中文：加載中
+- 繁体中文：載入中
 - 图标：Spinner
 - 持续时间：随加载状态（延迟 300ms 出现，画面就绪或失败时消失）
 - Scenario ID：playback.hud.loading
@@ -400,9 +400,9 @@
 - 动画：None
 
 #### 快进 / 快退
-- 英文（第一行）：Forward {N}s / Backward {N}s
-- 简体中文（第一行）：快进 {N}秒 / 快退 {N}秒
-- 繁体中文（第一行）：快轉 {N}秒 / 倒轉 {N}秒
+- 英文（第一行）：Forward {N} s / Backward {N} s
+- 简体中文（第一行）：快进 {N} 秒 / 快退 {N} 秒
+- 繁体中文（第一行）：快轉 {N} 秒 / 倒轉 {N} 秒
 - 第二行：<目标时间>/<视频总时长>（按当前视频总时长统一使用 `MM:SS` 或 `HH:MM:SS`，斜杠两侧无空格）
 - 图标：caretRight / caretLeft
 - 持续时间：按住期间常显，松手后 1 秒
@@ -452,9 +452,9 @@
 - 动画：None
 
 #### 播放列表导航
-- 英文（第一行）：Previous Result / Next Result / Previous Video / Next Video / Previous Excerpt / Next Excerpt（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
-- 简体中文（第一行）：上一条结果 / 下一条结果 / 上一个视频 / 下一个视频 / 上一条摘录 / 下一条摘录（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
-- 繁体中文（第一行）：上一筆結果 / 下一筆結果 / 上一部影片 / 下一部影片 / 上一條摘錄 / 下一條摘錄（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 英文（第一行）：Previous Cue / Next Cue / Previous Video / Next Video（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 简体中文（第一行）：上一条台词 / 下一条台词 / 上一个视频 / 下一个视频（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
+- 繁体中文（第一行）：上一條台詞 / 下一條台詞 / 上一部影片 / 下一部影片（同轮连续同向切换 `N >= 2` 时附加 ` ×{N}`）
 - 第二行：<当前序号>/<列表有效总数>（不带 `#` 前缀、无千分位逗号、斜杠两侧无空格）
 - 图标：caretLeft / caretRight
 - 持续时间：按住快捷键/手柄期间常显，松手后 1 秒（点击底栏按钮或台词自动切换为 1 秒）
@@ -463,9 +463,9 @@
 - 动画：None
 
 #### 播放列表到达边界
-- 英文（第一行）：Already at First Result / Already at Last Result / Already at First Video / Already at Last Video / Already at First Excerpt / Already at Last Excerpt
-- 简体中文（第一行）：已经是第一条结果 / 已经是最后一条结果 / 已经是第一个视频 / 已经是最后一个视频 / 已经是第一条摘录 / 已经是最后一条摘录
-- 繁体中文（第一行）：已經是第一筆結果 / 已經是最後一筆結果 / 已經是第一部影片 / 已經是最後一部影片 / 已經是第一條摘錄 / 已經是最後一條摘錄
+- 英文（第一行）：Already at First Cue / Already at Last Cue / Already at First Video / Already at Last Video
+- 简体中文（第一行）：已经是第一条台词 / 已经是最后一条台词 / 已经是第一个视频 / 已经是最后一个视频
+- 繁体中文（第一行）：已經是第一條台詞 / 已經是最後一條台詞 / 已經是第一部影片 / 已經是最後一部影片
 - 第二行：1/<列表有效总数> / <列表有效总数>/<列表有效总数>
 - 图标：caretLeft / caretRight
 - 持续时间：按住快捷键/手柄期间常显，松手后 1 秒
@@ -473,25 +473,14 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 搜索播放列表无可用结果
-- 英文：No Available Results
-- 简体中文：没有可用的结果
-- 繁体中文：沒有可用的結果
-- 图标：warning
-- 持续时间：1秒
-- Scenario ID：playback.hud.no_available_results
-- 出现位置：Player Top-Left
-- 动画：None
-- 说明：搜索播放列表中所有项目失效不可用时手动切集触发（Auto Switch 无可用项时静默保持暂停，不触发）。
-
-#### 无可用摘录
-- 英文：No Available Excerpts
-- 简体中文：没有可用的摘录
-- 繁体中文：沒有可用的摘錄
+#### 播放列表无可用台词
+- 英文：No Available Cues
+- 简体中文：没有可用的台词
+- 繁体中文：沒有可用的台詞
 - 图标：warning
 - 持续时间：1秒（Player Top-Left）/ 3秒（Bottom Right Toast）
-- Scenario ID：playback.hud.no_available_excerpts
-- 出现位置：Player Top-Left（摘录播放列表手动切集无有效项时；Auto Switch 无可用项时静默保持暂停，不触发）/ Bottom Right（两处 Recent Excerpt Lists 或未刷新的 Excerpt 二级界面 Play / Resume 打开在当前搜索与筛选下无有效摘录的列表时）
+- Scenario ID：playback.hud.no_available_cues
+- 出现位置：Player Top-Left（Search 或 Excerpt 台词播放列表手动切句无有效项时；Auto Switch 无可用项时静默保持暂停，不触发）/ Bottom Right（两处 Recent Excerpt Lists 或未刷新的 Excerpt 二级界面 Play / Resume 打开在当前搜索与筛选下无有效台词的摘录集时）
 - 动画：None（Player Top-Left）/ Default（Toast）
 
 #### 播放列表无可用视频

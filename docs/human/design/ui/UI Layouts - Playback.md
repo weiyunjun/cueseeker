@@ -136,7 +136,7 @@
 #### Timing
 
 - Duration：Playback Feedback / Duration（按住播放页快进、快退、上一项、下一项快捷键或对应手柄输入期间暂停自动隐藏倒计时并保持双行反馈常显，直至松手后才开始 `1` 秒倒计时）
-- 列表中没有有效项时在播放器画面导航（上一个、下一个、视频播完自动播放下一个；台词队列 Auto Switch 无有效项时在自动暂停后静默停住，不弹出提示）：由 Playback Feedback 单行呈现（持续 1 秒），文案按来源为 `No Available Results`、`No Available Excerpts`、`No Available Videos`
+- 列表中没有有效项时在播放器画面导航（上一个、下一个、视频播完自动播放下一个；台词队列 Auto Switch 无有效项时在自动暂停后静默停住，不弹出提示）：由 Playback Feedback 单行呈现（持续 1 秒），台词队列来源统一为 `No Available Cues`，视频列表来源为 `No Available Videos`
 - 加载状态（Spinner + `Loading` 文案）：常规操作 HUD 优先级高于加载状态；无操作 HUD 时等待画面超过 `--delay-playback-loading-feedback` 仍未就绪则显示加载状态，有操作 HUD 时待操作 HUD 结束后再按 `--delay-playback-loading-feedback` 计时，超时仍未就绪才显示加载状态；画面就绪或加载失败时立即消失
 
 #### Components
@@ -166,7 +166,7 @@
 | 视频 | 视频文件无法加载 | `Couldn’t load the video file: <绝对路径>` |
 | 视频 | 播放器的其它错误 | `Playback error: <播放器给出的原因>` |
 | 字幕 | 字幕文件无法读取 | `Couldn’t load the subtitle file: <绝对路径>` |
-| 无效项 | 播放或打开不在数据库中的项 | `This item is no longer in the library` |
+| 无效项 | 播放或打开不在数据库中的项 | `This item is no longer in the library.` |
 
 - 文案不区分 ASS 与 SRT，也不出现渲染器等内部名称
 
@@ -306,7 +306,7 @@
 | 所在界面 | Status | 动作 |
 | --- | --- | --- |
 | Playback Current | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
-| Playback Collage | 已选字幕条数 / 字幕条数 | Copy Collage `P`、Export Collage `S`、Select `Return` |
+| Playback Collage | 已选台词条数 / 总台词数（总数为 `1` 时英文 `x / 1 cue selected`，否则 `xx / yy cues selected`） | Copy Collage `P`、Export Collage `S`、Select `Return` |
 | Playback Playlist / Subtitle Playlist | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
 | Playback Playlist / Video Playlist | 视频数 | Play `Return` |
 | Command Panel Root | None | Close `Esc`、Open `Return`（选中 Paste Current Cue 时为 Paste `Return`） |
@@ -316,7 +316,7 @@
 
 - Save to Excerpt List 打开 Excerpt Destination Submenu 选择目标列表，不直接保存；结果由主窗口右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
 - 对不在数据库中的项执行 Save to Excerpt List 或 Copy Deep Link 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 Play 时关闭浮层，进入黑屏播放界面并由 Player Error Banner 报错；从 Playback Overlay 正常执行 Play 进入播放时不显示 `Play` Playback Feedback
-- 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效项的列表时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Excerpts`，面板保持打开
+- 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效台词的摘录集时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Cues`，面板保持打开
 - `S`、`C`、`X`、`P` 为默认键位，Keycap 显示 Settings / Shortcuts 中的当前键位，修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap；快捷键已清空或冲突时不显示 Keycap
 
 #### States
@@ -388,7 +388,7 @@
 - Video Playlist
 - Loading
 - Ready
-- Empty：播放列表中没有仍在数据库中的项时，居中显示 Empty State（Subtitle Playlist 图标为 `subtitle-question`，Video Playlist 图标为 `video-question`），文案 `No items in this playlist are in the library.`
+- Empty：播放列表中没有仍在数据库中的项时，居中显示 Empty State（Subtitle Playlist 图标为 `subtitle-question`，Video Playlist 图标为 `video-question`），文案 `No indexed items in this playlist.`
 
 ### L-08.6 Playback Collage Editor Layout
 
@@ -451,7 +451,7 @@
    2. Recent Videos
    3. Recent Excerpt Lists
    4. Return to Workbench
-   5. Exit CueSeeker
+   5. Quit CueSeeker
 3. Footer
 
 #### Structure / Filled Query
@@ -463,7 +463,7 @@
    3. Recent Videos
    4. Recent Excerpt Lists
    5. Return to Workbench
-   6. Exit CueSeeker
+   6. Quit CueSeeker
 3. Footer
 
 #### Components

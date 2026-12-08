@@ -55,8 +55,8 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单 / Open Subtitle Folder；Library Cover Summary 按钮与媒体/File 卡片菜单 / Open Folder；媒体卡片与 Library Cover Summary 菜单 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
-| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / View in Excerpt；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Excerpt；Player Cue Queue Control Bar / Excerpt Source，14px |
+| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单、Library Cover Summary 按钮与媒体/File 卡片菜单 / Reveal in Finder；媒体卡片与 Library Cover Summary 菜单 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
+| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Cue；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
@@ -101,7 +101,7 @@
 | `list-checks` | Regular | 选择模式 | 预留，暂无使用位置 |
 | `dots-six-vertical` | Regular | 拖拽手柄 | Export to Anki Dialog / Card Item Handle，12px |
 | `sign-out` | Regular | 退出选择 | Search / Excerpt Toolbar / Exit Selection |
-| `power` | Regular | 退出应用 | Command Panel Root / Exit CueSeeker |
+| `power` | Regular | 退出应用 | Command Panel Root / Quit CueSeeker |
 | `images-square` | Regular | 截图组 | 预留，暂无使用位置 |
 | `trash` | Regular | 删除 | Excerpt List 卡片与 Cover Summary 菜单 / Delete Excerpt List；Task Card / Delete Action |
 | `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
@@ -121,7 +121,7 @@
 | `pause` | Fill | 暂停 | 播放控制条 / 播放暂停；Playback Feedback（暂停、自动暂停） |
 | `skip-back` | Fill | 上一个 | 播放控制条 / 上一个 |
 | `skip-forward` | Fill | 下一个 | 播放控制条 / 下一个 |
-| `list` | Regular | 播放覆盖层 | 播放控制条 / 打开播放覆盖层 |
+| `list` | Regular | 播放浮层 | 播放控制条 / 播放浮层 |
 | `repeat` | Regular | 重播当前台词 | 播放控制条 / 重播当前台词 |
 | `camera` | Regular | 截图 | 播放控制条 / 截图；Toast（截图已复制） |
 | `speedometer` | Regular | 倍速 | Playback Feedback（倍速） |
