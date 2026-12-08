@@ -2,53 +2,17 @@ import Foundation
 import CNativePlayback
 import CueSeekerCore
 
-public struct PlaybackVideoMetadataIndexer {
-    public init() {}
-
-    @discardableResult
-    public func indexDurations(
-        under folder: URL,
-        into database: any PlaybackVideoMetadataPersistence
-    ) throws -> PlaybackVideoMetadataIndexResult {
-        try database.indexVideoMetadata(
-            under: folder,
-            probe: Self.probeMetadata
-        )
-    }
-
-    @discardableResult
-    public func indexDurations(
-        videoFiles: [URL],
-        into database: any PlaybackVideoMetadataPersistence,
-        onProgress: (@Sendable (Int, Int) -> Void)? = nil
-    ) throws -> PlaybackVideoMetadataIndexResult {
-        try database.indexVideoMetadata(
-            videoFiles: videoFiles,
-            onProgress: onProgress,
-            probe: Self.probeMetadata
-        )
-    }
-
+public enum PlaybackVideoMetadataIndexer {
     public static func probePlayableVideo(
         for videoFile: URL,
-        remoteRouter: RemoteMediaRouter = .shared
+        remoteRouter: RemoteMediaRouter = .shared,
+        verifyLocalFile: Bool = true
     ) throws -> VideoPlayabilityProbeOutcome {
         if !videoFile.isRemoteMediaURL {
-            guard try SubtitleFileScanner.checkLocalRegularFileReadable(videoFile) else {
-                return .invalid
-            }
-            let attributes: [FileAttributeKey: Any]
-            do {
-                attributes = try FileManager.default.attributesOfItem(atPath: videoFile.path)
-            } catch {
-                if let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
-                    throw blocking
+            if verifyLocalFile {
+                guard try SubtitleFileScanner.readableLocalRegularFileAttributes(videoFile) != nil else {
+                    return .invalid
                 }
-                return .invalid
-            }
-            let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-            guard size > 0 else {
-                return .invalid
             }
 
             do {
@@ -139,17 +103,6 @@ public struct PlaybackVideoMetadataIndexer {
         case .webdav, nil:
             return WebDAVError.networkError(message)
         }
-    }
-
-    private static func probeMetadata(for videoFile: URL) throws -> ProbedVideoMediaMetadata {
-        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
-            for: videoFile
-        )
-        let metadata = try SFXMediaMetadataInspector.metadata(
-            atMediaPath: playableInput.inputPath,
-            httpHeaders: playableInput.httpHeaders
-        )
-        return convertMetadata(metadata, videoFile: videoFile)
     }
 
     private static func convertMetadata(

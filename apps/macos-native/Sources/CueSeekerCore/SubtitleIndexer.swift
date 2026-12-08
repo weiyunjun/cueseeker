@@ -24,15 +24,18 @@ public struct SubtitleIndexingResult: Equatable, Sendable {
     public var affectedVideoPaths: [String] = []
     public var affectedFolderPaths: [String] = []
     public var clearedCueChangeNotices = false
-    public var libraryID: Int64?
+    public var refreshedVideoMetadata = false
     public var libraryIDs: [Int64] = []
-    public var pendingVideoMetadataPaths: [String] = []
-    public var presentationRefreshRequest:
-        LibraryPresentationRefreshRequest = .none
     public var presentationRefreshRequestsByLibraryID:
         [Int64: LibraryPresentationRefreshRequest] = [:]
 
     public init() {}
+
+    public var libraryID: Int64? { libraryIDs.first }
+
+    public var presentationRefreshRequest: LibraryPresentationRefreshRequest {
+        libraryID.flatMap { presentationRefreshRequestsByLibraryID[$0] } ?? .none
+    }
 
     public var hasIndexedContentChanges: Bool {
         !changedSubtitlePaths.isEmpty || !affectedVideoPaths.isEmpty
@@ -41,35 +44,6 @@ public struct SubtitleIndexingResult: Equatable, Sendable {
 
     public var requiresExcerptRefresh: Bool {
         hasIndexedContentChanges || clearedCueChangeNotices
-    }
-
-    public mutating func formUnion(_ other: SubtitleIndexingResult) {
-        scannedSubtitleFiles += other.scannedSubtitleFiles
-        indexedSubtitleFiles += other.indexedSubtitleFiles
-        indexedSubtitleEntries += other.indexedSubtitleEntries
-        skippedUnchangedSubtitleFiles += other.skippedUnchangedSubtitleFiles
-        skippedMissingVideo += other.skippedMissingVideo
-        skippedUnreadableSubtitle += other.skippedUnreadableSubtitle
-        failedFiles.append(contentsOf: other.failedFiles)
-        changedSubtitlePaths = Array(
-            Set(changedSubtitlePaths).union(other.changedSubtitlePaths)
-        ).sorted()
-        affectedVideoPaths = Array(
-            Set(affectedVideoPaths).union(other.affectedVideoPaths)
-        ).sorted()
-        affectedFolderPaths = Array(
-            Set(affectedFolderPaths).union(other.affectedFolderPaths)
-        ).sorted()
-        clearedCueChangeNotices = clearedCueChangeNotices || other.clearedCueChangeNotices
-        for id in other.libraryIDs where !libraryIDs.contains(id) {
-            libraryIDs.append(id)
-        }
-        if libraryID == nil {
-            libraryID = other.libraryID
-        }
-        for (id, request) in other.presentationRefreshRequestsByLibraryID {
-            presentationRefreshRequestsByLibraryID[id] = request
-        }
     }
 }
 
@@ -234,16 +208,6 @@ public enum SubtitleRawCueCounter {
 struct SubtitleFileObservation: Equatable, Sendable {
     let fileSize: Int64?
     let modifiedAt: Date?
-
-    static func capture(_ file: URL) throws -> SubtitleFileObservation {
-        let attributes = try FileManager.default.attributesOfItem(
-            atPath: file.path
-        )
-        return SubtitleFileObservation(
-            fileSize: (attributes[.size] as? NSNumber)?.int64Value,
-            modifiedAt: attributes[.modificationDate] as? Date
-        )
-    }
 }
 
 struct PreparedSubtitleBindingRefresh: Sendable {
@@ -268,62 +232,97 @@ struct PreparedASSEventOffsetIndexRefresh: Sendable {
 
 struct PreparedLibraryIndex: Sendable {
     let folder: URL
-    let changedFiles: [PreparedSubtitleIndexFile]
-    let bindingRefreshes: [PreparedSubtitleBindingRefresh]
-    let rawCueCountRefreshes: [PreparedSubtitleRawCueCountRefresh]
-    let assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh]
-    let missingVideoSubtitleFiles: [URL]
-    let keptSubtitlePaths: Set<String>
-    let probedVideoMetadataByPath: [String: ProbedVideoMediaMetadata]
-    let volumeIdentity: LocalVolumeIdentity?
-    let batchTimestamp: Date
-
-    init(
-        folder: URL,
-        changedFiles: [PreparedSubtitleIndexFile],
-        bindingRefreshes: [PreparedSubtitleBindingRefresh],
-        rawCueCountRefreshes: [PreparedSubtitleRawCueCountRefresh] = [],
-        assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh] = [],
-        missingVideoSubtitleFiles: [URL],
-        keptSubtitlePaths: Set<String>,
-        probedVideoMetadataByPath: [String: ProbedVideoMediaMetadata] = [:],
-        volumeIdentity: LocalVolumeIdentity? = nil,
-        batchTimestamp: Date = Date()
-    ) {
-        self.folder = folder
-        self.changedFiles = changedFiles
-        self.bindingRefreshes = bindingRefreshes
-        self.rawCueCountRefreshes = rawCueCountRefreshes
-        self.assEventOffsetIndexRefreshes = assEventOffsetIndexRefreshes
-        self.missingVideoSubtitleFiles = missingVideoSubtitleFiles
-        self.keptSubtitlePaths = keptSubtitlePaths
-        self.probedVideoMetadataByPath = probedVideoMetadataByPath
-        self.volumeIdentity = volumeIdentity
-        self.batchTimestamp = batchTimestamp
-    }
+    var changedFiles: [PreparedSubtitleIndexFile] = []
+    var bindingRefreshes: [PreparedSubtitleBindingRefresh] = []
+    var rawCueCountRefreshes: [PreparedSubtitleRawCueCountRefresh] = []
+    var assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh] = []
+    var missingVideoSubtitleFiles: [URL] = []
+    var keptSubtitlePaths: Set<String> = []
+    var probedVideoMetadataByPath: [String: ProbedVideoMediaMetadata] = [:]
+    var volumeIdentity: LocalVolumeIdentity? = nil
+    var batchTimestamp: Date = Date()
 }
 
 struct PublishedLibraryIndexMutation: Equatable, Sendable {
-    let libraryID: Int64
     let libraryIDs: [Int64]
     let changedSubtitlePaths: Set<String>
     let affectedVideoPaths: Set<String>
     let affectedFolderPaths: Set<String>
     let clearedCueChangeNotices: Bool
-    let pendingVideoMetadataPaths: Set<String>
-    let presentationRefreshRequest: LibraryPresentationRefreshRequest
+    let refreshedVideoMetadata: Bool
     let presentationRefreshRequestsByLibraryID: [Int64: LibraryPresentationRefreshRequest]
 }
 
 public struct SubtitleIndexer {
     public typealias VideoPlayabilityProbe = @Sendable (URL) throws -> VideoPlayabilityProbeOutcome
 
+    private struct FolderScanState {
+        let folder: URL
+        let isRemote: Bool
+        let expectedVolume: LocalVolumeIdentity?
+        let subtitleFiles: [URL]
+        let candidateVideosBySubtitle: [URL: [URL]]
+        let remoteObservationsByMediaPath: [String: SubtitleFileObservation]
+        var prepared: PreparedLibraryIndex
+    }
+
+    private struct SubtitleWorkItem {
+        enum Kind {
+            case supplemental(
+                metadata: SubtitleFileMetadata,
+                refreshRawCueCountAndEncoding: Bool,
+                refreshASSEventOffsetIndex: Bool
+            )
+            case full
+        }
+
+        let folderIndex: Int
+        let subtitleFile: URL
+        let candidateVideos: [URL]
+        let observation: SubtitleFileObservation
+        let kind: Kind
+    }
+
+    private struct SurvivingSubtitle {
+        enum Payload {
+            case unchanged(
+                metadata: SubtitleFileMetadata,
+                rawCueCountRefresh: PreparedSubtitleRawCueCountRefresh? = nil,
+                assOffsetRefresh: PreparedASSEventOffsetIndexRefresh? = nil
+            )
+            case fullParsed(
+                format: SubtitleFormat,
+                cueGroups: [SubtitleCueGroup],
+                assFontReferences: [ASSFontReferenceIntent],
+                assEventOffsetIndex: PreparedASSEventOffsetIndex?,
+                rawCueCount: Int,
+                encoding: String,
+                languageAnalysis: SubtitleLanguageAnalysis
+            )
+        }
+
+        let folderIndex: Int
+        let subtitleFile: URL
+        let observation: SubtitleFileObservation
+        let candidateVideos: [URL]
+        let payload: Payload
+    }
+
+    private enum CandidateVideoEvaluation {
+        case validUnchanged(SubtitleFileObservation)
+        case validProbed(SubtitleFileObservation, ProbedVideoMediaMetadata?)
+        case writeInProgressExisting(SubtitleFileObservation)
+        case invalid
+    }
+
     private let scanner: SubtitleFileScanner
     private let matcher: VideoMatcher
     private let languageAnalyzer: SubtitleLanguageAnalyzer
     private let remoteRouter: RemoteMediaRouter
     private let loadSubtitleData: (URL) throws -> Data
-    private let videoPlayabilityProbe: VideoPlayabilityProbe
+    private let videoPlayabilityProbe: VideoPlayabilityProbe?
+
+    private var probesVideoMetadata: Bool { videoPlayabilityProbe != nil }
 
     public init(
         scanner: SubtitleFileScanner = SubtitleFileScanner(),
@@ -336,22 +335,17 @@ public struct SubtitleIndexer {
         nfsClient: NFSClient = .shared,
         videoPlayabilityProbe: VideoPlayabilityProbe? = nil
     ) {
-        let router = RemoteMediaRouter(
-            webdavClient: webdavClient,
-            smbClient: smbClient,
-            ftpClient: ftpClient,
-            nfsClient: nfsClient,
-            subtitleCache: subtitleCache
-        )
         self.init(
             scanner: scanner,
             matcher: matcher,
             languageAnalyzer: languageAnalyzer,
-            remoteRouter: router,
-            loadSubtitleData: { url in
-                try router.downloadAndCacheSubtitleData(from: url)
-            },
-            videoPlayabilityProbe: videoPlayabilityProbe ?? { try Self.defaultCoreVideoPlayabilityProbe($0) }
+            subtitleCache: subtitleCache,
+            webdavClient: webdavClient,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient,
+            loadSubtitleData: nil,
+            videoPlayabilityProbe: videoPlayabilityProbe
         )
     }
 
@@ -364,61 +358,32 @@ public struct SubtitleIndexer {
         smbClient: SMBClient = .shared,
         ftpClient: FTPClient = .shared,
         nfsClient: NFSClient = .shared,
-        loadSubtitleData: @escaping (URL) throws -> Data,
+        loadSubtitleData: ((URL) throws -> Data)? = nil,
         videoPlayabilityProbe: VideoPlayabilityProbe? = nil
     ) {
-        self.init(
-            scanner: scanner,
-            matcher: matcher,
-            languageAnalyzer: languageAnalyzer,
-            remoteRouter: RemoteMediaRouter(
-                webdavClient: webdavClient,
-                smbClient: smbClient,
-                ftpClient: ftpClient,
-                nfsClient: nfsClient,
-                subtitleCache: subtitleCache
-            ),
-            loadSubtitleData: loadSubtitleData,
-            videoPlayabilityProbe: videoPlayabilityProbe ?? { try Self.defaultCoreVideoPlayabilityProbe($0) }
+        let router = RemoteMediaRouter(
+            webdavClient: webdavClient,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient,
+            subtitleCache: subtitleCache
         )
-    }
-
-    private init(
-        scanner: SubtitleFileScanner,
-        matcher: VideoMatcher,
-        languageAnalyzer: SubtitleLanguageAnalyzer,
-        remoteRouter: RemoteMediaRouter,
-        loadSubtitleData: @escaping (URL) throws -> Data,
-        videoPlayabilityProbe: @escaping VideoPlayabilityProbe
-    ) {
         self.scanner = scanner
         self.matcher = matcher
         self.languageAnalyzer = languageAnalyzer
-        self.remoteRouter = remoteRouter
-        self.loadSubtitleData = loadSubtitleData
+        self.remoteRouter = router
+        self.loadSubtitleData = loadSubtitleData ?? { url in
+            try router.downloadAndCacheSubtitleData(from: url)
+        }
         self.videoPlayabilityProbe = videoPlayabilityProbe
     }
 
     public static func defaultCoreVideoPlayabilityProbe(
         _ videoFile: URL
     ) throws -> VideoPlayabilityProbeOutcome {
-        if videoFile.isRemoteMediaURL {
-            return .playable(nil)
-        }
-        guard try SubtitleFileScanner.checkLocalRegularFileReadable(videoFile) else {
-            return .invalid
-        }
-        let attributes: [FileAttributeKey: Any]
-        do {
-            attributes = try FileManager.default.attributesOfItem(atPath: videoFile.path)
-        } catch {
-            if let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
-                throw blocking
-            }
-            return .invalid
-        }
-        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-        guard size > 0 else {
+        if !videoFile.isRemoteMediaURL,
+           try SubtitleFileScanner.readableLocalRegularFileAttributes(videoFile) == nil
+        {
             return .invalid
         }
         return .playable(nil)
@@ -468,80 +433,6 @@ public struct SubtitleIndexer {
             subtitleCache: remoteRouter.subtitleCache
         )
 
-        struct FolderScanState {
-            let folder: URL
-            let isRemote: Bool
-            let expectedVolume: LocalVolumeIdentity?
-            let observedVolume: LocalVolumeIdentity?
-            let subtitleFiles: [URL]
-            let candidateVideosBySubtitle: [URL: [URL]]
-            let remoteObservationsByMediaPath: [String: SubtitleFileObservation]
-            var keptSubtitlePaths = Set<String>()
-            var changedFiles: [PreparedSubtitleIndexFile] = []
-            var bindingRefreshes: [PreparedSubtitleBindingRefresh] = []
-            var rawCueCountRefreshes: [PreparedSubtitleRawCueCountRefresh] = []
-            var assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh] = []
-            var missingVideoSubtitleFiles: [URL] = []
-            var probedVideoMetadataByPath: [String: ProbedVideoMediaMetadata] = [:]
-        }
-
-        enum SubtitleWorkItem {
-            case supplementalMetadataRefresh(
-                folderIndex: Int,
-                subtitleFile: URL,
-                candidateVideos: [URL],
-                metadata: SubtitleFileMetadata,
-                observation: SubtitleFileObservation,
-                refreshRawCueCountAndEncoding: Bool,
-                refreshASSEventOffsetIndex: Bool
-            )
-            case fullIndex(
-                folderIndex: Int,
-                subtitleFile: URL,
-                candidateVideos: [URL],
-                observation: SubtitleFileObservation
-            )
-        }
-
-        enum SurvivingSubtitlePayload {
-            case unchanged(metadata: SubtitleFileMetadata)
-            case supplemental(
-                metadata: SubtitleFileMetadata,
-                rawCueCountRefresh: PreparedSubtitleRawCueCountRefresh?,
-                assOffsetRefresh: PreparedASSEventOffsetIndexRefresh?
-            )
-            case fullParsed(
-                format: SubtitleFormat,
-                cueGroups: [SubtitleCueGroup],
-                assFontReferences: [ASSFontReferenceIntent],
-                assEventOffsetIndex: PreparedASSEventOffsetIndex?,
-                rawCueCount: Int,
-                encoding: String,
-                languageAnalysis: SubtitleLanguageAnalysis
-            )
-        }
-
-        struct SurvivingSubtitle {
-            let folderIndex: Int
-            let subtitleFile: URL
-            let observation: SubtitleFileObservation
-            let candidateVideos: [URL]
-            let payload: SurvivingSubtitlePayload
-        }
-
-        enum CandidateVideoEvaluation {
-            case validUnchanged(
-                observation: SubtitleFileObservation,
-                existingState: IndexingDatabase.IndexedVideoState
-            )
-            case validProbed(
-                observation: SubtitleFileObservation,
-                metadata: ProbedVideoMediaMetadata?
-            )
-            case writeInProgressExisting(existingState: IndexingDatabase.IndexedVideoState)
-            case invalid
-        }
-
         var result = SubtitleIndexingResult()
         var folderStates: [FolderScanState] = []
         folderStates.reserveCapacity(folders.count)
@@ -550,102 +441,9 @@ public struct SubtitleIndexer {
         for (offset, folder) in folders.enumerated() {
             try Task.checkCancellation()
             onStageProgress?(.scanningFiles, folder, offset, folders.count)
-
-            let isRemote = folder.isRemoteMediaURL
-            if isRemote {
-                let remoteFiles: [WebDAVRemoteFile]
-                do {
-                    remoteFiles = try remoteRouter.scanDirectoryTree(rootURL: folder)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    throw SubtitleIndexingError.incomplete(
-                        path: folder.mediaPath,
-                        stage: .libraryScan,
-                        cause: .init(error)
-                    )
-                }
-                var remoteObservations: [String: SubtitleFileObservation] = [:]
-                remoteObservations.reserveCapacity(remoteFiles.count)
-                for remoteFile in remoteFiles {
-                    remoteObservations[remoteFile.url.mediaPath] = SubtitleFileObservation(
-                        fileSize: remoteFile.fileSize,
-                        modifiedAt: remoteFile.modifiedAt
-                    )
-                }
-                let allRemoteURLs = remoteFiles.map(\.url)
-                let subtitleFiles = allRemoteURLs
-                    .filter {
-                        SubtitleFileScanner.supportedSubtitleExtensions.contains(
-                            $0.pathExtension.lowercased()
-                        )
-                    }
-                    .sorted { $0.mediaPath < $1.mediaPath }
-                result.scannedSubtitleFiles += subtitleFiles.count
-                let candidatesBySubtitle = matcher.matchingVideoCandidates(
-                    for: subtitleFiles,
-                    among: allRemoteURLs
-                )
-                folderStates.append(
-                    FolderScanState(
-                        folder: folder,
-                        isRemote: true,
-                        expectedVolume: nil,
-                        observedVolume: nil,
-                        subtitleFiles: subtitleFiles,
-                        candidateVideosBySubtitle: candidatesBySubtitle,
-                        remoteObservationsByMediaPath: remoteObservations
-                    )
-                )
-            } else {
-                let persistedVolume = try database.rootFolderVolumeIdentity(for: folder)
-                let scanOutput: (subtitleFiles: [URL], volumeIdentity: LocalVolumeIdentity)
-                do {
-                    scanOutput = try scanner.scanSubtitleFilesWithVolume(
-                        in: folder,
-                        expectedVolume: persistedVolume
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    throw SubtitleIndexingError.incomplete(
-                        path: folder.mediaPath,
-                        stage: .libraryScan,
-                        cause: .init(error)
-                    )
-                }
-                let effectiveExpectedVolume = persistedVolume ?? scanOutput.volumeIdentity
-                result.scannedSubtitleFiles += scanOutput.subtitleFiles.count
-                let candidatesBySubtitle: [URL: [URL]]
-                do {
-                    candidatesBySubtitle = try matcher.matchingVideoCandidates(
-                        for: scanOutput.subtitleFiles
-                    )
-                    _ = try scanner.validateLocalVolumeOnline(
-                        for: folder,
-                        expectedVolume: effectiveExpectedVolume
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    throw SubtitleIndexingError.incomplete(
-                        path: folder.mediaPath,
-                        stage: .videoMatching,
-                        cause: .init(error)
-                    )
-                }
-                folderStates.append(
-                    FolderScanState(
-                        folder: folder,
-                        isRemote: false,
-                        expectedVolume: effectiveExpectedVolume,
-                        observedVolume: scanOutput.volumeIdentity,
-                        subtitleFiles: scanOutput.subtitleFiles,
-                        candidateVideosBySubtitle: candidatesBySubtitle,
-                        remoteObservationsByMediaPath: [:]
-                    )
-                )
-            }
+            let state = try scanFolder(folder, database: database, batchTimestamp: batchTimestamp)
+            result.scannedSubtitleFiles += state.subtitleFiles.count
+            folderStates.append(state)
         }
 
         // Snapshot existing DB state before Stage 2 & Stage 3
@@ -657,160 +455,26 @@ public struct SubtitleIndexer {
         var workItems: [SubtitleWorkItem] = []
         var survivingSubtitles: [SurvivingSubtitle] = []
 
-        func validateLocalVolumeOrThrow(
-            for folderIndex: Int,
-            stage: SubtitleIndexingError.Stage
-        ) throws {
-            let state = folderStates[folderIndex]
-            guard !state.isRemote else { return }
-            do {
-                _ = try scanner.validateLocalVolumeOnline(
-                    for: state.folder,
-                    expectedVolume: state.expectedVolume
-                )
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                throw SubtitleIndexingError.incomplete(
-                    path: state.folder.mediaPath,
-                    stage: stage,
-                    cause: .init(error)
-                )
-            }
-        }
-
-        func handleLocalSubtitleError(
-            _ error: Error,
-            subtitleFile: URL,
-            folderIndex: Int
-        ) throws {
-            if error is CancellationError {
-                throw error
-            }
-            if let blocking = SubtitleFileScanner.blockingError(
-                from: error,
-                path: subtitleFile.path
-            ) {
-                throw SubtitleIndexingError.incomplete(
-                    path: folderStates[folderIndex].folder.mediaPath,
-                    stage: .libraryScan,
-                    cause: .init(blocking)
-                )
-            }
-            try validateLocalVolumeOrThrow(for: folderIndex, stage: .libraryScan)
-        }
-
-        func handleSubtitleWriteInProgressCheck(
-            subtitleFile: URL,
-            folderIndex: Int,
-            initialObservation: SubtitleFileObservation
-        ) throws -> Bool {
-            let state = folderStates[folderIndex]
-            guard !state.isRemote else {
-                return false
-            }
-            let currentObservation: SubtitleFileObservation
-            do {
-                currentObservation = try SubtitleFileObservation.capture(subtitleFile)
-            } catch {
-                try handleLocalSubtitleError(
-                    error,
-                    subtitleFile: subtitleFile,
-                    folderIndex: folderIndex
-                )
-                return false
-            }
-            guard currentObservation != initialObservation else {
-                return false
-            }
-            let subtitleMediaPath = subtitleFile.mediaPath
-            if existingFiles[subtitleMediaPath] != nil {
-                folderStates[folderIndex].keptSubtitlePaths.insert(subtitleMediaPath)
-            }
-            recordFileFailure(
-                subtitleFile,
-                reason: "Subtitle file changed while it was being indexed.",
-                result: &result
-            )
-            return true
-        }
-
-        // Partition scanned subtitles into unchanged / supplemental / fullIndex
+        // Partition scanned subtitles into unchanged / supplemental / full
         for folderIndex in folderStates.indices {
-            let isRemote = folderStates[folderIndex].isRemote
-            let subtitleFiles = folderStates[folderIndex].subtitleFiles
-            let candidateVideosBySubtitle = folderStates[folderIndex].candidateVideosBySubtitle
-            let remoteObservationsByMediaPath = folderStates[folderIndex].remoteObservationsByMediaPath
-
-            for subtitleFile in subtitleFiles {
+            let state = folderStates[folderIndex]
+            for subtitleFile in state.subtitleFiles {
                 try Task.checkCancellation()
                 let subtitleMediaPath = subtitleFile.mediaPath
 
-                guard let candidateVideos = candidateVideosBySubtitle[subtitleFile],
+                guard let candidateVideos = state.candidateVideosBySubtitle[subtitleFile],
                       !candidateVideos.isEmpty
                 else {
-                    folderStates[folderIndex].missingVideoSubtitleFiles.append(subtitleFile)
+                    folderStates[folderIndex].prepared.missingVideoSubtitleFiles.append(subtitleFile)
                     result.skippedMissingVideo += 1
                     continue
                 }
 
-                let observation: SubtitleFileObservation
-                if isRemote {
-                    guard let remoteObservation = remoteObservationsByMediaPath[subtitleMediaPath] else {
-                        recordFileFailure(
-                            subtitleFile,
-                            reason: "Subtitle metadata could not be read.",
-                            result: &result
-                        )
-                        continue
-                    }
-                    observation = remoteObservation
-                } else {
-                    let readable: Bool
-                    do {
-                        readable = try SubtitleFileScanner.checkLocalRegularFileReadable(
-                            subtitleFile
-                        )
-                    } catch {
-                        try handleLocalSubtitleError(
-                            error,
-                            subtitleFile: subtitleFile,
-                            folderIndex: folderIndex
-                        )
-                        readable = false
-                    }
-                    guard readable else {
-                        try validateLocalVolumeOrThrow(for: folderIndex, stage: .libraryScan)
-                        recordFileFailure(
-                            subtitleFile,
-                            reason: "Subtitle file could not be read.",
-                            result: &result
-                        )
-                        continue
-                    }
-                    do {
-                        observation = try SubtitleFileObservation.capture(subtitleFile)
-                    } catch {
-                        try handleLocalSubtitleError(
-                            error,
-                            subtitleFile: subtitleFile,
-                            folderIndex: folderIndex
-                        )
-                        recordFileFailure(
-                            subtitleFile,
-                            reason: "Subtitle metadata could not be read.",
-                            result: &result
-                        )
-                        continue
-                    }
-                }
-
-                if let fileSize = observation.fileSize, fileSize <= 0 {
-                    recordFileFailure(
-                        subtitleFile,
-                        reason: "Subtitle file is empty.",
-                        result: &result
-                    )
+                guard let observation = try subtitleObservation(
+                    for: subtitleFile,
+                    state: state,
+                    result: &result
+                ) else {
                     continue
                 }
 
@@ -826,41 +490,18 @@ public struct SubtitleIndexer {
                 {
                     let needsRawCueCountOrEncoding =
                         metadata.rawCueCount == nil || metadata.encoding == nil
-                    let needsASSEventOffsetIndex: Bool
-                    if metadata.subtitleFormat.usesASSSemantics {
-                        needsASSEventOffsetIndex = try !playbackDatabase.hasCurrentASSEventOffsetIndex(
+                    let needsASSEventOffsetIndex = metadata.subtitleFormat.usesASSSemantics
+                        ? try !playbackDatabase.hasCurrentASSEventOffsetIndex(
                             forSubtitleFile: subtitleFile,
                             fileSize: observation.fileSize,
                             modifiedAt: observation.modifiedAt
                         )
-                    } else {
-                        needsASSEventOffsetIndex = false
-                    }
+                        : false
                     if !needsRawCueCountOrEncoding, !needsASSEventOffsetIndex {
-                        if isRemote {
-                            let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
-                            if !FileManager.default.fileExists(atPath: cachedURL.path) {
-                                do {
-                                    let data = try loadSubtitleData(subtitleFile)
-                                    _ = try? remoteRouter.subtitleCache.storeSubtitleData(data, for: subtitleFile)
-                                } catch is CancellationError {
-                                    throw CancellationError()
-                                } catch {
-                                    if RemoteMediaRouter.isBlockingSingleFileError(error) {
-                                        throw SubtitleIndexingError.incomplete(
-                                            path: folderStates[folderIndex].folder.mediaPath,
-                                            stage: .libraryScan,
-                                            cause: .init(error)
-                                        )
-                                    }
-                                    recordFileFailure(
-                                        subtitleFile,
-                                        reason: "Subtitle file could not be read: \(error.localizedDescription)",
-                                        result: &result
-                                    )
-                                    continue
-                                }
-                            }
+                        if state.isRemote,
+                           try !ensureRemoteSubtitleCached(subtitleFile, state: state, result: &result)
+                        {
+                            continue
                         }
                         survivingSubtitles.append(
                             SurvivingSubtitle(
@@ -873,14 +514,16 @@ public struct SubtitleIndexer {
                         )
                     } else {
                         workItems.append(
-                            .supplementalMetadataRefresh(
+                            SubtitleWorkItem(
                                 folderIndex: folderIndex,
                                 subtitleFile: subtitleFile,
                                 candidateVideos: candidateVideos,
-                                metadata: metadata,
                                 observation: observation,
-                                refreshRawCueCountAndEncoding: needsRawCueCountOrEncoding,
-                                refreshASSEventOffsetIndex: needsASSEventOffsetIndex
+                                kind: .supplemental(
+                                    metadata: metadata,
+                                    refreshRawCueCountAndEncoding: needsRawCueCountOrEncoding,
+                                    refreshASSEventOffsetIndex: needsASSEventOffsetIndex
+                                )
                             )
                         )
                     }
@@ -888,11 +531,12 @@ public struct SubtitleIndexer {
                 }
 
                 workItems.append(
-                    .fullIndex(
+                    SubtitleWorkItem(
                         folderIndex: folderIndex,
                         subtitleFile: subtitleFile,
                         candidateVideos: candidateVideos,
-                        observation: observation
+                        observation: observation,
+                        kind: .full
                     )
                 )
             }
@@ -903,145 +547,64 @@ public struct SubtitleIndexer {
 
         for (offset, item) in workItems.enumerated() {
             try Task.checkCancellation()
-
-            let itemFolderIndex: Int
-            switch item {
-            case let .supplementalMetadataRefresh(folderIndex, _, _, _, _, _, _),
-                 let .fullIndex(folderIndex, _, _, _):
-                itemFolderIndex = folderIndex
-            }
-            let itemFolder = folderStates[itemFolderIndex].folder
+            let folderIndex = item.folderIndex
+            let itemFolder = folderStates[folderIndex].folder
             defer { onStageProgress?(.indexingSubtitles, itemFolder, offset + 1, workItems.count) }
 
-            let isRemote = folderStates[itemFolderIndex].isRemote
-
-            switch item {
-            case let .supplementalMetadataRefresh(
-                folderIndex,
-                subtitleFile,
-                candidateVideos,
-                metadata,
-                observation,
-                refreshRawCueCountAndEncoding,
-                refreshASSEventOffsetIndex
-            ):
-                let format =
-                    SubtitleFormat(fileExtension: subtitleFile.pathExtension)
+            switch item.kind {
+            case let .supplemental(metadata, refreshRawCueCountAndEncoding, refreshASSEventOffsetIndex):
+                let format = SubtitleFormat(fileExtension: item.subtitleFile.pathExtension)
                     ?? metadata.subtitleFormat
-
-                let data: Data
-                do {
-                    if isRemote {
-                        let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
-                        if FileManager.default.fileExists(atPath: cachedURL.path),
-                           let cachedData = try? Data(contentsOf: cachedURL),
-                           observation.fileSize == nil || Int64(cachedData.count) == observation.fileSize
-                        {
-                            data = cachedData
-                        } else {
-                            let loadedData = try loadSubtitleData(subtitleFile)
-                            _ = try? remoteRouter.subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
-                            data = loadedData
-                        }
-                    } else {
-                        data = try loadSubtitleData(subtitleFile)
-                    }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    if isRemote {
-                        if RemoteMediaRouter.isBlockingSingleFileError(error) {
-                            throw SubtitleIndexingError.incomplete(
-                                path: itemFolder.mediaPath,
-                                stage: .libraryScan,
-                                cause: .init(error)
-                            )
-                        }
-                    } else {
-                        try handleLocalSubtitleError(
-                            error,
-                            subtitleFile: subtitleFile,
-                            folderIndex: folderIndex
-                        )
-                    }
-                    recordFileFailure(
-                        subtitleFile,
-                        reason: "Subtitle file could not be read: \(error.localizedDescription)",
-                        result: &result
-                    )
+                guard let decoded = try readAndDecodeSubtitle(
+                    item.subtitleFile,
+                    format: format,
+                    initialObservation: item.observation,
+                    state: &folderStates[folderIndex],
+                    existingFiles: existingFiles,
+                    preferRemoteCache: true,
+                    result: &result
+                ) else {
                     continue
                 }
-
-                if try handleSubtitleWriteInProgressCheck(
-                    subtitleFile: subtitleFile,
-                    folderIndex: folderIndex,
-                    initialObservation: observation
-                ) {
-                    continue
-                }
-
-                let contents: String
-                let encodingName: String
-                let resolvedEncoding: String.Encoding
-                do {
-                    let decoded = try SubtitleTextDecoder.decodeWithResolvedEncoding(data, format: format)
-                    contents = decoded.contents
-                    encodingName = decoded.encodingName
-                    resolvedEncoding = decoded.encoding
-                } catch {
-                    if try handleSubtitleWriteInProgressCheck(
-                        subtitleFile: subtitleFile,
-                        folderIndex: folderIndex,
-                        initialObservation: observation
-                    ) {
-                        continue
-                    }
-                    recordFileFailure(
-                        subtitleFile,
-                        reason: "Subtitle file could not be decoded: \(error.localizedDescription)",
-                        result: &result
-                    )
-                    continue
-                }
-
                 if refreshASSEventOffsetIndex,
-                   try handleSubtitleWriteInProgressCheck(
-                        subtitleFile: subtitleFile,
-                        folderIndex: folderIndex,
-                        initialObservation: observation
+                   try recordIfSubtitleModifiedDuringRead(
+                        item.subtitleFile,
+                        initialObservation: item.observation,
+                        state: &folderStates[folderIndex],
+                        existingFiles: existingFiles,
+                        result: &result
                    )
                 {
                     continue
                 }
 
-                let rawCueCountRefresh: PreparedSubtitleRawCueCountRefresh? = refreshRawCueCountAndEncoding
+                let rawCueCountRefresh = refreshRawCueCountAndEncoding
                     ? PreparedSubtitleRawCueCountRefresh(
-                        subtitleFile: subtitleFile,
-                        rawCueCount: SubtitleRawCueCounter.count(in: contents, format: format),
-                        encoding: encodingName
+                        subtitleFile: item.subtitleFile,
+                        rawCueCount: SubtitleRawCueCounter.count(in: decoded.contents, format: format),
+                        encoding: decoded.encodingName
                     )
                     : nil
-                let assOffsetRefresh: PreparedASSEventOffsetIndexRefresh? = refreshASSEventOffsetIndex
+                let assOffsetRefresh = refreshASSEventOffsetIndex
                     ? PreparedASSEventOffsetIndexRefresh(
-                        subtitleFile: subtitleFile,
-                        fileSize: observation.fileSize,
-                        modifiedAt: observation.modifiedAt,
+                        subtitleFile: item.subtitleFile,
+                        fileSize: item.observation.fileSize,
+                        modifiedAt: item.observation.modifiedAt,
                         index: ASSEventOffsetIndexer.build(
-                            from: data,
+                            from: decoded.data,
                             format: format,
-                            encoding: resolvedEncoding,
-                            encodingName: encodingName
+                            encoding: decoded.encoding,
+                            encodingName: decoded.encodingName
                         )
                     )
                     : nil
-
                 survivingSubtitles.append(
                     SurvivingSubtitle(
                         folderIndex: folderIndex,
-                        subtitleFile: subtitleFile,
-                        observation: observation,
-                        candidateVideos: candidateVideos,
-                        payload: .supplemental(
+                        subtitleFile: item.subtitleFile,
+                        observation: item.observation,
+                        candidateVideos: item.candidateVideos,
+                        payload: .unchanged(
                             metadata: metadata,
                             rawCueCountRefresh: rawCueCountRefresh,
                             assOffsetRefresh: assOffsetRefresh
@@ -1049,74 +612,18 @@ public struct SubtitleIndexer {
                     )
                 )
 
-            case let .fullIndex(
-                folderIndex,
-                subtitleFile,
-                candidateVideos,
-                observation
-            ):
-                guard let format = SubtitleFormat(fileExtension: subtitleFile.pathExtension) else {
-                    continue
-                }
-
-                let data: Data
-                do {
-                    data = try loadSubtitleData(subtitleFile)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    if isRemote {
-                        if RemoteMediaRouter.isBlockingSingleFileError(error) {
-                            throw SubtitleIndexingError.incomplete(
-                                path: itemFolder.mediaPath,
-                                stage: .libraryScan,
-                                cause: .init(error)
-                            )
-                        }
-                    } else {
-                        try handleLocalSubtitleError(
-                            error,
-                            subtitleFile: subtitleFile,
-                            folderIndex: folderIndex
-                        )
-                    }
-                    recordFileFailure(
-                        subtitleFile,
-                        reason: "Subtitle file could not be read: \(error.localizedDescription)",
-                        result: &result
-                    )
-                    continue
-                }
-
-                if try handleSubtitleWriteInProgressCheck(
-                    subtitleFile: subtitleFile,
-                    folderIndex: folderIndex,
-                    initialObservation: observation
-                ) {
-                    continue
-                }
-
-                let contents: String
-                let encodingName: String
-                let resolvedEncoding: String.Encoding
-                do {
-                    let decoded = try SubtitleTextDecoder.decodeWithResolvedEncoding(data, format: format)
-                    contents = decoded.contents
-                    encodingName = decoded.encodingName
-                    resolvedEncoding = decoded.encoding
-                } catch {
-                    if try handleSubtitleWriteInProgressCheck(
-                        subtitleFile: subtitleFile,
-                        folderIndex: folderIndex,
-                        initialObservation: observation
-                    ) {
-                        continue
-                    }
-                    recordFileFailure(
-                        subtitleFile,
-                        reason: "Subtitle file could not be decoded: \(error.localizedDescription)",
-                        result: &result
-                    )
+            case .full:
+                guard let format = SubtitleFormat(fileExtension: item.subtitleFile.pathExtension),
+                      let decoded = try readAndDecodeSubtitle(
+                          item.subtitleFile,
+                          format: format,
+                          initialObservation: item.observation,
+                          state: &folderStates[folderIndex],
+                          existingFiles: existingFiles,
+                          preferRemoteCache: false,
+                          result: &result
+                      )
+                else {
                     continue
                 }
 
@@ -1125,22 +632,24 @@ public struct SubtitleIndexer {
                 var assEventOffsetIndex: PreparedASSEventOffsetIndex?
                 switch format {
                 case .srt, .vtt:
-                    cueGroups = SRTParser.parseCueGroupsForIndexing(contents, format: format)
+                    cueGroups = SRTParser.parseCueGroups(decoded.contents, format: format)
                 case .ass, .ssa:
-                    cueGroups = ASSParser.parseCueGroupsForIndexing(contents, format: format)
-                    assFontReferences = ASSFontIntentExtractor.references(from: contents)
+                    cueGroups = ASSParser.parseCueGroups(decoded.contents, format: format)
+                    assFontReferences = ASSFontIntentExtractor.references(from: decoded.contents)
                     assEventOffsetIndex = ASSEventOffsetIndexer.build(
-                        from: data,
+                        from: decoded.data,
                         format: format,
-                        encoding: resolvedEncoding,
-                        encodingName: encodingName
+                        encoding: decoded.encoding,
+                        encodingName: decoded.encodingName
                     )
                 }
 
-                if try handleSubtitleWriteInProgressCheck(
-                    subtitleFile: subtitleFile,
-                    folderIndex: folderIndex,
-                    initialObservation: observation
+                if try recordIfSubtitleModifiedDuringRead(
+                    item.subtitleFile,
+                    initialObservation: item.observation,
+                    state: &folderStates[folderIndex],
+                    existingFiles: existingFiles,
+                    result: &result
                 ) {
                     continue
                 }
@@ -1149,22 +658,20 @@ public struct SubtitleIndexer {
                     continue
                 }
 
-                let rawCueCount = SubtitleRawCueCounter.count(in: contents, format: format)
-                let languageAnalysis = languageAnalyzer.analyze(format: format, cueGroups: cueGroups)
                 survivingSubtitles.append(
                     SurvivingSubtitle(
                         folderIndex: folderIndex,
-                        subtitleFile: subtitleFile,
-                        observation: observation,
-                        candidateVideos: candidateVideos,
+                        subtitleFile: item.subtitleFile,
+                        observation: item.observation,
+                        candidateVideos: item.candidateVideos,
                         payload: .fullParsed(
                             format: format,
                             cueGroups: cueGroups,
                             assFontReferences: assFontReferences,
                             assEventOffsetIndex: assEventOffsetIndex,
-                            rawCueCount: rawCueCount,
-                            encoding: encodingName,
-                            languageAnalysis: languageAnalysis
+                            rawCueCount: SubtitleRawCueCounter.count(in: decoded.contents, format: format),
+                            encoding: decoded.encodingName,
+                            languageAnalysis: languageAnalyzer.analyze(format: format, cueGroups: cueGroups)
                         )
                     )
                 )
@@ -1176,14 +683,15 @@ public struct SubtitleIndexer {
         for surviving in survivingSubtitles {
             guard let primaryVideo = surviving.candidateVideos.first else { continue }
             let videoPath = primaryVideo.mediaPath
-            if let existing = indexedVideoStates[videoPath] {
+            if let existing = indexedVideoStates[videoPath],
+               !probesVideoMetadata || existing.hasProbedMetadata
+            {
                 let state = folderStates[surviving.folderIndex]
-                let quickObs: SubtitleFileObservation?
-                if state.isRemote {
-                    quickObs = state.remoteObservationsByMediaPath[videoPath]
-                } else {
-                    quickObs = try? SubtitleFileObservation.capture(primaryVideo)
-                }
+                let quickObs: SubtitleFileObservation? = state.isRemote
+                    ? state.remoteObservationsByMediaPath[videoPath]
+                    : (try? SubtitleFileScanner.readableLocalRegularFileAttributes(primaryVideo)).map {
+                        SubtitleFileObservation(fileSize: $0.fileSize, modifiedAt: $0.modifiedAt)
+                    }
                 if let quickObs,
                    Self.isVideoObservationUnchanged(existing: existing, current: quickObs)
                 {
@@ -1207,80 +715,42 @@ public struct SubtitleIndexer {
             if let cached = videoEvaluationsByPath[videoPath] {
                 return cached
             }
+            let evaluation = try evaluateCandidateVideoUncached(videoFile, videoPath: videoPath, folderIndex: folderIndex)
+            videoEvaluationsByPath[videoPath] = evaluation
+            return evaluation
+        }
 
+        func evaluateCandidateVideoUncached(
+            _ videoFile: URL,
+            videoPath: String,
+            folderIndex: Int
+        ) throws -> CandidateVideoEvaluation {
             let state = folderStates[folderIndex]
             let observation: SubtitleFileObservation
             if state.isRemote {
-                guard let remoteObs = state.remoteObservationsByMediaPath[videoPath] else {
-                    videoEvaluationsByPath[videoPath] = .invalid
-                    return .invalid
-                }
-                if let size = remoteObs.fileSize, size <= 0 {
-                    videoEvaluationsByPath[videoPath] = .invalid
+                guard let remoteObs = state.remoteObservationsByMediaPath[videoPath],
+                      remoteObs.fileSize.map({ $0 > 0 }) ?? true
+                else {
                     return .invalid
                 }
                 observation = remoteObs
             } else {
-                let readable: Bool
-                do {
-                    readable = try SubtitleFileScanner.checkLocalRegularFileReadable(
-                        videoFile
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    if let blocking = SubtitleFileScanner.blockingError(
-                        from: error,
-                        path: videoFile.path
-                    ) {
-                        throw SubtitleIndexingError.incomplete(
-                            path: state.folder.mediaPath,
-                            stage: .videoMatching,
-                            cause: .init(blocking)
-                        )
-                    }
-                    try validateLocalVolumeOrThrow(for: folderIndex, stage: .videoMatching)
-                    readable = false
-                }
-                guard readable else {
-                    try validateLocalVolumeOrThrow(for: folderIndex, stage: .videoMatching)
-                    videoEvaluationsByPath[videoPath] = .invalid
+                guard let localObs = try captureLocalObservation(
+                    videoFile,
+                    requireNonEmpty: true,
+                    state: state,
+                    stage: .videoMatching
+                ) else {
                     return .invalid
                 }
-                do {
-                    observation = try SubtitleFileObservation.capture(videoFile)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    if let blocking = SubtitleFileScanner.blockingError(
-                        from: error,
-                        path: videoFile.path
-                    ) {
-                        throw SubtitleIndexingError.incomplete(
-                            path: state.folder.mediaPath,
-                            stage: .videoMatching,
-                            cause: .init(blocking)
-                        )
-                    }
-                    try validateLocalVolumeOrThrow(for: folderIndex, stage: .videoMatching)
-                    videoEvaluationsByPath[videoPath] = .invalid
-                    return .invalid
-                }
-                guard let size = observation.fileSize, size > 0 else {
-                    videoEvaluationsByPath[videoPath] = .invalid
-                    return .invalid
-                }
+                observation = localObs
             }
 
             if let existing = indexedVideoStates[videoPath],
-               Self.isVideoObservationUnchanged(existing: existing, current: observation)
+               Self.isVideoObservationUnchanged(existing: existing, current: observation),
+               !probesVideoMetadata || existing.hasProbedMetadata
             {
-                let evaluation = CandidateVideoEvaluation.validUnchanged(
-                    observation: observation,
-                    existingState: existing
-                )
-                videoEvaluationsByPath[videoPath] = evaluation
-                return evaluation
+                return .validUnchanged(observation)
             }
 
             try Task.checkCancellation()
@@ -1289,16 +759,12 @@ public struct SubtitleIndexer {
             }
 
             let probeOutcome: VideoPlayabilityProbeOutcome
-            do {
-                probeOutcome = try videoPlayabilityProbe(videoFile)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                throw SubtitleIndexingError.incomplete(
-                    path: state.folder.mediaPath,
-                    stage: .videoMatching,
-                    cause: .init(error)
-                )
+            if let probe = videoPlayabilityProbe {
+                probeOutcome = try wrapBlocking(state.folder.mediaPath, stage: .videoMatching) {
+                    try probe(videoFile)
+                }
+            } else {
+                probeOutcome = .playable(nil)
             }
 
             probedVideosCount += 1
@@ -1309,54 +775,27 @@ public struct SubtitleIndexer {
                 max(probedVideosCount, totalVideosToProbe)
             )
 
-            if !state.isRemote {
-                let finalObservation: SubtitleFileObservation
-                do {
-                    finalObservation = try SubtitleFileObservation.capture(videoFile)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    if let blocking = SubtitleFileScanner.blockingError(
-                        from: error,
-                        path: videoFile.path
-                    ) {
-                        throw SubtitleIndexingError.incomplete(
-                            path: state.folder.mediaPath,
-                            stage: .videoMatching,
-                            cause: .init(blocking)
-                        )
-                    }
-                    try validateLocalVolumeOrThrow(for: folderIndex, stage: .videoMatching)
-                    videoEvaluationsByPath[videoPath] = .invalid
+            if !state.isRemote, videoPlayabilityProbe != nil {
+                guard let finalObservation = try captureLocalObservation(
+                    videoFile,
+                    requireNonEmpty: false,
+                    state: state,
+                    stage: .videoMatching
+                ) else {
                     return .invalid
                 }
                 if finalObservation != observation {
-                    if let existing = indexedVideoStates[videoPath] {
-                        let evaluation = CandidateVideoEvaluation.writeInProgressExisting(
-                            existingState: existing
+                    return indexedVideoStates[videoPath].map {
+                        .writeInProgressExisting(
+                            SubtitleFileObservation(fileSize: $0.fileSize, modifiedAt: $0.modifiedAt)
                         )
-                        videoEvaluationsByPath[videoPath] = evaluation
-                        return evaluation
-                    }
-                    videoEvaluationsByPath[videoPath] = .invalid
-                    return .invalid
+                    } ?? .invalid
                 }
             }
 
             switch probeOutcome {
-            case .playable(let metadata):
-                let evaluation = CandidateVideoEvaluation.validProbed(
-                    observation: observation,
-                    metadata: metadata
-                )
-                videoEvaluationsByPath[videoPath] = evaluation
-                return evaluation
-            case .invalid:
-                if !state.isRemote {
-                    try validateLocalVolumeOrThrow(for: folderIndex, stage: .videoMatching)
-                }
-                videoEvaluationsByPath[videoPath] = .invalid
-                return .invalid
+            case .playable(let metadata): return .validProbed(observation, metadata)
+            case .invalid: return .invalid
             }
         }
 
@@ -1367,116 +806,74 @@ public struct SubtitleIndexer {
             let subtitleMediaPath = subtitleFile.mediaPath
             let existingSubtitle = existingFiles[subtitleMediaPath]
 
-            var selectedVideo: (
-                url: URL,
-                observation: SubtitleFileObservation,
-                probedMetadata: ProbedVideoMediaMetadata?,
-                isWriteInProgressPreserved: Bool,
-                wasProbed: Bool,
-                existingHasProbedMetadata: Bool
-            )?
-
+            var matched: (url: URL, evaluation: CandidateVideoEvaluation)?
             for candidate in surviving.candidateVideos {
                 let evaluation = try evaluateCandidateVideo(candidate, folderIndex: folderIndex)
                 switch evaluation {
-                case let .validUnchanged(obs, existingState):
-                    selectedVideo = (
-                        url: candidate,
-                        observation: obs,
-                        probedMetadata: nil,
-                        isWriteInProgressPreserved: false,
-                        wasProbed: false,
-                        existingHasProbedMetadata: existingState.hasProbedMetadata
-                    )
-                case let .validProbed(obs, metadata):
-                    selectedVideo = (
-                        url: candidate,
-                        observation: obs,
-                        probedMetadata: metadata,
-                        isWriteInProgressPreserved: false,
-                        wasProbed: true,
-                        existingHasProbedMetadata: metadata != nil
-                    )
-                case let .writeInProgressExisting(existingState):
-                    if existingSubtitle?.videoPath == candidate.mediaPath {
-                        selectedVideo = (
-                            url: candidate,
-                            observation: SubtitleFileObservation(
-                                fileSize: existingState.fileSize,
-                                modifiedAt: existingState.modifiedAt
-                            ),
-                            probedMetadata: nil,
-                            isWriteInProgressPreserved: true,
-                            wasProbed: false,
-                            existingHasProbedMetadata: existingState.hasProbedMetadata
-                        )
-                    }
-                case .invalid:
+                case .validUnchanged, .validProbed:
+                    matched = (candidate, evaluation)
+                case .writeInProgressExisting where existingSubtitle?.videoPath == candidate.mediaPath:
+                    matched = (candidate, evaluation)
+                case .writeInProgressExisting, .invalid:
                     continue
                 }
-                if selectedVideo != nil {
-                    break
-                }
+                break
             }
 
-            guard let matchedVideo = selectedVideo else {
-                folderStates[folderIndex].missingVideoSubtitleFiles.append(subtitleFile)
+            guard let (videoFile, evaluation) = matched else {
+                folderStates[folderIndex].prepared.missingVideoSubtitleFiles.append(subtitleFile)
                 result.skippedMissingVideo += 1
                 continue
             }
 
-            if let metadata = matchedVideo.probedMetadata {
-                folderStates[folderIndex].probedVideoMetadataByPath[matchedVideo.url.mediaPath] = metadata
+            let videoObservation: SubtitleFileObservation
+            let wasProbed: Bool
+            let isWriteInProgressPreserved: Bool
+            switch evaluation {
+            case .validUnchanged(let obs):
+                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, false, false)
+            case .validProbed(let obs, let metadata):
+                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, true, false)
+                if let metadata {
+                    folderStates[folderIndex].prepared.probedVideoMetadataByPath[videoFile.mediaPath] = metadata
+                }
+            case .writeInProgressExisting(let obs):
+                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, false, true)
+            case .invalid:
+                continue
             }
 
-            switch surviving.payload {
-            case .unchanged(let metadata):
-                folderStates[folderIndex].keptSubtitlePaths.insert(subtitleMediaPath)
-                if !matchedVideo.isWriteInProgressPreserved,
-                   (matchedVideo.wasProbed
-                    || videoBindingNeedsRefresh(
-                        metadata: metadata,
-                        videoFile: matchedVideo.url,
-                        videoObservation: matchedVideo.observation
-                    ))
-                {
-                    folderStates[folderIndex].bindingRefreshes.append(
-                        PreparedSubtitleBindingRefresh(
-                            subtitleFile: subtitleFile,
-                            videoFile: matchedVideo.url,
-                            videoFileSize: matchedVideo.observation.fileSize,
-                            videoModifiedAt: matchedVideo.observation.modifiedAt
-                        )
-                    )
-                }
-                result.skippedUnchangedSubtitleFiles += 1
+            folderStates[folderIndex].prepared.keptSubtitlePaths.insert(subtitleMediaPath)
 
-            case let .supplemental(metadata, rawCueCountRefresh, assOffsetRefresh):
+            switch surviving.payload {
+            case let .unchanged(metadata, rawCueCountRefresh, assOffsetRefresh):
                 if let rawCueCountRefresh {
-                    folderStates[folderIndex].rawCueCountRefreshes.append(rawCueCountRefresh)
+                    folderStates[folderIndex].prepared.rawCueCountRefreshes.append(rawCueCountRefresh)
                 }
                 if let assOffsetRefresh {
-                    folderStates[folderIndex].assEventOffsetIndexRefreshes.append(assOffsetRefresh)
+                    folderStates[folderIndex].prepared.assEventOffsetIndexRefreshes.append(assOffsetRefresh)
                 }
-                folderStates[folderIndex].keptSubtitlePaths.insert(subtitleMediaPath)
-                if !matchedVideo.isWriteInProgressPreserved,
-                   (matchedVideo.wasProbed
-                    || videoBindingNeedsRefresh(
-                        metadata: metadata,
-                        videoFile: matchedVideo.url,
-                        videoObservation: matchedVideo.observation
-                    ))
+                if !isWriteInProgressPreserved,
+                   videoBindingNeedsRefresh(
+                       metadata: metadata,
+                       videoFile: videoFile,
+                       videoObservation: videoObservation
+                   )
                 {
-                    folderStates[folderIndex].bindingRefreshes.append(
+                    folderStates[folderIndex].prepared.bindingRefreshes.append(
                         PreparedSubtitleBindingRefresh(
                             subtitleFile: subtitleFile,
-                            videoFile: matchedVideo.url,
-                            videoFileSize: matchedVideo.observation.fileSize,
-                            videoModifiedAt: matchedVideo.observation.modifiedAt
+                            videoFile: videoFile,
+                            videoFileSize: videoObservation.fileSize,
+                            videoModifiedAt: videoObservation.modifiedAt
                         )
                     )
                 }
-                result.indexedSubtitleFiles += 1
+                if rawCueCountRefresh != nil || assOffsetRefresh != nil {
+                    result.indexedSubtitleFiles += 1
+                } else {
+                    result.skippedUnchangedSubtitleFiles += 1
+                }
 
             case let .fullParsed(
                 format,
@@ -1487,12 +884,10 @@ public struct SubtitleIndexer {
                 encoding,
                 languageAnalysis
             ):
-                let shouldRefreshVideoMetadata = !matchedVideo.isWriteInProgressPreserved
-                    && (matchedVideo.wasProbed || !matchedVideo.existingHasProbedMetadata)
-                folderStates[folderIndex].changedFiles.append(
+                folderStates[folderIndex].prepared.changedFiles.append(
                     PreparedSubtitleIndexFile(
                         subtitleFile: subtitleFile,
-                        videoFile: matchedVideo.url,
+                        videoFile: videoFile,
                         format: format,
                         cueGroups: cueGroups,
                         assFontReferences: assFontReferences,
@@ -1501,13 +896,12 @@ public struct SubtitleIndexer {
                         modifiedAt: surviving.observation.modifiedAt,
                         rawCueCount: rawCueCount,
                         encoding: encoding,
-                        videoFileSize: matchedVideo.observation.fileSize,
-                        videoModifiedAt: matchedVideo.observation.modifiedAt,
+                        videoFileSize: videoObservation.fileSize,
+                        videoModifiedAt: videoObservation.modifiedAt,
                         languageAnalysis: languageAnalysis,
-                        refreshVideoMetadata: shouldRefreshVideoMetadata
+                        refreshVideoMetadata: !isWriteInProgressPreserved && wasProbed
                     )
                 )
-                folderStates[folderIndex].keptSubtitlePaths.insert(subtitleMediaPath)
                 result.indexedSubtitleFiles += 1
                 result.indexedSubtitleEntries += cueGroups.count
             }
@@ -1515,37 +909,302 @@ public struct SubtitleIndexer {
 
         // Final pre-commit check: cancellation & local volume online
         try Task.checkCancellation()
-        for folderIndex in folderStates.indices {
-            try validateLocalVolumeOrThrow(for: folderIndex, stage: .libraryScan)
+        for state in folderStates {
+            try validateLocalVolume(state, stage: .libraryScan)
         }
 
-        let preparedIndices = folderStates.map { state in
-            PreparedLibraryIndex(
-                folder: state.folder,
-                changedFiles: state.changedFiles,
-                bindingRefreshes: state.bindingRefreshes,
-                rawCueCountRefreshes: state.rawCueCountRefreshes,
-                assEventOffsetIndexRefreshes: state.assEventOffsetIndexRefreshes,
-                missingVideoSubtitleFiles: state.missingVideoSubtitleFiles,
-                keptSubtitlePaths: state.keptSubtitlePaths,
-                probedVideoMetadataByPath: state.probedVideoMetadataByPath,
-                volumeIdentity: state.observedVolume,
-                batchTimestamp: batchTimestamp
-            )
-        }
-
-        let mutation = try database.publishLibraryIndices(preparedIndices)
+        let mutation = try database.publishLibraryIndices(folderStates.map(\.prepared))
         result.changedSubtitlePaths = mutation.changedSubtitlePaths.sorted()
         result.affectedVideoPaths = mutation.affectedVideoPaths.sorted()
         result.affectedFolderPaths = mutation.affectedFolderPaths.sorted()
         result.clearedCueChangeNotices = mutation.clearedCueChangeNotices
-        result.libraryID = mutation.libraryIDs.first
+        result.refreshedVideoMetadata = mutation.refreshedVideoMetadata
         result.libraryIDs = mutation.libraryIDs
-        result.pendingVideoMetadataPaths = mutation.pendingVideoMetadataPaths.sorted()
-        result.presentationRefreshRequest = mutation.presentationRefreshRequest
         result.presentationRefreshRequestsByLibraryID = mutation.presentationRefreshRequestsByLibraryID
 
         return result
+    }
+
+    private func scanFolder(
+        _ folder: URL,
+        database: IndexingDatabase,
+        batchTimestamp: Date
+    ) throws -> FolderScanState {
+        if folder.isRemoteMediaURL {
+            let remoteFiles = try wrapBlocking(folder.mediaPath, stage: .libraryScan) {
+                try remoteRouter.scanDirectoryTree(rootURL: folder)
+            }
+            var remoteObservations: [String: SubtitleFileObservation] = [:]
+            remoteObservations.reserveCapacity(remoteFiles.count)
+            for remoteFile in remoteFiles {
+                remoteObservations[remoteFile.url.mediaPath] = SubtitleFileObservation(
+                    fileSize: remoteFile.fileSize,
+                    modifiedAt: remoteFile.modifiedAt
+                )
+            }
+            let allRemoteURLs = remoteFiles.map(\.url)
+            let subtitleFiles = allRemoteURLs
+                .filter { SubtitleFileScanner.supportedSubtitleExtensions.contains($0.pathExtension.lowercased()) }
+                .sorted { $0.mediaPath < $1.mediaPath }
+            return FolderScanState(
+                folder: folder,
+                isRemote: true,
+                expectedVolume: nil,
+                subtitleFiles: subtitleFiles,
+                candidateVideosBySubtitle: matcher.matchingVideoCandidates(
+                    for: subtitleFiles,
+                    among: allRemoteURLs
+                ),
+                remoteObservationsByMediaPath: remoteObservations,
+                prepared: PreparedLibraryIndex(folder: folder, batchTimestamp: batchTimestamp)
+            )
+        }
+
+        let persistedVolume = try database.rootFolderVolumeIdentity(for: folder)
+        let scanOutput = try wrapBlocking(folder.mediaPath, stage: .libraryScan) {
+            try scanner.scanSubtitleFilesWithVolume(in: folder, expectedVolume: persistedVolume)
+        }
+        let candidatesBySubtitle = try wrapBlocking(folder.mediaPath, stage: .videoMatching) {
+            try matcher.matchingVideoCandidates(for: scanOutput.subtitleFiles)
+        }
+        return FolderScanState(
+            folder: folder,
+            isRemote: false,
+            expectedVolume: persistedVolume ?? scanOutput.volumeIdentity,
+            subtitleFiles: scanOutput.subtitleFiles,
+            candidateVideosBySubtitle: candidatesBySubtitle,
+            remoteObservationsByMediaPath: [:],
+            prepared: PreparedLibraryIndex(
+                folder: folder,
+                volumeIdentity: scanOutput.volumeIdentity,
+                batchTimestamp: batchTimestamp
+            )
+        )
+    }
+
+    private func wrapBlocking<T>(
+        _ path: String,
+        stage: SubtitleIndexingError.Stage,
+        _ body: () throws -> T
+    ) throws -> T {
+        do {
+            return try body()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw SubtitleIndexingError.incomplete(path: path, stage: stage, cause: .init(error))
+        }
+    }
+
+    private func validateLocalVolume(
+        _ state: FolderScanState,
+        stage: SubtitleIndexingError.Stage
+    ) throws {
+        guard !state.isRemote else { return }
+        _ = try wrapBlocking(state.folder.mediaPath, stage: stage) {
+            try scanner.validateLocalVolumeOnline(for: state.folder, expectedVolume: state.expectedVolume)
+        }
+    }
+
+    private func rethrowIfBlocking(
+        _ error: Error,
+        file: URL,
+        state: FolderScanState,
+        stage: SubtitleIndexingError.Stage
+    ) throws {
+        if error is CancellationError {
+            throw error
+        }
+        if state.isRemote {
+            if RemoteMediaRouter.isBlockingSingleFileError(error) {
+                throw SubtitleIndexingError.incomplete(
+                    path: state.folder.mediaPath,
+                    stage: stage,
+                    cause: .init(error)
+                )
+            }
+            return
+        }
+        if let blocking = SubtitleFileScanner.blockingError(from: error, path: file.path) {
+            throw SubtitleIndexingError.incomplete(
+                path: state.folder.mediaPath,
+                stage: stage,
+                cause: .init(blocking)
+            )
+        }
+    }
+
+    private func captureLocalObservation(
+        _ file: URL,
+        requireNonEmpty: Bool,
+        state: FolderScanState,
+        stage: SubtitleIndexingError.Stage
+    ) throws -> SubtitleFileObservation? {
+        do {
+            guard let attrs = try SubtitleFileScanner.readableLocalRegularFileAttributes(
+                file,
+                requireNonEmpty: requireNonEmpty
+            ) else {
+                return nil
+            }
+            return SubtitleFileObservation(fileSize: attrs.fileSize, modifiedAt: attrs.modifiedAt)
+        } catch {
+            try rethrowIfBlocking(error, file: file, state: state, stage: stage)
+            return nil
+        }
+    }
+
+    private func subtitleObservation(
+        for subtitleFile: URL,
+        state: FolderScanState,
+        result: inout SubtitleIndexingResult
+    ) throws -> SubtitleFileObservation? {
+        let observation: SubtitleFileObservation
+        if state.isRemote {
+            guard let remoteObservation = state.remoteObservationsByMediaPath[subtitleFile.mediaPath] else {
+                recordFileFailure(subtitleFile, reason: "Subtitle metadata could not be read.", result: &result)
+                return nil
+            }
+            observation = remoteObservation
+        } else {
+            guard let localObservation = try captureLocalObservation(
+                subtitleFile,
+                requireNonEmpty: false,
+                state: state,
+                stage: .libraryScan
+            ) else {
+                recordFileFailure(subtitleFile, reason: "Subtitle file could not be read.", result: &result)
+                return nil
+            }
+            observation = localObservation
+        }
+        if let fileSize = observation.fileSize, fileSize <= 0 {
+            recordFileFailure(subtitleFile, reason: "Subtitle file is empty.", result: &result)
+            return nil
+        }
+        return observation
+    }
+
+    private func ensureRemoteSubtitleCached(
+        _ subtitleFile: URL,
+        state: FolderScanState,
+        result: inout SubtitleIndexingResult
+    ) throws -> Bool {
+        let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
+        guard !FileManager.default.fileExists(atPath: cachedURL.path) else {
+            return true
+        }
+        do {
+            let data = try loadSubtitleData(subtitleFile)
+            _ = try? remoteRouter.subtitleCache.storeSubtitleData(data, for: subtitleFile)
+            return true
+        } catch {
+            try rethrowIfBlocking(error, file: subtitleFile, state: state, stage: .libraryScan)
+            recordFileFailure(
+                subtitleFile,
+                reason: "Subtitle file could not be read: \(error.localizedDescription)",
+                result: &result
+            )
+            return false
+        }
+    }
+
+    private func recordIfSubtitleModifiedDuringRead(
+        _ subtitleFile: URL,
+        initialObservation: SubtitleFileObservation,
+        state: inout FolderScanState,
+        existingFiles: [String: SubtitleFileMetadata],
+        result: inout SubtitleIndexingResult
+    ) throws -> Bool {
+        guard !state.isRemote,
+              let current = try captureLocalObservation(
+                  subtitleFile,
+                  requireNonEmpty: false,
+                  state: state,
+                  stage: .libraryScan
+              ),
+              current != initialObservation
+        else {
+            return false
+        }
+        let subtitleMediaPath = subtitleFile.mediaPath
+        if existingFiles[subtitleMediaPath] != nil {
+            state.prepared.keptSubtitlePaths.insert(subtitleMediaPath)
+        }
+        recordFileFailure(
+            subtitleFile,
+            reason: "Subtitle file changed while it was being indexed.",
+            result: &result
+        )
+        return true
+    }
+
+    private func readAndDecodeSubtitle(
+        _ subtitleFile: URL,
+        format: SubtitleFormat,
+        initialObservation: SubtitleFileObservation,
+        state: inout FolderScanState,
+        existingFiles: [String: SubtitleFileMetadata],
+        preferRemoteCache: Bool,
+        result: inout SubtitleIndexingResult
+    ) throws -> (data: Data, contents: String, encoding: String.Encoding, encodingName: String)? {
+        let data: Data
+        do {
+            if preferRemoteCache, state.isRemote {
+                let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
+                if FileManager.default.fileExists(atPath: cachedURL.path),
+                   let cachedData = try? Data(contentsOf: cachedURL),
+                   initialObservation.fileSize == nil || Int64(cachedData.count) == initialObservation.fileSize
+                {
+                    data = cachedData
+                } else {
+                    let loadedData = try loadSubtitleData(subtitleFile)
+                    _ = try? remoteRouter.subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
+                    data = loadedData
+                }
+            } else {
+                data = try loadSubtitleData(subtitleFile)
+            }
+        } catch {
+            try rethrowIfBlocking(error, file: subtitleFile, state: state, stage: .libraryScan)
+            recordFileFailure(
+                subtitleFile,
+                reason: "Subtitle file could not be read: \(error.localizedDescription)",
+                result: &result
+            )
+            return nil
+        }
+
+        if try recordIfSubtitleModifiedDuringRead(
+            subtitleFile,
+            initialObservation: initialObservation,
+            state: &state,
+            existingFiles: existingFiles,
+            result: &result
+        ) {
+            return nil
+        }
+
+        do {
+            let decoded = try SubtitleTextDecoder.decodeWithResolvedEncoding(data, format: format)
+            return (data, decoded.contents, decoded.encoding, decoded.encodingName)
+        } catch {
+            if try recordIfSubtitleModifiedDuringRead(
+                subtitleFile,
+                initialObservation: initialObservation,
+                state: &state,
+                existingFiles: existingFiles,
+                result: &result
+            ) {
+                return nil
+            }
+            recordFileFailure(
+                subtitleFile,
+                reason: "Subtitle file could not be decoded: \(error.localizedDescription)",
+                result: &result
+            )
+            return nil
+        }
     }
 
     private func recordFileFailure(
@@ -1563,23 +1222,22 @@ public struct SubtitleIndexer {
         )
     }
 
+    private static func datesMatch(_ lhs: Date?, _ rhs: Date?) -> Bool {
+        guard let lhs, let rhs else { return false }
+        return abs(lhs.timeIntervalSince1970 - rhs.timeIntervalSince1970) < 0.001
+    }
+
     private static func isVideoObservationUnchanged(
         existing: IndexingDatabase.IndexedVideoState,
         current: SubtitleFileObservation
     ) -> Bool {
         guard let existingSize = existing.fileSize,
-              let currentSize = current.fileSize,
               existingSize > 0,
-              existingSize == currentSize,
-              let existingModifiedAt = existing.modifiedAt,
-              let currentModifiedAt = current.modifiedAt
+              existingSize == current.fileSize
         else {
             return false
         }
-        return abs(
-            existingModifiedAt.timeIntervalSince1970
-                - currentModifiedAt.timeIntervalSince1970
-        ) < 0.001
+        return datesMatch(existing.modifiedAt, current.modifiedAt)
     }
 
     private func isSubtitleContentUnchanged(
@@ -1592,33 +1250,18 @@ public struct SubtitleIndexer {
     ) throws -> Bool {
         guard metadata.fileSize == fileSize,
               metadata.indexAlgorithmVersion == SubtitleCueIndexingRules.algorithmVersion,
-              let existingModifiedAt = metadata.modifiedAt,
-              let modifiedAt
+              Self.datesMatch(metadata.modifiedAt, modifiedAt),
+              try database.firstCueGroupID(forSubtitleFile: subtitleFile) != nil,
+              try database.hasCurrentSubtitleLanguageManifest(forSubtitleFile: subtitleFile),
+              try playbackDatabase.hasCurrentPlaybackFinishMetadata(forSubtitleFile: subtitleFile)
         else {
             return false
         }
-
-        guard abs(existingModifiedAt.timeIntervalSince1970 - modifiedAt.timeIntervalSince1970) < 0.001 else {
-            return false
-        }
-
-        guard try database.firstCueGroupID(forSubtitleFile: subtitleFile) != nil else {
-            return false
-        }
-
-        guard try database.hasCurrentSubtitleLanguageManifest(forSubtitleFile: subtitleFile) else {
-            return false
-        }
-
-        guard try playbackDatabase.hasCurrentPlaybackFinishMetadata(forSubtitleFile: subtitleFile) else {
-            return false
-        }
-
         if metadata.subtitleFormat.usesASSSemantics,
-           try !playbackDatabase.hasCurrentASSFontReferenceManifest(forSubtitleFile: subtitleFile) {
+           try !playbackDatabase.hasCurrentASSFontReferenceManifest(forSubtitleFile: subtitleFile)
+        {
             return false
         }
-
         return true
     }
 
@@ -1627,22 +1270,8 @@ public struct SubtitleIndexer {
         videoFile: URL,
         videoObservation: SubtitleFileObservation?
     ) -> Bool {
-        guard metadata.videoPath == videoFile.mediaPath else {
-            return true
-        }
-
-        let fileSize = videoObservation?.fileSize
-        let modifiedAt = videoObservation?.modifiedAt
-        return !(
-            metadata.videoFileSize == fileSize
-                && metadata.videoModifiedAt.map { storedModifiedAt in
-                    modifiedAt.map {
-                        abs(
-                            storedModifiedAt.timeIntervalSince1970
-                                - $0.timeIntervalSince1970
-                        ) < 0.001
-                    } ?? false
-                } ?? false
-        )
+        metadata.videoPath != videoFile.mediaPath
+            || metadata.videoFileSize != videoObservation?.fileSize
+            || !Self.datesMatch(metadata.videoModifiedAt, videoObservation?.modifiedAt)
     }
 }

@@ -159,7 +159,9 @@ extension AppCoordinator {
                     store: indexing
                 )
                 guard counts.subtitleCount > 0 else {
-                    cleanupRejectedFolderAddition(folder)
+                    if !indexing.containsFolder(folder) {
+                        indexing.remoteRouter.removeConfiguration(for: folder)
+                    }
                     return .zero
                 }
                 try? indexingDatabase?.recordCoveredRootFolderAddition(folder, coveredBy: coveringRoot)
@@ -172,7 +174,9 @@ extension AppCoordinator {
                 }
                 return counts
             } catch {
-                cleanupRejectedFolderAddition(folder)
+                if !indexing.containsFolder(folder) {
+                    indexing.remoteRouter.removeConfiguration(for: folder)
+                }
                 throw error
             }
         }
@@ -186,7 +190,9 @@ extension AppCoordinator {
                 store: indexing
             )
             guard counts.subtitleCount > 0 else {
-                cleanupRejectedFolderAddition(folder)
+                if !indexing.containsFolder(folder) {
+                    indexing.remoteRouter.removeConfiguration(for: folder)
+                }
                 return .zero
             }
 
@@ -246,13 +252,6 @@ extension AppCoordinator {
             }
             search.reloadEmptySearchFacetDistribution()
             throw error
-        }
-    }
-
-    private func cleanupRejectedFolderAddition(_ folder: URL) {
-        try? indexingDatabase?.cleanupEmptyRootFolders([folder])
-        if !indexing.containsFolder(folder) {
-            indexing.remoteRouter.removeConfiguration(for: folder)
         }
     }
 
@@ -387,7 +386,6 @@ extension AppCoordinator {
         }
 
         if !evictedRoots.isEmpty {
-            try? indexingDatabase?.cleanupEmptyRootFolders(evictedRoots)
             let evictedPaths = Set(evictedRoots.map(\.mediaPath))
             let remainingRoots = indexing.selectedFolders.filter { !evictedPaths.contains($0.mediaPath) }
             if remainingRoots.isEmpty {

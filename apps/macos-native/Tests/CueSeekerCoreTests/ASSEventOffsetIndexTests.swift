@@ -691,7 +691,7 @@ func validatesAndSlicesRemoteCachedSubtitlesReadOnlyAndHandlesCacheMissOrSizeMis
         )
 
         let decoded = try SubtitleTextDecoder.decodeWithResolvedEncoding(data, format: .ass)
-        let cueGroups = ASSParser.parseCueGroupsForIndexing(decoded.contents, format: .ass)
+        let cueGroups = ASSParser.parseCueGroups(decoded.contents, format: .ass)
         let languageAnalysis = SubtitleLanguageAnalyzer().analyze(format: .ass, cueGroups: cueGroups)
         let offsetIndex = ASSEventOffsetIndexer.build(
             from: data,

@@ -35,22 +35,22 @@ private func makeTaskQueueStore(
     runRename: @escaping TaskRenameRunner = neverFinishingRename,
     runIndex: @escaping TaskIndexRunner = neverFinishingIndex,
     runAddFolder: @escaping TaskIndexRunner = neverFinishingIndex,
-    runRemoveFolder: @escaping TaskRemoveFolderRunner = neverFinishingRemoveFolder
+    runRemoveFolder: @escaping TaskRemoveFolderRunner = neverFinishingRemoveFolder,
+    resolveIndexAllFolders: (() -> [URL])? = { [showRootFolder] }
 ) throws -> (TaskQueueStore, URL) {
     let databaseURL = taskQueueTestDatabaseURL()
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try TaskRecordDatabase(path: databaseURL)
-    return (
-        TaskQueueStore(
-            database: database,
-            runExport: runExport,
-            runRename: runRename,
-            runIndex: runIndex,
-            runAddFolder: runAddFolder,
-            runRemoveFolder: runRemoveFolder
-        ),
-        databaseURL
+    let store = TaskQueueStore(
+        database: database,
+        runExport: runExport,
+        runRename: runRename,
+        runIndex: runIndex,
+        runAddFolder: runAddFolder,
+        runRemoveFolder: runRemoveFolder
     )
+    store.resolveIndexAllFolders = resolveIndexAllFolders
+    return (store, databaseURL)
 }
 
 private let showRootFolder = URL(fileURLWithPath: "/Videos/Show")
@@ -523,7 +523,7 @@ func anExportAndAnIndexRunTogether() throws {
         options: AnkiExportOptions(),
         destinationURL: URL(fileURLWithPath: "/Exports/First.apkg")
     )
-    store.enqueueIndex(folders: [showRootFolder])
+    store.enqueueIndexAll()
 
     #expect(store.current.map(\.record.state) == [.running, .running])
     #expect(store.current.map(\.record.kind) == [.ankiExport, .index])
@@ -537,10 +537,10 @@ func aLibraryTaskRefusesEveryOtherWhileItExists() throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    #expect(store.enqueueIndex(folders: [showRootFolder]))
+    #expect(store.enqueueIndexAll())
     #expect(store.hasLibraryTask)
 
-    #expect(!store.enqueueIndex(folders: [showRootFolder]))
+    #expect(!store.enqueueIndexAll())
     #expect(!store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other")))
     #expect(!store.enqueueRemoveFolder(showRootFolder))
     #expect(!store.enqueueRename(
@@ -567,7 +567,7 @@ func aLibraryTaskCanStartOnceTheLastOneEnds() async throws {
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndex(folders: [showRootFolder])
+    store.enqueueIndexAll()
     await waitUntil { store.current.isEmpty }
     #expect(store.enqueueRemoveFolder(showRootFolder))
     await waitUntil { store.current.isEmpty }
@@ -585,7 +585,7 @@ func aRunningIndexOrAddFolderCanBeRemoved() async throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndex(folders: [showRootFolder])
+    store.enqueueIndexAll()
     let index = try #require(store.current.first)
     #expect(index.record.state == .running)
     store.removeCurrentTask(id: index.id)
@@ -630,7 +630,7 @@ func aFinishedIndexRecordsWhatItIndexed() async throws {
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndex(folders: [showRootFolder])
+    store.enqueueIndexAll()
     #expect(store.current.first?.record.oldPaths == ["/Videos/Show"])
     await waitUntil { store.current.isEmpty }
     store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other"))
@@ -667,41 +667,57 @@ func relaunchAnswersTheFolderAdditionsItClosedOut() throws {
     #expect(secondLaunch.loadPersistedRecords().isEmpty)
 }
 
-/// The bar gives each stage its fixed share of the folder it is on, and each
-/// folder an equal share of the run.
+/// The bar allocates fixed ranges per stage (`0-20%`, `20-60%`, `60-80%`, `80-100%`)
+/// and slices `.generatingCovers` monotonically across target folders inside `0.8...1.0`.
 @MainActor
 @Test
-func theIndexBarDividesFoldersThenStages() {
-    #expect(TaskIndexProgress(stage: .scanningFiles).fraction == 0)
-    #expect(
-        TaskIndexProgress(
-            stage: .indexingSubtitles,
-            stageCompleted: 1,
-            stageTotal: 2
-        ).fraction == 0.4
-    )
+func theIndexBarDividesStagesMonotonicallyIncludingMultiFolderCoverSlices() {
+    let timeline: [TaskIndexProgress] = [
+        TaskIndexProgress(stage: .scanningFiles, folderName: "Alpha", stageCompleted: 0, stageTotal: 2),
+        TaskIndexProgress(stage: .scanningFiles, folderName: "Beta", stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Alpha", stageCompleted: 0, stageTotal: 4),
+        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Alpha", stageCompleted: 2, stageTotal: 4),
+        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Beta", stageCompleted: 4, stageTotal: 4),
+        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Alpha", stageCompleted: 0, stageTotal: 2),
+        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Alpha", stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Beta", stageCompleted: 2, stageTotal: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 0, stageTotal: 0, stageSliceIndex: 0, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 0, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 2, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 4, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 0, stageTotal: 0, stageSliceIndex: 1, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 1, stageTotal: 2, stageSliceIndex: 1, stageSliceCount: 2),
+        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 2, stageTotal: 2, stageSliceIndex: 1, stageSliceCount: 2),
+    ]
+
+    let fractions = timeline.map(\.fraction)
+    #expect(fractions.first == 0)
+    #expect(fractions.last == 1)
+    for (previous, current) in zip(fractions, fractions.dropFirst()) {
+        #expect(current >= previous - 1e-12)
+    }
+
+    let coverFractions = timeline
+        .filter { $0.stage == .generatingCovers }
+        .map(\.fraction)
+    #expect(coverFractions.allSatisfy { $0 >= 0.8 - 1e-12 && $0 <= 1.0 + 1e-12 })
+    #expect(abs(coverFractions[0] - 0.8) < 1e-12)
+    #expect(abs(coverFractions[2] - 0.85) < 1e-12)
+    #expect(abs(coverFractions[3] - 0.9) < 1e-12)
+    #expect(abs(coverFractions[4] - 0.9) < 1e-12)
+    #expect(abs(coverFractions[5] - 0.95) < 1e-12)
+    #expect(abs(coverFractions[6] - 1.0) < 1e-12)
+
     // A stage with nothing to do sits at its own start and is stepped over.
     #expect(TaskIndexProgress(stage: .readingVideoInfo).fraction == 0.6)
     #expect(
         TaskIndexProgress(
             stage: .generatingCovers,
-            stageCompleted: 4,
-            stageTotal: 4
-        ).fraction == 1
-    )
-    #expect(
-        TaskIndexProgress(
-            stage: .scanningFiles,
-            completedFolders: 1,
-            totalFolders: 2
-        ).fraction == 0.5
-    )
-    #expect(
-        TaskIndexProgress(
-            stage: .generatingCovers,
             folderName: "Anime",
             stageCompleted: 12,
-            stageTotal: 40
+            stageTotal: 40,
+            stageSliceIndex: 1,
+            stageSliceCount: 2
         ).label == "\(L("index.stage.covers"))  Anime  12 / 40"
     )
     #expect(
@@ -885,7 +901,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     #expect(running.record.displayTitle == "Index: Show")
     #expect(running.record.oldPaths == ["/Videos/Show"])
     #expect(running.canBeRemovedWhileRunning)
-    #expect(!store.enqueueIndex(folders: [showRootFolder]))
+    #expect(!store.enqueueIndexAll())
 
     await waitUntil { store.current.isEmpty }
     #expect(indexedFolders == [showRootFolder.standardizedMediaURL])
@@ -1075,7 +1091,7 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
     )
     #expect(removeFolderRecord.typeTitle == "Remove Folder")
 
-    let zeroItemAnkiRecord = ankiRecord.withItemCount(0)
+    let zeroItemAnkiRecord = ankiRecord.withMediaCounts(videoCount: 0, itemCount: 0)
     let defaultProgress = TaskProgressModel()
     #expect(zeroItemAnkiRecord.runningProgressFraction(progress: defaultProgress) == 0)
     #expect(removeFolderRecord.runningStageText(progress: defaultProgress) == L("task.progress.removing"))
@@ -1390,7 +1406,8 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
     await store.waitUntilIdle()
     for name in ["LocalMissing", "VideoMatch", "WebDAV503", "SMBAuth", "FTPExists", "NFSDenied"] {
-        store.enqueueIndex(folders: [URL(fileURLWithPath: "/Test/\(name)")])
+        store.resolveIndexAllFolders = { [URL(fileURLWithPath: "/Test/\(name)")] }
+        store.enqueueIndexAll()
         await store.waitUntilIdle()
     }
     store.enqueueRemoveFolder(showRootFolder)

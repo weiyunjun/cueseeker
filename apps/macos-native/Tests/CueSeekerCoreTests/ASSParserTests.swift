@@ -205,7 +205,7 @@ func parsesSSADialogueWithV4StylesLeadingStarAndLegacyAlignment() throws {
     Dialogue: Marked=0,0:00:04.00,0:00:06.00,Bottom,,0000,0000,0000,,{\\a2}Inline bottom override
     """
 
-    let groups = ASSParser.parseCueGroupsForIndexing(contents, format: .ssa)
+    let groups = ASSParser.parseCueGroups(contents, format: .ssa)
 
     #expect(groups.count == 2)
     #expect(groups[0].cueLines.map(\.sourceFormat) == [.ssa, .ssa])
@@ -275,10 +275,10 @@ func reconcilesSSACueIdentityUsingFourPartRules() throws {
     """
 
     let originalCue = try #require(
-        ASSParser.parseCueGroupsForIndexing(originalContents, format: .ssa).first?.cueLines.first
+        ASSParser.parseCueGroups(originalContents, format: .ssa).first?.cueLines.first
     )
     let editedCue = try #require(
-        ASSParser.parseCueGroupsForIndexing(editedContents, format: .ssa).first?.cueLines.first
+        ASSParser.parseCueGroups(editedContents, format: .ssa).first?.cueLines.first
     )
 
     let stored = StoredCueIdentity(
@@ -311,7 +311,7 @@ func indexingSkipsMalformedASSDialogueLineAndKeepsValidDialogues() {
     Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,Valid surviving dialogue
     """
 
-    let groups = ASSParser.parseCueGroupsForIndexing(contents, format: .ass)
+    let groups = ASSParser.parseCueGroups(contents, format: .ass)
     #expect(groups.count == 1)
     #expect(groups.first?.cueLines.first?.content == "Valid surviving dialogue")
 }

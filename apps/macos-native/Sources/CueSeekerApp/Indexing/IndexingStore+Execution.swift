@@ -36,8 +36,7 @@ enum LibraryTaskFailure: LocalizedError {
 
 /// Runs one atomic multi-folder Index pipeline: scans, parses subtitles, and
 /// probes videos across all target folders outside any SQLite write transaction,
-/// commits once atomically, then handles legacy metadata retry (if any), cover
-/// generation, and presentation refreshes.
+/// commits once atomically, then generates covers and refreshes presentation rows.
 private func performBatchIndex(
     folders: [URL],
     batchTimestamp: Date,
@@ -55,8 +54,6 @@ private func performBatchIndex(
         TaskIndexProgress(
             stage: .scanningFiles,
             folderName: initialFolderName,
-            completedFolders: 0,
-            totalFolders: 1,
             stageCompleted: 0,
             stageTotal: folders.count
         )
@@ -71,7 +68,8 @@ private func performBatchIndex(
         videoPlayabilityProbe: { videoFile in
             try PlaybackVideoMetadataIndexer.probePlayableVideo(
                 for: videoFile,
-                remoteRouter: remoteRouter
+                remoteRouter: remoteRouter,
+                verifyLocalFile: false
             )
         }
     ).index(
@@ -88,8 +86,6 @@ private func performBatchIndex(
             TaskIndexProgress(
                 stage: mappedStage,
                 folderName: IndexingStore.displayName(for: folder),
-                completedFolders: 0,
-                totalFolders: 1,
                 stageCompleted: completed,
                 stageTotal: total
             )
@@ -97,57 +93,12 @@ private func performBatchIndex(
     }
 
     var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
-    var refreshedAuxiliaryData = false
-    var metadataUpdatedVideoPaths: Set<String> = []
-    if !Task.isCancelled && !result.pendingVideoMetadataPaths.isEmpty {
-        do {
-            let metadataResult =
-                try PlaybackVideoMetadataIndexer().indexDurations(
-                    videoFiles: result.pendingVideoMetadataPaths.map {
-                        URL.fromMediaPath($0)
-                    },
-                    into: libraryDatabase
-                ) { read, total in
-                    onProgress(
-                        TaskIndexProgress(
-                            stage: .readingVideoInfo,
-                            folderName: initialFolderName,
-                            completedFolders: 0,
-                            totalFolders: 1,
-                            stageCompleted: read,
-                            stageTotal: total
-                        )
-                    )
-                }
-            metadataUpdatedVideoPaths = Set(metadataResult.updatedVideoPaths)
-            refreshedAuxiliaryData = !metadataResult.updatedVideoPaths.isEmpty
-            if let firstFailure = metadataResult.failures.first {
-                auxiliaryFailures.append(
-                    IndexingAuxiliaryFailure(
-                        kind: .videoMetadata,
-                        message: L(
-                            "status.video_metadata_failed",
-                            metadataResult.failures.count,
-                            firstFailure.reason
-                        )
-                    )
-                )
-            }
-        } catch is CancellationError where Task.isCancelled {
-            // Cancelled after publication: keep what was already committed.
-        } catch {
-            auxiliaryFailures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .videoMetadata,
-                    message: L("status.video_metadata_refresh_failed", error.localizedDescription)
-                )
-            )
-        }
-    }
+    var refreshedAuxiliaryData = result.refreshedVideoMetadata
 
     if !Task.isCancelled {
-        let affectedVideoSet = Set(result.affectedVideoPaths).union(metadataUpdatedVideoPaths)
+        let affectedVideoSet = Set(result.affectedVideoPaths)
         let affectedFolderSet = Set(result.affectedFolderPaths)
+        let totalFolders = max(1, folders.count)
         for (offset, folder) in folders.enumerated() {
             guard !Task.isCancelled else { break }
             let folderName = IndexingStore.displayName(for: folder)
@@ -155,10 +106,10 @@ private func performBatchIndex(
                 TaskIndexProgress(
                     stage: .generatingCovers,
                     folderName: folderName,
-                    completedFolders: offset,
-                    totalFolders: max(1, folders.count),
                     stageCompleted: 0,
-                    stageTotal: 0
+                    stageTotal: 0,
+                    stageSliceIndex: offset,
+                    stageSliceCount: totalFolders
                 )
             )
             do {
@@ -180,10 +131,10 @@ private func performBatchIndex(
                         TaskIndexProgress(
                             stage: .generatingCovers,
                             folderName: folderName,
-                            completedFolders: offset,
-                            totalFolders: max(1, folders.count),
                             stageCompleted: generated,
-                            stageTotal: total
+                            stageTotal: total,
+                            stageSliceIndex: offset,
+                            stageSliceCount: totalFolders
                         )
                     )
                 }

@@ -90,10 +90,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         return max(0, min(failedCount, max(0, itemCount)))
     }
 
-    public func withItemCount(_ itemCount: Int) -> TaskRecord {
-        withMediaCounts(videoCount: videoCount, itemCount: itemCount)
-    }
-
     public func withMediaCounts(videoCount: Int, itemCount: Int) -> TaskRecord {
         TaskRecord(
             id: id,

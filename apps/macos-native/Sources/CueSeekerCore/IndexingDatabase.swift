@@ -93,14 +93,12 @@ public final class IndexingDatabase: @unchecked Sendable {
     ) throws -> PublishedLibraryIndexMutation {
         guard !indices.isEmpty else {
             return PublishedLibraryIndexMutation(
-                libraryID: 0,
                 libraryIDs: [],
                 changedSubtitlePaths: [],
                 affectedVideoPaths: [],
                 affectedFolderPaths: [],
                 clearedCueChangeNotices: false,
-                pendingVideoMetadataPaths: [],
-                presentationRefreshRequest: .none,
+                refreshedVideoMetadata: false,
                 presentationRefreshRequestsByLibraryID: [:]
             )
         }
@@ -121,131 +119,137 @@ public final class IndexingDatabase: @unchecked Sendable {
             var seenLibraryIDs = Set<Int64>()
             var hadPendingPresentationByLibraryID: [Int64: Bool] = [:]
             var affectedFoldersByLibraryID: [Int64: Set<String>] = [:]
-            var foldersByLibraryID: [(libraryID: Int64, folder: URL)] = []
 
             var changedSubtitlePaths = Set<String>()
             var affectedVideoPaths = Set<String>()
             var affectedFolderPaths = Set<String>()
             var clearedCueChangeNotices = false
             var probedMetadataToApply: [String: ProbedVideoMediaMetadata] = [:]
-            var activeVideoPaths = Set<String>()
 
             for index in indices {
+                let standardizedFolder = index.folder.standardizedMediaURL
+                let hasValidContent = !index.keptSubtitlePaths.isEmpty || !index.changedFiles.isEmpty
                 let batchTimestamp = RecentTimeSection.formatFractionalTimestamp(index.batchTimestamp)
-                let libraryID = try bindSearchPathInCurrentTransaction(
-                    index.folder,
-                    reuseCoveringLibrary: true,
-                    volumeIdentity: index.volumeIdentity
-                )
-                if seenLibraryIDs.insert(libraryID).inserted {
-                    libraryIDs.append(libraryID)
-                    hadPendingPresentationByLibraryID[libraryID] = try libraryPresentationRetryPending(
-                        libraryID: libraryID
+                let libraryID: Int64?
+                if hasValidContent {
+                    libraryID = try bindSearchPathInCurrentTransaction(
+                        standardizedFolder,
+                        reuseCoveringLibrary: true,
+                        recordRootMetadata: false
                     )
+                } else {
+                    libraryID = try existingCoveringLibraryID(for: standardizedFolder)
                 }
-                foldersByLibraryID.append((libraryID, index.folder))
 
-                let cleared = try clearPriorCueChangeNotices(
-                    libraryID: libraryID,
-                    under: index.folder
-                )
-                clearedCueChangeNotices = clearedCueChangeNotices || cleared
+                if let libraryID {
+                    if seenLibraryIDs.insert(libraryID).inserted {
+                        libraryIDs.append(libraryID)
+                        hadPendingPresentationByLibraryID[libraryID] = try libraryPresentationRetryPending(
+                            libraryID: libraryID
+                        )
+                    }
+                    let cleared = try clearPriorCueChangeNotices(
+                        libraryID: libraryID,
+                        under: standardizedFolder
+                    )
+                    clearedCueChangeNotices = clearedCueChangeNotices || cleared
+                }
 
                 var localAffectedFolderPaths = Set<String>()
 
-                for file in index.changedFiles {
-                    let mutation = try replaceCueGroupsInCurrentTransaction(
-                        subtitleFile: file.subtitleFile,
-                        videoFile: file.videoFile,
-                        format: file.format,
-                        cueGroups: file.cueGroups,
-                        assFontReferences: file.assFontReferences,
-                        assEventOffsetIndex: file.assEventOffsetIndex,
-                        fileSize: file.fileSize,
-                        modifiedAt: file.modifiedAt,
-                        rawCueCount: file.rawCueCount,
-                        encoding: file.encoding,
-                        videoFileSize: file.videoFileSize,
-                        videoModifiedAt: file.videoModifiedAt,
-                        languageAnalysis: file.languageAnalysis,
-                        playbackFinishMetadata: Self.playbackFinishMetadata(
+                if let libraryID {
+                    for file in index.changedFiles {
+                        let mutation = try replaceCueGroupsInCurrentTransaction(
+                            subtitleFile: file.subtitleFile,
+                            videoFile: file.videoFile,
                             format: file.format,
-                            cueGroups: file.cueGroups
-                        ),
-                        libraryID: libraryID,
-                        folderCreatedAt: batchTimestamp,
-                        rebuildSearchDerivedIndex: false
-                    )
-                    changedSubtitlePaths.insert(mutation.subtitlePath)
-                    activeVideoPaths.insert(mutation.videoPath)
-                    if file.refreshVideoMetadata {
-                        affectedVideoPaths.insert(mutation.videoPath)
+                            cueGroups: file.cueGroups,
+                            assFontReferences: file.assFontReferences,
+                            assEventOffsetIndex: file.assEventOffsetIndex,
+                            fileSize: file.fileSize,
+                            modifiedAt: file.modifiedAt,
+                            rawCueCount: file.rawCueCount,
+                            encoding: file.encoding,
+                            videoFileSize: file.videoFileSize,
+                            videoModifiedAt: file.videoModifiedAt,
+                            languageAnalysis: file.languageAnalysis,
+                            playbackFinishMetadata: Self.playbackFinishMetadata(
+                                format: file.format,
+                                cueGroups: file.cueGroups
+                            ),
+                            libraryID: libraryID,
+                            folderCreatedAt: batchTimestamp,
+                            rebuildSearchDerivedIndex: false
+                        )
+                        changedSubtitlePaths.insert(mutation.subtitlePath)
+                        if file.refreshVideoMetadata {
+                            affectedVideoPaths.insert(mutation.videoPath)
+                        }
+                        let subtitleFolder = MediaFolderPathMatching.folderPath(forSubtitlePath: mutation.subtitlePath)
+                        affectedFolderPaths.insert(subtitleFolder)
+                        localAffectedFolderPaths.insert(subtitleFolder)
+                        if let previousPath = mutation.previousSubtitlePath {
+                            let previousFolder = MediaFolderPathMatching.folderPath(forSubtitlePath: previousPath)
+                            affectedFolderPaths.insert(previousFolder)
+                            localAffectedFolderPaths.insert(previousFolder)
+                        }
                     }
-                    let subtitleFolder = MediaFolderPathMatching.folderPath(forSubtitlePath: mutation.subtitlePath)
-                    affectedFolderPaths.insert(subtitleFolder)
-                    localAffectedFolderPaths.insert(subtitleFolder)
-                    if let previousPath = mutation.previousSubtitlePath {
-                        let previousFolder = MediaFolderPathMatching.folderPath(forSubtitlePath: previousPath)
-                        affectedFolderPaths.insert(previousFolder)
-                        localAffectedFolderPaths.insert(previousFolder)
-                    }
-                }
 
-                for file in index.bindingRefreshes {
-                    guard let subtitleFile = try subtitleFileRecord(path: file.subtitleFile.mediaPath) else {
-                        throw SQLiteDatabaseError.stepFailed(
-                            "Subtitle binding disappeared before index publication."
+                    for file in index.bindingRefreshes {
+                        guard let subtitleFile = try subtitleFileRecord(path: file.subtitleFile.mediaPath) else {
+                            throw SQLiteDatabaseError.stepFailed(
+                                "Subtitle binding disappeared before index publication."
+                            )
+                        }
+                        let videoFileID = try upsertVideoFile(
+                            file.videoFile,
+                            fileSize: file.videoFileSize,
+                            modifiedAt: file.videoModifiedAt,
+                            libraryID: libraryID,
+                            folderCreatedAt: batchTimestamp
+                        )
+                        try upsertSubtitleVideoMatch(
+                            subtitleFileID: subtitleFile.id,
+                            videoFileID: videoFileID
+                        )
+                        affectedVideoPaths.insert(file.videoFile.mediaPath)
+                        let subtitleFolder = file.subtitleFile.deletingLastPathComponent().mediaPath
+                        affectedFolderPaths.insert(subtitleFolder)
+                        localAffectedFolderPaths.insert(subtitleFolder)
+                    }
+
+                    for refresh in index.rawCueCountRefreshes {
+                        let statement = try database.prepare(
+                            """
+                            UPDATE subtitle_files
+                            SET raw_cue_count = ?,
+                                encoding = ?
+                            WHERE subtitle_path = ?;
+                            """
+                        )
+                        try statement.bind(refresh.rawCueCount, at: 1)
+                        try statement.bind(refresh.encoding, at: 2)
+                        try statement.bind(refresh.subtitleFile.mediaPath, at: 3)
+                        try statement.run()
+                    }
+
+                    for refresh in index.assEventOffsetIndexRefreshes {
+                        guard let subtitleFile = try subtitleFileRecord(path: refresh.subtitleFile.mediaPath) else {
+                            throw SQLiteDatabaseError.stepFailed(
+                                "Subtitle binding disappeared before index publication."
+                            )
+                        }
+                        try upsertASSEventOffsetIndex(
+                            subtitleFileID: subtitleFile.id,
+                            fileSize: refresh.fileSize,
+                            modifiedAt: refresh.modifiedAt,
+                            index: refresh.index
                         )
                     }
-                    let videoFileID = try upsertVideoFile(
-                        file.videoFile,
-                        fileSize: file.videoFileSize,
-                        modifiedAt: file.videoModifiedAt,
-                        libraryID: libraryID,
-                        folderCreatedAt: batchTimestamp
-                    )
-                    try upsertSubtitleVideoMatch(
-                        subtitleFileID: subtitleFile.id,
-                        videoFileID: videoFileID
-                    )
-                    activeVideoPaths.insert(file.videoFile.mediaPath)
-                    affectedVideoPaths.insert(file.videoFile.mediaPath)
-                    let subtitleFolder = file.subtitleFile.deletingLastPathComponent().mediaPath
-                    affectedFolderPaths.insert(subtitleFolder)
-                    localAffectedFolderPaths.insert(subtitleFolder)
-                }
-
-                for refresh in index.rawCueCountRefreshes {
-                    let statement = try database.prepare(
-                        """
-                        UPDATE subtitle_files
-                        SET raw_cue_count = ?,
-                            encoding = ?
-                        WHERE subtitle_path = ?;
-                        """
-                    )
-                    try statement.bind(refresh.rawCueCount, at: 1)
-                    try statement.bind(refresh.encoding, at: 2)
-                    try statement.bind(refresh.subtitleFile.mediaPath, at: 3)
-                    try statement.run()
-                }
-
-                for refresh in index.assEventOffsetIndexRefreshes {
-                    guard let subtitleFile = try subtitleFileRecord(path: refresh.subtitleFile.mediaPath) else {
-                        throw SQLiteDatabaseError.stepFailed(
-                            "Subtitle binding disappeared before index publication."
-                        )
-                    }
-                    try upsertASSEventOffsetIndex(
-                        subtitleFileID: subtitleFile.id,
-                        fileSize: refresh.fileSize,
-                        modifiedAt: refresh.modifiedAt,
-                        index: refresh.index
-                    )
                 }
 
                 let removal = try removeIndexedDataInCurrentTransaction(
-                    under: index.folder,
+                    under: standardizedFolder,
                     keeping: index.keptSubtitlePaths,
                     missingVideoSubtitlePaths: Set(
                         index.missingVideoSubtitleFiles.map(\.mediaPath)
@@ -256,32 +260,36 @@ public final class IndexingDatabase: @unchecked Sendable {
                 changedSubtitlePaths.formUnion(removal.removedSubtitlePaths)
                 affectedFolderPaths.formUnion(removal.affectedFolderPaths)
                 localAffectedFolderPaths.formUnion(removal.affectedFolderPaths)
-                affectedFoldersByLibraryID[libraryID, default: []].formUnion(localAffectedFolderPaths)
+                if let libraryID {
+                    affectedFoldersByLibraryID[libraryID, default: []].formUnion(localAffectedFolderPaths)
+                }
 
                 for (videoPath, metadata) in index.probedVideoMetadataByPath {
                     probedMetadataToApply[videoPath] = metadata
                 }
 
-                let publish = try database.prepare(
-                    """
-                    UPDATE search_paths
-                    SET last_successful_index_at = ?,
-                        updated_at = ?
-                    WHERE id = ?;
-                    """
-                )
-                try publish.bind(publishedAt, at: 1)
-                try publish.bind(publishedAt, at: 2)
-                try publish.bind(libraryID, at: 3)
-                try publish.run()
+                if hasValidContent, let libraryID {
+                    let publish = try database.prepare(
+                        """
+                        UPDATE search_paths
+                        SET last_successful_index_at = ?,
+                            updated_at = ?
+                        WHERE id = ?;
+                        """
+                    )
+                    try publish.bind(publishedAt, at: 1)
+                    try publish.bind(publishedAt, at: 2)
+                    try publish.bind(libraryID, at: 3)
+                    try publish.run()
 
-                try refreshPublishedFolderTimestamps(
-                    for: index.folder,
-                    libraryID: libraryID,
-                    folderCreatedAt: batchTimestamp,
-                    publishedAt: publishedAt,
-                    volumeIdentity: index.volumeIdentity
-                )
+                    try refreshPublishedFolderTimestamps(
+                        for: standardizedFolder,
+                        libraryID: libraryID,
+                        folderCreatedAt: batchTimestamp,
+                        publishedAt: publishedAt,
+                        volumeIdentity: index.volumeIdentity
+                    )
+                }
             }
 
             try deleteOrphanedVideoFiles()
@@ -290,22 +298,27 @@ public final class IndexingDatabase: @unchecked Sendable {
             }
 
             let libraryDB = LibraryDatabase(sharing: database)
-            var appliedProbedVideoPaths = Set<String>()
             for videoPath in probedMetadataToApply.keys.sorted() {
-                guard activeVideoPaths.contains(videoPath),
-                      let metadata = probedMetadataToApply[videoPath]
-                else {
+                guard let metadata = probedMetadataToApply[videoPath] else {
                     continue
                 }
                 try libraryDB.applyVideoMetadataInCurrentTransaction(
                     videoFile: URL.fromMediaPath(videoPath),
                     metadata: metadata
                 )
-                appliedProbedVideoPaths.insert(videoPath)
             }
 
-            let unprobedAffectedVideoPaths = affectedVideoPaths.subtracting(appliedProbedVideoPaths)
-            try markVideoMetadataRetryPending(videoPaths: unprobedAffectedVideoPaths)
+            let removedLibraryIDs = try cleanupEmptyRootFoldersInCurrentTransaction(
+                relatedTo: indices.map { $0.folder.standardizedMediaURL },
+                libraryDatabase: libraryDB
+            )
+            if !removedLibraryIDs.isEmpty {
+                libraryIDs.removeAll { removedLibraryIDs.contains($0) }
+                for id in removedLibraryIDs {
+                    affectedFoldersByLibraryID.removeValue(forKey: id)
+                    hadPendingPresentationByLibraryID.removeValue(forKey: id)
+                }
+            }
 
             if !affectedFolderPaths.isEmpty {
                 try refreshSearchOrderRows(
@@ -321,16 +334,6 @@ public final class IndexingDatabase: @unchecked Sendable {
                 try CueFacetCountCache.rebuildAll(on: database)
             }
 
-            var pendingMetadataPaths = Set<String>()
-            for entry in foldersByLibraryID {
-                pendingMetadataPaths.formUnion(
-                    try pendingVideoMetadataPaths(
-                        libraryID: entry.libraryID,
-                        under: entry.folder
-                    )
-                )
-            }
-
             var presentationRefreshRequestsByLibraryID: [Int64: LibraryPresentationRefreshRequest] = [:]
             for libraryID in libraryIDs {
                 if hadPendingPresentationByLibraryID[libraryID] == true {
@@ -342,18 +345,13 @@ public final class IndexingDatabase: @unchecked Sendable {
                 }
             }
 
-            let primaryLibraryID = libraryIDs.first ?? 0
-            let primaryRefreshRequest = presentationRefreshRequestsByLibraryID[primaryLibraryID] ?? .none
-
             return PublishedLibraryIndexMutation(
-                libraryID: primaryLibraryID,
                 libraryIDs: libraryIDs,
                 changedSubtitlePaths: changedSubtitlePaths,
                 affectedVideoPaths: affectedVideoPaths,
                 affectedFolderPaths: affectedFolderPaths,
                 clearedCueChangeNotices: clearedCueChangeNotices,
-                pendingVideoMetadataPaths: pendingMetadataPaths,
-                presentationRefreshRequest: primaryRefreshRequest,
+                refreshedVideoMetadata: !probedMetadataToApply.isEmpty,
                 presentationRefreshRequestsByLibraryID: presentationRefreshRequestsByLibraryID
             )
         }
@@ -368,34 +366,14 @@ public final class IndexingDatabase: @unchecked Sendable {
     ) throws {
         let standardizedFolder = folder.standardizedMediaURL
         let folderMediaPath = standardizedFolder.mediaPath
-        let upsertRoot = try database.prepare(
-            """
-            INSERT INTO library_root_folders(
-                path, created_at, updated_at,
-                volume_mount_point, volume_fs_type, volume_uuid
-            )
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(path) DO UPDATE SET
-                created_at = CASE
-                    WHEN library_root_folders.created_at = '' THEN excluded.created_at
-                    ELSE library_root_folders.created_at
-                END,
-                updated_at = excluded.updated_at,
-                volume_mount_point = COALESCE(excluded.volume_mount_point, library_root_folders.volume_mount_point),
-                volume_fs_type = COALESCE(excluded.volume_fs_type, library_root_folders.volume_fs_type),
-                volume_uuid = CASE
-                    WHEN excluded.volume_mount_point IS NOT NULL THEN excluded.volume_uuid
-                    ELSE library_root_folders.volume_uuid
-                END;
-            """
+        try upsertRootFolderMetadataInCurrentTransaction(
+            path: folderMediaPath,
+            createdAt: publishedAt,
+            updatedAt: publishedAt,
+            volumeIdentity: volumeIdentity,
+            overwriteCreatedAt: false,
+            overwriteUpdatedAt: true
         )
-        try upsertRoot.bind(folderMediaPath, at: 1)
-        try upsertRoot.bind(publishedAt, at: 2)
-        try upsertRoot.bind(publishedAt, at: 3)
-        try upsertRoot.bind(volumeIdentity?.mountPoint, at: 4)
-        try upsertRoot.bind(volumeIdentity?.fileSystemType, at: 5)
-        try upsertRoot.bind(volumeIdentity?.volumeUUID, at: 6)
-        try upsertRoot.run()
 
         let selectRoots = try database.prepare(
             "SELECT path FROM library_root_folders ORDER BY path ASC;"
@@ -494,22 +472,6 @@ public final class IndexingDatabase: @unchecked Sendable {
         try statement.run()
     }
 
-    private func markVideoMetadataRetryPending(
-        videoPaths: Set<String>
-    ) throws {
-        try database.forEachBatch(of: videoPaths.sorted()) { batch, placeholders in
-            let statement = try database.prepare(
-                """
-                UPDATE video_files
-                SET duration_retry_pending = 1
-                WHERE path IN (\(placeholders));
-                """
-            )
-            try statement.bindValues(batch)
-            try statement.run()
-        }
-    }
-
     private static func videoNeedsMetadataProbe(
         retryPending: Bool,
         audioTracksJSON: String?,
@@ -531,39 +493,6 @@ public final class IndexingDatabase: @unchecked Sendable {
             return true
         }
         return false
-    }
-
-    private func pendingVideoMetadataPaths(
-        libraryID: Int64,
-        under folder: URL
-    ) throws -> Set<String> {
-        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
-        let statement = try database.prepare(
-            """
-            SELECT path, duration_retry_pending, audio_tracks, hdr_metadata
-            FROM video_files
-            WHERE library_id = ?
-            ORDER BY path ASC;
-            """
-        )
-        try statement.bind(libraryID, at: 1)
-        var paths = Set<String>()
-        let decoder = JSONDecoder()
-        while try statement.step() {
-            let path = statement.stringColumn(0)
-            guard prefixes.contains(where: { path.hasPrefix($0) }) else {
-                continue
-            }
-            if Self.videoNeedsMetadataProbe(
-                retryPending: statement.intColumn(1) != 0,
-                audioTracksJSON: statement.nullableStringColumn(2),
-                hdrMetadataJSON: statement.nullableStringColumn(3),
-                decoder: decoder
-            ) {
-                paths.insert(path)
-            }
-        }
-        return paths
     }
 
     public func replaceEntries(

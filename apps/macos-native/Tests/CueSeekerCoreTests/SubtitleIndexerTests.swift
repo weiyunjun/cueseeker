@@ -449,60 +449,62 @@ func pendingAuxiliaryIndexWorkRetriesAfterUnchangedScan() throws {
 
         """
     )
-    _ = try fixture.writeVideo(name: "Episode.mkv")
+    let videoURL = try fixture.writeVideo(name: "Episode.mkv")
     let database = try IndexingDatabase(path: fixture.databaseURL)
-    let indexer = SubtitleIndexer()
-
-    let initial = try indexer.index(
-        folder: fixture.root,
-        into: database
-    )
-    let libraryID = try #require(initial.libraryID)
-    #expect(initial.pendingVideoMetadataPaths.count == 1)
-    let indexedVideoPath = try #require(
-        initial.pendingVideoMetadataPaths.first
-    )
-    guard case .affectedFolders =
-        initial.presentationRefreshRequest
-    else {
-        Issue.record("Expected an affected-folder presentation refresh")
-        return
-    }
-
-    let retry = try indexer.index(
-        folder: fixture.root,
-        into: database
-    )
-    #expect(!retry.hasIndexedContentChanges)
-    #expect(retry.pendingVideoMetadataPaths == [indexedVideoPath])
-    #expect(retry.presentationRefreshRequest == .fullLibrary)
-
-    let libraryDatabase = try LibraryDatabase(
-        path: fixture.databaseURL
-    )
-    try libraryDatabase.updateVideoMetadata(
-        videoFile: URL(fileURLWithPath: indexedVideoPath),
-        duration: 120,
+    let probeLock = NSLock()
+    nonisolated(unsafe) var probedPaths: [String] = []
+    let probedMetadata = ProbedVideoMediaMetadata(
+        durationSeconds: 120,
         videoWidth: 1920,
         videoHeight: 1080,
         frameRate: 24,
         videoCodec: "h264",
         audioTracks: []
     )
-    try libraryDatabase
-        .refreshPresentationAfterIndexedContentChange(
-            libraryID: libraryID
-        )
+    let indexer = SubtitleIndexer(
+        videoPlayabilityProbe: { url in
+            probeLock.lock()
+            probedPaths.append(url.mediaPath)
+            probeLock.unlock()
+            return .playable(probedMetadata)
+        }
+    )
+
+    let initial = try indexer.index(
+        folder: fixture.root,
+        into: database
+    )
+    let libraryID = try #require(initial.libraryID)
+    let indexedVideoPath = videoURL.standardizedMediaURL.mediaPath
+    #expect(probedPaths == [indexedVideoPath])
+    guard case .affectedFolders = initial.presentationRefreshRequest else {
+        Issue.record("Expected an affected-folder presentation refresh")
+        return
+    }
+
+    // Unchanged video with complete metadata is NOT re-probed, while pending
+    // presentation retry still requests a fullLibrary refresh.
+    probedPaths.removeAll()
+    let retry = try indexer.index(
+        folder: fixture.root,
+        into: database
+    )
+    #expect(!retry.hasIndexedContentChanges)
+    #expect(probedPaths.isEmpty)
+    #expect(retry.presentationRefreshRequest == .fullLibrary)
+
+    let libraryDatabase = try LibraryDatabase(path: fixture.databaseURL)
+    try libraryDatabase.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
 
     let completed = try indexer.index(
         folder: fixture.root,
         into: database
     )
-    #expect(completed.pendingVideoMetadataPaths.isEmpty)
+    #expect(probedPaths.isEmpty)
     #expect(completed.presentationRefreshRequest == .none)
 
     // A video recorded before audio tracks were has no track list, which the
-    // next Index treats as missing and inspects again.
+    // next Index probes in Stage 3 and persists inside the single publish transaction.
     try executeDatabaseTestSQLite(
         at: fixture.databaseURL,
         "UPDATE video_files SET audio_tracks = NULL;"
@@ -511,7 +513,19 @@ func pendingAuxiliaryIndexWorkRetriesAfterUnchangedScan() throws {
         folder: fixture.root,
         into: database
     )
-    #expect(missingTracks.pendingVideoMetadataPaths == [indexedVideoPath])
+    #expect(probedPaths == [indexedVideoPath])
+    #expect(!missingTracks.hasIndexedContentChanges)
+    #expect(missingTracks.refreshedVideoMetadata)
+    #expect(try libraryDatabase.videoAudioTracks(forVideoFile: videoURL) != nil)
+
+    // Without a metadata-producing probe (default core probe), an unchanged video
+    // with NULL audio_tracks is not repeatedly treated as changed.
+    try executeDatabaseTestSQLite(
+        at: fixture.databaseURL,
+        "UPDATE video_files SET audio_tracks = NULL;"
+    )
+    let defaultCoreRepeat = try SubtitleIndexer().index(folder: fixture.root, into: database)
+    #expect(!defaultCoreRepeat.hasIndexedContentChanges)
 }
 
 @Test
@@ -2361,49 +2375,6 @@ func indexesSSASubtitleFileAndSkipsUnchangedOnSecondPass() throws {
 }
 
 @Test
-func subtitleIndexingResultFormUnionAggregatesCountsAndDeduplicatesPaths() {
-    var lhs = SubtitleIndexingResult()
-    lhs.scannedSubtitleFiles = 3
-    lhs.indexedSubtitleFiles = 2
-    lhs.indexedSubtitleEntries = 40
-    lhs.skippedUnchangedSubtitleFiles = 1
-    lhs.skippedMissingVideo = 1
-    lhs.skippedUnreadableSubtitle = 0
-    lhs.failedFiles = [SubtitleIndexingFailure(path: "/a.srt", reason: "invalid")]
-    lhs.changedSubtitlePaths = ["/b.srt", "/a.srt"]
-    lhs.affectedVideoPaths = ["/v2.mkv"]
-    lhs.affectedFolderPaths = ["/FolderB"]
-    lhs.clearedCueChangeNotices = false
-
-    var rhs = SubtitleIndexingResult()
-    rhs.scannedSubtitleFiles = 4
-    rhs.indexedSubtitleFiles = 1
-    rhs.indexedSubtitleEntries = 15
-    rhs.skippedUnchangedSubtitleFiles = 2
-    rhs.skippedMissingVideo = 0
-    rhs.skippedUnreadableSubtitle = 1
-    rhs.failedFiles = [SubtitleIndexingFailure(path: "/c.srt", reason: "encoding")]
-    rhs.changedSubtitlePaths = ["/b.srt", "/c.srt"]
-    rhs.affectedVideoPaths = ["/v2.mkv", "/v1.mkv"]
-    rhs.affectedFolderPaths = ["/FolderA", "/FolderB"]
-    rhs.clearedCueChangeNotices = true
-
-    lhs.formUnion(rhs)
-
-    #expect(lhs.scannedSubtitleFiles == 7)
-    #expect(lhs.indexedSubtitleFiles == 3)
-    #expect(lhs.indexedSubtitleEntries == 55)
-    #expect(lhs.skippedUnchangedSubtitleFiles == 3)
-    #expect(lhs.skippedMissingVideo == 1)
-    #expect(lhs.skippedUnreadableSubtitle == 1)
-    #expect(lhs.failedFiles.count == 2)
-    #expect(lhs.changedSubtitlePaths == ["/a.srt", "/b.srt", "/c.srt"])
-    #expect(lhs.affectedVideoPaths == ["/v1.mkv", "/v2.mkv"])
-    #expect(lhs.affectedFolderPaths == ["/FolderA", "/FolderB"])
-    #expect(lhs.clearedCueChangeNotices)
-}
-
-@Test
 func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVideos() throws {
     let fixture = try IndexingFixture()
     defer {
@@ -2440,7 +2411,6 @@ func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVi
     let first = try indexer.index(folder: fixture.root, into: database)
     #expect(first.indexedSubtitleFiles == 1)
     #expect(first.skippedMissingVideo == 1)
-    #expect(first.pendingVideoMetadataPaths.isEmpty)
     #expect(probeCalls == ["Normal.mkv"])
 
     let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
@@ -2494,7 +2464,6 @@ func invalidHigherPriorityVideoFallsBackToNextCandidateExtensionAndPersistsMetad
 
     let result = try indexer.index(folder: fixture.root, into: database)
     #expect(result.indexedSubtitleFiles == 1)
-    #expect(result.pendingVideoMetadataPaths.isEmpty)
 
     let stored = try #require(try database.subtitleFiles().first)
     #expect(stored.videoPath == goodMP4.mediaPath)
@@ -2549,4 +2518,43 @@ func multiRootAtomicIndexRollsBackAllRootsWhenSecondRootVolumeIsDisconnected() t
     #expect(try search.searchPage("Root A original", limit: 10).results.count == 1)
     #expect(try search.searchPage("Root A must not commit", limit: 10).results.isEmpty)
     #expect(try search.searchPage("Root B original", limit: 10).results.count == 1)
+}
+
+@Test
+func publishLibraryIndicesSettlesEmptyAndEmptiedRootsInSingleTransaction() throws {
+    let fixture = try IndexingFixture()
+    defer { fixture.cleanUp() }
+
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
+    let indexer = SubtitleIndexer()
+
+    // 1. Indexing a brand-new empty folder writes neither search_paths nor library_root_folders.
+    let emptyRoot = fixture.root.appendingPathComponent("NeverIndexedEmpty", isDirectory: true)
+    try FileManager.default.createDirectory(at: emptyRoot, withIntermediateDirectories: true)
+    let emptyResult = try indexer.index(folder: emptyRoot, into: database)
+    #expect(emptyResult.libraryIDs.isEmpty)
+    #expect(try database.libraryPathRecords().isEmpty)
+    #expect(try database.rootFolderVolumeIdentity(for: emptyRoot) == nil)
+
+    // 2. Indexing a populated root then emptying it cleans library_root_folders, search_paths,
+    //    and leftover library_video_rows in the same publish transaction while preserving tombstones.
+    let populatedRoot = fixture.root.appendingPathComponent("Populated", isDirectory: true)
+    try FileManager.default.createDirectory(at: populatedRoot, withIntermediateDirectories: true)
+    let srt = try fixture.writeSubtitle(name: "Populated/Ep1.srt", contents: validSRT(text: "Will be evicted"))
+    let video = try fixture.writeVideo(name: "Populated/Ep1.mkv")
+    let initial = try indexer.index(folder: populatedRoot, into: database)
+    let libraryID = try #require(initial.libraryID)
+    try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    try libraryDB.setLibraryWatchState(videoFile: video, duration: 100, state: .finished)
+
+    try FileManager.default.removeItem(at: srt)
+    try FileManager.default.removeItem(at: video)
+    let evicted = try indexer.index(folder: populatedRoot, into: database)
+    #expect(evicted.libraryIDs.isEmpty)
+    #expect(try database.libraryPathRecords().isEmpty)
+    #expect(try database.rootFolderVolumeIdentity(for: populatedRoot) == nil)
+    #expect(try libraryDB.libraryPresentation(under: [populatedRoot]).isEmpty)
+    let tombstoneStatement = try database.database.prepare("SELECT COUNT(*) FROM video_tombstones;")
+    #expect(try tombstoneStatement.step() && tombstoneStatement.intColumn(0) == 1)
 }

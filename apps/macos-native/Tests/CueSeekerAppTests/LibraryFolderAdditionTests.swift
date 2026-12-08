@@ -571,3 +571,51 @@ func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHolding
     let savedExcerpts = try excerptDB.excerpts(listID: list.id)
     #expect(savedExcerpts.count == 1)
 }
+
+@MainActor
+@Test
+func multiFolderIndexAllProgressAdvancesMonotonicallyAcrossAllFourStagesIncludingCovers() async throws {
+    let fixture = try LibraryFolderAdditionFixture()
+    defer { fixture.cleanUp() }
+
+    let secondRoot = fixture.container.appendingPathComponent("SecondShow", isDirectory: true).standardizedFileURL
+    try FileManager.default.createDirectory(at: secondRoot, withIntermediateDirectories: true)
+    try "1\n00:00:01,000 --> 00:00:02,000\nSecond show line\n"
+        .write(to: secondRoot.appendingPathComponent("Episode 1.srt"), atomically: true, encoding: .utf8)
+    try TestPlayableVideoFixtures.playableMKVData.write(
+        to: secondRoot.appendingPathComponent("Episode 1.mkv")
+    )
+
+    fixture.userDefaults.set([fixture.show.path, secondRoot.path], forKey: "selectedFolderPaths")
+    let app = fixture.makeApp()
+
+    let lock = NSLock()
+    nonisolated(unsafe) var samples: [TaskIndexProgress] = []
+    let originalRunIndex = app.tasks.runIndex
+    app.tasks.runIndex = { folders, onProgress in
+        try await originalRunIndex(folders) { progress in
+            lock.lock()
+            samples.append(progress)
+            lock.unlock()
+            onProgress(progress)
+        }
+    }
+
+    app.indexAllFolders()
+    await app.tasks.waitUntilIdle()
+
+    #expect(!samples.isEmpty)
+    #expect(samples.first?.stage == .scanningFiles)
+    let fractions = samples.map(\.fraction)
+    #expect(fractions.allSatisfy { $0 >= 0 && $0 <= 1 })
+    for (previous, current) in zip(fractions, fractions.dropFirst()) {
+        #expect(current >= previous - 1e-12)
+    }
+
+    let coverSamples = samples.filter { $0.stage == .generatingCovers }
+    #expect(coverSamples.contains { $0.folderName == "Show" })
+    #expect(coverSamples.contains { $0.folderName == "SecondShow" })
+    #expect(coverSamples.allSatisfy { $0.fraction >= 0.8 - 1e-12 && $0.fraction <= 1.0 + 1e-12 })
+    let secondFolderCoverStart = try #require(coverSamples.first { $0.folderName == "SecondShow" })
+    #expect(secondFolderCoverStart.fraction >= 0.9 - 1e-12)
+}

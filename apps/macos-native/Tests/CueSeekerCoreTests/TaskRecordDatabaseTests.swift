@@ -248,7 +248,7 @@ func startedAtIsSetOnRunningAndPreservedThroughCompletionOrIncomplete() throws {
 
     let inMemoryRunning = completed
         .withState(.running, errorMessage: nil, changedAt: startedTime)
-        .withItemCount(12)
+        .withMediaCounts(videoCount: 0, itemCount: 12)
         .withState(.completed, errorMessage: nil, changedAt: completedTime)
     #expect(inMemoryRunning.startedAt == startedTime)
     #expect(inMemoryRunning.stateChangedAt == completedTime)

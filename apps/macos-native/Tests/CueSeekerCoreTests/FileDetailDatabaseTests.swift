@@ -727,16 +727,6 @@ func testVideoHDRMetadataPersistenceClearPendingForSDRAndIndexedReads() throws {
     try DatabaseBootstrap.prepare(at: databaseURL)
     let indexingDB = try IndexingDatabase(path: databaseURL)
     let libraryDB = try LibraryDatabase(path: databaseURL)
-    let indexer = SubtitleIndexer()
-
-    let initialResult = try indexer.index(folder: mediaDir, into: indexingDB)
-    let canonicalHDRPath = try #require(
-        initialResult.pendingVideoMetadataPaths.first { $0.hasSuffix("/HDR01.mkv") }
-    )
-    let canonicalSDRPath = try #require(
-        initialResult.pendingVideoMetadataPaths.first { $0.hasSuffix("/SDR02.mkv") }
-    )
-
     let hdr = VideoHDRMetadata(
         standards: [.hlg, .dolbyVision, .hdr10],
         dolbyVisionProfile: 8,
@@ -749,36 +739,56 @@ func testVideoHDRMetadataPersistenceClearPendingForSDRAndIndexedReads() throws {
         maxCLL: 852,
         maxFALL: 185
     )
-    try libraryDB.updateVideoMetadata(
-        videoFile: URL(fileURLWithPath: canonicalHDRPath),
-        duration: 120.0,
-        videoWidth: 3840,
-        videoHeight: 2160,
-        frameRate: 23.976,
-        videoCodec: "hevc",
-        videoBitDepth: 10,
-        videoPixelFormat: "yuv420p10le",
-        containerFormat: "mkv",
-        hdrMetadata: hdr,
-        audioTracks: []
-    )
-    try libraryDB.updateVideoMetadata(
-        videoFile: URL(fileURLWithPath: canonicalSDRPath),
-        duration: 120.0,
-        videoWidth: 1920,
-        videoHeight: 1080,
-        frameRate: 24.0,
-        videoCodec: "h264",
-        videoBitDepth: 8,
-        videoPixelFormat: "yuv420p",
-        containerFormat: "mkv",
-        hdrMetadata: nil,
-        audioTracks: []
+    let probeLock = NSLock()
+    nonisolated(unsafe) var probedNames: [String] = []
+    let indexer = SubtitleIndexer(
+        videoPlayabilityProbe: { url in
+            probeLock.lock()
+            probedNames.append(url.lastPathComponent)
+            probeLock.unlock()
+            if url.lastPathComponent == "HDR01.mkv" {
+                return .playable(
+                    ProbedVideoMediaMetadata(
+                        durationSeconds: 120.0,
+                        videoWidth: 3840,
+                        videoHeight: 2160,
+                        frameRate: 23.976,
+                        videoCodec: "hevc",
+                        videoBitDepth: 10,
+                        videoPixelFormat: "yuv420p10le",
+                        containerFormat: "mkv",
+                        hdrMetadata: hdr,
+                        audioTracks: []
+                    )
+                )
+            }
+            return .playable(
+                ProbedVideoMediaMetadata(
+                    durationSeconds: 120.0,
+                    videoWidth: 1920,
+                    videoHeight: 1080,
+                    frameRate: 24.0,
+                    videoCodec: "h264",
+                    videoBitDepth: 8,
+                    videoPixelFormat: "yuv420p",
+                    containerFormat: "mkv",
+                    hdrMetadata: nil,
+                    audioTracks: []
+                )
+            )
+        }
     )
 
+    _ = try indexer.index(folder: mediaDir, into: indexingDB)
+    #expect(probedNames.sorted() == ["HDR01.mkv", "SDR02.mkv"])
+    let canonicalHDRPath = hdrVideoURL.standardizedMediaURL.mediaPath
+    let canonicalSDRPath = sdrVideoURL.standardizedMediaURL.mediaPath
+
     // Confirmed SDR and HDR videos must clear duration_retry_pending and not re-probe when unchanged.
+    probedNames.removeAll()
     let repeatResult = try indexer.index(folder: mediaDir, into: indexingDB)
-    #expect(repeatResult.pendingVideoMetadataPaths.isEmpty)
+    #expect(probedNames.isEmpty)
+    #expect(!repeatResult.hasIndexedContentChanges)
 
     let hdrDetail = try #require(
         try libraryDB.fileDetailPairedItems(forVideoPath: canonicalHDRPath).compactMap {
@@ -890,12 +900,42 @@ func testIncompleteDolbyVisionRecordTriggersReprobeAndClearsOncePopulated() thro
     try DatabaseBootstrap.prepare(at: databaseURL)
     let indexingDB = try IndexingDatabase(path: databaseURL)
     let libraryDB = try LibraryDatabase(path: databaseURL)
-    let indexer = SubtitleIndexer()
-
-    let initialResult = try indexer.index(folder: mediaDir, into: indexingDB)
-    let canonicalDVPath = try #require(
-        initialResult.pendingVideoMetadataPaths.first { $0.hasSuffix("/DVProfile5.mp4") }
+    let canonicalDVPath = dvVideoURL.standardizedMediaURL.mediaPath
+    let completeDV = VideoHDRMetadata(
+        standards: [.dolbyVision],
+        dolbyVisionProfile: 5,
+        dolbyVisionCompatibilityID: 0,
+        colorPrimaries: "bt2020",
+        transferFunction: "smpte2084",
+        masteringDisplayPrimaries: "display_p3",
+        masteringDisplayMinLuminance: 0.005,
+        masteringDisplayMaxLuminance: 1000.0
     )
+    let probeLock = NSLock()
+    nonisolated(unsafe) var probedPaths: [String] = []
+    let indexer = SubtitleIndexer(
+        videoPlayabilityProbe: { url in
+            probeLock.lock()
+            probedPaths.append(url.mediaPath)
+            probeLock.unlock()
+            return .playable(
+                ProbedVideoMediaMetadata(
+                    durationSeconds: 120.0,
+                    videoWidth: 3840,
+                    videoHeight: 2160,
+                    frameRate: 24.0,
+                    videoCodec: "hevc",
+                    videoBitDepth: 10,
+                    videoPixelFormat: "yuv420p10le",
+                    containerFormat: "mp4",
+                    hdrMetadata: completeDV,
+                    audioTracks: []
+                )
+            )
+        }
+    )
+
+    _ = try SubtitleIndexer().index(folder: mediaDir, into: indexingDB)
 
     func retryPendingValue() throws -> Int {
         let statement = try libraryDB.database.prepare(
@@ -925,7 +965,9 @@ func testIncompleteDolbyVisionRecordTriggersReprobeAndClearsOncePopulated() thro
         audioTracks: []
     )
     #expect(try retryPendingValue() == 0)
-    #expect(try indexer.index(folder: mediaDir, into: indexingDB).pendingVideoMetadataPaths == [canonicalDVPath])
+    probedPaths.removeAll()
+    _ = try indexer.index(folder: mediaDir, into: indexingDB)
+    #expect(probedPaths == [canonicalDVPath])
 
     // Still incomplete if only colorPrimaries is populated.
     try libraryDB.updateVideoMetadata(
@@ -947,7 +989,9 @@ func testIncompleteDolbyVisionRecordTriggersReprobeAndClearsOncePopulated() thro
         audioTracks: []
     )
     #expect(try retryPendingValue() == 0)
-    #expect(try indexer.index(folder: mediaDir, into: indexingDB).pendingVideoMetadataPaths == [canonicalDVPath])
+    probedPaths.removeAll()
+    _ = try indexer.index(folder: mediaDir, into: indexingDB)
+    #expect(probedPaths == [canonicalDVPath])
 
     // Still incomplete if only transferFunction is populated.
     try libraryDB.updateVideoMetadata(
@@ -969,34 +1013,16 @@ func testIncompleteDolbyVisionRecordTriggersReprobeAndClearsOncePopulated() thro
         audioTracks: []
     )
     #expect(try retryPendingValue() == 0)
-    #expect(try indexer.index(folder: mediaDir, into: indexingDB).pendingVideoMetadataPaths == [canonicalDVPath])
+    probedPaths.removeAll()
+    _ = try indexer.index(folder: mediaDir, into: indexingDB)
+    #expect(probedPaths == [canonicalDVPath])
 
-    // Complete Dolby Vision metadata clears future re-probe scheduling.
-    let completeDV = VideoHDRMetadata(
-        standards: [.dolbyVision],
-        dolbyVisionProfile: 5,
-        dolbyVisionCompatibilityID: 0,
-        colorPrimaries: "bt2020",
-        transferFunction: "smpte2084",
-        masteringDisplayPrimaries: "display_p3",
-        masteringDisplayMinLuminance: 0.005,
-        masteringDisplayMaxLuminance: 1000.0
-    )
-    try libraryDB.updateVideoMetadata(
-        videoFile: URL(fileURLWithPath: canonicalDVPath),
-        duration: 120.0,
-        videoWidth: 3840,
-        videoHeight: 2160,
-        frameRate: 24.0,
-        videoCodec: "hevc",
-        videoBitDepth: 10,
-        videoPixelFormat: "yuv420p10le",
-        containerFormat: "mp4",
-        hdrMetadata: completeDV,
-        audioTracks: []
-    )
+    // Complete Dolby Vision metadata persisted by the single-transaction probe clears future re-probing.
     #expect(try retryPendingValue() == 0)
-    #expect(try indexer.index(folder: mediaDir, into: indexingDB).pendingVideoMetadataPaths.isEmpty)
+    probedPaths.removeAll()
+    let repeatResult = try indexer.index(folder: mediaDir, into: indexingDB)
+    #expect(probedPaths.isEmpty)
+    #expect(!repeatResult.hasIndexedContentChanges)
 }
 
 

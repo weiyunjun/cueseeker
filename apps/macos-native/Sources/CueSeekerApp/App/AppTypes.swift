@@ -49,7 +49,6 @@ enum IndexingStatus: Equatable {
 
 struct IndexingAuxiliaryFailure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case videoMetadata
         case automaticCover
         case libraryPresentation
     }

@@ -30,8 +30,8 @@ enum TaskQueueTab: String, CaseIterable, Identifiable {
 enum TaskWork {
     case ankiExport(items: [AnkiExportItem], options: AnkiExportOptions, destinationURL: URL)
     case rename(LibraryRenameRequest)
-    /// Index All, over the outermost root of every group (nil resolves dynamically at start).
-    case index(folders: [URL]?)
+    /// Index All, resolving the current library roots when the task starts running.
+    case index
     /// Index This Folder, over a single root folder.
     case indexFolder(URL)
     case addFolder(URL)
@@ -104,24 +104,24 @@ enum TaskIndexStage: Equatable, Sendable {
     }
 }
 
-/// How far a running Index has got: which folder it is on, which stage of
-/// that folder, and how far through that stage.
+/// How far a running Index has got: which stage it is in, which folder it is
+/// working on, and how far through that stage (sliced sequentially across
+/// folders in `.generatingCovers`).
 struct TaskIndexProgress: Equatable, Sendable {
     var stage = TaskIndexStage.scanningFiles
     var folderName = ""
-    var completedFolders = 0
-    var totalFolders = 1
     var stageCompleted = 0
     var stageTotal = 0
+    var stageSliceIndex = 0
+    var stageSliceCount = 1
 
-    /// The folders divide the bar evenly, and the stages divide the current
-    /// folder's share by their own weights.
+    /// Each stage owns its fixed share (`0-20%`, `20-60%`, `60-80%`, `80-100%`),
+    /// advancing monotonically across sequential folder slices within a stage.
     var fraction: Double {
-        guard totalFolders > 0 else {
-            return 0
-        }
-        let withinFolder = stage.start + stage.weight * stageFraction
-        return min(1, (Double(completedFolders) + withinFolder) / Double(totalFolders))
+        let slices = max(1, stageSliceCount)
+        let sliceIndex = max(0, min(slices - 1, stageSliceIndex))
+        let withinStage = (Double(sliceIndex) + stageFraction) / Double(slices)
+        return min(1, stage.start + stage.weight * withinStage)
     }
 
     /// The stage, the folder it is working on, and the stage's own count. The
@@ -612,22 +612,7 @@ final class TaskQueueStore: ObservableObject {
             fileName: "",
             itemCount: 0,
             oldPaths: [],
-            work: .index(folders: nil)
-        )
-    }
-
-    /// Starts Index All over explicit folders (used by tests or direct callers).
-    @discardableResult
-    func enqueueIndex(folders: [URL]) -> Bool {
-        guard !folders.isEmpty else {
-            return false
-        }
-        return enqueueLibraryTask(
-            kind: .index,
-            fileName: "",
-            itemCount: 0,
-            oldPaths: folders.map(\.mediaPath),
-            work: .index(folders: folders)
+            work: .index
         )
     }
 
@@ -903,11 +888,10 @@ final class TaskQueueStore: ObservableObject {
         let entry = current[index]
         let resolvedIndexAllFolders: [URL]?
         let lockedOldPaths: [String]?
-        if case .index(let explicitFolders) = entry.work {
-            let folders = (explicitFolders ?? resolveIndexAllFolders?() ?? [])
-                .map(\.standardizedMediaURL)
+        if case .index = entry.work {
+            let folders = (resolveIndexAllFolders?() ?? []).map(\.standardizedMediaURL)
             resolvedIndexAllFolders = folders
-            lockedOldPaths = explicitFolders == nil ? folders.map(\.mediaPath) : nil
+            lockedOldPaths = folders.map(\.mediaPath)
         } else {
             resolvedIndexAllFolders = nil
             lockedOldPaths = nil

@@ -5,7 +5,7 @@ import CueSeekerCore
 @testable import CueSeekerPlayback
 
 @Test
-func failedVideoMetadataInspectionDoesNotOverwriteStoredMetadata()
+func failedVideoMetadataInspectionReturnsInvalid()
     throws
 {
     let videoURL = FileManager.default.temporaryDirectory
@@ -17,18 +17,8 @@ func failedVideoMetadataInspectionDoesNotOverwriteStoredMetadata()
         try? FileManager.default.removeItem(at: videoURL)
     }
     try Data().write(to: videoURL)
-    let persistence = VideoMetadataPersistenceStub()
 
-    let result = try PlaybackVideoMetadataIndexer()
-        .indexDurations(
-            videoFiles: [videoURL],
-            into: persistence
-        )
-
-    #expect(result.updatedVideoPaths.isEmpty)
-    #expect(result.failures.count == 1)
-    #expect(result.failures.first?.videoPath == videoURL.path)
-    #expect(persistence.updateCallCount == 0)
+    #expect(try PlaybackVideoMetadataIndexer.probePlayableVideo(for: videoURL) == .invalid)
 }
 
 @Test
@@ -126,13 +116,12 @@ func containerProbingDetectsRealContainerAndDistinguishesWebMFromMatroska() thro
         process.waitUntilExit()
         #expect(process.terminationStatus == 0)
 
-        let persistence = VideoMetadataPersistenceStub()
-        let result = try PlaybackVideoMetadataIndexer().indexDurations(
-            videoFiles: [mp4DisguisedAsMKV],
-            into: persistence
-        )
-        #expect(result.updatedVideoPaths == [mp4DisguisedAsMKV.path])
-        #expect(persistence.lastContainerFormat == "mp4")
+        let outcome = try PlaybackVideoMetadataIndexer.probePlayableVideo(for: mp4DisguisedAsMKV)
+        guard case .playable(let probedMetadata) = outcome else {
+            Issue.record("Expected disguised MP4 to probe as playable")
+            return
+        }
+        #expect(probedMetadata?.containerFormat == "mp4")
 
         let mp4CollageProbe = SubtitleScreenshotExporter.probeVideoContainer(
             resolvedInputPath: mp4DisguisedAsMKV.path
@@ -228,64 +217,6 @@ func primaryVideoStreamSelectionAndTailDurationProbingExcludeLeadingCoverAndReco
     #expect(sampledCovers.count == 3)
 }
 
-private final class VideoMetadataPersistenceStub:
-    PlaybackVideoMetadataPersistence,
-    @unchecked Sendable
-{
-    private let lock = NSLock()
-    private var storedUpdateCallCount = 0
-    private var storedContainerFormat: String?
-    private var storedHDRMetadata: VideoHDRMetadata?
-
-    var updateCallCount: Int {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return storedUpdateCallCount
-    }
-
-    var lastContainerFormat: String? {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return storedContainerFormat
-    }
-
-    var lastHDRMetadata: VideoHDRMetadata? {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return storedHDRMetadata
-    }
-
-    func libraryVideos(under folders: [URL]) throws -> [LibraryVideo] {
-        []
-    }
-
-    func updateVideoMetadata(
-        videoFile: URL,
-        duration: Double?,
-        videoWidth: Int?,
-        videoHeight: Int?,
-        frameRate: Double?,
-        videoCodec: String?,
-        videoBitDepth: Int?,
-        videoPixelFormat: String?,
-        containerFormat: String?,
-        hdrMetadata: VideoHDRMetadata?,
-        audioTracks: [VideoAudioTrack]
-    ) throws {
-        lock.lock()
-        storedUpdateCallCount += 1
-        storedContainerFormat = containerFormat
-        storedHDRMetadata = hdrMetadata
-        lock.unlock()
-    }
-}
-
 @Test
 func hdrMetadataProbingHandlesSDRHDR10StaticAndMidStreamBroadcastHLG() throws {
     let candidatePaths = [
@@ -333,12 +264,13 @@ func hdrMetadataProbingHandlesSDRHDR10StaticAndMidStreamBroadcastHLG() throws {
         "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
         hdr10NoStaticMKV.path
     ])
-    let hdr10NoStaticPersistence = VideoMetadataPersistenceStub()
-    _ = try PlaybackVideoMetadataIndexer().indexDurations(
-        videoFiles: [hdr10NoStaticMKV],
-        into: hdr10NoStaticPersistence
-    )
-    let hdr10NoStatic = try #require(hdr10NoStaticPersistence.lastHDRMetadata)
+    guard case .playable(let hdr10NoStaticMetadata) = try PlaybackVideoMetadataIndexer.probePlayableVideo(
+        for: hdr10NoStaticMKV
+    ) else {
+        Issue.record("Expected HDR10 MKV to probe as playable")
+        return
+    }
+    let hdr10NoStatic = try #require(hdr10NoStaticMetadata?.hdrMetadata)
     #expect(hdr10NoStatic.standards == [.hdr10])
     #expect(hdr10NoStatic.colorPrimaries == "bt2020")
     #expect(hdr10NoStatic.transferFunction == "smpte2084")
@@ -354,12 +286,13 @@ func hdrMetadataProbingHandlesSDRHDR10StaticAndMidStreamBroadcastHLG() throws {
         "-x265-params", "log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=852,185",
         hdr10FullMKV.path
     ])
-    let hdr10FullPersistence = VideoMetadataPersistenceStub()
-    _ = try PlaybackVideoMetadataIndexer().indexDurations(
-        videoFiles: [hdr10FullMKV],
-        into: hdr10FullPersistence
-    )
-    let hdr10Full = try #require(hdr10FullPersistence.lastHDRMetadata)
+    guard case .playable(let hdr10FullMetadata) = try PlaybackVideoMetadataIndexer.probePlayableVideo(
+        for: hdr10FullMKV
+    ) else {
+        Issue.record("Expected full HDR10 MKV to probe as playable")
+        return
+    }
+    let hdr10Full = try #require(hdr10FullMetadata?.hdrMetadata)
     #expect(hdr10Full.standards == [.hdr10])
     #expect(hdr10Full.masteringDisplayPrimaries == "display_p3")
     #expect(hdr10Full.masteringDisplayMinLuminance == 0.005)
@@ -391,12 +324,13 @@ func hdrMetadataProbingHandlesSDRHDR10StaticAndMidStreamBroadcastHLG() throws {
     splicedData.append(try Data(contentsOf: hlgMainTS))
     try splicedData.write(to: combinedTS)
 
-    let hlgPersistence = VideoMetadataPersistenceStub()
-    _ = try PlaybackVideoMetadataIndexer().indexDurations(
-        videoFiles: [combinedTS],
-        into: hlgPersistence
-    )
-    let hlgProbed = try #require(hlgPersistence.lastHDRMetadata)
+    guard case .playable(let hlgMetadata) = try PlaybackVideoMetadataIndexer.probePlayableVideo(
+        for: combinedTS
+    ) else {
+        Issue.record("Expected HLG TS to probe as playable")
+        return
+    }
+    let hlgProbed = try #require(hlgMetadata?.hdrMetadata)
     #expect(hlgProbed.standards == [.hlg])
     #expect(hlgProbed.colorPrimaries == "bt2020")
     #expect(hlgProbed.transferFunction == "arib-std-b67")

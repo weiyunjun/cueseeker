@@ -9,13 +9,6 @@ public enum ASSParser {
         return parser.parse()
     }
 
-    public static func parseCueGroupsForIndexing(
-        _ contents: String,
-        format: SubtitleFormat = .ass
-    ) -> [SubtitleCueGroup] {
-        parseCueGroups(contents, format: format)
-    }
-
     public static func milliseconds(from timecode: String) -> Int? {
         milliseconds(from: timecode[...])
     }

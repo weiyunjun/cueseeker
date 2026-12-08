@@ -103,17 +103,15 @@ func localVolumeIdentityValidationDetectsDisconnectMountShellUUIDMismatchAndLega
     }
 
     // Non-local network mount (smbfs/nfs) has nil volumeUUID and matches across reconnect
-    let smbExpected = LocalVolumeIdentity(mountPoint: "/Volumes/NAS", fileSystemType: "smbfs", volumeUUID: nil)
-    let smbReconnected = LocalVolumeIdentity(mountPoint: "/Volumes/NAS", fileSystemType: "smbfs", volumeUUID: nil)
+    let smbExpected = LocalVolumeIdentity(mountPoint: "/mnt/custom-nas", fileSystemType: "smbfs", volumeUUID: nil)
+    let smbReconnected = LocalVolumeIdentity(mountPoint: "/mnt/custom-nas", fileSystemType: "smbfs", volumeUUID: nil)
     #expect(smbExpected.matches(smbReconnected))
 
-    // Legacy path under /Volumes/<Name> without persisted volume identity: missing mount root -> disconnected
-    let legacyMissingScanner = SubtitleFileScanner(
-        volumeProbe: { _ in hostDiskShell },
-        mountPointExistsProbe: { _ in false }
-    )
-    #expect(throws: SubtitleFileScanningError.volumeDisconnected(targetFolder.path)) {
-        _ = try legacyMissingScanner.validateLocalVolumeOnline(for: targetFolder, expectedVolume: nil)
+    // Custom mount path outside /Volumes is protected by expectedVolume without path-prefix special-casing
+    let customMountFolder = URL(fileURLWithPath: "/mnt/custom-nas/Anime")
+    let customShellScanner = SubtitleFileScanner(volumeProbe: { _ in hostDiskShell })
+    #expect(throws: SubtitleFileScanningError.volumeDisconnected(customMountFolder.path)) {
+        _ = try customShellScanner.validateLocalVolumeOnline(for: customMountFolder, expectedVolume: smbExpected)
     }
 
     // POSIX EIO maps to blocking diskIOError

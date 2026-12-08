@@ -114,28 +114,21 @@ public struct SubtitleFileScanner: @unchecked Sendable {
     public static let supportedSubtitleExtensions: Set<String> = ["srt", "ass", "ssa", "vtt"]
 
     public typealias LocalVolumeProbe = @Sendable (String) throws -> LocalVolumeIdentity
-    public typealias MountPointExistsProbe = @Sendable (String) throws -> Bool
 
     private let fileManager: FileManager
     private let volumeProbe: LocalVolumeProbe
-    private let mountPointExistsProbe: MountPointExistsProbe
 
     public init(fileManager: FileManager = .default) {
         self.fileManager = fileManager
         self.volumeProbe = { try LocalVolumeIdentity.defaultVolumeProbe($0) }
-        self.mountPointExistsProbe = { try SubtitleFileScanner.defaultMountPointExistsProbe($0) }
     }
 
     init(
         fileManager: FileManager = .default,
-        volumeProbe: @escaping LocalVolumeProbe,
-        mountPointExistsProbe: @escaping MountPointExistsProbe = {
-            try SubtitleFileScanner.defaultMountPointExistsProbe($0)
-        }
+        volumeProbe: @escaping LocalVolumeProbe
     ) {
         self.fileManager = fileManager
         self.volumeProbe = volumeProbe
-        self.mountPointExistsProbe = mountPointExistsProbe
     }
 
     public func scanSRTFiles(in folder: URL) -> [URL] {
@@ -151,16 +144,6 @@ public struct SubtitleFileScanner: @unchecked Sendable {
         expectedVolume: LocalVolumeIdentity? = nil
     ) throws -> LocalVolumeIdentity {
         let standardizedPath = folder.standardizedMediaURL.path
-
-        if expectedVolume == nil,
-           let legacyVolumeRoot = Self.legacyVolumesMountRoot(forPath: standardizedPath)
-        {
-            let mountExists = try mountPointExistsProbe(legacyVolumeRoot)
-            if !mountExists {
-                throw SubtitleFileScanningError.volumeDisconnected(standardizedPath)
-            }
-        }
-
         let currentVolume = try volumeProbe(standardizedPath)
         if let expectedVolume, !expectedVolume.matches(currentVolume) {
             throw SubtitleFileScanningError.volumeDisconnected(standardizedPath)
@@ -184,18 +167,22 @@ public struct SubtitleFileScanner: @unchecked Sendable {
             for: standardizedFolder,
             expectedVolume: expectedVolume
         )
+        let activeExpectedVolume = expectedVolume ?? resolvedVolume
+
+        func ensureOnlineAndReturnEmpty() throws -> ([URL], LocalVolumeIdentity) {
+            _ = try validateLocalVolumeOnline(
+                for: standardizedFolder,
+                expectedVolume: activeExpectedVolume
+            )
+            return ([], resolvedVolume)
+        }
 
         var rootStat = stat()
         if stat(standardizedFolder.path, &rootStat) != 0 {
-            let err = errno
-            if let blocking = Self.blockingError(fromPOSIXErrno: err, path: standardizedFolder.path) {
+            if let blocking = Self.blockingError(fromPOSIXErrno: errno, path: standardizedFolder.path) {
                 throw blocking
             }
-            _ = try validateLocalVolumeOnline(
-                for: standardizedFolder,
-                expectedVolume: expectedVolume ?? resolvedVolume
-            )
-            return ([], resolvedVolume)
+            return try ensureOnlineAndReturnEmpty()
         }
 
         guard (rootStat.st_mode & S_IFMT) == S_IFDIR else {
@@ -205,15 +192,10 @@ public struct SubtitleFileScanner: @unchecked Sendable {
         if let dir = Darwin.opendir(standardizedFolder.path) {
             Darwin.closedir(dir)
         } else {
-            let err = errno
-            if let blocking = Self.blockingError(fromPOSIXErrno: err, path: standardizedFolder.path) {
+            if let blocking = Self.blockingError(fromPOSIXErrno: errno, path: standardizedFolder.path) {
                 throw blocking
             }
-            _ = try validateLocalVolumeOnline(
-                for: standardizedFolder,
-                expectedVolume: expectedVolume ?? resolvedVolume
-            )
-            return ([], resolvedVolume)
+            return try ensureOnlineAndReturnEmpty()
         }
 
         let resourceKeys: [URLResourceKey] = [
@@ -221,9 +203,9 @@ public struct SubtitleFileScanner: @unchecked Sendable {
             .isDirectoryKey,
             .isSymbolicLinkKey
         ]
+        let resourceKeySet = Set(resourceKeys)
 
         var blockingError: SubtitleFileScanningError?
-        let activeExpectedVolume = expectedVolume ?? resolvedVolume
         guard let enumerator = fileManager.enumerator(
             at: standardizedFolder,
             includingPropertiesForKeys: resourceKeys,
@@ -233,28 +215,12 @@ public struct SubtitleFileScanner: @unchecked Sendable {
                     blockingError = blocking
                     return false
                 }
-                do {
-                    _ = try self.validateLocalVolumeOnline(
-                        for: standardizedFolder,
-                        expectedVolume: activeExpectedVolume
-                    )
-                } catch let volumeError as SubtitleFileScanningError {
-                    blockingError = volumeError
-                    return false
-                } catch {
-                    blockingError = .volumeDisconnected(standardizedFolder.path)
-                    return false
-                }
                 // Permission-denied or vanished subdirectory on an online volume:
-                // skip only this subtree and continue scanning sibling directories.
+                // skip only this subtree; the end-of-scan volume check catches disconnects.
                 return true
             }
         ) else {
-            _ = try validateLocalVolumeOnline(
-                for: standardizedFolder,
-                expectedVolume: activeExpectedVolume
-            )
-            return ([], resolvedVolume)
+            return try ensureOnlineAndReturnEmpty()
         }
 
         var subtitleFiles: [URL] = []
@@ -265,15 +231,11 @@ public struct SubtitleFileScanner: @unchecked Sendable {
             try Task.checkCancellation()
             let values: URLResourceValues
             do {
-                values = try fileURL.resourceValues(forKeys: Set(resourceKeys))
+                values = try fileURL.resourceValues(forKeys: resourceKeySet)
             } catch {
                 if let blocking = Self.blockingError(from: error, path: fileURL.path) {
                     throw blocking
                 }
-                _ = try validateLocalVolumeOnline(
-                    for: standardizedFolder,
-                    expectedVolume: activeExpectedVolume
-                )
                 continue
             }
 
@@ -284,13 +246,11 @@ public struct SubtitleFileScanner: @unchecked Sendable {
                 continue
             }
 
-            guard values.isRegularFile == true,
-                  Self.supportedSubtitleExtensions.contains(fileURL.pathExtension.lowercased())
-            else {
-                continue
+            if values.isRegularFile == true,
+               Self.supportedSubtitleExtensions.contains(fileURL.pathExtension.lowercased())
+            {
+                subtitleFiles.append(fileURL)
             }
-
-            subtitleFiles.append(fileURL)
         }
 
         if let blockingError {
@@ -305,27 +265,36 @@ public struct SubtitleFileScanner: @unchecked Sendable {
         return (subtitleFiles.sorted { $0.path < $1.path }, resolvedVolume)
     }
 
-    public static func checkLocalRegularFileReadable(_ file: URL) throws -> Bool {
+    /// Returns `(fileSize, modifiedAt)` if `file` exists and is a readable local
+    /// regular file (and non-empty when `requireNonEmpty` is true). Returns `nil`
+    /// for missing, unreadable, non-regular, or empty files on an online volume,
+    /// and throws `SubtitleFileScanningError` on blocking I/O or disconnect errors.
+    public static func readableLocalRegularFileAttributes(
+        _ file: URL,
+        requireNonEmpty: Bool = true
+    ) throws -> (fileSize: Int64, modifiedAt: Date)? {
         let path = file.standardizedFileURL.path
         var st = stat()
         if stat(path, &st) != 0 {
-            let err = errno
-            if let blocking = blockingError(fromPOSIXErrno: err, path: path) {
+            if let blocking = blockingError(fromPOSIXErrno: errno, path: path) {
                 throw blocking
             }
-            return false
+            return nil
         }
-        guard (st.st_mode & S_IFMT) == S_IFREG else {
-            return false
+        guard (st.st_mode & S_IFMT) == S_IFREG,
+              !requireNonEmpty || st.st_size > 0
+        else {
+            return nil
         }
         if Darwin.access(path, R_OK) != 0 {
-            let err = errno
-            if let blocking = blockingError(fromPOSIXErrno: err, path: path) {
+            if let blocking = blockingError(fromPOSIXErrno: errno, path: path) {
                 throw blocking
             }
-            return false
+            return nil
         }
-        return true
+        let seconds = Double(st.st_mtimespec.tv_sec)
+            + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000.0
+        return (Int64(st.st_size), Date(timeIntervalSince1970: seconds))
     }
 
     public static func blockingError(
@@ -362,41 +331,5 @@ public struct SubtitleFileScanner: @unchecked Sendable {
         default:
             return nil
         }
-    }
-
-    static func legacyVolumesMountRoot(forPath path: String) -> String? {
-        let normalized = MediaFolderPathMatching.normalizedFolderPath(path)
-        let prefix = "/Volumes/"
-        guard normalized.hasPrefix(prefix) else {
-            return nil
-        }
-        let remainder = normalized.dropFirst(prefix.count)
-        let volumeName = remainder.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true).first
-        guard let volumeName, !volumeName.isEmpty else {
-            return nil
-        }
-        return "/Volumes/\(volumeName)"
-    }
-
-    private static func defaultMountPointExistsProbe(_ mountPath: String) throws -> Bool {
-        var st = stat()
-        if Darwin.lstat(mountPath, &st) == 0 {
-            var fs = statfs()
-            if statfs(mountPath, &fs) != 0 {
-                let err = errno
-                if let blocking = blockingError(fromPOSIXErrno: err, path: mountPath) {
-                    throw blocking
-                }
-            }
-            return true
-        }
-        let err = errno
-        if let blocking = blockingError(fromPOSIXErrno: err, path: mountPath) {
-            throw blocking
-        }
-        if err == ENOENT || err == ENOTDIR {
-            return false
-        }
-        return true
     }
 }

@@ -6,18 +6,23 @@ extension IndexingDatabase {
         _ folder: URL,
         type: String = "local",
         reuseCoveringLibrary: Bool = false,
-        volumeIdentity: LocalVolumeIdentity? = nil
+        volumeIdentity: LocalVolumeIdentity? = nil,
+        recordRootMetadata: Bool = true
     ) throws -> Int64 {
         let effectiveType = folder.remoteMediaProtocol?.rawValue ?? type
         let standardizedFolder = folder.standardizedMediaURL
         let folderMediaPath = standardizedFolder.mediaPath
         let now = ISO8601DateFormatter().string(from: Date())
-        try insertRootFolderMetadataIfNeeded(
-            path: folderMediaPath,
-            createdAt: now,
-            updatedAt: now,
-            volumeIdentity: volumeIdentity
-        )
+        if recordRootMetadata {
+            try upsertRootFolderMetadataInCurrentTransaction(
+                path: folderMediaPath,
+                createdAt: now,
+                updatedAt: now,
+                volumeIdentity: volumeIdentity,
+                overwriteCreatedAt: false,
+                overwriteUpdatedAt: false
+            )
+        }
 
         if reuseCoveringLibrary,
            let covering = try libraryPathRecords()
@@ -296,63 +301,33 @@ extension IndexingDatabase {
     }
 
     func updateFolderOwnedPaths(folderID: Int64, path: String) throws {
-        let generatedCover = try database.prepare(
-            """
-            UPDATE folder_covers
-            SET folder_path = ?
-            WHERE folder_id = ?;
-            """
-        )
-        try generatedCover.bind(path, at: 1)
-        try generatedCover.bind(folderID, at: 2)
-        try generatedCover.run()
-
-        let userCover = try database.prepare(
-            """
-            UPDATE user_folder_covers
-            SET folder_path = ?
-            WHERE folder_id = ?;
-            """
-        )
-        try userCover.bind(path, at: 1)
-        try userCover.bind(folderID, at: 2)
-        try userCover.run()
+        for table in ["folder_covers", "user_folder_covers"] {
+            let statement = try database.prepare("UPDATE \(table) SET folder_path = ? WHERE folder_id = ?;")
+            try statement.bind(path, at: 1)
+            try statement.bind(folderID, at: 2)
+            try statement.run()
+        }
     }
 
     private func adoptFolderOwnedPaths(folderID: Int64) throws {
-        let generatedCover = try database.prepare(
-            """
-            UPDATE folder_covers
-            SET folder_id = ?
-            WHERE folder_id IS NULL
-              AND folder_path = (
-                  SELECT rtrim(sp.path || '/' || lf.relative_path, '/')
-                  FROM library_folders lf
-                  JOIN search_paths sp ON sp.id = lf.library_id
-                  WHERE lf.id = ?
-              );
-            """
-        )
-        try generatedCover.bind(folderID, at: 1)
-        try generatedCover.bind(folderID, at: 2)
-        try generatedCover.run()
-
-        let userCover = try database.prepare(
-            """
-            UPDATE user_folder_covers
-            SET folder_id = ?
-            WHERE folder_id IS NULL
-              AND folder_path = (
-                  SELECT rtrim(sp.path || '/' || lf.relative_path, '/')
-                  FROM library_folders lf
-                  JOIN search_paths sp ON sp.id = lf.library_id
-                  WHERE lf.id = ?
-              );
-            """
-        )
-        try userCover.bind(folderID, at: 1)
-        try userCover.bind(folderID, at: 2)
-        try userCover.run()
+        for table in ["folder_covers", "user_folder_covers"] {
+            let statement = try database.prepare(
+                """
+                UPDATE \(table)
+                SET folder_id = ?
+                WHERE folder_id IS NULL
+                  AND folder_path = (
+                      SELECT rtrim(sp.path || '/' || lf.relative_path, '/')
+                      FROM library_folders lf
+                      JOIN search_paths sp ON sp.id = lf.library_id
+                      WHERE lf.id = ?
+                  );
+                """
+            )
+            try statement.bind(folderID, at: 1)
+            try statement.bind(folderID, at: 2)
+            try statement.run()
+        }
     }
 
     func mediaPathIdentity(
@@ -375,56 +350,23 @@ extension IndexingDatabase {
     }
 
     private func backfillMediaPathIdentities(libraryID: Int64, rootURL: URL) throws {
-        let subtitleStatement = try database.prepare(
-            """
-            SELECT id, subtitle_path
-            FROM subtitle_files
-            WHERE library_id IS NULL;
-            """
-        )
-        var subtitleUpdates: [(id: Int64, relativePath: String)] = []
-        while try subtitleStatement.step() {
-            let file = URL.fromMediaPath(subtitleStatement.stringColumn(1))
-            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: rootURL) {
-                subtitleUpdates.append((subtitleStatement.int64Column(0), relativePath))
+        for (table, pathColumn) in [("subtitle_files", "subtitle_path"), ("video_files", "path")] {
+            let select = try database.prepare("SELECT id, \(pathColumn) FROM \(table) WHERE library_id IS NULL;")
+            var updates: [(id: Int64, relativePath: String)] = []
+            while try select.step() {
+                let file = URL.fromMediaPath(select.stringColumn(1))
+                if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: rootURL) {
+                    updates.append((select.int64Column(0), relativePath))
+                }
             }
-        }
-
-        let videoStatement = try database.prepare(
-            """
-            SELECT id, path
-            FROM video_files
-            WHERE library_id IS NULL;
-            """
-        )
-        var videoUpdates: [(id: Int64, relativePath: String)] = []
-        while try videoStatement.step() {
-            let file = URL.fromMediaPath(videoStatement.stringColumn(1))
-            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: rootURL) {
-                videoUpdates.append((videoStatement.int64Column(0), relativePath))
+            let update = try database.prepare("UPDATE \(table) SET library_id = ?, relative_path = ? WHERE id = ?;")
+            for item in updates {
+                try update.bind(libraryID, at: 1)
+                try update.bind(item.relativePath, at: 2)
+                try update.bind(item.id, at: 3)
+                try update.run()
+                try update.reset()
             }
-        }
-
-        let updateSubtitle = try database.prepare(
-            "UPDATE subtitle_files SET library_id = ?, relative_path = ? WHERE id = ?;"
-        )
-        for update in subtitleUpdates {
-            try updateSubtitle.bind(libraryID, at: 1)
-            try updateSubtitle.bind(update.relativePath, at: 2)
-            try updateSubtitle.bind(update.id, at: 3)
-            try updateSubtitle.run()
-            try updateSubtitle.reset()
-        }
-
-        let updateVideo = try database.prepare(
-            "UPDATE video_files SET library_id = ?, relative_path = ? WHERE id = ?;"
-        )
-        for update in videoUpdates {
-            try updateVideo.bind(libraryID, at: 1)
-            try updateVideo.bind(update.relativePath, at: 2)
-            try updateVideo.bind(update.id, at: 3)
-            try updateVideo.run()
-            try updateVideo.reset()
         }
     }
 
@@ -493,31 +435,14 @@ extension IndexingDatabase {
             }
 
             let resolvedUpdatedAt = coveringUpdatedAt ?? now
-            let upsert = try database.prepare(
-                """
-                INSERT INTO library_root_folders(
-                    path, created_at, updated_at,
-                    volume_mount_point, volume_fs_type, volume_uuid
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(path) DO UPDATE SET
-                    created_at = excluded.created_at,
-                    updated_at = excluded.updated_at,
-                    volume_mount_point = COALESCE(excluded.volume_mount_point, library_root_folders.volume_mount_point),
-                    volume_fs_type = COALESCE(excluded.volume_fs_type, library_root_folders.volume_fs_type),
-                    volume_uuid = CASE
-                        WHEN excluded.volume_mount_point IS NOT NULL THEN excluded.volume_uuid
-                        ELSE library_root_folders.volume_uuid
-                    END;
-                """
+            try upsertRootFolderMetadataInCurrentTransaction(
+                path: folderPath,
+                createdAt: now,
+                updatedAt: resolvedUpdatedAt,
+                volumeIdentity: resolvedVolume,
+                overwriteCreatedAt: true,
+                overwriteUpdatedAt: true
             )
-            try upsert.bind(folderPath, at: 1)
-            try upsert.bind(now, at: 2)
-            try upsert.bind(resolvedUpdatedAt, at: 3)
-            try upsert.bind(resolvedVolume?.mountPoint, at: 4)
-            try upsert.bind(resolvedVolume?.fileSystemType, at: 5)
-            try upsert.bind(resolvedVolume?.volumeUUID, at: 6)
-            try upsert.run()
         }
     }
 
@@ -551,34 +476,103 @@ extension IndexingDatabase {
         )
     }
 
-    /// Removes root metadata and any now-empty `search_paths` rows for root folders
-    /// whose subtree no longer holds any valid paired media, preserving tombstones
-    /// and manual covers.
-    public func cleanupEmptyRootFolders(_ roots: [URL]) throws {
-        guard !roots.isEmpty else { return }
-        try database.withImmediateTransaction {
-            for root in roots {
-                try deleteRootFolderMetadataInCurrentTransaction(root)
-                for variant in MediaFolderPathMatching.folderPathVariants(for: root.standardizedMediaURL) {
-                    guard let record = try searchPathRecord(path: variant) else {
-                        continue
-                    }
-                    let check = try database.prepare(
-                        """
-                        SELECT
-                            EXISTS(SELECT 1 FROM subtitle_files WHERE library_id = ?),
-                            EXISTS(SELECT 1 FROM video_files WHERE library_id = ?);
-                        """
-                    )
-                    try check.bind(record.id, at: 1)
-                    try check.bind(record.id, at: 2)
-                    let hasContent = try check.step() && (check.intColumn(0) != 0 || check.intColumn(1) != 0)
-                    if !hasContent {
-                        try deleteSearchPath(variant)
-                    }
+    func existingCoveringLibraryID(for folder: URL) throws -> Int64? {
+        let standardizedFolder = folder.standardizedMediaURL
+        let libraries = try libraryPathRecords()
+        if let exact = libraries.first(where: { $0.rootURL.mediaPath == standardizedFolder.mediaPath }) {
+            return exact.id
+        }
+        return libraries
+            .filter { LibraryRootGroups.holds($0.rootURL, standardizedFolder) }
+            .min(by: { $0.rootURL.mediaPath.count < $1.rootURL.mediaPath.count })?
+            .id
+    }
+
+    /// Removes `library_root_folders`, leftover `library_video_rows`, and now-empty
+    /// `search_paths` inside the active publish transaction for any existing root
+    /// related to `targetFolders` whose valid paired subtitle count dropped to zero,
+    /// preserving video/cue tombstones and manual covers.
+    func cleanupEmptyRootFoldersInCurrentTransaction(
+        relatedTo targetFolders: [URL],
+        libraryDatabase: LibraryDatabase
+    ) throws -> Set<Int64> {
+        guard !targetFolders.isEmpty else { return [] }
+
+        var candidateRootURLs: [URL] = []
+        var seenCandidatePaths = Set<String>()
+        func addCandidateIfRelated(_ url: URL) {
+            let standardized = url.standardizedMediaURL
+            guard targetFolders.contains(where: {
+                LibraryRootGroups.holds($0, standardized) || LibraryRootGroups.holds(standardized, $0)
+            }) else {
+                return
+            }
+            if seenCandidatePaths.insert(standardized.mediaPath).inserted {
+                candidateRootURLs.append(standardized)
+            }
+        }
+
+        let selectRoots = try database.prepare("SELECT path FROM library_root_folders;")
+        while try selectRoots.step() {
+            addCandidateIfRelated(URL.fromMediaPath(selectRoots.stringColumn(0)))
+        }
+        for library in try libraryPathRecords() {
+            addCandidateIfRelated(library.rootURL)
+        }
+
+        var removedLibraryIDs = Set<Int64>()
+        for rootURL in candidateRootURLs {
+            guard try libraryDatabase.indexedMediaCounts(under: [rootURL]).subtitleCount == 0 else {
+                continue
+            }
+            try deleteRootFolderMetadataInCurrentTransaction(rootURL)
+            try deleteLibraryVideoRowsInCurrentTransaction(under: rootURL)
+            for variant in MediaFolderPathMatching.folderPathVariants(for: rootURL) {
+                guard let record = try searchPathRecord(path: variant) else {
+                    continue
+                }
+                let check = try database.prepare(
+                    """
+                    SELECT
+                        EXISTS(SELECT 1 FROM subtitle_files WHERE library_id = ?),
+                        EXISTS(SELECT 1 FROM video_files WHERE library_id = ?);
+                    """
+                )
+                try check.bind(record.id, at: 1)
+                try check.bind(record.id, at: 2)
+                let hasContent = try check.step() && (check.intColumn(0) != 0 || check.intColumn(1) != 0)
+                if !hasContent {
+                    try deleteSearchPath(variant)
+                    removedLibraryIDs.insert(record.id)
                 }
             }
         }
+        return removedLibraryIDs
+    }
+
+    private func deleteLibraryVideoRowsInCurrentTransaction(under folder: URL) throws {
+        let variants = MediaFolderPathMatching.folderPathVariants(for: folder)
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
+        guard !variants.isEmpty || !prefixes.isEmpty else { return }
+
+        var clauses: [String] = []
+        if !variants.isEmpty {
+            clauses.append("folder_path IN (\(SQLiteStatement.inPlaceholders(count: variants.count)))")
+        }
+        if !prefixes.isEmpty {
+            clauses.append(SQLiteStatement.pathPrefixRangeCondition(column: "folder_path", count: prefixes.count))
+        }
+        let statement = try database.prepare(
+            "DELETE FROM library_video_rows WHERE \(clauses.joined(separator: " OR "));"
+        )
+        var nextIndex: Int32 = 1
+        if !variants.isEmpty {
+            nextIndex = try statement.bindValues(variants, startingAt: nextIndex)
+        }
+        if !prefixes.isEmpty {
+            try statement.bindPathPrefixRanges(prefixes, startingAt: nextIndex)
+        }
+        try statement.run()
     }
 
     public func removeRootFolderMetadata(_ folder: URL) throws {
@@ -587,12 +581,20 @@ extension IndexingDatabase {
         }
     }
 
-    func insertRootFolderMetadataIfNeeded(
+    func upsertRootFolderMetadataInCurrentTransaction(
         path: String,
         createdAt: String,
         updatedAt: String,
-        volumeIdentity: LocalVolumeIdentity? = nil
+        volumeIdentity: LocalVolumeIdentity? = nil,
+        overwriteCreatedAt: Bool = false,
+        overwriteUpdatedAt: Bool = true
     ) throws {
+        let createdAtExpr = overwriteCreatedAt
+            ? "excluded.created_at"
+            : "CASE WHEN library_root_folders.created_at = '' THEN excluded.created_at ELSE library_root_folders.created_at END"
+        let updatedAtExpr = overwriteUpdatedAt
+            ? "excluded.updated_at"
+            : "library_root_folders.updated_at"
         let statement = try database.prepare(
             """
             INSERT INTO library_root_folders(
@@ -601,10 +603,12 @@ extension IndexingDatabase {
             )
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
-                volume_mount_point = COALESCE(library_root_folders.volume_mount_point, excluded.volume_mount_point),
-                volume_fs_type = COALESCE(library_root_folders.volume_fs_type, excluded.volume_fs_type),
+                created_at = \(createdAtExpr),
+                updated_at = \(updatedAtExpr),
+                volume_mount_point = COALESCE(excluded.volume_mount_point, library_root_folders.volume_mount_point),
+                volume_fs_type = COALESCE(excluded.volume_fs_type, library_root_folders.volume_fs_type),
                 volume_uuid = CASE
-                    WHEN library_root_folders.volume_mount_point IS NULL THEN excluded.volume_uuid
+                    WHEN excluded.volume_mount_point IS NOT NULL THEN excluded.volume_uuid
                     ELSE library_root_folders.volume_uuid
                 END;
             """

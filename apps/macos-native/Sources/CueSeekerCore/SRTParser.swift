@@ -82,10 +82,6 @@ public enum SRTParser {
         return !blocks.isEmpty && blocks.contains { isStructurallyValid($0, format: format) }
     }
 
-    public static func parseCueGroupsForIndexing(_ contents: String, format: SubtitleFormat = .srt) -> [SubtitleCueGroup] {
-        parseCueGroups(contents, format: format)
-    }
-
     public static func milliseconds(from timecode: String) -> Int? {
         let trimmed = timecode.trimmingCharacters(in: .whitespacesAndNewlines)
         let timeParts = trimmed.split(separator: ":", omittingEmptySubsequences: false)

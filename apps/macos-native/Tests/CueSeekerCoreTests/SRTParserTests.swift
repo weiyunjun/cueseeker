@@ -76,7 +76,7 @@ func deduplicatesSRTEntriesByNormalizedMilliseconds() {
 func indexingSkipsOneReversedTimeRangeAndKeepsValidBlocks()
     throws
 {
-    let groups = SRTParser.parseCueGroupsForIndexing(
+    let groups = SRTParser.parseCueGroups(
         """
         1
         00:00:01,000 --> 00:00:03,000
@@ -161,7 +161,7 @@ func parsesWebVTTSubtitlesIgnoringHeaderAndMetadataAndStrippingInlineTags() thro
 
     """
 
-    let groups = SRTParser.parseCueGroupsForIndexing(contents, format: .vtt)
+    let groups = SRTParser.parseCueGroups(contents, format: .vtt)
 
     #expect(groups.count == 2)
     #expect(groups[0].startMilliseconds == 0)
@@ -189,7 +189,7 @@ func rejectsInvalidTimecodes() {
 
 @Test
 func indexingSkipsEmptyTextSRTBlocksAndKeepsRemainingValidBlocks() throws {
-    let groups = SRTParser.parseCueGroupsForIndexing(
+    let groups = SRTParser.parseCueGroups(
         """
         1
         00:00:01,000 --> 00:00:03,000
@@ -212,7 +212,7 @@ func indexingSkipsEmptyTextSRTBlocksAndKeepsRemainingValidBlocks() throws {
 
 @Test
 func indexingSkipsMalformedSRTBlockAndExtractsValidCues() {
-    let groups = SRTParser.parseCueGroupsForIndexing(
+    let groups = SRTParser.parseCueGroups(
         """
         1
         this is not a timecode
