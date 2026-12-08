@@ -2414,7 +2414,7 @@ func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVi
     #expect(probeCalls == ["Normal.mkv"])
 
     let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
-    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(videoCount: 1, subtitleCount: 1))
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 1, videoCount: 1, subtitleCount: 1))
 
     // Second run on unchanged video must NOT invoke videoPlayabilityProbe again.
     probeCalls.removeAll()
@@ -2429,7 +2429,7 @@ func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVi
     }
     let third = try indexer.index(folder: fixture.root, into: database)
     #expect(third.skippedMissingVideo == 2)
-    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(videoCount: 0, subtitleCount: 0))
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 0, videoCount: 0, subtitleCount: 0))
 }
 
 @Test

@@ -709,7 +709,7 @@
 "file_detail.folder_title" = "Folder Info";
 "file_detail.section.folder_info" = "Folder Info";
 "file_detail.section.index_info" = "Index Info";
-"file_detail.folder_count" = "Subfolder Count";
+"file_detail.folder_count" = "Folder Count";
 "file_detail.video_count" = "Video Count";
 "file_detail.subtitle_count" = "Subtitle Count";
 "file_detail.added" = "Added";
@@ -769,7 +769,6 @@
 "task_detail.new_path" = "New Path";
 "task_detail.file_count" = "File Count";
 "task_detail.path" = "Path";
-"task_detail.folder_count" = "Folder Count";
 "task_detail.status" = "Status";
 "task_detail.status.in_progress" = "In Progress";
 "task_detail.status.queued" = "Queued";

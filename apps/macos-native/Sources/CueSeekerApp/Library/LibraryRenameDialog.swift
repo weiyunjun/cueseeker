@@ -15,7 +15,7 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
     enum Info: Equatable {
         case folder(
             path: String,
-            subfolderCount: Int,
+            folderCount: Int,
             videoCount: Int,
             subtitleCount: Int
         )
@@ -64,7 +64,7 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
     ) -> Info {
         .folder(
             path: RemoteAddressParser.decodedDisplayAddress(folderInfo?.path ?? fallbackPath),
-            subfolderCount: folderInfo?.folderCount ?? 0,
+            folderCount: folderInfo?.folderCount ?? 0,
             videoCount: folderInfo?.videoCount ?? 0,
             subtitleCount: folderInfo?.subtitleCount ?? 0
         )
@@ -240,11 +240,11 @@ struct LibraryRenameDialog: View {
     @ViewBuilder
     private var infoSection: some View {
         switch session.info {
-        case let .folder(path, subfolderCount, videoCount, subtitleCount):
+        case let .folder(path, folderCount, videoCount, subtitleCount):
             SettingsGroup(title: L("file_detail.section.folder_info")) {
                 FileDetailRow(label: L("file_detail.path"), value: path)
                 SettingsRowDivider()
-                FileDetailRow(label: L("file_detail.folder_count"), value: "\(subfolderCount)")
+                FileDetailRow(label: L("file_detail.folder_count"), value: "\(folderCount)")
                 SettingsRowDivider()
                 FileDetailRow(label: L("file_detail.video_count"), value: "\(videoCount)")
                 SettingsRowDivider()

@@ -43,6 +43,17 @@ extension DatabaseBootstrap {
         let previousVersion = try schemaVersion(in: database)
         switch previousVersion {
         case DatabaseBootstrap.currentSchemaVersion:
+            let taskColumns = try columnNames(of: "task_records", in: database)
+            if !taskColumns.isEmpty && !taskColumns.contains("folder_count") {
+                try database.withImmediateTransaction {
+                    let refreshed = try columnNames(of: "task_records", in: database)
+                    if !refreshed.isEmpty && !refreshed.contains("folder_count") {
+                        try database.execute(
+                            "ALTER TABLE task_records ADD COLUMN folder_count INTEGER NOT NULL DEFAULT 0;"
+                        )
+                    }
+                }
+            }
             AppLogger.shared.debug(
                 .database,
                 "Database schema verified",
@@ -551,17 +562,22 @@ extension DatabaseBootstrap {
         return true
     }
 
+    private static func columnNames(
+        of table: String,
+        in database: SQLiteDatabase
+    ) throws -> Set<String> {
+        var names = Set<String>()
+        let statement = try database.prepare("PRAGMA table_info(\(table));")
+        while try statement.step() {
+            names.insert(statement.stringColumn(1))
+        }
+        return names
+    }
+
     private static func migrateSchema70To71(on database: SQLiteDatabase) throws {
         try database.withImmediateTransaction {
-            var hasIsUnreadColumn = false
-            let columns = try database.prepare("PRAGMA table_info(task_records);")
-            while try columns.step() {
-                if columns.stringColumn(1) == "is_unread" {
-                    hasIsUnreadColumn = true
-                    break
-                }
-            }
-            if !hasIsUnreadColumn {
+            let taskColumns = try columnNames(of: "task_records", in: database)
+            if !taskColumns.isEmpty && !taskColumns.contains("is_unread") {
                 try database.execute(
                     "ALTER TABLE task_records ADD COLUMN is_unread INTEGER NOT NULL DEFAULT 0;"
                 )
@@ -577,16 +593,7 @@ extension DatabaseBootstrap {
 
     private static func migrateSchema71To72(on database: SQLiteDatabase) throws {
         try database.withImmediateTransaction {
-            func columnNames(of table: String) throws -> Set<String> {
-                var names = Set<String>()
-                let statement = try database.prepare("PRAGMA table_info(\(table));")
-                while try statement.step() {
-                    names.insert(statement.stringColumn(1))
-                }
-                return names
-            }
-
-            let rootColumns = try columnNames(of: "library_root_folders")
+            let rootColumns = try columnNames(of: "library_root_folders", in: database)
             if !rootColumns.isEmpty {
                 for column in ["volume_mount_point", "volume_fs_type", "volume_uuid"]
                 where !rootColumns.contains(column) {
@@ -596,11 +603,14 @@ extension DatabaseBootstrap {
                 }
             }
 
-            let taskColumns = try columnNames(of: "task_records")
-            if !taskColumns.isEmpty && !taskColumns.contains("video_count") {
-                try database.execute(
-                    "ALTER TABLE task_records ADD COLUMN video_count INTEGER NOT NULL DEFAULT 0;"
-                )
+            let taskColumns = try columnNames(of: "task_records", in: database)
+            if !taskColumns.isEmpty {
+                for column in ["video_count", "folder_count"]
+                where !taskColumns.contains(column) {
+                    try database.execute(
+                        "ALTER TABLE task_records ADD COLUMN \(column) INTEGER NOT NULL DEFAULT 0;"
+                    )
+                }
             }
 
             try database.execute("PRAGMA user_version = 72;")
@@ -638,7 +648,8 @@ extension DatabaseBootstrap {
             started_at TEXT,
             failed_count INTEGER NOT NULL DEFAULT 0,
             is_unread INTEGER NOT NULL DEFAULT 0,
-            video_count INTEGER NOT NULL DEFAULT 0
+            video_count INTEGER NOT NULL DEFAULT 0,
+            folder_count INTEGER NOT NULL DEFAULT 0
         );
         """
 

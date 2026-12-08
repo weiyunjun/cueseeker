@@ -43,10 +43,12 @@ public enum VideoPlayabilityProbeOutcome: Equatable, Sendable {
 }
 
 public struct IndexedMediaCounts: Equatable, Sendable {
+    public let folderCount: Int
     public let videoCount: Int
     public let subtitleCount: Int
 
-    public init(videoCount: Int, subtitleCount: Int) {
+    public init(folderCount: Int = 0, videoCount: Int, subtitleCount: Int) {
+        self.folderCount = folderCount
         self.videoCount = videoCount
         self.subtitleCount = subtitleCount
     }

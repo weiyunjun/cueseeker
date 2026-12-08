@@ -625,8 +625,8 @@ func aRunningFolderRemovalCannotBeRemoved() throws {
 @Test
 func aFinishedIndexRecordsWhatItIndexed() async throws {
     let (store, databaseURL) = try makeTaskQueueStore(
-        runIndex: { _, _ in TaskIndexResult(videoCount: 18, subtitleCount: 42) },
-        runAddFolder: { _, _ in TaskIndexResult(videoCount: 3, subtitleCount: 7) }
+        runIndex: { _, _ in TaskIndexResult(folderCount: 6, videoCount: 18, subtitleCount: 42) },
+        runAddFolder: { _, _ in TaskIndexResult(folderCount: 2, videoCount: 3, subtitleCount: 7) }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
@@ -636,9 +636,11 @@ func aFinishedIndexRecordsWhatItIndexed() async throws {
     store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other"))
     await waitUntil { store.current.isEmpty }
 
+    #expect(store.completed.map(\.folderCount) == [2, 6])
     #expect(store.completed.map(\.videoCount) == [3, 18])
     #expect(store.completed.map(\.itemCount) == [7, 42])
     let database = try TaskRecordDatabase(path: databaseURL)
+    #expect(try database.records().map(\.folderCount).sorted() == [2, 6])
     #expect(try database.records().map(\.videoCount).sorted() == [3, 18])
     #expect(try database.records().map(\.itemCount).sorted() == [7, 42])
 }
@@ -891,7 +893,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     var indexedFolders: [URL] = []
     store.runIndexFolder = { folders, _ in
         indexedFolders = folders
-        return TaskIndexResult(videoCount: 2, subtitleCount: 3)
+        return TaskIndexResult(folderCount: 1, videoCount: 2, subtitleCount: 3)
     }
 
     #expect(store.enqueueIndexFolder(showRootFolder))
@@ -906,6 +908,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     await waitUntil { store.current.isEmpty }
     #expect(indexedFolders == [showRootFolder.standardizedMediaURL])
     #expect(store.completed.first?.displayTitle == "Index: Show")
+    #expect(store.completed.first?.folderCount == 1)
     #expect(store.completed.first?.videoCount == 2)
     #expect(store.completed.first?.itemCount == 3)
 }
@@ -1846,7 +1849,7 @@ func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async
         database: try TaskRecordDatabase(path: databaseURL),
         runIndex: { folders, _ in
             await MainActor.run { observedRunFolders.append(folders) }
-            return TaskIndexResult(videoCount: 4, subtitleCount: 6)
+            return TaskIndexResult(folderCount: 3, videoCount: 4, subtitleCount: 6)
         }
     )
     store.resolveIndexAllFolders = { dynamicRoots }
@@ -1858,10 +1861,11 @@ func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async
     #expect(observedRunFolders[0].map(\.path) == ["/Videos/Alpha", "/Videos/Beta"])
     let firstRecord = try #require(store.completed.first)
     #expect(firstRecord.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
+    #expect(firstRecord.folderCount == 3)
     #expect(firstRecord.videoCount == 4)
     #expect(firstRecord.itemCount == 6)
 
-    // When all roots are gone before Index All starts, it locks empty targets and completes with 0/0.
+    // When all roots are gone before Index All starts, it locks empty targets and completes with 0/0/0.
     dynamicRoots = []
     #expect(store.enqueueIndexAll())
     await store.waitUntilIdle()
@@ -1870,15 +1874,18 @@ func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async
     let emptyRecord = try #require(store.completed.first)
     #expect(emptyRecord.oldPaths.isEmpty)
     #expect(emptyRecord.startedAt != nil)
+    #expect(emptyRecord.folderCount == 0)
     #expect(emptyRecord.videoCount == 0)
     #expect(emptyRecord.itemCount == 0)
 
-    // Persisted oldPaths and videoCount survive database reload.
+    // Persisted oldPaths, folderCount, and videoCount survive database reload.
     let reloaded = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
     reloaded.loadPersistedRecords()
     #expect(reloaded.completed.count == 2)
     #expect(reloaded.completed.first?.oldPaths.isEmpty == true)
+    #expect(reloaded.completed.first?.folderCount == 0)
     #expect(reloaded.completed.last?.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
+    #expect(reloaded.completed.last?.folderCount == 3)
     #expect(reloaded.completed.last?.videoCount == 4)
     #expect(reloaded.completed.last?.itemCount == 6)
 }

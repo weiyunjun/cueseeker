@@ -629,17 +629,17 @@ struct TaskDetailDialog: View {
                         label: L("task_detail.path"),
                         value: Self.decodedPathOrDash(record.oldPaths.first)
                     )
-                    completedIndexMediaCountRows
+                    completedIndexMediaCountRows(includeFolderCount: true)
                 }
             } else {
                 let hasLockedTargets = record.state != .queued
                     && (record.startedAt != nil || !record.oldPaths.isEmpty)
                 SettingsGroup(title: L("task_detail.section.index_info")) {
                     FileDetailRow(
-                        label: L("task_detail.folder_count"),
-                        value: hasLockedTargets ? "\(record.oldPaths.count)" : "-"
+                        label: L("file_detail.folder_count"),
+                        value: record.state == .completed ? "\(record.folderCount)" : "-"
                     )
-                    completedIndexMediaCountRows
+                    completedIndexMediaCountRows(includeFolderCount: false)
                 }
 
                 if hasLockedTargets && !record.oldPaths.isEmpty {
@@ -656,7 +656,7 @@ struct TaskDetailDialog: View {
                     label: L("task_detail.path"),
                     value: Self.decodedPathOrDash(record.oldPaths.first)
                 )
-                completedIndexMediaCountRows
+                completedIndexMediaCountRows(includeFolderCount: true)
             }
         case .removeFolder:
             SettingsGroup(title: L("task_detail.section.folder_info")) {
@@ -669,8 +669,15 @@ struct TaskDetailDialog: View {
     }
 
     @ViewBuilder
-    private var completedIndexMediaCountRows: some View {
+    private func completedIndexMediaCountRows(includeFolderCount: Bool) -> some View {
         if record.state == .completed {
+            if includeFolderCount {
+                SettingsRowDivider()
+                FileDetailRow(
+                    label: L("file_detail.folder_count"),
+                    value: "\(record.folderCount)"
+                )
+            }
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.video_count"),

@@ -332,63 +332,36 @@ extension LibraryDatabase {
         var videoCount = 0
         var subtitleCount = 0
 
-        if !pathPrefixes.isEmpty {
+        if isRootFolder {
+            if !standardizedPath.isEmpty {
+                let counts = try indexedMediaCounts(under: [URL.fromMediaPath(standardizedPath)])
+                folderCount = counts.folderCount
+                videoCount = counts.videoCount
+                subtitleCount = counts.subtitleCount
+            }
+        } else if !pathPrefixes.isEmpty && !variants.isEmpty {
             let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
                 column: "sf.subtitle_path",
                 count: pathPrefixes.count
             )
-
-            if isRootFolder {
-                let folderCountExpression: String
-                if variants.isEmpty {
-                    folderCountExpression = "COALESCE(CAST(vf.folder_id AS TEXT), rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/'))"
-                } else {
-                    let variantPlaceholders = SQLiteStatement.inPlaceholders(count: variants.count)
-                    folderCountExpression = """
-                    CASE
-                        WHEN rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/') IN (\(variantPlaceholders))
-                        THEN NULL
-                        ELSE COALESCE(CAST(vf.folder_id AS TEXT), rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/'))
-                    END
-                    """
-                }
-                let statement = try database.prepare(
-                    """
-                    SELECT COUNT(DISTINCT \(folderCountExpression)),
-                           COUNT(DISTINCT vf.id),
-                           COUNT(DISTINCT sf.id)
-                    FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
-                    JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-                    JOIN video_files vf ON vf.id = m.video_file_id
-                    WHERE (\(scopeCondition));
-                    """
-                )
-                let bindIndex = try statement.bindValues(variants)
-                try statement.bindPathPrefixRanges(pathPrefixes, startingAt: bindIndex)
-                if try statement.step() {
-                    folderCount = statement.intColumn(0)
-                    videoCount = statement.intColumn(1)
-                    subtitleCount = statement.intColumn(2)
-                }
-            } else if !variants.isEmpty {
-                let variantPlaceholders = SQLiteStatement.inPlaceholders(count: variants.count)
-                let statement = try database.prepare(
-                    """
-                    SELECT COUNT(DISTINCT vf.id),
-                           COUNT(DISTINCT sf.id)
-                    FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
-                    JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-                    JOIN video_files vf ON vf.id = m.video_file_id
-                    WHERE (\(scopeCondition))
-                      AND rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/') IN (\(variantPlaceholders));
-                    """
-                )
-                let bindIndex = try statement.bindPathPrefixRanges(pathPrefixes)
-                try statement.bindValues(variants, startingAt: bindIndex)
-                if try statement.step() {
-                    videoCount = statement.intColumn(0)
-                    subtitleCount = statement.intColumn(1)
-                }
+            let variantPlaceholders = SQLiteStatement.inPlaceholders(count: variants.count)
+            let statement = try database.prepare(
+                """
+                SELECT COUNT(DISTINCT vf.id),
+                       COUNT(DISTINCT sf.id)
+                FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
+                JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+                JOIN video_files vf ON vf.id = m.video_file_id
+                WHERE (\(scopeCondition))
+                  AND rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/') IN (\(variantPlaceholders));
+                """
+            )
+            let bindIndex = try statement.bindPathPrefixRanges(pathPrefixes)
+            try statement.bindValues(variants, startingAt: bindIndex)
+            if try statement.step() {
+                videoCount = statement.intColumn(0)
+                subtitleCount = statement.intColumn(1)
+                folderCount = videoCount > 0 ? 1 : 0
             }
         }
 
@@ -429,7 +402,8 @@ extension LibraryDatabase {
         )
         let statement = try database.prepare(
             """
-            SELECT COUNT(DISTINCT vf.id),
+            SELECT COUNT(DISTINCT COALESCE(CAST(vf.folder_id AS TEXT), rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/'))),
+                   COUNT(DISTINCT vf.id),
                    COUNT(DISTINCT sf.id)
             FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
             JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
@@ -442,8 +416,9 @@ extension LibraryDatabase {
             return IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
         }
         return IndexedMediaCounts(
-            videoCount: statement.intColumn(0),
-            subtitleCount: statement.intColumn(1)
+            folderCount: statement.intColumn(0),
+            videoCount: statement.intColumn(1),
+            subtitleCount: statement.intColumn(2)
         )
     }
 }

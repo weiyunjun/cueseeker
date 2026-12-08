@@ -221,10 +221,17 @@ typealias TaskRenameRunner = @Sendable (
 ) async throws -> Void
 
 struct TaskIndexResult: Equatable, Sendable {
+    let folderCount: Int
     let videoCount: Int
     let subtitleCount: Int
 
-    static let zero = TaskIndexResult(videoCount: 0, subtitleCount: 0)
+    init(folderCount: Int = 0, videoCount: Int, subtitleCount: Int) {
+        self.folderCount = folderCount
+        self.videoCount = videoCount
+        self.subtitleCount = subtitleCount
+    }
+
+    static let zero = TaskIndexResult(folderCount: 0, videoCount: 0, subtitleCount: 0)
 }
 
 /// Indexes the given folders and answers the in-library deduplicated video and
@@ -1052,6 +1059,7 @@ final class TaskQueueStore: ObservableObject {
 
         if let mediaCounts, let index = current.firstIndex(where: { $0.id == id }) {
             current[index].record = current[index].record.withMediaCounts(
+                folderCount: mediaCounts.folderCount,
                 videoCount: mediaCounts.videoCount,
                 itemCount: mediaCounts.subtitleCount
             )
@@ -1060,6 +1068,7 @@ final class TaskQueueStore: ObservableObject {
                 do {
                     try database?.updateMediaCounts(
                         id: id,
+                        folderCount: mediaCounts.folderCount,
                         videoCount: mediaCounts.videoCount,
                         itemCount: mediaCounts.subtitleCount
                     )

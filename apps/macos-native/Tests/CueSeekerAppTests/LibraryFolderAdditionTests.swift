@@ -44,6 +44,7 @@ func addingAFolderARootHoldsIndexesNothing() async throws {
     await app.tasks.waitUntilIdle()
 
     #expect(app.indexing.selectedFolders.map(\.mediaPath) == [fixture.show.mediaPath, fixture.seasonOne.mediaPath])
+    #expect(app.tasks.completed.map(\.folderCount) == [2, 1])
     #expect(app.tasks.completed.map(\.videoCount) == [2, 1])
     #expect(app.tasks.completed.map(\.itemCount) == [2, 1])
     #expect(app.indexing.indexingStatus == .idle)
@@ -487,14 +488,16 @@ func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() 
     #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
     let rejectedTask = try #require(app.tasks.completed.first)
     #expect(rejectedTask.kind == .addFolder)
+    #expect(rejectedTask.folderCount == 0)
     #expect(rejectedTask.videoCount == 0)
     #expect(rejectedTask.itemCount == 0)
 
-    // 2. Adding a valid root records real in-library Video Count and Subtitle Count.
+    // 2. Adding a valid root records real in-library Folder Count, Video Count, and Subtitle Count.
     app.addFolder(fixture.show)
     await app.tasks.waitUntilIdle()
     #expect(app.indexing.selectedFolders == [fixture.show])
     let addedTask = try #require(app.tasks.completed.first)
+    #expect(addedTask.folderCount == 2)
     #expect(addedTask.videoCount == 2)
     #expect(addedTask.itemCount == 2)
 
@@ -504,15 +507,17 @@ func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() 
     app.addFolder(emptySubfolder)
     await app.tasks.waitUntilIdle()
     #expect(!app.indexing.selectedFolders.contains(emptySubfolder))
+    #expect(app.tasks.completed.first?.folderCount == 0)
     #expect(app.tasks.completed.first?.videoCount == 0)
     #expect(app.tasks.completed.first?.itemCount == 0)
 
-    // 4. Unchanged Index All still reports actual in-library Video Count (2) and Subtitle Count (2).
+    // 4. Unchanged Index All still reports actual in-library Folder Count (2), Video Count (2), and Subtitle Count (2).
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
     let reindexTask = try #require(app.tasks.completed.first)
     #expect(reindexTask.kind == .index)
     #expect(reindexTask.oldPaths == [fixture.show.mediaPath])
+    #expect(reindexTask.folderCount == 2)
     #expect(reindexTask.videoCount == 2)
     #expect(reindexTask.itemCount == 2)
 }
@@ -549,6 +554,7 @@ func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHolding
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
     #expect(app.indexing.selectedFolders == [fixture.show])
+    #expect(app.tasks.completed.first?.folderCount == 1)
     #expect(app.tasks.completed.first?.videoCount == 1)
     #expect(app.tasks.completed.first?.itemCount == 1)
 
@@ -562,6 +568,7 @@ func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHolding
     await app.tasks.waitUntilIdle()
 
     #expect(app.indexing.selectedFolders.isEmpty)
+    #expect(app.tasks.completed.first?.folderCount == 0)
     #expect(app.tasks.completed.first?.videoCount == 0)
     #expect(app.tasks.completed.first?.itemCount == 0)
     #expect(app.workbenchLayout.route.heldWorkbenchRoute == showRoute)
@@ -618,4 +625,70 @@ func multiFolderIndexAllProgressAdvancesMonotonicallyAcrossAllFourStagesIncludin
     #expect(coverSamples.allSatisfy { $0.fraction >= 0.8 - 1e-12 && $0.fraction <= 1.0 + 1e-12 })
     let secondFolderCoverStart = try #require(coverSamples.first { $0.folderName == "SecondShow" })
     #expect(secondFolderCoverStart.fraction >= 0.9 - 1e-12)
+}
+
+@MainActor
+@Test
+func multiRootIndexAllAndUnchangedRerunMatchLibraryFolderCountCaliber() async throws {
+    let fixture = try LibraryFolderAdditionFixture()
+    defer { fixture.cleanUp() }
+
+    // Add a direct paired video in Show root plus a 3rd subfolder (Season 3) -> Show has 4 media folders.
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nLine\n"
+    try srt.write(to: fixture.show.appendingPathComponent("RootEpisode.srt"), atomically: true, encoding: .utf8)
+    try TestPlayableVideoFixtures.playableMKVData.write(
+        to: fixture.show.appendingPathComponent("RootEpisode.mkv")
+    )
+    let seasonThree = fixture.show.appendingPathComponent("Season 3", isDirectory: true)
+    try FileManager.default.createDirectory(at: seasonThree, withIntermediateDirectories: true)
+    try srt.write(to: seasonThree.appendingPathComponent("Episode 3.srt"), atomically: true, encoding: .utf8)
+    try TestPlayableVideoFixtures.playableMKVData.write(
+        to: seasonThree.appendingPathComponent("Episode 3.mkv")
+    )
+
+    // Add a second independent root containing direct paired media only -> 1 media folder.
+    let standaloneRoot = fixture.container.appendingPathComponent("Standalone", isDirectory: true).standardizedFileURL
+    try FileManager.default.createDirectory(at: standaloneRoot, withIntermediateDirectories: true)
+    try srt.write(to: standaloneRoot.appendingPathComponent("Film.srt"), atomically: true, encoding: .utf8)
+    try TestPlayableVideoFixtures.playableMKVData.write(
+        to: standaloneRoot.appendingPathComponent("Film.mkv")
+    )
+
+    let app = fixture.makeApp()
+    app.addFolders([fixture.show, standaloneRoot])
+    await app.tasks.waitUntilIdle()
+
+    // Also add nested Season 1 as a covered root so Index All must deduplicate via representatives.
+    app.addFolder(fixture.seasonOne)
+    await app.tasks.waitUntilIdle()
+    let coveredAddRecord = try #require(app.tasks.completed.first)
+    #expect(coveredAddRecord.folderCount == 1)
+    #expect(coveredAddRecord.videoCount == 1)
+    #expect(coveredAddRecord.itemCount == 1)
+
+    // Single-folder Index on Show (unchanged files) retains Folder Count = 4, Video Count = 4, Subtitle Count = 4.
+    app.indexFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
+    let singleIndexRecord = try #require(app.tasks.completed.first)
+    #expect(singleIndexRecord.folderCount == 4)
+    #expect(singleIndexRecord.videoCount == 4)
+    #expect(singleIndexRecord.itemCount == 4)
+
+    // Index All (unchanged files) deduplicates across Show + Standalone and matches Library overview card count (5).
+    app.indexAllFolders()
+    await app.tasks.waitUntilIdle()
+    let indexAllRecord = try #require(app.tasks.completed.first)
+    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
+    let libraryFolders = try libraryDB.libraryPresentation(
+        under: LibraryRootGroups.representatives(of: app.indexing.selectedFolders)
+    )
+    #expect(indexAllRecord.oldPaths == [fixture.show.mediaPath, standaloneRoot.mediaPath])
+    #expect(indexAllRecord.folderCount == libraryFolders.count)
+    #expect(indexAllRecord.folderCount == 5)
+    #expect(indexAllRecord.videoCount == 5)
+    #expect(indexAllRecord.itemCount == 5)
+
+    // Persisted record keeps folderCount across database reopen.
+    let persisted = try TaskRecordDatabase(path: fixture.databaseURL).records()
+    #expect(persisted.first?.folderCount == 5)
 }

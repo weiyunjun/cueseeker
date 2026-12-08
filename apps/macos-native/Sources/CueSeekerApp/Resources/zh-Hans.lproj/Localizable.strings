@@ -709,7 +709,7 @@
 "file_detail.folder_title" = "文件夹详情";
 "file_detail.section.folder_info" = "文件夹信息";
 "file_detail.section.index_info" = "索引信息";
-"file_detail.folder_count" = "子文件夹数量";
+"file_detail.folder_count" = "文件夹数量";
 "file_detail.video_count" = "视频数量";
 "file_detail.subtitle_count" = "字幕数量";
 "file_detail.added" = "添加时间";
@@ -769,7 +769,6 @@
 "task_detail.new_path" = "新路径";
 "task_detail.file_count" = "文件数量";
 "task_detail.path" = "位置";
-"task_detail.folder_count" = "文件夹数量";
 "task_detail.status" = "状态";
 "task_detail.status.in_progress" = "进行中";
 "task_detail.status.queued" = "排队中";

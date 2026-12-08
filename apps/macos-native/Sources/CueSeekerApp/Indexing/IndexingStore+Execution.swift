@@ -388,6 +388,7 @@ extension IndexingStore {
         let counts = (try? context.libraryDatabase.indexedMediaCounts(under: folders))
             ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
         return TaskIndexResult(
+            folderCount: counts.folderCount,
             videoCount: counts.videoCount,
             subtitleCount: counts.subtitleCount
         )

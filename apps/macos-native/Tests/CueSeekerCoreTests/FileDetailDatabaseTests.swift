@@ -335,9 +335,26 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
         }
     }
 
-    // 2. Two subfolders with paired video+subtitle, plus a 3rd subfolder with only an unpaired subtitle
+    // 2. Direct paired video+subtitle at root only -> folderCount == 1 (matches Library overview)
+    let rootOnlyRoot = tempRoot.appendingPathComponent("RootOnly", isDirectory: true)
+    try writePairedMedia(in: rootOnlyRoot, baseName: "Standalone", subtitleExtensions: ["srt"])
+    _ = try indexer.index(folder: rootOnlyRoot, into: indexingDatabase)
+    let rootOnlyInfo = try libraryDatabase.fileDetailFolderInfo(
+        for: rootOnlyRoot.path,
+        isRootFolder: true
+    )
+    #expect(rootOnlyInfo.folderCount == 1)
+    #expect(rootOnlyInfo.videoCount == 1)
+    #expect(rootOnlyInfo.subtitleCount == 1)
+    #expect(
+        try libraryDatabase.indexedMediaCounts(under: [rootOnlyRoot])
+            == IndexedMediaCounts(folderCount: 1, videoCount: 1, subtitleCount: 1)
+    )
+
+    // 3. Two subfolders with paired video+subtitle, plus a 3rd subfolder with only an unpaired subtitle
     let showA = mediaRoot.appendingPathComponent("ShowA", isDirectory: true)
     let showB = mediaRoot.appendingPathComponent("ShowB", isDirectory: true)
+    let showC = mediaRoot.appendingPathComponent("ShowC", isDirectory: true)
     let unpairedDir = mediaRoot.appendingPathComponent("UnpairedOnly", isDirectory: true)
     try writePairedMedia(in: showA, baseName: "Ep01", subtitleExtensions: ["srt", "en.srt"])
     try writePairedMedia(in: showB, baseName: "Ep01", subtitleExtensions: ["srt"])
@@ -357,19 +374,24 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
     #expect(twoSubfoldersRootInfo.videoCount == 2)
     #expect(twoSubfoldersRootInfo.subtitleCount == 3)
 
-    // 3. Direct paired video+subtitle at root level plus those 2 subfolders -> folderCount excludes root itself (still 2)
+    // 4. Direct paired video+subtitle at root plus 3 subfolders with paired media -> folderCount == 4
     try writePairedMedia(in: mediaRoot, baseName: "RootMovie", subtitleExtensions: ["srt"])
+    try writePairedMedia(in: showC, baseName: "Ep01", subtitleExtensions: ["srt"])
     _ = try indexer.index(folder: mediaRoot, into: indexingDatabase)
     let rootWithDirectFilesInfo = try libraryDatabase.fileDetailFolderInfo(
         for: mediaRoot.path,
         isRootFolder: true
     )
-    #expect(rootWithDirectFilesInfo.folderCount == 2)
-    #expect(rootWithDirectFilesInfo.videoCount == 3)
-    #expect(rootWithDirectFilesInfo.subtitleCount == 4)
+    #expect(rootWithDirectFilesInfo.folderCount == 4)
+    #expect(rootWithDirectFilesInfo.videoCount == 4)
+    #expect(rootWithDirectFilesInfo.subtitleCount == 5)
+    #expect(
+        try libraryDatabase.indexedMediaCounts(under: [mediaRoot])
+            == IndexedMediaCounts(folderCount: 4, videoCount: 4, subtitleCount: 5)
+    )
 
-    // 4. Add a nested child folder under ShowB and verify Level 2 subfolder query (isRootFolder: false)
-    // counts only direct paired video+subtitle in ShowB and sets folderCount == 0
+    // 5. Add a nested child folder under ShowB and verify Level 2 subfolder query (isRootFolder: false)
+    // counts only direct paired video+subtitle in ShowB and sets folderCount == 1 (or 0 when empty)
     let showBSpecials = showB.appendingPathComponent("Specials", isDirectory: true)
     try writePairedMedia(in: showBSpecials, baseName: "OVA", subtitleExtensions: ["srt", "ja.srt"])
     _ = try indexer.index(folder: mediaRoot, into: indexingDatabase)
@@ -379,7 +401,7 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
         isRootFolder: false
     )
     #expect(!showBInfo.isRootFolder)
-    #expect(showBInfo.folderCount == 0)
+    #expect(showBInfo.folderCount == 1)
     #expect(showBInfo.videoCount == 1)
     #expect(showBInfo.subtitleCount == 1)
     #expect(showBInfo.addedAt != nil)
@@ -389,9 +411,30 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
         for: showA.path,
         isRootFolder: false
     )
-    #expect(showAInfo.folderCount == 0)
+    #expect(showAInfo.folderCount == 1)
     #expect(showAInfo.videoCount == 1)
     #expect(showAInfo.subtitleCount == 2)
+
+    let unpairedSubInfo = try libraryDatabase.fileDetailFolderInfo(
+        for: unpairedDir.path,
+        isRootFolder: false
+    )
+    #expect(unpairedSubInfo.folderCount == 0)
+    #expect(unpairedSubInfo.videoCount == 0)
+    #expect(unpairedSubInfo.subtitleCount == 0)
+
+    // Multi-root indexedMediaCounts deduplicates across roots and matches Library overview card count.
+    try libraryDatabase.refreshPresentationAfterIndexedContentChange(
+        affectedFolderPaths: Set([
+            rootOnlyRoot.path, mediaRoot.path, showA.path, showB.path, showC.path, showBSpecials.path
+        ])
+    )
+    let multiRootCounts = try libraryDatabase.indexedMediaCounts(under: [rootOnlyRoot, mediaRoot, showB])
+    let libraryFolders = try libraryDatabase.libraryPresentation(under: [rootOnlyRoot, mediaRoot])
+    #expect(multiRootCounts.folderCount == libraryFolders.count)
+    #expect(multiRootCounts.folderCount == 6)
+    #expect(multiRootCounts.videoCount == 6)
+    #expect(multiRootCounts.subtitleCount == 8)
 }
 
 @Test

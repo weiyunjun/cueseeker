@@ -709,7 +709,7 @@
 "file_detail.folder_title" = "資料夾詳情";
 "file_detail.section.folder_info" = "資料夾資訊";
 "file_detail.section.index_info" = "索引資訊";
-"file_detail.folder_count" = "子資料夾數量";
+"file_detail.folder_count" = "資料夾數量";
 "file_detail.video_count" = "影片數量";
 "file_detail.subtitle_count" = "字幕數量";
 "file_detail.added" = "加入時間";
@@ -769,7 +769,6 @@
 "task_detail.new_path" = "新路徑";
 "task_detail.file_count" = "檔案數量";
 "task_detail.path" = "位置";
-"task_detail.folder_count" = "資料夾數量";
 "task_detail.status" = "狀態";
 "task_detail.status.in_progress" = "進行中";
 "task_detail.status.queued" = "排隊中";

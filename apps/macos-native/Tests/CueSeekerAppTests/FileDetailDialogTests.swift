@@ -85,8 +85,7 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "Folder Info")
         #expect(L("file_detail.section.folder_info") == "Folder Info")
         #expect(L("file_detail.section.index_info") == "Index Info")
-        #expect(L("file_detail.folder_count") == "Subfolder Count")
-        #expect(L("task_detail.folder_count") == "Folder Count")
+        #expect(L("file_detail.folder_count") == "Folder Count")
         #expect(L("file_detail.video_count") == "Video Count")
         #expect(L("file_detail.subtitle_count") == "Subtitle Count")
         #expect(L("file_detail.added") == "Added")
@@ -101,8 +100,7 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "文件夹详情")
         #expect(L("file_detail.section.folder_info") == "文件夹信息")
         #expect(L("file_detail.section.index_info") == "索引信息")
-        #expect(L("file_detail.folder_count") == "子文件夹数量")
-        #expect(L("task_detail.folder_count") == "文件夹数量")
+        #expect(L("file_detail.folder_count") == "文件夹数量")
         #expect(L("file_detail.video_count") == "视频数量")
         #expect(L("file_detail.subtitle_count") == "字幕数量")
         #expect(L("file_detail.path") == "位置")
@@ -118,8 +116,7 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "資料夾詳情")
         #expect(L("file_detail.section.folder_info") == "資料夾資訊")
         #expect(L("file_detail.section.index_info") == "索引資訊")
-        #expect(L("file_detail.folder_count") == "子資料夾數量")
-        #expect(L("task_detail.folder_count") == "資料夾數量")
+        #expect(L("file_detail.folder_count") == "資料夾數量")
         #expect(L("file_detail.video_count") == "影片數量")
         #expect(L("file_detail.subtitle_count") == "字幕數量")
         #expect(L("file_detail.path") == "位置")
@@ -549,8 +546,7 @@ struct FileDetailDialogTests {
         let hantBundle = AppLocalization.bundle(for: .traditionalChinese)
 
         let expectedCopy: [(String, String, String, String)] = [
-            ("file_detail.folder_count", "Subfolder Count", "子文件夹数量", "子資料夾數量"),
-            ("task_detail.folder_count", "Folder Count", "文件夹数量", "資料夾數量"),
+            ("file_detail.folder_count", "Folder Count", "文件夹数量", "資料夾數量"),
             ("rename.section.file_info", "File Info", "文件信息", "檔案資訊"),
             ("rename.extensions", "Extensions", "后缀名", "副檔名"),
             ("rename.folder_path", "Folder Path", "文件夹路径", "資料夾路徑"),
@@ -571,6 +567,16 @@ struct FileDetailDialogTests {
             #expect(enBundle.localizedString(forKey: key, value: key, table: nil) == en)
             #expect(hansBundle.localizedString(forKey: key, value: key, table: nil) == hans)
             #expect(hantBundle.localizedString(forKey: key, value: key, table: nil) == hant)
+        }
+        let missingSentinel = "__missing__"
+        for bundle in [enBundle, hansBundle, hantBundle] {
+            #expect(
+                bundle.localizedString(
+                    forKey: "task_detail.folder_count",
+                    value: missingSentinel,
+                    table: nil
+                ) == missingSentinel
+            )
         }
 
         // Rename Files info card: Current Name, Extensions (video + subtitles order), decoded Folder Path, counts.
@@ -680,7 +686,7 @@ struct FileDetailDialogTests {
             libraryDatabase: libraryDB
         )
 
-        // Root folder rename info matches Folder Info counts (2 subfolders, 2 videos, 3 subtitles).
+        // Root folder rename info matches Folder Info counts (2 folders, 2 videos, 3 subtitles).
         store.dialogs.requestRootFolderRename(root)
         let rootSession = try #require(store.renameSession)
         let expectedRootDetail = try libraryDB.fileDetailFolderInfo(
@@ -691,7 +697,7 @@ struct FileDetailDialogTests {
         #expect(
             rootSession.info == .folder(
                 path: RemoteAddressParser.decodedDisplayAddress(expectedRootDetail.path),
-                subfolderCount: expectedRootDetail.folderCount,
+                folderCount: expectedRootDetail.folderCount,
                 videoCount: expectedRootDetail.videoCount,
                 subtitleCount: expectedRootDetail.subtitleCount
             )
@@ -700,7 +706,7 @@ struct FileDetailDialogTests {
         #expect(expectedRootDetail.videoCount == 2)
         #expect(expectedRootDetail.subtitleCount == 3)
 
-        // Subfolder rename info matches Folder Info single-level counts (0 subfolders, 1 video, 2 subtitles).
+        // Subfolder rename info matches Folder Info single-level counts (1 folder, 1 video, 2 subtitles).
         let subfolder = IndexedContentFolder(id: 1, relativePath: "Season 1", folderPath: subA.path)
         store.dialogs.requestFolderRename(subfolder)
         let subSession = try #require(store.renameSession)
@@ -712,12 +718,12 @@ struct FileDetailDialogTests {
         #expect(
             subSession.info == .folder(
                 path: RemoteAddressParser.decodedDisplayAddress(expectedSubDetail.path),
-                subfolderCount: expectedSubDetail.folderCount,
+                folderCount: expectedSubDetail.folderCount,
                 videoCount: expectedSubDetail.videoCount,
                 subtitleCount: expectedSubDetail.subtitleCount
             )
         )
-        #expect(expectedSubDetail.folderCount == 0)
+        #expect(expectedSubDetail.folderCount == 1)
         #expect(expectedSubDetail.videoCount == 1)
         #expect(expectedSubDetail.subtitleCount == 2)
 
@@ -731,7 +737,7 @@ struct FileDetailDialogTests {
         #expect(
             remoteSession.info == .folder(
                 path: "http://nas.local:8080/Media/动画",
-                subfolderCount: 0,
+                folderCount: 0,
                 videoCount: 0,
                 subtitleCount: 0
             )
@@ -782,12 +788,12 @@ struct FileDetailDialogTests {
             ) == nil
         )
 
-        // Root folder requested from Library uses root-folder aggregate caliber (1 subfolder, 2 videos, 3 subtitles).
+        // Root folder requested from Library uses root-folder aggregate caliber (2 folders: root + sub, 2 videos, 3 subtitles).
         app.library.requestFolderDetail(for: root.mediaPath)
         #expect(app.activeDialogAccessibilityID() == .fileDetail)
         if case .folder(let rootInfo) = app.library.fileDetailSession?.kind {
             #expect(rootInfo.isRootFolder == true)
-            #expect(rootInfo.folderCount == 1)
+            #expect(rootInfo.folderCount == 2)
             #expect(rootInfo.videoCount == 2)
             #expect(rootInfo.subtitleCount == 3)
         } else {
@@ -799,12 +805,12 @@ struct FileDetailDialogTests {
         #expect(app.library.fileDetailSession == nil)
         #expect(app.activeDialogAccessibilityID() == nil)
 
-        // Subfolder requested from Library uses single-level caliber (0 subfolders, 1 video, 2 subtitles).
+        // Subfolder requested from Library uses single-level caliber (1 folder, 1 video, 2 subtitles).
         app.library.requestFolderDetail(for: sub.mediaPath)
         #expect(app.activeDialogAccessibilityID() == .fileDetail)
         if case .folder(let subInfo) = app.library.fileDetailSession?.kind {
             #expect(subInfo.isRootFolder == false)
-            #expect(subInfo.folderCount == 0)
+            #expect(subInfo.folderCount == 1)
             #expect(subInfo.videoCount == 1)
             #expect(subInfo.subtitleCount == 2)
         } else {

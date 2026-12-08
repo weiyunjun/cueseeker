@@ -129,25 +129,22 @@ extension AppCoordinator {
         let wasZeroFoldersBeforeAddition = indexing.selectedFolders.isEmpty
         let hadHeldCommandPanelPageBeforeAddition = playback.commandPanelHeldPage != nil
         if let coveringRoot = LibraryRootGroups.coveringRoot(of: folder, in: indexing.selectedFolders) {
-            if indexing.containsFolder(folder) {
-                let existing = (try? library.libraryDatabase?.indexedMediaCounts(under: [folder]))
-                    ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
-                return TaskIndexResult(
-                    videoCount: existing.videoCount,
-                    subtitleCount: existing.subtitleCount
-                )
-            }
-
             let existing = (try? library.libraryDatabase?.indexedMediaCounts(under: [folder]))
                 ?? IndexedMediaCounts(videoCount: 0, subtitleCount: 0)
+            let existingResult = TaskIndexResult(
+                folderCount: existing.folderCount,
+                videoCount: existing.videoCount,
+                subtitleCount: existing.subtitleCount
+            )
+            if indexing.containsFolder(folder) {
+                return existingResult
+            }
+
             if existing.subtitleCount > 0 {
                 try? indexingDatabase?.recordCoveredRootFolderAddition(folder, coveredBy: coveringRoot)
                 indexing.appendFolder(folder)
                 workbenchLayout.route.clearHeldNoFolderSurface()
-                return TaskIndexResult(
-                    videoCount: existing.videoCount,
-                    subtitleCount: existing.subtitleCount
-                )
+                return existingResult
             }
 
             do {
