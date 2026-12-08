@@ -130,33 +130,12 @@ enum WorkbenchControlMetrics {
         return CGSize(width: width, height: height)
     }
 
-    /// Actual displayed width of a Dialog or Command Panel: min(targetWidth, availableWidth).
-    static func resolvedDialogWidth(targetWidth: CGFloat, availableWidth: CGFloat) -> CGFloat {
-        min(max(0, targetWidth), max(0, availableWidth))
-    }
-
-    /// Maximum outer height for content-fitting dialogs: min(720, availableHeight).
-    static func resolvedScrollFitDialogMaxHeight(availableHeight: CGFloat) -> CGFloat {
-        min(redesignDialogMaxHeight, max(0, availableHeight))
-    }
-
-    /// Outer height for fixed-height dialogs and Command Panel: min(targetHeight, 720, availableHeight).
-    static func resolvedFixedDialogHeight(targetHeight: CGFloat, availableHeight: CGFloat) -> CGFloat {
-        min(max(0, targetHeight), redesignDialogMaxHeight, max(0, availableHeight))
-    }
-
     /// Unified Command Panel outer size in a given window.
     static func commandPanelSize(in windowSize: CGSize) -> CGSize {
         let available = dialogAvailableSize(in: windowSize)
         return CGSize(
-            width: resolvedDialogWidth(
-                targetWidth: redesignCommandPanelMaxWidth,
-                availableWidth: available.width
-            ),
-            height: resolvedFixedDialogHeight(
-                targetHeight: redesignCommandPanelMaxHeight,
-                availableHeight: available.height
-            )
+            width: min(redesignCommandPanelMaxWidth, available.width),
+            height: min(redesignCommandPanelMaxHeight, available.height)
         )
     }
     /// --gap-cover-dialog-region: 20px. The gap between the header, the main

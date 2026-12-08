@@ -357,8 +357,7 @@ private struct SettingsDialogLayerHost: View {
 
     var body: some View {
         WorkbenchDialogLayer(
-            stackedDialogIDs: confirmation.session.map { ["settings_confirmation:\($0.id)"] } ?? [],
-            topBandHeight: WorkbenchControlMetrics.redesignAppTopbarHeight
+            stackedDialogIDs: confirmation.session.map { ["settings_confirmation:\($0.id)"] } ?? []
         ) {
             if let session = confirmation.session {
                 WorkbenchConfirmationDialog(

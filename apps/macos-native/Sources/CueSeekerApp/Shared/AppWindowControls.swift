@@ -75,10 +75,6 @@ enum AppWindowControls {
 
     private static weak var primaryWindow: NSWindow?
     private static var states: [ObjectIdentifier: WindowState] = [:]
-    /// Cached native measurements from a freshly constructed standard window so
-    /// re-attaching a cached window (such as Settings) never treats customized
-    /// offsets as native defaults.
-    private static var nativeBaseline: (leadingEdge: CGFloat, titlebarHeight: CGFloat)?
 
     private static let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
@@ -86,43 +82,24 @@ enum AppWindowControls {
         if isPrimary || primaryWindow == nil {
             primaryWindow = window
         }
-        if clusterWidth == 0,
-           let close = window.standardWindowButton(.closeButton),
+        let nativeLeadingEdge: CGFloat
+        if let close = window.standardWindowButton(.closeButton),
            let zoom = window.standardWindowButton(.zoomButton)
         {
-            clusterWidth = zoom.frame.maxX - close.frame.minX
+            nativeLeadingEdge = close.frame.minX
+            if isPrimary || clusterWidth == 0 {
+                clusterWidth = zoom.frame.maxX - close.frame.minX
+            }
+        } else {
+            nativeLeadingEdge = 0
         }
         let id = ObjectIdentifier(window)
-        let existing = states[id]
-        let baseline: (leadingEdge: CGFloat, titlebarHeight: CGFloat)
-        if let existing {
-            baseline = (existing.nativeLeadingEdge, existing.nativeTitlebarHeight)
-        } else if let cached = nativeBaseline {
-            baseline = cached
-        } else {
-            let measured = (
-                leadingEdge: window.standardWindowButton(.closeButton)?.frame.minX ?? 0,
-                titlebarHeight: window.frame.height - window.contentLayoutRect.height
-            )
-            nativeBaseline = measured
-            baseline = measured
-        }
         states[id] = WindowState(
             window: window,
-            placement: existing?.placement ?? .workbench,
-            isSystemTitlebar: window.styleMask.contains(.fullScreen),
-            nativeLeadingEdge: baseline.leadingEdge,
-            nativeTitlebarHeight: baseline.titlebarHeight,
-            fullscreenHostWindow: existing?.fullscreenHostWindow
+            nativeLeadingEdge: nativeLeadingEdge,
+            nativeTitlebarHeight: window.frame.height - window.contentLayoutRect.height
         )
         apply(to: id)
-    }
-
-    static func detach(from window: NSWindow) {
-        states.removeValue(forKey: ObjectIdentifier(window))
-        if primaryWindow === window {
-            primaryWindow = nil
-        }
     }
 
     static func place(_ placement: Placement) {

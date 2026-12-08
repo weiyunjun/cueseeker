@@ -94,9 +94,10 @@ struct WorkbenchDialogContainer<
 
         if case let .fixedHeight(targetHeight, _) = layoutMode {
             base.frame(
-                height: WorkbenchControlMetrics.resolvedFixedDialogHeight(
-                    targetHeight: targetHeight,
-                    availableHeight: availableSize.height
+                height: min(
+                    targetHeight,
+                    WorkbenchControlMetrics.redesignDialogMaxHeight,
+                    availableSize.height
                 ),
                 alignment: .top
             )
@@ -111,9 +112,7 @@ struct WorkbenchDialogContainer<
         case let .scrollFitContent(scrollController, scrollContentID):
             let maxHeight = max(
                 0,
-                WorkbenchControlMetrics.resolvedScrollFitDialogMaxHeight(
-                    availableHeight: availableSize.height
-                )
+                min(WorkbenchControlMetrics.redesignDialogMaxHeight, availableSize.height)
                     - WorkbenchControlMetrics.redesignDialogTopPadding
                     - outerBottomPadding
             )

@@ -28,23 +28,27 @@ struct PlaybackCommandPanel: View {
     }
 
     var body: some View {
-        ZStack {
-            WorkbenchRedesignColors.commandPanelScrim
+        GeometryReader { proxy in
+            let panelSize = WorkbenchControlMetrics.commandPanelSize(in: proxy.size)
+            ZStack {
+                WorkbenchRedesignColors.commandPanelScrim
 
-            if playback.commandPanelPresentation != nil {
-                TitlebarBackgroundView(
-                    backgroundColor: Color.clear
-                )
-                .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
+                if playback.commandPanelPresentation != nil {
+                    TitlebarBackgroundView(
+                        backgroundColor: Color.clear
+                    )
+                    .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
 
-            if let presentation = playback.commandPanelPresentation {
-                panelOverlay(presentation: presentation)
+                if let presentation = playback.commandPanelPresentation {
+                    panelOverlay(presentation: presentation, panelSize: panelSize)
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .contentShape(Rectangle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
         .onAppear {
             schedulePagePreparationIfNeeded(
                 for: playback.commandPanelPresentation?.page
@@ -60,7 +64,8 @@ struct PlaybackCommandPanel: View {
 
     @ViewBuilder
     private func panelOverlay(
-        presentation: PlaybackCommandPanelPresentation
+        presentation: PlaybackCommandPanelPresentation,
+        panelSize: CGSize
     ) -> some View {
         let presentedPage = activePage(for: presentation)
         let panelShape = RoundedRectangle(
@@ -71,11 +76,7 @@ struct PlaybackCommandPanel: View {
             for: presentedPage,
             presentation: presentation
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(
-            maxWidth: PlaybackCommandPanelMetrics.maximumWidth,
-            maxHeight: PlaybackCommandPanelMetrics.maximumHeight
-        )
+        .frame(width: panelSize.width, height: panelSize.height)
         // The panel reuses grids written for the workbench page.
         // They must answer for this layer, not for the page the
         // panel is covering.
@@ -115,8 +116,6 @@ struct PlaybackCommandPanel: View {
             cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
         )
         .playbackExcerptDestinationPopover(surface: .commandPanel)
-        .padding(.horizontal, PlaybackCommandPanelMetrics.horizontalOuterInset)
-        .padding(.vertical, PlaybackCommandPanelMetrics.verticalOuterInset)
     }
 
     @ViewBuilder
@@ -278,14 +277,6 @@ struct PlaybackCommandPanel: View {
 }
 
 private enum PlaybackCommandPanelMetrics {
-    static let maximumWidth =
-        WorkbenchControlMetrics.redesignCommandPanelMaxWidth
-    static let maximumHeight =
-        WorkbenchControlMetrics.redesignCommandPanelMaxHeight
-    static let horizontalOuterInset =
-        WorkbenchControlMetrics.redesignDialogWindowHorizontalMargin
-    static let verticalOuterInset =
-        WorkbenchControlMetrics.redesignDialogWindowVerticalMargin
     static let cornerRadius =
         WorkbenchControlMetrics.redesignDialogCornerRadius
     static let contentInset =
@@ -330,110 +321,123 @@ private struct PlaybackCommandPanelRoot: View {
                 }
             )
             .environment(\.workbenchAccessibilitySection, 0)
-            .padding(PlaybackCommandPanelMetrics.contentInset)
-
-            VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                ForEach(
-                    Array(presentation.rootOptions.enumerated()),
-                    id: \.offset
-                ) { ordinal, option in
-                    let isSelected = presentation.selectedOrdinal == ordinal
-                    let optionNodeID = AccessibilityNodeID.commandPanelRootOption(ordinal)
-                    switch option {
-                    case .search:
-                        PlaybackCommandPanelRootRow(
-                            icon: .magnifyingGlass,
-                            title: L("sidebar.search"),
-                            detail: query,
-                            trailingText: searchResultCountText,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onSubmitSearch()
-                        }
-                    case .pasteCurrentCue:
-                        PlaybackCommandPanelRootRow(
-                            icon: .clipboard,
-                            title: L("playback.command_panel.paste_current_cue"),
-                            detail: presentation.currentCueText.map(
-                                SearchInputNormalizer.singleLine
-                            ),
-                            trailingText: nil,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onPasteCurrentCue()
-                        }
-                    case .recentVideos:
-                        PlaybackCommandPanelRootRow(
-                            icon: .video,
-                            title: L("sidebar.recent_videos"),
-                            detail: nil,
-                            trailingText: nil,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onOpenPage(.recentVideos)
-                        }
-                    case .recentExcerpts:
-                        PlaybackCommandPanelRootRow(
-                            icon: .bookmarkSimple,
-                            title: L("sidebar.recent_excerpts"),
-                            detail: nil,
-                            trailingText: nil,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onOpenPage(.recentExcerpts)
-                        }
-                    case .returnToWorkbench:
-                        PlaybackCommandPanelRootRow(
-                            icon: .arrowUUpLeft,
-                            title: L("playback.command_panel.return_to_workbench"),
-                            detail: nil,
-                            trailingText: nil,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onReturnToWorkbench()
-                        }
-                    case .exitCueSeeker:
-                        PlaybackCommandPanelRootRow(
-                            icon: .power,
-                            title: L("playback.command_panel.exit_cueseeker"),
-                            detail: nil,
-                            trailingText: nil,
-                            isSelected: isSelected,
-                            allowsHover: allowsHover,
-                            accessibilityNodeID: optionNodeID
-                        ) {
-                            _ = onExitCueSeeker()
-                        }
-                    }
-                }
-            }
-            .environment(\.workbenchAccessibilitySection, 1)
-            .workbenchAccessibilityFocusRange(
-                id: AccessibilityNodeID.commandPanelRootOptionsRange,
-                section: 1,
-                slots: presentation.rootOptions.indices.map(AccessibilityNodeID.commandPanelRootOption),
-                onFocusChange: { nodeID in
-                    guard let nodeID,
-                          let ordinal = AccessibilityNodeID.commandPanelRootOptionOrdinal(from: nodeID)
-                    else {
-                        return
-                    }
-                    onAccessibilitySelectOption(ordinal)
-                }
-            )
+            .padding(.top, PlaybackCommandPanelMetrics.contentInset)
             .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            .padding(
+                .bottom,
+                PlaybackCommandPanelMetrics.contentInset
+                    - WorkbenchControlMetrics.redesignSpacing1
+            )
 
-            Spacer(minLength: 0)
+            WorkbenchScrollView {
+                VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                    ForEach(
+                        Array(presentation.rootOptions.enumerated()),
+                        id: \.offset
+                    ) { ordinal, option in
+                        let isSelected = presentation.selectedOrdinal == ordinal
+                        let optionNodeID = AccessibilityNodeID.commandPanelRootOption(ordinal)
+                        switch option {
+                        case .search:
+                            PlaybackCommandPanelRootRow(
+                                icon: .magnifyingGlass,
+                                title: L("sidebar.search"),
+                                detail: query,
+                                trailingText: searchResultCountText,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onSubmitSearch()
+                            }
+                        case .pasteCurrentCue:
+                            PlaybackCommandPanelRootRow(
+                                icon: .clipboard,
+                                title: L("playback.command_panel.paste_current_cue"),
+                                detail: presentation.currentCueText.map(
+                                    SearchInputNormalizer.singleLine
+                                ),
+                                trailingText: nil,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onPasteCurrentCue()
+                            }
+                        case .recentVideos:
+                            PlaybackCommandPanelRootRow(
+                                icon: .video,
+                                title: L("sidebar.recent_videos"),
+                                detail: nil,
+                                trailingText: nil,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onOpenPage(.recentVideos)
+                            }
+                        case .recentExcerpts:
+                            PlaybackCommandPanelRootRow(
+                                icon: .bookmarkSimple,
+                                title: L("sidebar.recent_excerpts"),
+                                detail: nil,
+                                trailingText: nil,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onOpenPage(.recentExcerpts)
+                            }
+                        case .returnToWorkbench:
+                            PlaybackCommandPanelRootRow(
+                                icon: .arrowUUpLeft,
+                                title: L("playback.command_panel.return_to_workbench"),
+                                detail: nil,
+                                trailingText: nil,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onReturnToWorkbench()
+                            }
+                        case .exitCueSeeker:
+                            PlaybackCommandPanelRootRow(
+                                icon: .power,
+                                title: L("playback.command_panel.exit_cueseeker"),
+                                detail: nil,
+                                trailingText: nil,
+                                isSelected: isSelected,
+                                allowsHover: allowsHover,
+                                accessibilityNodeID: optionNodeID
+                            ) {
+                                _ = onExitCueSeeker()
+                            }
+                        }
+                    }
+                }
+                .environment(\.workbenchAccessibilitySection, 1)
+                .workbenchAccessibilityFocusRange(
+                    id: AccessibilityNodeID.commandPanelRootOptionsRange,
+                    section: 1,
+                    source: .slots(
+                        presentation.rootOptions.indices.map(
+                            AccessibilityNodeID.commandPanelRootOption
+                        )
+                    ),
+                    onFocusChange: { nodeID in
+                        guard let nodeID,
+                              let ordinal = AccessibilityNodeID.commandPanelRootOptionOrdinal(from: nodeID)
+                        else {
+                            return
+                        }
+                        onAccessibilitySelectOption(ordinal)
+                    },
+                    revealItemID: { $0 }
+                )
+                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
+                .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             PlaybackCommandPanelFooter(
                 status: nil,
@@ -462,6 +466,7 @@ private struct PlaybackCommandPanelRootRow: View {
     let allowsHover: Bool
     let accessibilityNodeID: String
     let action: () -> Void
+    @Environment(\.workbenchScrollProxy) private var scrollProxy
     @State private var isHovered = false
 
     /// Hover only counts while the pointer is visible, and never stacks on top
@@ -553,6 +558,12 @@ private struct PlaybackCommandPanelRootRow: View {
         .buttonStyle(StaticButtonStyle())
         .focusable(false)
         .onPointerHover { isHovered = $0 }
+        .id(accessibilityNodeID)
+        .onChange(of: isSelected) { selected in
+            if selected {
+                scrollProxy?.scrollTo(accessibilityNodeID)
+            }
+        }
     }
 }
 

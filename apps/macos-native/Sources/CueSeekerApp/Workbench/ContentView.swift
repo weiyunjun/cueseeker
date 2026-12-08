@@ -50,8 +50,7 @@ private struct ContentRootView: View {
                 libraryDialogs: appState.library.dialogs,
                 listEditorDialog: appState.excerpt.listEditorDialog,
                 libraryStore: appState.library,
-                excerptStore: appState.excerpt,
-                isPlaybackPageVisible: hidesWorkbenchChrome
+                excerptStore: appState.excerpt
             )
             .zIndex(AppShellLayout.dialogLayerZIndex)
 
@@ -330,17 +329,13 @@ private struct ContentDialogLayerHost: View {
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     let libraryStore: LibraryStore
     let excerptStore: ExcerptStore
-    let isPlaybackPageVisible: Bool
 
     /// The dialogs, bottom first. Only a Confirmation stacks on another one:
     /// the Task panel raises its confirmations here, as every page does.
     var body: some View {
         WorkbenchDialogLayer(
             baseDialogIDs: baseDialogIDs,
-            stackedDialogIDs: stackedDialogIDs,
-            topBandHeight: isPlaybackPageVisible
-                ? WorkbenchControlMetrics.redesignAppTopbarHeight
-                : AppShellLayout.topBarHeight
+            stackedDialogIDs: stackedDialogIDs
         ) {
             if let session = libraryDialogs.coverEditingSession {
                 LibraryEditCoverDialog(

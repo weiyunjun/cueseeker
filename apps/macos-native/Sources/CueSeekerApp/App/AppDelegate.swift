@@ -594,7 +594,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
 
         if let settingsWindow {
-            AppWindowControls.attach(to: settingsWindow)
             refreshSettledWindowSizeSnapshot(for: settingsWindow)
             activateWindowForForeground(settingsWindow, sender: sender)
             DebugInteractionLatencyProbe.completeImmediateNavigation(
@@ -694,7 +693,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func handleSettingsWindowWillClose(_ closingWindow: NSWindow, restoresMainWindowFocus: Bool = true) {
-        AppWindowControls.detach(from: closingWindow)
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
         PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .settings)
         if pendingForegroundWindow === closingWindow {
@@ -956,7 +954,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             handleSettingsWindowWillClose(closingWindow)
             return
         }
-        AppWindowControls.detach(from: closingWindow)
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
         PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .main)
         if pendingForegroundWindow === closingWindow { pendingForegroundWindow = nil }

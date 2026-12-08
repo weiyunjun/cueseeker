@@ -23,8 +23,6 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
     /// The base (level 1) and stacked (level >= 2) open dialogs, bottom first.
     let baseDialogIDs: [AnyHashable]
     let stackedDialogIDs: [AnyHashable]
-    /// The height of the page's top bar.
-    let topBandHeight: CGFloat
     @ViewBuilder let dialogs: () -> Dialogs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.interfaceLayers) private var interfaceLayers
@@ -34,26 +32,11 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
     init(
         baseDialogIDs: [AnyHashable] = [],
         stackedDialogIDs: [AnyHashable] = [],
-        topBandHeight: CGFloat,
         @ViewBuilder dialogs: @escaping () -> Dialogs
     ) {
         self.baseDialogIDs = baseDialogIDs
         self.stackedDialogIDs = stackedDialogIDs
-        self.topBandHeight = topBandHeight
         self.dialogs = dialogs
-    }
-
-    init(
-        dialogIDs: [AnyHashable],
-        topBandHeight: CGFloat,
-        @ViewBuilder dialogs: @escaping () -> Dialogs
-    ) {
-        self.init(
-            baseDialogIDs: dialogIDs,
-            stackedDialogIDs: [],
-            topBandHeight: topBandHeight,
-            dialogs: dialogs
-        )
     }
 
     private func resolvedLayerSize(hasOpenDialogs: Bool) -> CGSize {
@@ -101,7 +84,7 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
                 TitlebarBackgroundView(
                     backgroundColor: Color.clear
                 )
-                .frame(height: topBandHeight)
+                .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .zIndex(0.5)
             }
@@ -220,13 +203,7 @@ private struct WorkbenchDialogWidth: ViewModifier {
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
 
     func body(content: Content) -> some View {
-        content.frame(
-            width: WorkbenchControlMetrics.resolvedDialogWidth(
-                targetWidth: width,
-                availableWidth: availableSize.width
-            ),
-            alignment: .topLeading
-        )
+        content.frame(width: min(width, availableSize.width), alignment: .topLeading)
     }
 }
 
