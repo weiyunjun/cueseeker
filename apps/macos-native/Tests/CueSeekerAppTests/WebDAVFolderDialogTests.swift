@@ -66,13 +66,21 @@ struct WebDAVFolderDialogTests {
         #expect(session.validationMessage == nil)
         #expect(!session.isSubmitting)
 
-        // Invalid/empty address sets inline validation message and never shows a toast
+        // Invalid/empty address sets inline validation message, never shows a toast,
+        // and re-localizes dynamically when the application language changes.
         app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(app.library.webdavDialogSession?.id == session.id)
         #expect(session.step == .connection)
         #expect(!session.isSubmitting)
         #expect(session.validationMessage == L("webdav.error.invalid_address"))
         #expect(app.toast.visibleItems.isEmpty)
+        do {
+            defer { AppLocalization.apply(.english) }
+            AppLocalization.apply(.simplifiedChinese)
+            #expect(session.validationMessage == "请输入有效的 WebDAV 地址。")
+            AppLocalization.apply(.traditionalChinese)
+            #expect(session.validationMessage == "請輸入有效的 WebDAV 位址。")
+        }
 
         session.address = "http://192.168.1.173:5244/115/云下载/NieR:Automata"
         app.library.dialogs.confirmRemoteFolderDialog(session)
@@ -84,22 +92,15 @@ struct WebDAVFolderDialogTests {
         #expect(session.validationMessage == WebDAVError.authenticationFailed.errorDescription)
         #expect(app.toast.visibleItems.isEmpty)
 
-        // Switching language while the dialog stays open immediately re-localizes the error,
-        // and encoding under a non-English language renders localized copy directly.
+        // Switching language while the dialog stays open immediately re-localizes the error.
         defer { AppLocalization.apply(.english) }
         AppLocalization.apply(.simplifiedChinese)
-        session.refreshLocalizedValidationMessage()
         #expect(session.validationMessage == "WebDAV 认证失败，请检查用户名和密码。")
 
         AppLocalization.apply(.traditionalChinese)
-        session.refreshLocalizedValidationMessage()
-        #expect(session.validationMessage == "WebDAV 驗證失敗，請檢查使用者名稱和密碼。")
-
-        session.setEncodedValidationError(TaskErrorCodec.encoded(for: WebDAVError.authenticationFailed))
         #expect(session.validationMessage == "WebDAV 驗證失敗，請檢查使用者名稱和密碼。")
 
         AppLocalization.apply(.english)
-        session.refreshLocalizedValidationMessage()
         #expect(session.validationMessage == WebDAVError.authenticationFailed.errorDescription)
     }
 
@@ -431,13 +432,10 @@ struct WebDAVFolderDialogTests {
         do {
             defer { AppLocalization.apply(.english) }
             AppLocalization.apply(.simplifiedChinese)
-            session.refreshLocalizedValidationMessage()
             #expect(session.directoryErrorMessage == "WebDAV 服务器返回 HTTP 500。")
             AppLocalization.apply(.traditionalChinese)
-            session.refreshLocalizedValidationMessage()
             #expect(session.directoryErrorMessage == "WebDAV 伺服器傳回 HTTP 500。")
             AppLocalization.apply(.english)
-            session.refreshLocalizedValidationMessage()
             #expect(session.directoryErrorMessage == "WebDAV server returned HTTP 500.")
         }
 

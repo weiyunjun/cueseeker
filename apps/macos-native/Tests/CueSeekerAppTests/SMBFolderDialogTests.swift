@@ -175,15 +175,12 @@ struct SMBFolderDialogTests {
 
         defer { AppLocalization.apply(.english) }
         AppLocalization.apply(.simplifiedChinese)
-        session.refreshLocalizedValidationMessage()
         #expect(session.validationMessage == "SMB 认证失败，请检查用户名和密码。")
 
         AppLocalization.apply(.traditionalChinese)
-        session.refreshLocalizedValidationMessage()
         #expect(session.validationMessage == "SMB 驗證失敗，請檢查使用者名稱和密碼。")
 
         AppLocalization.apply(.english)
-        session.refreshLocalizedValidationMessage()
         #expect(session.validationMessage == SMBError.authenticationFailed.errorDescription)
     }
 

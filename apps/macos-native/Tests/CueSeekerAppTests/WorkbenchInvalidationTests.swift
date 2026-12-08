@@ -277,7 +277,8 @@ struct WorkbenchInvalidationTests {
             app.library.completeLibraryFolderDetailsByPath[folderPath] = CompleteLibraryFolderDetailPresentation(
                 folderPath: folderPath,
                 folderTitle: "UncachedShow",
-                videos: [episode]
+                videos: [episode],
+                subtitleCount: 1
             )
             app.library.completeLibraryFolderDetailStatusesByPath[folderPath] = .completed
             app.library.testRecentWatchingItems = [

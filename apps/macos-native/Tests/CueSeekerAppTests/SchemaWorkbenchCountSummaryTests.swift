@@ -90,8 +90,12 @@ func schemaWorkbenchFormatsSearchAndSelectionCounts() {
     ]
     for (language, expectedSingular, expectedPlural) in deepLinkToastExpectations {
         AppLocalization.apply(language)
-        #expect(TableToastRequest.copyDeepLinks(count: 1).message == expectedSingular)
-        #expect(TableToastRequest.copyDeepLinks(count: 2).message == expectedPlural)
+        let singleRequest = TableToastRequest.copyDeepLinks(count: 1)
+        let multiRequest = TableToastRequest.copyDeepLinks(count: 2)
+        #expect(singleRequest.scenarioID == "table.selection.copy_deep_links")
+        #expect(singleRequest.message == expectedSingular)
+        #expect(multiRequest.scenarioID == "table.selection.copy_deep_links")
+        #expect(multiRequest.message == expectedPlural)
     }
 }
 

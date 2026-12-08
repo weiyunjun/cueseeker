@@ -75,9 +75,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
             }
         }
     }
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    private var validationErrorPayload: String? = nil
+    @Published var validationErrorPayload: String? = nil
     @Published var isSubmitting: Bool = false
 
     @Published var breadcrumbNodes: [RemoteFolderBreadcrumbNode] = []
@@ -85,8 +83,15 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
     @Published var selectedFolderPaths: Set<String> = []
     @Published var existingRootFolders: [URL] = []
     @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
-    private var directoryErrorPayload: String? = nil
+    @Published var directoryErrorPayload: String? = nil
+
+    var validationMessage: String? {
+        validationErrorPayload.map { TaskErrorCodec.displayText(for: $0) }
+    }
+
+    var directoryErrorMessage: String? {
+        directoryErrorPayload.map { TaskErrorCodec.displayText(for: $0) }
+    }
 
     var validationTask: Task<Void, Never>?
     var directoryTask: Task<Void, Never>?
@@ -194,7 +199,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
     var canAddInBrowser: Bool {
         guard step == .browser,
               !isLoadingDirectory,
-              directoryErrorMessage == nil,
+              directoryErrorPayload == nil,
               let currentDirectoryURL,
               hasBaseConfig
         else {
@@ -224,7 +229,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         items = initialItems
         selectedFolderPaths.removeAll()
         isLoadingDirectory = false
-        clearDirectoryError()
+        directoryErrorPayload = nil
         step = .browser
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
     }
@@ -259,7 +264,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         directoryTask = nil
         selectedFolderPaths.removeAll()
         isLoadingDirectory = false
-        clearDirectoryError()
+        directoryErrorPayload = nil
         step = .connection
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
     }
@@ -274,42 +279,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
     }
 
     func setValidationError(key: String) {
-        validationMessageKey = key
-        validationErrorPayload = nil
-        validationMessage = L(key)
-    }
-
-    func setEncodedValidationError(_ payload: String) {
-        validationMessageKey = nil
-        validationErrorPayload = payload
-        validationMessage = TaskErrorCodec.displayText(for: payload)
-    }
-
-    func clearValidationError() {
-        validationMessageKey = nil
-        validationErrorPayload = nil
-        validationMessage = nil
-    }
-
-    func setEncodedDirectoryError(_ payload: String) {
-        directoryErrorPayload = payload
-        directoryErrorMessage = TaskErrorCodec.displayText(for: payload)
-    }
-
-    func clearDirectoryError() {
-        directoryErrorPayload = nil
-        directoryErrorMessage = nil
-    }
-
-    func refreshLocalizedValidationMessage() {
-        if let key = validationMessageKey, validationMessage != nil {
-            validationMessage = L(key)
-        } else if let payload = validationErrorPayload, validationMessage != nil {
-            validationMessage = TaskErrorCodec.displayText(for: payload)
-        }
-        if let payload = directoryErrorPayload, directoryErrorMessage != nil {
-            directoryErrorMessage = TaskErrorCodec.displayText(for: payload)
-        }
+        validationErrorPayload = TaskErrorCodec.encoded(key: key)
     }
 }
 
@@ -702,7 +672,7 @@ extension LibraryDialogCenter {
         }
 
         let startedAt = DebugInteractionLatencyProbe.now()
-        session.clearValidationError()
+        session.validationErrorPayload = nil
         session.isSubmitting = true
         let syncPrepFinishedAt = DebugInteractionLatencyProbe.now()
         session.validationTask = Task { @MainActor [weak self, weak session] in
@@ -745,7 +715,7 @@ extension LibraryDialogCenter {
                 session.isSubmitting = false
                 session.validationTask = nil
                 let encodedError = TaskErrorCodec.encoded(for: error)
-                session.setEncodedValidationError(encodedError)
+                session.validationErrorPayload = encodedError
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
                     transition: "step1_connect_failed",
@@ -771,7 +741,7 @@ extension LibraryDialogCenter {
         let startedAt = DebugInteractionLatencyProbe.now()
         session.directoryTask?.cancel()
         session.selectedFolderPaths.removeAll()
-        session.clearDirectoryError()
+        session.directoryErrorPayload = nil
         session.isLoadingDirectory = true
         let syncPrepFinishedAt = DebugInteractionLatencyProbe.now()
         let targetID = folderURL.standardizedMediaURL.mediaPath
@@ -793,7 +763,7 @@ extension LibraryDialogCenter {
                 }
                 session.items = loadedItems
                 session.isLoadingDirectory = false
-                session.clearDirectoryError()
+                session.directoryErrorPayload = nil
                 session.directoryTask = nil
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
@@ -818,7 +788,7 @@ extension LibraryDialogCenter {
                 session.items = []
                 session.isLoadingDirectory = false
                 let encodedError = TaskErrorCodec.encoded(for: error)
-                session.setEncodedDirectoryError(encodedError)
+                session.directoryErrorPayload = encodedError
                 session.directoryTask = nil
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),

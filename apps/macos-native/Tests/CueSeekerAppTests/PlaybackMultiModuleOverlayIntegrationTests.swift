@@ -209,7 +209,8 @@ private func playbackMultiModuleFixture() -> PlaybackMultiModuleFixture {
     let detail = CompleteLibraryFolderDetailPresentation(
         folderPath: folder.folderPath,
         folderTitle: folder.folderTitle,
-        videos: videos
+        videos: videos,
+        subtitleCount: videos.count
     )
     let recentItems = videos.map { video in
         RecentLibraryWatchingPresentation(

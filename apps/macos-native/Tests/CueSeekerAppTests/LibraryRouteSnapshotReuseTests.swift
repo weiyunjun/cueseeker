@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-import CueSeekerCore
+@testable import CueSeekerCore
 @testable import CueSeekerApp
 
 @MainActor
@@ -89,7 +89,7 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
         #expect(app.library.completeLibraryStatus == .completed)
         await app.library.completeLibraryTask?.value
         #expect(app.library.completeLibraryRevision == completeRevision + 1)
-        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath] == sharedDetail)
+        #expect(app.library.completeLibraryFolderDetailsByPath.isEmpty)
 
         app.library.refreshLibrary()
         app.library.refreshRecentWatching()
@@ -234,6 +234,87 @@ func deferredPlaybackHistoryFlushUpdatesSharedRecentAndLibraryDetail() async thr
         )
         #expect(app.library.testRecentWatchingItems.first?.videoPath == fixture.videoURL.path)
         #expect(app.library.testRecentWatchingItems.first?.watchState == .watching)
+    }
+}
+
+@MainActor
+@Test
+func reindexAddingPairedSubtitleWhileInLibraryRefreshesFolderDetailSubtitleCountOnReappearance() async throws {
+    try await withTemporaryLibraryRouteApp { app, database in
+        let libraryDatabase = try #require(app.library.libraryDatabase)
+        let fixture = try prepareLibraryRouteFixture(
+            in: database,
+            libraryDatabase: libraryDatabase
+        )
+        app.indexing.selectedFolders = [fixture.root]
+        app.activateWorkbenchPanelMode(.testLibrary)
+
+        app.library.hydrateCompleteLibraryAsync()
+        await app.library.completeLibraryTask?.value
+        let folderPath = try #require(
+            app.library.completeLibraryFolderSummaries.first?.folderPath
+        )
+        let initialDetail = try #require(
+            await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
+        )
+        #expect(initialDetail.videos.count == 1)
+        #expect(initialDetail.subtitleCount == 1)
+
+        // While staying on Library (.testLibrary), reindex adds a second paired subtitle for the
+        // same video (video count stays 1, single-layer paired subtitle count changes 1 -> 2).
+        let secondSubtitleURL = fixture.root.appendingPathComponent("Show/Episode 1.ja.srt")
+        try database.replaceEntries(
+            subtitleFile: secondSubtitleURL,
+            videoFile: fixture.videoURL,
+            entries: [
+                SubtitleEntry(
+                    sequenceNumber: 1,
+                    startTimecode: "00:00:01,000",
+                    endTimecode: "00:00:02,000",
+                    startMilliseconds: 1_000,
+                    endMilliseconds: 2_000,
+                    text: "second paired subtitle"
+                )
+            ]
+        )
+        try libraryDatabase.refreshPresentationAfterIndexedContentChange()
+        app.library.refreshLibrary()
+        app.library.refreshCompleteLibrary()
+
+        #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
+        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath]?.subtitleCount == 1)
+
+        // Presentation preparation consumes deferred reload, invalidates stale detail cache,
+        // awaits summary refresh, and hydrates the updated subtitleCount (2).
+        await app.prepareWorkbenchSurfaceForPresentation(.libraryFolder(folderPath: folderPath))
+        #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
+        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath]?.videos.count == 1)
+        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath]?.subtitleCount == 2)
+
+        // Removing the extra subtitle while staying on Library and calling
+        // refreshLibraryOnReappearanceIfNeeded() invalidates detail cache synchronously before
+        // presentation preparation awaits the in-flight summary refresh and reloads subtitleCount (1).
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: fixture.root,
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: [fixture.root.appendingPathComponent("Show/Episode 1.srt").mediaPath]
+            )
+        )
+        try libraryDatabase.refreshPresentationAfterIndexedContentChange()
+        app.library.refreshLibrary()
+        app.library.refreshCompleteLibrary()
+        #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
+
+        app.library.refreshLibraryOnReappearanceIfNeeded()
+        #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
+        #expect(app.library.completeLibraryFolderDetailsByPath.isEmpty)
+
+        await app.prepareWorkbenchSurfaceForPresentation(.libraryFolder(folderPath: folderPath))
+        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath]?.videos.count == 1)
+        #expect(app.library.completeLibraryFolderDetailsByPath[folderPath]?.subtitleCount == 1)
     }
 }
 

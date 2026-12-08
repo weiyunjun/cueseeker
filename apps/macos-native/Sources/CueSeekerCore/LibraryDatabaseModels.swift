@@ -998,12 +998,12 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
         folderPath: String,
         folderTitle: String,
         videos: [CompleteLibraryVideoPresentation],
-        subtitleCount: Int? = nil
+        subtitleCount: Int
     ) {
         self.folderPath = folderPath
         self.folderTitle = folderTitle
         self.videos = videos
-        self.subtitleCount = subtitleCount ?? videos.count
+        self.subtitleCount = subtitleCount
     }
 
     public var id: String {

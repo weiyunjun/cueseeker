@@ -472,10 +472,7 @@ extension LibraryStore {
                         ("elapsed_ms", String(format: "%.1f", elapsedMs))
                     ]
                 )
-                self?.applyCompleteLibrary(
-                    snapshot,
-                    preservesUnchangedFolderDetails: shouldPreserveExistingSnapshot
-                )
+                self?.applyCompleteLibrary(snapshot)
                 if self?.completeLibraryStatus != .completed {
                     self?.completeLibraryStatus = .completed
                 }
@@ -497,6 +494,7 @@ extension LibraryStore {
             return
         }
         libraryNeedsReloadAfterIndexedMutation = false
+        invalidateCompleteLibraryFolderDetails()
         refreshLibrary(force: true, preservesExistingSnapshot: true)
         refreshCompleteLibrary(force: true, preservesExistingSnapshot: true)
     }
@@ -1006,54 +1004,13 @@ extension LibraryStore {
     }
 
     func applyCompleteLibrary(
-        _ snapshot: [CompleteLibraryFolderSummaryPresentation],
-        preservesUnchangedFolderDetails: Bool = false
+        _ snapshot: [CompleteLibraryFolderSummaryPresentation]
     ) {
-        if preservesUnchangedFolderDetails {
-            pruneCompleteLibraryFolderDetails(against: snapshot)
-        } else {
-            invalidateCompleteLibraryFolderDetails()
-        }
+        invalidateCompleteLibraryFolderDetails()
         if completeLibraryFolderSummaries != snapshot {
             completeLibraryFolderSummaries = snapshot
         }
         completeLibraryRevision += 1
-    }
-
-    private func pruneCompleteLibraryFolderDetails(
-        against snapshot: [CompleteLibraryFolderSummaryPresentation]
-    ) {
-        let previousSummariesByPath = Dictionary(
-            uniqueKeysWithValues: completeLibraryFolderSummaries.map { ($0.folderPath, $0) }
-        )
-        let nextSummariesByPath = Dictionary(
-            uniqueKeysWithValues: snapshot.map { ($0.folderPath, $0) }
-        )
-        let cachedPaths = Set(completeLibraryFolderDetailsByPath.keys)
-            .union(completeLibraryFolderDetailStatusesByPath.keys)
-            .union(completeLibraryFolderDetailTasks.keys)
-        for folderPath in cachedPaths {
-            guard let nextSummary = nextSummariesByPath[folderPath],
-                  let previousSummary = previousSummariesByPath[folderPath],
-                  nextSummary == previousSummary
-            else {
-                completeLibraryFolderDetailTasks[folderPath]?.cancel()
-                completeLibraryFolderDetailTasks.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailRequestIDs.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailsByPath.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailStatusesByPath.removeValue(forKey: folderPath)
-                continue
-            }
-            if let cachedDetail = completeLibraryFolderDetailsByPath[folderPath],
-               cachedDetail.videos.count != nextSummary.episodeCount
-            {
-                completeLibraryFolderDetailTasks[folderPath]?.cancel()
-                completeLibraryFolderDetailTasks.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailRequestIDs.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailsByPath.removeValue(forKey: folderPath)
-                completeLibraryFolderDetailStatusesByPath.removeValue(forKey: folderPath)
-            }
-        }
     }
 
     func removeLibraryPresentation(under folder: URL) {

@@ -1540,40 +1540,40 @@ func ankiExportSingleCardPluralizationAndHistoricalErrorPayloadsDecodeAcrossLang
     )
     #expect(singleCardCompleted.historySubtitleText.hasPrefix("1 card  "))
 
+    let enBundle = AppLocalization.bundle(for: .english)
+    let zhHansBundle = AppLocalization.bundle(for: .simplifiedChinese)
+    let zhHantBundle = AppLocalization.bundle(for: .traditionalChinese)
+
     // Single-card failure vs historical persisted multi-card failure payload.
     let encodedSingleFail = TaskErrorCodec.encoded(for: AnkiPackageExportError.singleCardFailed)
     let legacyAllFailed = #"{"cueSeekerTaskError":1,"key":"export.error.all_cards_failed"}"#
-    #expect(TaskErrorCodec.displayText(for: encodedSingleFail) == "Failed to export card.")
-    #expect(TaskErrorCodec.displayText(for: legacyAllFailed) == "All cards failed to export.")
+    #expect(TaskErrorCodec.displayText(for: encodedSingleFail, bundle: enBundle) == "Failed to export card.")
+    #expect(TaskErrorCodec.displayText(for: legacyAllFailed, bundle: enBundle) == "All cards failed to export.")
 
-    // Historical 4 SQLite write error keys decode through the unified package_write key.
-    for legacyKey in [
+    // Unified packageWriteFailed and historical 4 SQLite write error keys decode through package_write.
+    let packageWritePayloads = [
+        TaskErrorCodec.encoded(for: AnkiPackageExportError.packageWriteFailed("disk full")),
+    ] + [
         "export.error.database_execute",
         "export.error.database_prepare",
         "export.error.database_bind",
         "export.error.database_write",
-    ] {
-        let payload = #"{"cueSeekerTaskError":1,"key":"\#(legacyKey)","args":["disk full"]}"#
-        AppLocalization.apply(.english)
-        #expect(TaskErrorCodec.displayText(for: payload) == "Couldn’t write Anki package data: disk full")
-        AppLocalization.apply(.simplifiedChinese)
-        #expect(TaskErrorCodec.displayText(for: payload) == "无法写入 Anki 导出数据：disk full")
-        AppLocalization.apply(.traditionalChinese)
-        #expect(TaskErrorCodec.displayText(for: payload) == "無法寫入 Anki 匯出資料：disk full")
+    ].map { #"{"cueSeekerTaskError":1,"key":"\#($0)","args":["disk full"]}"# }
+    for payload in packageWritePayloads {
+        #expect(TaskErrorCodec.displayText(for: payload, bundle: enBundle) == "Couldn’t write Anki package data: disk full")
+        #expect(TaskErrorCodec.displayText(for: payload, bundle: zhHansBundle) == "无法写入 Anki 导出数据：disk full")
+        #expect(TaskErrorCodec.displayText(for: payload, bundle: zhHantBundle) == "無法寫入 Anki 匯出資料：disk full")
     }
 
     // Historical indexing incomplete payload retains args=[cause, path] ordering (%2$@ path, %1$@ cause).
     let legacyScanPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.library_scan_incomplete","args":["Permission denied.","/Media"]}"#
     let legacyMatchPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.video_matching_incomplete","args":["Permission denied.","/Media"]}"#
-    AppLocalization.apply(.english)
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "Couldn’t finish scanning “/Media”. Index was not updated: Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "Couldn’t finish matching videos in “/Media”. Index was not updated: Permission denied.")
-    AppLocalization.apply(.simplifiedChinese)
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "未能完成扫描“/Media”，索引未更新：Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "未能完成匹配“/Media”中的视频，索引未更新：Permission denied.")
-    AppLocalization.apply(.traditionalChinese)
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload) == "未能完成掃描「/Media」，索引未更新：Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload) == "未能完成配對「/Media」中的影片，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: enBundle) == "Couldn’t finish scanning “/Media”. Index was not updated: Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: enBundle) == "Couldn’t finish matching videos in “/Media”. Index was not updated: Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHansBundle) == "未能完成扫描“/Media”，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHansBundle) == "未能完成匹配“/Media”中的视频，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHantBundle) == "未能完成掃描「/Media」，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHantBundle) == "未能完成配對「/Media」中的影片，索引未更新：Permission denied.")
 }
 
 #if DEBUG

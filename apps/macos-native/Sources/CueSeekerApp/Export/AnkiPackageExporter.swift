@@ -96,10 +96,7 @@ enum AnkiPackageExportError: Error, Equatable, CustomStringConvertible {
     case allCardsFailed
     case ffmpegNotFound
     case sqliteOpenFailed(String)
-    case sqliteExecuteFailed(String)
-    case sqlitePrepareFailed(String)
-    case sqliteBindFailed(String)
-    case sqliteStepFailed(String)
+    case packageWriteFailed(String)
     case processFailed(String, Int32)
 
     var description: String {
@@ -114,10 +111,7 @@ enum AnkiPackageExportError: Error, Equatable, CustomStringConvertible {
             L("export.error.ffmpeg_missing")
         case .sqliteOpenFailed(let message):
             L("export.error.database_create", message)
-        case .sqliteExecuteFailed(let message),
-             .sqlitePrepareFailed(let message),
-             .sqliteBindFailed(let message),
-             .sqliteStepFailed(let message):
+        case .packageWriteFailed(let message):
             L("export.error.package_write", message)
         case .processFailed(let executable, let status):
             L("export.error.process_exit", executable, status)
@@ -694,7 +688,7 @@ enum AnkiPackageExporter {
         guard sqlite3_exec(database, sql, nil, nil, &errorMessage) == SQLITE_OK else {
             let message = errorMessage.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(database))
             sqlite3_free(errorMessage)
-            throw AnkiPackageExportError.sqliteExecuteFailed(message)
+            throw AnkiPackageExportError.packageWriteFailed(message)
         }
     }
 
@@ -799,7 +793,7 @@ enum AnkiPackageExporter {
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
               let statement
         else {
-            throw AnkiPackageExportError.sqlitePrepareFailed(String(cString: sqlite3_errmsg(database)))
+            throw AnkiPackageExportError.packageWriteFailed(String(cString: sqlite3_errmsg(database)))
         }
         defer {
             sqlite3_finalize(statement)
@@ -810,7 +804,7 @@ enum AnkiPackageExporter {
     private static func bind(_ value: String, at index: Int32, statement: OpaquePointer, database: OpaquePointer) throws {
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         guard sqlite3_bind_text(statement, index, value, -1, transient) == SQLITE_OK else {
-            throw AnkiPackageExportError.sqliteBindFailed(String(cString: sqlite3_errmsg(database)))
+            throw AnkiPackageExportError.packageWriteFailed(String(cString: sqlite3_errmsg(database)))
         }
     }
 
@@ -820,13 +814,13 @@ enum AnkiPackageExporter {
 
     private static func bind(_ value: Int64, at index: Int32, statement: OpaquePointer, database: OpaquePointer) throws {
         guard sqlite3_bind_int64(statement, index, value) == SQLITE_OK else {
-            throw AnkiPackageExportError.sqliteBindFailed(String(cString: sqlite3_errmsg(database)))
+            throw AnkiPackageExportError.packageWriteFailed(String(cString: sqlite3_errmsg(database)))
         }
     }
 
     private static func stepDone(_ statement: OpaquePointer, database: OpaquePointer) throws {
         guard sqlite3_step(statement) == SQLITE_DONE else {
-            throw AnkiPackageExportError.sqliteStepFailed(String(cString: sqlite3_errmsg(database)))
+            throw AnkiPackageExportError.packageWriteFailed(String(cString: sqlite3_errmsg(database)))
         }
     }
 

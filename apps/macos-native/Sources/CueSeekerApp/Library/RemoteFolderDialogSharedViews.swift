@@ -181,7 +181,7 @@ struct RemoteFolderDialogContainer<
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
-            session.refreshLocalizedValidationMessage()
+            session.objectWillChange.send()
         }
     }
 

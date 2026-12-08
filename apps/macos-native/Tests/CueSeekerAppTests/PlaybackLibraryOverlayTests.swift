@@ -305,7 +305,8 @@ private func playbackLibraryFixture(
         detailsByFolderPath[folderPath] = CompleteLibraryFolderDetailPresentation(
             folderPath: folderPath,
             folderTitle: folderTitle,
-            videos: videos
+            videos: videos,
+            subtitleCount: videos.count
         )
     }
     return PlaybackLibraryFixture(

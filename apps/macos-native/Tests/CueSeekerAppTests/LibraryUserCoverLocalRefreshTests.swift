@@ -14,7 +14,8 @@ func libraryUserVideoCoverRefreshUpdatesOnlyMatchingCoverSnapshots() {
     let detail = CompleteLibraryFolderDetailPresentation(
         folderPath: "/Media/Show",
         folderTitle: "Show",
-        videos: [firstVideo, secondVideo]
+        videos: [firstVideo, secondVideo],
+        subtitleCount: 2
     )
     let summary = localRefreshFolderSummary(index: 1)
     store.recentWatchingItems = [firstRecent, secondRecent]

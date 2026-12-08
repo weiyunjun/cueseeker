@@ -321,13 +321,10 @@ struct FTPNFSFolderDialogTests {
         do {
             defer { AppLocalization.apply(.english) }
             AppLocalization.apply(.simplifiedChinese)
-            ftpSession.refreshLocalizedValidationMessage()
             #expect(ftpSession.validationMessage == "FTP 认证失败，请检查用户名和密码。")
             AppLocalization.apply(.traditionalChinese)
-            ftpSession.refreshLocalizedValidationMessage()
             #expect(ftpSession.validationMessage == "FTP 驗證失敗，請檢查使用者名稱和密碼。")
             AppLocalization.apply(.english)
-            ftpSession.refreshLocalizedValidationMessage()
             #expect(ftpSession.validationMessage == FTPError.authenticationFailed.errorDescription)
         }
         app.library.dialogs.closeRemoteFolderDialog()
@@ -340,13 +337,10 @@ struct FTPNFSFolderDialogTests {
         do {
             defer { AppLocalization.apply(.english) }
             AppLocalization.apply(.simplifiedChinese)
-            nfsSession.refreshLocalizedValidationMessage()
             #expect(nfsSession.validationMessage == "NFS 访问被拒绝，请检查 NAS 上针对本设备的 NFS 权限。")
             AppLocalization.apply(.traditionalChinese)
-            nfsSession.refreshLocalizedValidationMessage()
             #expect(nfsSession.validationMessage == "NFS 存取被拒，請檢查 NAS 上針對此裝置的 NFS 權限。")
             AppLocalization.apply(.english)
-            nfsSession.refreshLocalizedValidationMessage()
             #expect(nfsSession.validationMessage == NFSError.authenticationFailed.errorDescription)
         }
     }
