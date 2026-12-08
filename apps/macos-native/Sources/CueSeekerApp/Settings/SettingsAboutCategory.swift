@@ -86,7 +86,6 @@ struct SettingsAboutCategory: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
         }
-        .padding(.top, WorkbenchControlMetrics.redesignSpacing4)
     }
 
     @ViewBuilder

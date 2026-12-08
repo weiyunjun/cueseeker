@@ -126,7 +126,7 @@ struct WorkbenchSelectableText: View {
             fontSize: fontSize,
             lineHeight: resolvedLineHeight
         )
-        WorkbenchSelectableTextSizingLayout(
+        let sizedContent = WorkbenchSelectableTextSizingLayout(
             text: text,
             font: nsFont,
             lineLimit: lineLimit,
@@ -142,6 +142,24 @@ struct WorkbenchSelectableText: View {
                 .truncationMode(truncationMode)
                 .multilineTextAlignment(alignment)
                 .opacity(isEffectivelySelectable ? 0 : 1)
+        }
+        Group {
+            if !isEffectivelySelectable,
+               lineLimit == 1,
+               let scenarioID = truncationTooltipScenarioID,
+               !scenarioID.isEmpty
+            {
+                sizedContent
+                    .workbenchTruncatedTextTooltip(
+                        scenarioID: scenarioID,
+                        surface: truncationTooltipSurface,
+                        text: text,
+                        fullText: fullCopyText,
+                        font: nsFont
+                    )
+            } else {
+                sizedContent
+            }
         }
         .overlay {
             if isEffectivelySelectable {
@@ -944,16 +962,22 @@ final class WorkbenchSelectableTextNSView:
         tooltipProbe?.frame = layoutBounds
     }
 
+    private var hasSyntheticTruncation: Bool {
+        guard let fullCopyText, !fullCopyText.isEmpty else { return false }
+        return fullCopyText != text
+    }
+
     private func syncTruncationTooltip(allowSkipWindow: Bool = true) {
         guard let session = tooltipSession else { return }
-        let isEligible = isTextTruncated && isPlayerUIVisible && canInteract
+        let isEligible = (isTextTruncated || hasSyntheticTruncation) && isPlayerUIVisible && canInteract
         if isTrackingMouse && isEligible { return }
+        let resolvedSurface = (window as? CueSeekerWindow)?.tooltipSurface ?? truncationTooltipSurface
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
-            isActive: isEligible, surface: truncationTooltipSurface,
+            isActive: isEligible, surface: resolvedSurface,
             scenarioID: truncationTooltipScenarioID, window: window,
             windowRect: visibleWindowClipRect(),
-            content: .standard(label: fullCopyText ?? text, shortcut: .none, wrapsText: true),
+            content: .standard(label: fullCopyText ?? text, shortcut: .none),
             isPlayerChrome: interfaceLayerContext.layer == .playbackPage,
             allowSkipWindow: allowSkipWindow
         )

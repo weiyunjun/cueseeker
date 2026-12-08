@@ -421,7 +421,7 @@ func libraryFolderCoverSummarySupportingContent(
     onOpenPath: @escaping () -> Void = {}
 ) -> CoverSummarySupportingContent {
     let interaction: CoverSummarySecondaryMetadataInteraction = folderPath.isRemoteMediaPath
-        ? .none
+        ? .staticPath
         : .clickablePath(id: folderPath, action: onOpenPath)
     let safeVideoCount = max(0, videoCount)
     let safeSubtitleCount = max(0, subtitleCount)

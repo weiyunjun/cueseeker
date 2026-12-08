@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CueSeekerCore
 import SwiftUI
 
 enum TooltipSurface: Equatable, Sendable {
@@ -48,12 +49,12 @@ enum TooltipShortcut: Equatable, Sendable {
 }
 
 enum TooltipContent: Equatable {
-    case standard(label: String, shortcut: TooltipShortcut, wrapsText: Bool)
+    case standard(label: String, shortcut: TooltipShortcut)
     case cueState(SubtitleTableCueState)
 
     var isEmpty: Bool {
         switch self {
-        case .standard(let label, _, _):
+        case .standard(let label, _):
             return label.isEmpty
         case .cueState(let state):
             return state == .normal
@@ -73,12 +74,18 @@ struct TooltipActiveItem: Equatable {
 enum TooltipGeometry {
     static let gap: CGFloat = WorkbenchControlMetrics.redesignSpacing2
     static let windowSafeMargin: CGFloat = WorkbenchControlMetrics.redesignSpacing2
+    static let topSafeMargin: CGFloat = max(
+        windowSafeMargin,
+        WorkbenchControlMetrics.redesignAppTopbarHeight
+    )
     static let maxWidth: CGFloat = WorkbenchControlMetrics.redesignTooltipMaxWidth
     static let truncatedTextMaxWidth: CGFloat = max(
         0,
         maxWidth - WorkbenchControlMetrics.redesignControlPaddingX * 2
     )
-    static let inlineShortcutSpacing: CGFloat = WorkbenchControlMetrics.redesignSpacing2
+    static let inlineShortcutSpacing: CGFloat = 6
+    static let keycapTrailingPadding: CGFloat =
+        (WorkbenchControlMetrics.redesignHeight - WorkbenchControlMetrics.redesignKeycapHeight) / 2
     static let keycapSpacing: CGFloat = WorkbenchControlMetrics.redesignSpacing1
 
     static func frame(
@@ -88,7 +95,7 @@ enum TooltipGeometry {
     ) -> CGRect {
         let minX = visibleRect.minX + windowSafeMargin
         let maxX = max(minX, visibleRect.maxX - windowSafeMargin - size.width)
-        let minY = visibleRect.minY + windowSafeMargin
+        let minY = visibleRect.minY + topSafeMargin
         let maxY = max(minY, visibleRect.maxY - windowSafeMargin - size.height)
 
         let preferredX = anchor.midX - size.width / 2
@@ -112,6 +119,102 @@ enum TooltipGeometry {
     ) -> Bool {
         renderedWidth > 0 && intrinsicWidth > renderedWidth + 0.5
     }
+
+    /// Inserts zero-width break opportunities only inside long path lines or
+    /// oversized non-CJK unspaced tokens so character-level wrapping avoids
+    /// overflow and ragged whitespace while leaving normal prose and CJK
+    /// kinsoku line breaking untouched.
+    static func wrappingDisplayText(
+        for text: String,
+        maxWidth: CGFloat = truncatedTextMaxWidth,
+        font: NSFont = .systemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .medium
+        )
+    ) -> String {
+        guard maxWidth > 0, !text.isEmpty else { return text }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let lines = text.components(separatedBy: "\n")
+        var didModify = false
+        let processed = lines.map { line -> String in
+            guard !line.isEmpty else { return line }
+            let naturalWidth = (line as NSString).size(withAttributes: attributes).width
+            guard naturalWidth > maxWidth else { return line }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let isPathLine = trimmed.hasPrefix("/")
+                || trimmed.hasPrefix("~/")
+                || trimmed.isRemoteMediaPath
+            let wrapped = insertBreakOpportunities(
+                in: line,
+                isPathLine: isPathLine,
+                maxRunWidth: maxWidth * 0.5,
+                attributes: attributes
+            )
+            if wrapped != line { didModify = true }
+            return wrapped
+        }
+        return didModify ? processed.joined(separator: "\n") : text
+    }
+
+    private static func insertBreakOpportunities(
+        in line: String,
+        isPathLine: Bool,
+        maxRunWidth: CGFloat,
+        attributes: [NSAttributedString.Key: Any]
+    ) -> String {
+        var result = ""
+        result.reserveCapacity(line.count)
+        var run: [Character] = []
+
+        func flushRun() {
+            guard !run.isEmpty else { return }
+            let token = String(run)
+            if run.count >= 2
+                && (isPathLine || (token as NSString).size(withAttributes: attributes).width > maxRunWidth)
+            {
+                result.append(run.map(String.init).joined(separator: "\u{200B}"))
+            } else {
+                result.append(token)
+            }
+            run.removeAll(keepingCapacity: true)
+        }
+
+        for ch in line {
+            if isNonCJKBreakResistant(ch) {
+                run.append(ch)
+            } else {
+                flushRun()
+                result.append(ch)
+            }
+        }
+        flushRun()
+        return result
+    }
+
+    private static func isNonCJKBreakResistant(_ character: Character) -> Bool {
+        if character.isWhitespace { return false }
+        for scalar in character.unicodeScalars {
+            let v = scalar.value
+            if (0x3000...0x30FF).contains(v)
+                || (0x3400...0x4DBF).contains(v)
+                || (0x4E00...0x9FFF).contains(v)
+                || (0xAC00...0xD7AF).contains(v)
+                || (0xF900...0xFAFF).contains(v)
+                || (0xFF00...0xFFEF).contains(v)
+                || (0x20000...0x2FA1F).contains(v)
+                || v == 0x2018 || v == 0x2019 || v == 0x201C || v == 0x201D
+                || v == 0x2014 || v == 0x2026
+            {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+enum TooltipSuppressionReason: Equatable {
+    case interaction
+    case scroll
 }
 
 struct TooltipHoveredTarget: Equatable {
@@ -127,6 +230,7 @@ struct TooltipDelayGroupState: Equatable {
     private(set) var activeItem: TooltipActiveItem?
     private(set) var hoveredTarget: TooltipHoveredTarget?
     private(set) var suppressedTargetID: UUID?
+    private(set) var suppressionReason: TooltipSuppressionReason?
     private(set) var suppressedAtMoveGeneration: UInt64?
     private(set) var lastHoverDismissedAt: Date?
 
@@ -168,6 +272,7 @@ struct TooltipDelayGroupState: Equatable {
 
         if suppressedTargetID != target.targetID {
             suppressedTargetID = nil
+            suppressionReason = nil
             suppressedAtMoveGeneration = nil
         }
         hoveredTarget = target
@@ -202,6 +307,7 @@ struct TooltipDelayGroupState: Equatable {
     mutating func hoverEnded(targetID: UUID, allowSkipWindow: Bool, now: Date = Date()) -> Bool {
         if suppressedTargetID == targetID {
             suppressedTargetID = nil
+            suppressionReason = nil
             suppressedAtMoveGeneration = nil
         }
         let didClearHovered = hoveredTarget?.targetID == targetID
@@ -215,13 +321,21 @@ struct TooltipDelayGroupState: Equatable {
         return didClearHovered
     }
 
-    mutating func hideImmediately(moveGenerationCheckpoint: UInt64) {
+    mutating func hideImmediately(
+        moveGenerationCheckpoint: UInt64,
+        reason: TooltipSuppressionReason = .interaction
+    ) {
         lastHoverDismissedAt = nil
         activeItem = nil
         if let currentTargetID = hoveredTarget?.targetID {
+            let preservesInteraction = suppressedTargetID == currentTargetID
+                && suppressionReason == .interaction
+                && reason == .scroll
             suppressedTargetID = currentTargetID
+            suppressionReason = preservesInteraction ? .interaction : reason
             suppressedAtMoveGeneration = moveGenerationCheckpoint
         } else {
+            suppressionReason = nil
             suppressedAtMoveGeneration = nil
         }
     }
@@ -234,6 +348,22 @@ struct TooltipDelayGroupState: Equatable {
               suppressedAtMoveGeneration.map({ currentMoveGeneration != $0 }) ?? true
         else { return nil }
         suppressedTargetID = nil
+        suppressionReason = nil
+        suppressedAtMoveGeneration = nil
+        lastHoverDismissedAt = nil
+        return (activeItem == nil && !hasPendingHoverTask) ? target : nil
+    }
+
+    mutating func scrollDebounceSettled(
+        isBlocked: Bool, isSuppressed: Bool, hasPendingHoverTask: Bool
+    ) -> TooltipHoveredTarget? {
+        guard !isBlocked, !isSuppressed,
+              let target = hoveredTarget,
+              suppressedTargetID == target.targetID,
+              suppressionReason == .scroll
+        else { return nil }
+        suppressedTargetID = nil
+        suppressionReason = nil
         suppressedAtMoveGeneration = nil
         lastHoverDismissedAt = nil
         return (activeItem == nil && !hasPendingHoverTask) ? target : nil
@@ -250,6 +380,7 @@ struct TooltipDelayGroupState: Equatable {
         lastHoverDismissedAt = nil
         hoveredTarget = nil
         suppressedTargetID = nil
+        suppressionReason = nil
         suppressedAtMoveGeneration = nil
         activeItem = nil
     }
@@ -276,7 +407,10 @@ final class TooltipCenter: ObservableObject {
             || WorkbenchStaticTextSelectionCoordinator.shared.isDraggingSelection
     }
 
-    private var isSuppressed: Bool { PointerHoverScrollState.shared.isHoverBlocked }
+    private func isSuppressed(for surface: TooltipSurface) -> Bool {
+        PointerHoverScrollState.shared.isHoverBlocked
+            || PointerHoverScrollState.shared.isTransitionHoverSuppressed(for: surface)
+    }
 
     static func anchorRect(in window: NSWindow?, windowRect: CGRect?) -> CGRect? {
         guard let contentHeight = window?.contentView?.bounds.height,
@@ -318,7 +452,11 @@ final class TooltipCenter: ObservableObject {
             ),
             hoverDelay: hoverDelay
         )
-        if let shouldSchedule = state.hoverBegan(target, isBlocked: isBlocked, isSuppressed: isSuppressed) {
+        if let shouldSchedule = state.hoverBegan(
+            target,
+            isBlocked: isBlocked,
+            isSuppressed: isSuppressed(for: surface)
+        ) {
             cancelHoverTask()
             if shouldSchedule { scheduleShow(for: target) }
         }
@@ -335,16 +473,33 @@ final class TooltipCenter: ObservableObject {
         syncActiveItem()
     }
 
-    func hideImmediately() {
+    func hideImmediately(reason: TooltipSuppressionReason = .interaction) {
         cancelHoverTask()
-        state.hideImmediately(moveGenerationCheckpoint: PointerHoverScrollState.shared.capturePointerMoveCheckpoint())
+        state.hideImmediately(
+            moveGenerationCheckpoint: PointerHoverScrollState.shared.capturePointerMoveCheckpoint(),
+            reason: reason
+        )
         syncActiveItem()
     }
 
     func notePointerMoved() {
+        guard let surface = state.hoveredTarget?.item.surface else { return }
         if let target = state.pointerMoved(
             currentMoveGeneration: PointerHoverScrollState.shared.pointerMoveGeneration,
-            isBlocked: isBlocked, isSuppressed: isSuppressed, hasPendingHoverTask: hoverTask != nil
+            isBlocked: isBlocked,
+            isSuppressed: isSuppressed(for: surface),
+            hasPendingHoverTask: hoverTask != nil
+        ) {
+            scheduleShow(for: target)
+        }
+    }
+
+    func noteScrollDebounceSettled() {
+        guard let surface = state.hoveredTarget?.item.surface else { return }
+        if let target = state.scrollDebounceSettled(
+            isBlocked: isBlocked,
+            isSuppressed: isSuppressed(for: surface),
+            hasPendingHoverTask: hoverTask != nil
         ) {
             scheduleShow(for: target)
         }
@@ -376,11 +531,16 @@ final class TooltipCenter: ObservableObject {
         cancelHoverTask()
         let delayNanoseconds = UInt64(max(0, target.hoverDelay) * 1_000_000_000)
         let targetID = target.targetID
+        let surface = target.item.surface
         hoverTask = Task { [weak self] in
             if delayNanoseconds > 0 { try? await Task.sleep(nanoseconds: delayNanoseconds) }
             guard !Task.isCancelled, let self else { return }
             self.hoverTask = nil
-            self.state.completeScheduledShow(for: targetID, isBlocked: self.isBlocked, isSuppressed: self.isSuppressed)
+            self.state.completeScheduledShow(
+                for: targetID,
+                isBlocked: self.isBlocked,
+                isSuppressed: self.isSuppressed(for: surface)
+            )
             self.syncActiveItem()
         }
     }
@@ -473,18 +633,16 @@ private struct TooltipActiveBubbleView: View {
     @ViewBuilder
     private var tooltipContent: some View {
         switch item.content {
-        case .standard(let label, let shortcut, let wrapsText):
+        case .standard(let label, let shortcut):
             TooltipStandardBubbleView(
                 label: label,
                 keycaps: shortcut.resolvedKeycaps(keymap: keymap),
-                wrapsText: wrapsText,
                 isPlayerChrome: item.isPlayerChrome
             )
         case .cueState(let state):
             TooltipStandardBubbleView(
                 label: state.tooltipMessage ?? "",
                 keycaps: [],
-                wrapsText: false,
                 isPlayerChrome: item.isPlayerChrome
             )
         }
@@ -510,7 +668,10 @@ private struct TooltipWrappingTextLayout: Layout {
         let wrappedSize = subview.sizeThatFits(
             ProposedViewSize(width: allowedWidth, height: nil)
         )
-        return CGSize(width: allowedWidth, height: wrappedSize.height)
+        return CGSize(
+            width: min(allowedWidth, ceil(wrappedSize.width)),
+            height: wrappedSize.height
+        )
     }
 
     func placeSubviews(
@@ -533,18 +694,15 @@ private struct TooltipWrappingTextLayout: Layout {
 struct TooltipStandardBubbleView: View {
     let label: String
     let keycaps: [PlaybackCueFooterKeycap]
-    let wrapsText: Bool
     let isPlayerChrome: Bool
 
     init(
         label: String,
         keycaps: [PlaybackCueFooterKeycap] = [],
-        wrapsText: Bool,
         isPlayerChrome: Bool = false
     ) {
         self.label = label
         self.keycaps = keycaps
-        self.wrapsText = wrapsText
         self.isPlayerChrome = isPlayerChrome
     }
 
@@ -566,18 +724,24 @@ struct TooltipStandardBubbleView: View {
 
     var body: some View {
         Group {
-            if wrapsText {
+            if keycaps.isEmpty {
+                let displayLabel = TooltipGeometry.wrappingDisplayText(
+                    for: label,
+                    maxWidth: TooltipGeometry.truncatedTextMaxWidth
+                )
                 TooltipWrappingTextLayout(maxWidth: TooltipGeometry.truncatedTextMaxWidth) {
-                    Text(label)
+                    Text(displayLabel)
                         .font(.system(
                             size: WorkbenchControlMetrics.redesignFontSizeControl,
                             weight: WorkbenchControlMetrics.redesignFontWeightControl
                         ))
                         .foregroundStyle(resolvedLabelColor)
                         .multilineTextAlignment(.leading)
+                        .accessibilityLabel(label)
                 }
                 .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
                 .padding(.vertical, WorkbenchControlMetrics.redesignTooltipVerticalPadding)
+                .frame(minHeight: WorkbenchControlMetrics.redesignHeight)
             } else {
                 HStack(spacing: TooltipGeometry.inlineShortcutSpacing) {
                     Text(label)
@@ -589,20 +753,19 @@ struct TooltipStandardBubbleView: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
 
-                    if !keycaps.isEmpty {
-                        HStack(spacing: TooltipGeometry.keycapSpacing) {
-                            ForEach(keycaps.indices, id: \.self) { index in
-                                PlaybackCueFooterKeycapView(
-                                    keycap: keycaps[index],
-                                    background: resolvedKeycapBackground
-                                )
-                            }
+                    HStack(spacing: TooltipGeometry.keycapSpacing) {
+                        ForEach(keycaps.indices, id: \.self) { index in
+                            PlaybackCueFooterKeycapView(
+                                keycap: keycaps[index],
+                                background: resolvedKeycapBackground
+                            )
                         }
-                        .foregroundStyle(resolvedKeycapForeground)
-                        .fixedSize(horizontal: true, vertical: false)
                     }
+                    .foregroundStyle(resolvedKeycapForeground)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
+                .padding(.leading, WorkbenchControlMetrics.redesignControlPaddingX)
+                .padding(.trailing, TooltipGeometry.keycapTrailingPadding)
                 .frame(height: WorkbenchControlMetrics.redesignHeight)
             }
         }
@@ -723,9 +886,10 @@ private struct TooltipModifier: ViewModifier {
 
     private static func sync(session: PointerHoverSession, spec: Spec, allowSkipWindow: Bool) {
         let probe = session.probeView
+        let resolvedSurface = (probe?.window as? CueSeekerWindow)?.tooltipSurface ?? spec.surface
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
-            isActive: spec.isActive, surface: spec.surface, scenarioID: spec.scenarioID,
+            isActive: spec.isActive, surface: resolvedSurface, scenarioID: spec.scenarioID,
             window: probe?.window, windowRect: probe.map { $0.convert($0.bounds, to: nil) },
             content: spec.content, hoverDelay: spec.hoverDelay,
             isPlayerChrome: spec.isPlayerChrome, allowSkipWindow: allowSkipWindow
@@ -759,13 +923,24 @@ private struct TruncatedTextTooltipModifier: ViewModifier {
     let scenarioID: String
     let surface: TooltipSurface
     let text: String
+    let fullText: String?
     let font: NSFont
     @State private var isTruncated = false
+
+    private var hasSyntheticTruncation: Bool {
+        guard let fullText, !fullText.isEmpty else { return false }
+        return fullText != text
+    }
 
     func body(content: Content) -> some View {
         content
             .onTextTruncationChange(text: text, font: font) { if isTruncated != $0 { isTruncated = $0 } }
-            .workbenchTooltip(scenarioID: scenarioID, surface: surface, isActive: isTruncated, label: text, wrapsText: true)
+            .workbenchTooltip(
+                scenarioID: scenarioID,
+                surface: surface,
+                isActive: isTruncated || hasSyntheticTruncation,
+                label: fullText ?? text
+            )
     }
 }
 
@@ -776,7 +951,6 @@ extension View {
         isActive: Bool = true,
         label: String,
         shortcut: TooltipShortcut = .none,
-        wrapsText: Bool = false,
         hoverDelay: TimeInterval = TooltipCenter.defaultHoverDelay
     ) -> some View {
         modifier(
@@ -786,8 +960,7 @@ extension View {
                 isActive: isActive,
                 content: .standard(
                     label: label,
-                    shortcut: shortcut,
-                    wrapsText: wrapsText
+                    shortcut: shortcut
                 ),
                 hoverDelay: hoverDelay
             )
@@ -812,6 +985,7 @@ extension View {
         scenarioID: String,
         surface: TooltipSurface = .main,
         text: String,
+        fullText: String? = nil,
         font: NSFont
     ) -> some View {
         modifier(
@@ -819,6 +993,7 @@ extension View {
                 scenarioID: scenarioID,
                 surface: surface,
                 text: text,
+                fullText: fullText,
                 font: font
             )
         )

@@ -113,7 +113,8 @@ struct WorkbenchStatusIndicator: View {
             truncationMode: .tail,
             preferredPointerShape: onTap != nil ? .grab : .iBeam,
             showsUnderline: showsUnderline,
-            onTap: onTap
+            onTap: onTap,
+            truncationTooltipScenarioID: "truncated.status_indicator"
         )
     }
 }

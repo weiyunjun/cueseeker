@@ -465,7 +465,10 @@ extension SubtitleTableView.Coordinator {
         let allowHover = !PointerHoverScrollState.shared.isHoverBlocked
         updateHoveredRow(allowHover ? row : nil)
         updateHoveredColumnID(allowHover ? columnID : nil)
-        updateHoveredCueStateRow(allowHover ? cueStateRow : nil)
+        updateHoveredBodyTooltipTarget(
+            (allowHover ? cueStateRow : nil).map { .cueState(row: $0) },
+            allowSkipWindow: false
+        )
         updateHoveredRowActionRow(allowHover ? rowActionRow : nil)
         updatePressedRowActionRow(pressedRowActionRow)
     }
@@ -718,6 +721,7 @@ extension SubtitleTableView.Coordinator {
         hoveredRow != nil
             || hoveredColumnID != nil
             || hoveredCueStateRow != nil
+            || hoveredBodyTooltipTarget != nil
             || hoveredRowActionRow != nil
             || headerView?.hasActiveHover == true
     }
@@ -806,7 +810,7 @@ extension SubtitleTableView.Coordinator {
         let row = rowAtDocumentPoint(point)
         updateHoveredRow(row)
         if isSelectionMode {
-            updateHoveredCueStateRow(nil)
+            updateHoveredBodyTooltipTarget(nil)
             updateHoveredColumnID(nil)
             updateHoveredRowActionRow(nil)
             return
@@ -817,7 +821,18 @@ extension SubtitleTableView.Coordinator {
         let cueStateRow = rowActionRow == nil
             ? row.flatMap { isPointInCueStateIndicator(row: $0, point: point) ? $0 : nil }
             : nil
-        updateHoveredCueStateRow(cueStateRow)
+        let bodyTooltipTarget: BodyTooltipTarget?
+        if let cueStateRow {
+            bodyTooltipTarget = .cueState(row: cueStateRow)
+        } else if rowActionRow == nil,
+                  let row,
+                  displayTitleCellVisibleDocumentRect(row: row)?.contains(point) == true
+        {
+            bodyTooltipTarget = .displayTitleCell(row: row)
+        } else {
+            bodyTooltipTarget = nil
+        }
+        updateHoveredBodyTooltipTarget(bodyTooltipTarget)
         let hoveredColumn = (rowActionRow == nil && cueStateRow == nil)
             ? row.flatMap { hoveredDataColumnID(row: $0, point: point) }
             : nil
@@ -836,7 +851,7 @@ extension SubtitleTableView.Coordinator {
         } else {
             updateHoveredRow(nil)
         }
-        updateHoveredCueStateRow(nil)
+        updateHoveredBodyTooltipTarget(nil, allowSkipWindow: !ignoringFreeze)
         updateHoveredRowActionRow(nil)
     }
 
@@ -857,66 +872,152 @@ extension SubtitleTableView.Coordinator {
         invalidateRows([row])
     }
 
-    func updateHoveredCueStateRow(_ newRow: Int?) {
-        guard newRow != hoveredCueStateRow else {
-            if let newRow {
-                showCueStateTip(for: newRow, isSameRow: true)
+    private func displayTitleCellVisibleDocumentRect(row: Int) -> CGRect? {
+        guard columns.showsDisplayTitleColumn,
+              let documentView,
+              row >= 0,
+              row < rowCount
+        else {
+            return nil
+        }
+        let rowRect = rectForRow(row, width: documentView.bounds.width)
+        guard let cellRect = dataCellRect(columnID: "display", rowRect: rowRect) else {
+            return nil
+        }
+        let clipped = cellRect.intersection(currentTableBodyVisibleRect)
+        guard !clipped.isNull, clipped.width > 0, clipped.height > 0 else {
+            return nil
+        }
+        return clipped
+    }
+
+    func tooltipAnchorRect(for rawWindowRect: CGRect, in window: NSWindow) -> CGRect? {
+        var windowRect = rawWindowRect
+        if let layers = effectiveInterfaceLayers {
+            guard let unoccluded = layers.unoccludedWindowRect(
+                windowRect,
+                on: interfaceLayerContext.layer,
+                sublayer: interfaceLayerContext.sublayer
+            ) else {
+                return nil
+            }
+            windowRect = unoccluded
+        }
+        return TooltipCenter.anchorRect(in: window, windowRect: windowRect)
+    }
+
+    func updateHoveredBodyTooltipTarget(
+        _ newTarget: BodyTooltipTarget?,
+        allowSkipWindow: Bool = true
+    ) {
+        let newCueStateRow: Int?
+        if case .cueState(let row) = newTarget {
+            newCueStateRow = row
+        } else {
+            newCueStateRow = nil
+        }
+        if newCueStateRow != hoveredCueStateRow {
+            let oldRow = hoveredCueStateRow
+            hoveredCueStateRow = newCueStateRow
+            invalidateRows([oldRow, newCueStateRow])
+        }
+        guard newTarget != hoveredBodyTooltipTarget else {
+            if let newTarget {
+                showBodyTooltip(for: newTarget, isSameTarget: true)
             }
             return
         }
-        let oldRow = hoveredCueStateRow
-        hoveredCueStateRow = newRow
-        invalidateRows([oldRow, newRow])
-        if let newRow {
-            cueStateTooltipTargetID = UUID()
-            showCueStateTip(for: newRow, isSameRow: false)
+        let hadPreviousTarget = hoveredBodyTooltipTarget != nil
+        hoveredBodyTooltipTarget = newTarget
+        if let newTarget {
+            if hadPreviousTarget {
+                TooltipCenter.shared.hoverEnded(
+                    targetID: bodyTooltipTargetID,
+                    allowSkipWindow: allowSkipWindow
+                )
+            }
+            bodyTooltipTargetID = UUID()
+            showBodyTooltip(for: newTarget, isSameTarget: false)
         } else {
-            hideCueStateTip()
+            hideBodyTooltip(allowSkipWindow: allowSkipWindow)
         }
     }
 
-    private func showCueStateTip(for row: Int, isSameRow: Bool) {
-        guard pendingRowSelectionTarget == nil,
+    private func showBodyTooltip(for target: BodyTooltipTarget, isSameTarget: Bool) {
+        guard isEnabled,
+              !isSelectionMode,
+              !isMenuOpen,
+              !isCoveredByHigherLayer,
+              !isPointerFrozen,
+              !hasArmedOrActiveTextDrag,
+              !isDraggingFlowTextSelection,
+              pendingRowSelectionTarget == nil,
               let documentView,
               let window = documentView.window,
-              !PointerHoverSession.hasActivePress(in: window),
-              let contentView = window.contentView,
-              let model = rowProvider(row),
-              model.cueState != .normal,
-              let documentRect = cueStateIndicatorRectInDocument(row: row)
+              !PointerHoverSession.hasActivePress(in: window)
         else {
-            hideCueStateTip()
-            return
-        }
-        let scenarioID: String
-        switch model.cueState {
-        case .contentChanged:
-            scenarioID = "table.cue_state.content_changed"
-        case .unavailable:
-            scenarioID = "table.cue_state.unavailable"
-        case .normal:
-            hideCueStateTip()
+            hideBodyTooltip(allowSkipWindow: false)
             return
         }
 
-        let windowRect = documentView.convert(documentRect, to: nil)
-        let windowHeight = contentView.bounds.height
-        let anchor = CGRect(
-            x: windowRect.minX,
-            y: windowHeight - windowRect.maxY,
-            width: windowRect.width,
-            height: windowRect.height
-        )
-        let content = TooltipContent.cueState(model.cueState)
-        if isSameRow, TooltipCenter.shared.hoveredTarget?.targetID == cueStateTooltipTargetID {
+        let scenarioID: String
+        let content: TooltipContent
+        let documentRect: CGRect
+        switch target {
+        case .cueState(let row):
+            guard let model = rowProvider(row),
+                  model.cueState != .normal,
+                  let indicatorRect = cueStateIndicatorRectInDocument(row: row)
+            else {
+                hideBodyTooltip(allowSkipWindow: false)
+                return
+            }
+            switch model.cueState {
+            case .contentChanged:
+                scenarioID = "table.cue_state.content_changed"
+            case .unavailable:
+                scenarioID = "table.cue_state.unavailable"
+            case .normal:
+                hideBodyTooltip(allowSkipWindow: false)
+                return
+            }
+            content = .cueState(model.cueState)
+            documentRect = indicatorRect
+
+        case .displayTitleCell(let row):
+            guard let model = rowProvider(row),
+                  let cellRect = displayTitleCellVisibleDocumentRect(row: row)
+            else {
+                hideBodyTooltip(allowSkipWindow: false)
+                return
+            }
+            let decodedPath = model.decodedSubtitlePath
+            guard !decodedPath.isEmpty else {
+                hideBodyTooltip(allowSkipWindow: false)
+                return
+            }
+            scenarioID = "table.cell.display_title"
+            content = .standard(label: decodedPath, shortcut: .none)
+            documentRect = cellRect
+        }
+
+        guard let anchor = tooltipAnchorRect(
+            for: documentView.convert(documentRect, to: nil),
+            in: window
+        ) else {
+            hideBodyTooltip(allowSkipWindow: false)
+            return
+        }
+
+        if isSameTarget, TooltipCenter.shared.hoveredTarget?.targetID == bodyTooltipTargetID {
             TooltipCenter.shared.updateAnchor(
-                targetID: cueStateTooltipTargetID,
+                targetID: bodyTooltipTargetID,
                 anchorRect: anchor,
                 content: content
             )
         } else {
             TooltipCenter.shared.hoverBegan(
-                targetID: cueStateTooltipTargetID,
+                targetID: bodyTooltipTargetID,
                 surface: .main,
                 scenarioID: scenarioID,
                 anchorRect: anchor,
@@ -925,8 +1026,16 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func hideCueStateTip() {
-        TooltipCenter.shared.hoverEnded(targetID: cueStateTooltipTargetID)
+    func hideBodyTooltip(allowSkipWindow: Bool = false) {
+        TooltipCenter.shared.hoverEnded(
+            targetID: bodyTooltipTargetID,
+            allowSkipWindow: allowSkipWindow
+        )
+    }
+
+    func hideAllTooltips(allowSkipWindow: Bool = false) {
+        hideBodyTooltip(allowSkipWindow: allowSkipWindow)
+        headerView?.hideDisplayTitleTooltip(allowSkipWindow: allowSkipWindow)
     }
 
     func updateHoveredRowActionRow(_ newRow: Int?) {

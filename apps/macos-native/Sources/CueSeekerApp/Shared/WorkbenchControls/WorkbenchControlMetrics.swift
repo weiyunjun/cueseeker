@@ -368,8 +368,8 @@ enum WorkbenchControlMetrics {
     static let redesignToastContentMotionDuration: Double = 0.25
     /// --duration-toast-height: 0.15s
     static let redesignToastHeightMotionDuration: Double = 0.15
-    /// --width-tooltip-max: 280px
-    static let redesignTooltipMaxWidth: CGFloat = 280
+    /// --width-tooltip-max: 320px
+    static let redesignTooltipMaxWidth: CGFloat = 320
     /// --delay-tooltip-hover: 1s
     static let redesignTooltipHoverDelay: TimeInterval = 1.0
     /// --delay-tooltip-skip-window: 0.3s
@@ -795,7 +795,7 @@ enum WorkbenchControlMetrics {
     /// --gap-cover-summary-to-toolbar: 24px
     static let redesignCoverSummaryToolbarGap: CGFloat = 24
     /// Shared top padding for Workbench details led by Cover Summary.
-    static let redesignCoverSummaryDetailTopPadding = redesignSpacing3
+    static let redesignCoverSummaryDetailTopPadding = redesignSpacing5
     /// Shared inline padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageHorizontalPadding = redesignSpacing8
     /// Channel reserved past the trailing page padding for the page's vertical
@@ -815,7 +815,7 @@ enum WorkbenchControlMetrics {
     static let redesignWorkbenchMediaCardGridTrailingPadding =
         redesignWorkbenchMediaCardGridHorizontalPadding + redesignWorkbenchPageScrollbarChannel
     /// Shared top padding for Workbench pages with an explicit page title.
-    static let redesignWorkbenchPageTopPadding = redesignSpacing3
+    static let redesignWorkbenchPageTopPadding = redesignSpacing5
     /// Shared bottom padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageBottomPadding = redesignSpacing6
 

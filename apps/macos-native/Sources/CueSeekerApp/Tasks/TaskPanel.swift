@@ -422,6 +422,7 @@ private struct TaskCurrentQueuedContent: View {
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
             truncationMode: .middle,
+            truncationTooltipScenarioID: "truncated.task_card.subtitle",
             lazyLineIndex: 1
         )
     }
@@ -441,6 +442,7 @@ private struct TaskCurrentRunningContent: View {
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
             truncationMode: .middle,
+            truncationTooltipScenarioID: "truncated.task_card.subtitle",
             lazyLineIndex: 1
         )
 
@@ -492,6 +494,7 @@ private struct TaskHistoryCard: View {
                     color: WorkbenchRedesignColors.textMuted,
                     lineLimit: 1,
                     truncationMode: .middle,
+                    truncationTooltipScenarioID: "truncated.task_card.subtitle",
                     lazyLineIndex: 1
                 )
 
@@ -503,6 +506,7 @@ private struct TaskHistoryCard: View {
                         color: WorkbenchRedesignColors.dangerText,
                         lineLimit: 1,
                         truncationMode: .tail,
+                        truncationTooltipScenarioID: "truncated.task_card.error",
                         lazyLineIndex: 2
                     )
                     .frame(height: WorkbenchControlMetrics.redesignTaskCardLine3Height, alignment: .leading)
@@ -522,7 +526,8 @@ private struct TaskCardTitleView: View {
             weight: WorkbenchControlMetrics.redesignFontWeightControl,
             color: WorkbenchRedesignColors.textPrimary,
             lineLimit: 1,
-            truncationMode: .middle
+            truncationMode: .middle,
+            truncationTooltipScenarioID: "truncated.task_card.title"
         )
     }
 }

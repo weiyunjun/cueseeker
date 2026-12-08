@@ -935,6 +935,7 @@ struct WorkbenchBreadcrumbBar: View {
                     preferredPointerShape: isLink ? .arrow : .iBeam,
                     showsUnderline: false,
                     onTap: item.onSelect,
+                    truncationTooltipScenarioID: "truncated.breadcrumb.item",
                     prefersNewlineHorizontalCopySeparator: true
                 )
                 if let onSelect = item.onSelect {

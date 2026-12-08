@@ -996,9 +996,10 @@ extension SubtitleTableView.Coordinator {
             }
             outlineOverlayView?.syncOutlineFrame()
             if (rowMeasurementLayoutChanged || oldSize.width != nextSize.width),
-               hoveredCueStateRow != nil
+               (hoveredBodyTooltipTarget != nil || headerView?.hasActiveDisplayTitleTooltip == true)
             {
                 reevaluateHoverFromCurrentPointer()
+                headerView?.refreshHoverFromWindow()
             }
         }
     }
@@ -1150,8 +1151,9 @@ extension SubtitleTableView.Coordinator {
         let horizontalChanged = lastScrollOrigin.map { abs($0.x - origin.x) > 0.001 } ?? true
         lastScrollOrigin = origin
 
-        updateHoveredCueStateRow(nil)
+        updateHoveredBodyTooltipTarget(nil, allowSkipWindow: false)
         if horizontalChanged {
+            headerView?.hideDisplayTitleTooltip()
             refreshHeaderForHorizontalScrollIfNeeded()
         }
         if verticalChanged {

@@ -26,8 +26,7 @@ struct WorkbenchFilterChip: View {
         .workbenchTooltip(
             scenarioID: "truncated.filter.chip_label",
             isActive: isTitleTruncated,
-            label: title,
-            wrapsText: true
+            label: title
         )
         .accessibilityLabel(title)
         .accessibilityValue(accessibilityValue)

@@ -297,7 +297,7 @@ struct SubtitleTableView: NSViewRepresentable {
         coordinator.bindRowMenuController(nil)
         coordinator.bindPageScrollbar(nil)
         coordinator.cancelPendingTextInteraction()
-        coordinator.hideCueStateTip()
+        coordinator.hideAllTooltips()
     }
 }
 
@@ -414,8 +414,9 @@ extension SubtitleTableView {
                     clearTextSelection()
                     cancelPendingTextInteraction()
                     headerView?.endActivePress(clearsHover: true)
+                    headerView?.hideDisplayTitleTooltip()
                     updateHoveredColumnID(nil)
-                    updateHoveredCueStateRow(nil)
+                    updateHoveredBodyTooltipTarget(nil)
                 }
                 headerView?.refreshHeaderHosts()
                 refreshMountedRowViews(forceRedraw: true)
@@ -427,6 +428,9 @@ extension SubtitleTableView {
             didSet {
                 guard oldValue != showsHeader else { return }
                 headerView?.isHidden = !showsHeader
+                if !showsHeader {
+                    headerView?.clearHoverState(ignoringFreeze: true)
+                }
                 headerHeightConstraint?.constant = currentHeaderHeight
                 container?.layoutSubtreeIfNeeded()
                 outlineOverlayView?.syncOutlineFrame()
@@ -486,7 +490,7 @@ extension SubtitleTableView {
                     // read-only selection across modal Dialog presentation (`S-16`).
                     cancelPendingTextInteraction()
                     WorkbenchStaticTextSelectionCoordinator.shared.cancelActiveDragIfNeeded(for: self)
-                    hideCueStateTip()
+                    hideAllTooltips()
                 } else {
                     reevaluateHoverFromCurrentPointer()
                 }
@@ -512,7 +516,7 @@ extension SubtitleTableView {
                 if interfaceLayerContext.isCovered && !oldValue.isCovered {
                     cancelPendingTextInteraction()
                     WorkbenchStaticTextSelectionCoordinator.shared.cancelActiveDragIfNeeded(for: self)
-                    hideCueStateTip()
+                    hideAllTooltips()
                 }
                 guard interfaceLayerContext.isFrozen != oldValue.isFrozen else {
                     return
@@ -520,7 +524,7 @@ extension SubtitleTableView {
                 if interfaceLayerContext.isFrozen {
                     cancelPendingTextInteraction()
                     headerView?.endActivePress(clearsHover: false)
-                    hideCueStateTip()
+                    hideAllTooltips()
                 } else {
                     reevaluateHoverFromCurrentPointer()
                 }
@@ -544,9 +548,15 @@ extension SubtitleTableView {
         var isResizingDocument = false
         var isAdjustingScrollForHeightDelta = false
         var lastScrollOrigin: CGPoint?
+        enum BodyTooltipTarget: Equatable {
+            case cueState(row: Int)
+            case displayTitleCell(row: Int)
+        }
+
         var hoveredRow: Int?
         var hoveredColumnID: String?
         var hoveredCueStateRow: Int?
+        var hoveredBodyTooltipTarget: BodyTooltipTarget?
         var hoveredRowActionRow: Int?
         var pressedRowActionRow: Int?
         fileprivate(set) weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
@@ -554,7 +564,7 @@ extension SubtitleTableView {
         fileprivate(set) var accessibilityBaseSection: Int = 2
         var registeredAccessibilityScope: AccessibilityScope?
         var accessibilityFocusedSlot: SubtitleTableAccessibilitySlot?
-        var cueStateTooltipTargetID = UUID()
+        var bodyTooltipTargetID = UUID()
         var lastNotifiedVisibleRows: Range<Int>?
         var lastHeaderHorizontalOffset: CGFloat?
         private(set) var isScrollbarDragging = false
@@ -715,7 +725,7 @@ extension SubtitleTableView {
                 headerView?.endActivePress(clearsHover: true)
                 updateHoveredRow(nil)
                 updateHoveredColumnID(nil)
-                updateHoveredCueStateRow(nil)
+                updateHoveredBodyTooltipTarget(nil)
                 updateHoveredRowActionRow(nil)
                 updatePressedRowActionRow(nil)
                 headerView?.clearHoverState()
@@ -723,6 +733,12 @@ extension SubtitleTableView {
                 if isMenuOpen {
                     dismissMenuDeferred()
                 }
+            }
+            if !next.columns.showsDisplayTitleColumn {
+                if case .displayTitleCell = hoveredBodyTooltipTarget {
+                    updateHoveredBodyTooltipTarget(nil)
+                }
+                headerView?.hideDisplayTitleTooltip()
             }
 
             if needsDocumentResize {

@@ -10,11 +10,16 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     private var hasActiveIndexCheckboxPress = false
     private var isSelectModeHeaderPressed = false
+    private var displayTitleTooltipTargetID = UUID()
+    private var isDisplayTitleTooltipHovered = false
     var hasActivePress: Bool {
         hasActiveIndexCheckboxPress || isSelectModeHeaderPressed
     }
+    var hasActiveDisplayTitleTooltip: Bool {
+        isDisplayTitleTooltipHovered
+    }
     var hasActiveHover: Bool {
-        isHeaderHovered
+        isHeaderHovered || isDisplayTitleTooltipHovered
     }
     private var isHeaderHovered = false {
         didSet {
@@ -54,7 +59,20 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            hideDisplayTitleTooltip()
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        hideDisplayTitleTooltip()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        hideDisplayTitleTooltip()
         // The action belongs to the release, the same commitment every other
         // control in the App makes.
         let localPoint = convert(event.locationInWindow, from: nil)
@@ -132,11 +150,21 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         super.otherMouseDown(with: event)
     }
 
+    func hideDisplayTitleTooltip(allowSkipWindow: Bool = false) {
+        guard isDisplayTitleTooltipHovered else { return }
+        isDisplayTitleTooltipHovered = false
+        TooltipCenter.shared.hoverEnded(
+            targetID: displayTitleTooltipTargetID,
+            allowSkipWindow: allowSkipWindow
+        )
+    }
+
     func clearHoverState(ignoringFreeze: Bool = false) {
         guard ignoringFreeze || coordinator?.isPointerFrozen != true else {
             return
         }
         isHeaderHovered = false
+        hideDisplayTitleTooltip(allowSkipWindow: !ignoringFreeze)
     }
 
     func endActivePress(clearsHover: Bool) {
@@ -148,6 +176,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         if clearsHover, coordinator?.isPointerFrozen != true {
             isHeaderHovered = false
+            hideDisplayTitleTooltip()
         }
         needsDisplay = true
     }
@@ -210,7 +239,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         let localLoc = convert(mouseLoc, from: nil)
         let visibleBounds = bounds.intersection(visibleRect)
         let isInside = !visibleBounds.isEmpty && visibleBounds.contains(localLoc)
-        if !hasActivePress && !isHeaderHovered && !isInside {
+        if !hasActivePress && !isHeaderHovered && !isDisplayTitleTooltipHovered && !isInside {
             return
         }
         if windowLocation == nil {
@@ -228,6 +257,80 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             isHeaderHovered = isInside && checkboxHitRect.contains(localLoc)
         } else {
             isHeaderHovered = isInside
+        }
+        syncDisplayTitleTooltip(
+            localLocation: localLoc,
+            visibleBounds: visibleBounds,
+            isInside: isInside
+        )
+    }
+
+    private func syncDisplayTitleTooltip(
+        localLocation: CGPoint,
+        visibleBounds: CGRect,
+        isInside: Bool
+    ) {
+        guard isInside,
+              let coordinator,
+              coordinator.isEnabled,
+              !coordinator.isSelectionMode,
+              !coordinator.isMenuOpen,
+              !coordinator.isPointerFrozen,
+              !coordinator.isCoveredByHigherLayer,
+              !hasActivePress,
+              !coordinator.hasArmedOrActiveTextDrag,
+              !coordinator.isDraggingFlowTextSelection,
+              coordinator.pendingRowSelectionTarget == nil,
+              coordinator.columns.showsDisplayTitleColumn,
+              let window,
+              !PointerHoverSession.hasActivePress(in: window)
+        else {
+            let allowSkip = isInside == false && coordinator?.isSelectionMode != true
+            hideDisplayTitleTooltip(allowSkipWindow: allowSkip)
+            return
+        }
+        let layout = currentHeaderLayout()
+        guard let cellRect = layout.rect(for: "display") else {
+            hideDisplayTitleTooltip(allowSkipWindow: true)
+            return
+        }
+        let visibleCellRect = cellRect.intersection(visibleBounds)
+        guard !visibleCellRect.isNull,
+              visibleCellRect.width > 0,
+              visibleCellRect.height > 0,
+              visibleCellRect.contains(localLocation)
+        else {
+            hideDisplayTitleTooltip(allowSkipWindow: true)
+            return
+        }
+        guard let anchor = coordinator.tooltipAnchorRect(
+            for: convert(visibleCellRect, to: nil),
+            in: window
+        ) else {
+            hideDisplayTitleTooltip()
+            return
+        }
+        let content = TooltipContent.standard(
+            label: L("tooltip.table.header.display_title"),
+            shortcut: .none
+        )
+        if isDisplayTitleTooltipHovered,
+           TooltipCenter.shared.hoveredTarget?.targetID == displayTitleTooltipTargetID
+        {
+            TooltipCenter.shared.updateAnchor(
+                targetID: displayTitleTooltipTargetID,
+                anchorRect: anchor,
+                content: content
+            )
+        } else {
+            isDisplayTitleTooltipHovered = true
+            TooltipCenter.shared.hoverBegan(
+                targetID: displayTitleTooltipTargetID,
+                surface: .main,
+                scenarioID: "table.header.display_title",
+                anchorRect: anchor,
+                content: content
+            )
         }
     }
 

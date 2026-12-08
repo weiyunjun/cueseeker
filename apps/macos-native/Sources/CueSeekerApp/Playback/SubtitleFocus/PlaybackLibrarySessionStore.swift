@@ -90,7 +90,8 @@ final class PlaybackLibrarySessionStore: ObservableObject {
             windowSize: windowSizeProvider(),
             surface: .playbackOverlay,
             topChromeHeight: WorkbenchControlMetrics.redesignAppTopbarHeight
-                + WorkbenchControlMetrics.redesignSpacing3 * 2,
+                + WorkbenchControlMetrics.redesignSpacing5
+                + WorkbenchControlMetrics.redesignSpacing3,
             targetIndex: targetIndex,
             alignsTargetToTop: false
         ) {

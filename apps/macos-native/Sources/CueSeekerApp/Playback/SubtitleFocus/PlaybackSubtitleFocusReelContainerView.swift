@@ -28,9 +28,21 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     /// The registry whose gate handles the selected-text menu's events, and
     /// which layer this reel's menu belongs to.
     var interfaceLayers: InterfaceLayerRegistry?
-    var menuOwner: InterfaceLayer = .playbackOverlay
+    var menuOwner: InterfaceLayer = .playbackOverlay {
+        didSet {
+            guard oldValue != menuOwner else { return }
+            needsLayout = true
+        }
+    }
 
-    private static let verticalViewportInset = WorkbenchControlMetrics.redesignSpacing3
+    private static let playbackOverlayTopViewportInset = WorkbenchControlMetrics.redesignSpacing5
+    private static let standardVerticalViewportInset = WorkbenchControlMetrics.redesignSpacing3
+
+    private var topViewportInset: CGFloat {
+        menuOwner == .playbackOverlay
+            ? Self.playbackOverlayTopViewportInset
+            : Self.standardVerticalViewportInset
+    }
 
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     let documentView = PlaybackSubtitleFocusReelDocumentView()
@@ -131,12 +143,16 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             cancelActiveScrollbarDrag()
         }
         lastViewportSize = nextViewportSize
-        let verticalInset = min(Self.verticalViewportInset, max(0, bounds.height / 2))
+        let topInset = min(topViewportInset, max(0, bounds.height / 2))
+        let bottomInset = min(
+            Self.standardVerticalViewportInset,
+            max(0, bounds.height - topInset)
+        )
         let scrollFrame = CGRect(
             x: bounds.minX,
-            y: bounds.minY + verticalInset,
+            y: bounds.minY + topInset,
             width: max(0, bounds.width),
-            height: max(0, bounds.height - verticalInset * 2)
+            height: max(0, bounds.height - topInset - bottomInset)
         )
         if scrollView.frame != scrollFrame {
             scrollView.frame = scrollFrame

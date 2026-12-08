@@ -135,6 +135,23 @@ struct SubtitleTableRow: Identifiable, Equatable {
         cueGroupTexts.joined(separator: "\n")
     }
 
+    /// Decoded human-readable subtitle path for the Display Title cell Tooltip.
+    var decodedSubtitlePath: String {
+        Self.decodedSubtitlePath(for: subtitlePath)
+    }
+
+    static func decodedSubtitlePath(for rawPath: String) -> String {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.isRemoteMediaPath {
+            let url = URL.fromMediaPath(trimmed)
+            return url.isRemoteMediaURL
+                ? url.mediaPath
+                : RemoteAddressParser.decodedDisplayAddress(trimmed)
+        }
+        return URL.fromMediaPath(trimmed).mediaPath
+    }
+
     init(
         id: Int,
         primaryCueID: Int64? = nil,

@@ -182,7 +182,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "a",
                 anchorRect: rectA,
-                content: .standard(label: "A", shortcut: .none, wrapsText: false)
+                content: .standard(label: "A", shortcut: .none)
             ),
             hoverDelay: 0.5
         )
@@ -192,7 +192,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "b",
                 anchorRect: rectB,
-                content: .standard(label: "B", shortcut: .none, wrapsText: false)
+                content: .standard(label: "B", shortcut: .none)
             ),
             hoverDelay: 0.5
         )
@@ -202,7 +202,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "c",
                 anchorRect: rectC,
-                content: .standard(label: "C", shortcut: .none, wrapsText: false)
+                content: .standard(label: "C", shortcut: .none)
             ),
             hoverDelay: 0.5
         )
@@ -253,6 +253,107 @@ struct PointerHoverPressStateTests {
         )
         #expect(scheduleC == true)
         #expect(group.activeItem == nil)
+    }
+
+    @Test
+    func tooltipGeometryEnforcesTopbarSafeBoundaryWrappingAndKeycapMetrics() {
+        #expect(TooltipGeometry.maxWidth == 320)
+        #expect(TooltipGeometry.topSafeMargin == WorkbenchControlMetrics.redesignAppTopbarHeight)
+        #expect(TooltipGeometry.inlineShortcutSpacing == 6)
+        #expect(TooltipGeometry.keycapTrailingPadding == 7)
+
+        let visibleRect = CGRect(x: 0, y: 0, width: 1_000, height: 640)
+        let bubbleSize = CGSize(width: 140, height: 36)
+
+        // Anchor directly below the 45pt topbar cannot fit above without crossing y = 45, so it flips below.
+        let nearTopAnchor = CGRect(x: 80, y: 65, width: 32, height: 32)
+        let nearTopFrame = TooltipGeometry.frame(anchor: nearTopAnchor, size: bubbleSize, visibleRect: visibleRect)
+        #expect(nearTopFrame.minY == nearTopAnchor.maxY + TooltipGeometry.gap)
+
+        // Standard 32x32 topbar button flips below with exact 8pt gap (maxY 38.5 + 8 = 46.5 >= 45).
+        let mainTopbarAnchor = CGRect(x: 200, y: 6.5, width: 32, height: 32)
+        let mainTopbarFrame = TooltipGeometry.frame(anchor: mainTopbarAnchor, size: bubbleSize, visibleRect: visibleRect)
+        #expect(mainTopbarFrame.minY == 46.5)
+
+        // Compact 24x24 topbar button in Settings (maxY 34.5 + 8 = 42.5 < 45) clamps to topbar bottom border (45pt).
+        let settingsTopbarAnchor = CGRect(x: 200, y: 10.5, width: 24, height: 24)
+        let settingsTopbarFrame = TooltipGeometry.frame(anchor: settingsTopbarAnchor, size: bubbleSize, visibleRect: visibleRect)
+        #expect(settingsTopbarFrame.minY == WorkbenchControlMetrics.redesignAppTopbarHeight)
+
+        // Anchor with sufficient clearance above stays above.
+        let lowerAnchor = CGRect(x: 200, y: 120, width: 32, height: 32)
+        let lowerFrame = TooltipGeometry.frame(anchor: lowerAnchor, size: bubbleSize, visibleRect: visibleRect)
+        #expect(lowerFrame.minY == lowerAnchor.minY - TooltipGeometry.gap - bubbleSize.height)
+
+        // Wrapping display text breaks long paths and oversized spaceless tokens without touching normal prose.
+        let shortText = "Play"
+        #expect(TooltipGeometry.wrappingDisplayText(for: shortText) == shortText)
+
+        let englishProse = "Composed of the folder name and video number, such as “Folder - 01”."
+        #expect(TooltipGeometry.wrappingDisplayText(for: englishProse, maxWidth: 160) == englishProse)
+
+        let chineseProse = "由文件夹名称与视频序号组成，格式如“文件夹 - 01”。"
+        #expect(TooltipGeometry.wrappingDisplayText(for: chineseProse, maxWidth: 160) == chineseProse)
+
+        let longLocalPath = "/Users/weiyunjun/Movies/Subtitles/VeryLongAnimeSeriesName/Episode01_1080p_BluRay_x265_FLAC.ja.ass"
+        #expect(TooltipGeometry.wrappingDisplayText(for: longLocalPath).contains("\u{200B}"))
+
+        let longRemotePath = "https://webdav.example.com/media/Anime/VeryLongSeries/Episode01_1080p_BluRay.ja.srt"
+        #expect(TooltipGeometry.wrappingDisplayText(for: longRemotePath).contains("\u{200B}"))
+
+        let longToken = "ShowTitle_S01E01_1080p_BluRay_x265_10bit_FLAC_DualAudio_ReleaseGroup.mkv"
+        #expect(TooltipGeometry.wrappingDisplayText(for: longToken).contains("\u{200B}"))
+
+        let multilineText = "Line 1\nLine 2"
+        #expect(TooltipGeometry.wrappingDisplayText(for: multilineText) == multilineText)
+    }
+
+    @Test
+    func tooltipDelayGroupStateReschedulesOnScrollSettleAndPreservesInteractionSuppression() {
+        var group = TooltipDelayGroupState()
+        let idA = UUID()
+        let targetA = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: idA,
+                surface: .main,
+                scenarioID: "table.cell.display_title",
+                anchorRect: CGRect(x: 40, y: 120, width: 160, height: 48),
+                content: .standard(label: "/Media/Show - 01.srt", shortcut: .none)
+            ),
+            hoverDelay: TooltipCenter.defaultHoverDelay
+        )
+
+        #expect(group.hoverBegan(targetA, isBlocked: false, isSuppressed: false) == true)
+        group.completeScheduledShow(for: idA, isBlocked: false, isSuppressed: false)
+        #expect(group.activeItem?.targetID == idA)
+
+        // Wheel scroll hides tooltip immediately with scroll-only suppression.
+        group.hideImmediately(moveGenerationCheckpoint: 7, reason: .scroll)
+        #expect(group.activeItem == nil)
+        #expect(group.suppressedTargetID == idA)
+        #expect(group.suppressionReason == .scroll)
+
+        // Blocked or still-suppressed settle does not reschedule.
+        #expect(group.scrollDebounceSettled(isBlocked: true, isSuppressed: false, hasPendingHoverTask: false) == nil)
+        #expect(group.scrollDebounceSettled(isBlocked: false, isSuppressed: true, hasPendingHoverTask: false) == nil)
+        #expect(group.suppressedTargetID == idA)
+
+        // Settling scroll without moving pointer clears scroll suppression and reschedules full hover delay.
+        let rescheduled = group.scrollDebounceSettled(isBlocked: false, isSuppressed: false, hasPendingHoverTask: false)
+        #expect(rescheduled == targetA)
+        #expect(group.suppressedTargetID == nil)
+        #expect(group.suppressionReason == nil)
+        #expect(group.activeItem == nil)
+        group.completeScheduledShow(for: idA, isBlocked: false, isSuppressed: false)
+        #expect(group.activeItem?.targetID == idA)
+
+        // Interaction suppression (e.g. click/key) is not weakened by a subsequent scroll.
+        group.hideImmediately(moveGenerationCheckpoint: 8, reason: .interaction)
+        #expect(group.suppressionReason == .interaction)
+        group.hideImmediately(moveGenerationCheckpoint: 8, reason: .scroll)
+        #expect(group.suppressionReason == .interaction)
+        #expect(group.scrollDebounceSettled(isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == nil)
+        #expect(group.pointerMoved(currentMoveGeneration: 9, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == targetA)
     }
 
     @Test

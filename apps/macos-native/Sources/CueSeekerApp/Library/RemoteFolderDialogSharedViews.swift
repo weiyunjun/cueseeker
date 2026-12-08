@@ -460,7 +460,8 @@ struct WebDAVBrowserCard: View {
                     color: WorkbenchRedesignColors.textPrimary,
                     lineLimit: 1,
                     truncationMode: .tail,
-                    isSelectable: !isCardInteractive
+                    isSelectable: !isCardInteractive,
+                    truncationTooltipScenarioID: "truncated.remote_folder.item_name"
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(!isCardInteractive)

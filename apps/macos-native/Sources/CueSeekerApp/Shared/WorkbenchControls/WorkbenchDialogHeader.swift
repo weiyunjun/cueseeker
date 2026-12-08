@@ -9,13 +9,19 @@ struct WorkbenchDialogHeader: View {
     var body: some View {
         WorkbenchSelectableText(
             title,
+            fullCopyText: title,
             fontSize: WorkbenchControlMetrics.redesignDialogTitleFontSize,
             weight: WorkbenchControlMetrics.redesignFontWeightDialogTitle,
             color: WorkbenchRedesignColors.textPrimary,
-            lineLimit: nil,
-            alignment: .leading
+            lineLimit: 1,
+            truncationMode: .tail,
+            alignment: .leading,
+            truncationTooltipScenarioID: "truncated.dialog.title"
         )
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(
+            .trailing,
+            WorkbenchControlMetrics.redesignDialogCloseGlyphInk + WorkbenchControlMetrics.redesignSpacing3
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -140,7 +146,8 @@ struct WorkbenchDetailHeaderRow: View {
                 lineLimit: 2,
                 lineHeight: WorkbenchControlMetrics.redesignDetailFileTitleLineHeight,
                 truncationMode: .tail,
-                alignment: .leading
+                alignment: .leading,
+                truncationTooltipScenarioID: "truncated.detail_dialog.header_title"
             )
             .fixedSize(horizontal: false, vertical: true)
             .frame(

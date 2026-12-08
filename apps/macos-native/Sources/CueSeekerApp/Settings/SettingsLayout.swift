@@ -29,7 +29,7 @@ struct SettingsPage<Content: View>: View {
             .padding(.bottom, WorkbenchControlMetrics.redesignSpacing6)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
+        .padding(.top, WorkbenchControlMetrics.redesignSpacing5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .workbenchScrollbarOverlay(scrollBridge)
         .background(WorkbenchRedesignColors.bgSurface)

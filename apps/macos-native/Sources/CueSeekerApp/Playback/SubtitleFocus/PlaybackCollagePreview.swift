@@ -70,7 +70,8 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
 final class PlaybackCollagePreviewScrollContainerView: NSView {
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
-    private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing3
+    private static let topContentPadding = WorkbenchControlMetrics.redesignSpacing5
+    private static let bottomContentPadding = WorkbenchControlMetrics.redesignSpacing3
 
     private let scrollView = NSScrollView()
     private let imageDocumentView = PlaybackCollagePreviewImageDocumentView()
@@ -258,12 +259,16 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func layout() {
         super.layout()
         let inset = PlaybackSubtitleFocusMetrics.contentInset
-        let verticalInset = min(Self.verticalContentPadding, max(0, bounds.height / 2))
+        let topInset = min(Self.topContentPadding, max(0, bounds.height / 2))
+        let bottomInset = min(
+            Self.bottomContentPadding,
+            max(0, bounds.height - topInset)
+        )
         let contentFrame = CGRect(
             x: bounds.minX + inset,
-            y: bounds.minY + verticalInset,
+            y: bounds.minY + topInset,
             width: max(0, bounds.width - inset * 2),
-            height: max(0, bounds.height - verticalInset * 2)
+            height: max(0, bounds.height - topInset - bottomInset)
         )
         scrollView.frame = contentFrame
         spillView.frame = bounds

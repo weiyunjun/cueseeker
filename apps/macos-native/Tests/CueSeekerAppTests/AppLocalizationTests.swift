@@ -394,6 +394,75 @@ struct AppLocalizationTests {
         #expect(zhHant["export.error.all_cards_failed.one"] == "全部卡片匯出失敗。")
     }
 
+    @Test
+    func tooltipExplanatoryStringsEndWithSentencePunctuationAcrossAllThreeLanguages() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(
+            en["tooltip.table.header.display_title"]
+                == "Composed of the folder name and video number, such as “Folder - 01”."
+        )
+        #expect(
+            zhHans["tooltip.table.header.display_title"]
+                == "由文件夹名称与视频序号组成，格式如“文件夹 - 01”。"
+        )
+        #expect(
+            zhHant["tooltip.table.header.display_title"]
+                == "由資料夾名稱與影片序號組成，格式如「資料夾 - 01」。"
+        )
+        #expect(en["table.state.library_unavailable"] == "This folder is not in the library.")
+
+        let explanatoryKeys = [
+            "tooltip.table.header.display_title",
+            "table.state.changed_after_reindex",
+            "table.state.library_unavailable",
+            "table.state.video_missing",
+            "table.state.subtitle_missing",
+            "table.state.cue_missing",
+            "tooltip.topbar.back.disabled",
+            "tooltip.topbar.forward.disabled",
+            "tooltip.player.previous.cue.disabled",
+            "tooltip.player.previous.video.disabled",
+            "tooltip.player.next.cue.disabled",
+            "tooltip.player.next.video.disabled",
+            "tooltip.player.repeat.disabled",
+            "tooltip.player.fullscreen.disabled",
+            "tooltip.disabled.anki_export.all_items_added",
+            "tooltip.disabled.cover_summary.no_playable_content",
+            "tooltip.disabled.file.task_or_compaction_running",
+            "tooltip.disabled.file.index_now.no_folder",
+            "tooltip.disabled.filter.reset",
+            "tooltip.disabled.settings.play.auto_switch",
+            "tooltip.player.auto_switch_gap.disabled",
+            "tooltip.player.auto_switch_gap.decrease.disabled",
+            "tooltip.player.auto_switch_gap.increase.disabled",
+            "tooltip.disabled.settings.subtitle.restore_defaults",
+            "tooltip.disabled.settings.maintenance.actions",
+            "tooltip.disabled.edit_cover.save",
+        ]
+        for key in explanatoryKeys {
+            #expect(en[key]?.hasSuffix(".") == true, "Expected en.lproj \(key) to end with '.'")
+            #expect(zhHans[key]?.hasSuffix("。") == true, "Expected zh-Hans.lproj \(key) to end with '。'")
+            #expect(zhHant[key]?.hasSuffix("。") == true, "Expected zh-Hant.lproj \(key) to end with '。'")
+        }
+
+        let actionLabelKeys = [
+            "tooltip.topbar.command_panel",
+            "tooltip.playback.return_to_workbench",
+            "tooltip.command_panel.back",
+            "tooltip.player.previous.cue",
+            "tooltip.player.copy_screenshot",
+            "tooltip.input.search.clear",
+        ]
+        for key in actionLabelKeys {
+            #expect(en[key]?.hasSuffix(".") == false, "Action label \(key) should not end with '.'")
+            #expect(zhHans[key]?.hasSuffix("。") == false, "Action label \(key) should not end with '。'")
+            #expect(zhHant[key]?.hasSuffix("。") == false, "Action label \(key) should not end with '。'")
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

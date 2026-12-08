@@ -182,7 +182,7 @@ final class PointerHoverScrollState {
             isScrolling = true
             scrollWakeOriginScreenLocation = NSEvent.mouseLocation
         }
-        TooltipCenter.shared.dismissFromUserInteraction()
+        TooltipCenter.shared.hideImmediately(reason: .scroll)
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounceNanoseconds)
@@ -321,6 +321,7 @@ final class PointerHoverScrollState {
         if isScrolling { isScrolling = false }
         guard recalculate, !isSuppressedByKeyboardOrController else { return }
         recalculateHoverState(postNotification: true, recheckCards: true, recheckMenus: true)
+        TooltipCenter.shared.noteScrollDebounceSettled()
     }
 
     func noteCursorHiddenChanged(_ isHidden: Bool) {
@@ -932,7 +933,16 @@ final class PointerHoverSession: ObservableObject {
 
         // Phase 2 (Enter): notify surfaces containing the single pointer coordinate.
         for (session, candidate) in enterCandidates {
+            let wasHovered = session.gate.deliveredIsHovered
+            let previousRect = session.lastSyncedWindowRect
             session.applyGate(candidate, isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
+            if session.isTooltip,
+               wasHovered,
+               session.gate.deliveredIsHovered,
+               previousRect != session.lastSyncedWindowRect || session.isBoundsSyncScheduled
+            {
+                session.onBoundsChanged?()
+            }
         }
     }
 

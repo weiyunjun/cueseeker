@@ -94,7 +94,8 @@ extension SubtitleTableView.Coordinator {
         }
         cancelPendingTextInteraction()
         _ = workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
-        updateHoveredCueStateRow(nil)
+        updateHoveredBodyTooltipTarget(nil, allowSkipWindow: false)
+        headerView?.hideDisplayTitleTooltip()
         // The row the menu hangs off stays lit until the menu closes.
         updateHoveredRow(row)
         if usesActionButtonAnchor {

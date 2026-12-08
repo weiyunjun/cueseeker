@@ -3,6 +3,7 @@ import SwiftUI
 
 enum CoverSummarySecondaryMetadataInteraction: Equatable {
     case none
+    case staticPath
     case clickablePath(id: String, action: () -> Void)
     case expandableDescription(fullText: String)
 
@@ -11,7 +12,7 @@ enum CoverSummarySecondaryMetadataInteraction: Equatable {
         rhs: CoverSummarySecondaryMetadataInteraction
     ) -> Bool {
         switch (lhs, rhs) {
-        case (.none, .none):
+        case (.none, .none), (.staticPath, .staticPath):
             true
         case (.clickablePath(let lhsID, _), .clickablePath(let rhsID, _)):
             lhsID == rhsID
@@ -212,6 +213,11 @@ struct CoverSummaryCardLayout: Equatable {
 }
 
 struct CoverSummaryDescriptionPopoverLayout: Equatable {
+    static let titleFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
+        weight: .bold
+    )
+
     let frame: CGRect
     let textWidth: CGFloat
     let textHeight: CGFloat
@@ -225,11 +231,11 @@ struct CoverSummaryDescriptionPopoverLayout: Equatable {
         font: NSFont = .systemFont(
             ofSize: WorkbenchControlMetrics.redesignFontSizeBody,
             weight: .regular
-        )
+        ),
+        lineHeight: CGFloat? = WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription
     ) -> CoverSummaryDescriptionPopoverLayout {
         let paddingX = WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingX
         let paddingY = WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY
-        let lineHeight = WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription
         let clampedTop = min(max(0, descriptionTopOffset), contentFrame.height)
         // C-07.1 Scrollbar is Overlay (Reserved Gutter: None), so the text wrapping
         // width is always the full contentFrame.width.
@@ -238,8 +244,9 @@ struct CoverSummaryDescriptionPopoverLayout: Equatable {
         // The container expands outward by paddingY (8px) above the first line of text
         // and caps its bottom outer edge at contentFrame.maxY (Action Row bottom edge).
         let maxHeight = max(0, (contentFrame.height - clampedTop) + paddingY)
+        let minimumLineHeight = lineHeight ?? ceil(NSLayoutManager().defaultLineHeight(for: font))
         let naturalTextHeight = max(
-            lineHeight,
+            minimumLineHeight,
             WorkbenchSelectableTextNSView.measuredMultilineHeight(
                 for: descriptionText,
                 font: font,
@@ -263,6 +270,14 @@ struct CoverSummaryDescriptionPopoverLayout: Equatable {
             maxHeight: maxHeight,
             needsScroll: needsScroll
         )
+    }
+
+    static func requiresScrollToTop(
+        detailTopPadding: CGFloat = WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding,
+        popoverMinY: CGFloat,
+        summaryShiftY: CGFloat
+    ) -> Bool {
+        summaryShiftY > 0.5 && (detailTopPadding + popoverMinY - summaryShiftY) < 0
     }
 }
 
@@ -320,11 +335,14 @@ struct CoverSummaryCard<Cover: View>: View {
     let onToggleMoreMenu: (() -> Void)?
     let cover: Cover
     private let instanceID = UUID()
+    private let titleNaturalWidth: CGFloat?
     private let descriptionExpandability: DescriptionExpandability
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
-    @State private var isDescriptionPopoverOpen = false
+    @Environment(\.workbenchPageChromeRole) private var pageChromeRole
+    @Environment(\.workbenchPageScrollbar) private var pageScrollbar
+    @State private var activeDetailPopover: CoverSummaryDetailPopoverKind?
     @State private var languageRevision = 0
 
     init(
@@ -351,6 +369,14 @@ struct CoverSummaryCard<Cover: View>: View {
         self.isMoreMenuOpen = isMoreMenuOpen
         self.onToggleMoreMenu = onToggleMoreMenu
         self.cover = cover()
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.titleNaturalWidth = nil
+        } else {
+            self.titleNaturalWidth = WorkbenchSelectableTextNSView.measuredSingleLineNaturalWidth(
+                for: title,
+                font: CoverSummaryDescriptionPopoverLayout.titleFont
+            )
+        }
         self.descriptionExpandability = DescriptionExpandability(
             supportingContent: supportingContent
         )
@@ -362,12 +388,16 @@ struct CoverSummaryCard<Cover: View>: View {
             GeometryReader { proxy in
                 let layout = CoverSummaryCardLayout.resolve(containerWidth: proxy.size.width)
                 let resolvedForm = layout.form
-                let resolvedExpandable = descriptionExpandability.isExpandable(
+                let resolvedTitleExpandable = titleNaturalWidth.map {
+                    layout.contentFrame.width > 0 && layout.contentFrame.width < $0 - 0.01
+                } ?? false
+                let resolvedDescriptionExpandable = descriptionExpandability.isExpandable(
                     forContentWidth: layout.contentFrame.width
                 )
-                let popoverItem = resolvedDescriptionPopoverItem(
+                let popoverItem = resolvedDetailPopoverItem(
                     layout: layout,
-                    isExpandable: resolvedExpandable
+                    canExpandTitle: resolvedTitleExpandable,
+                    canExpandDescription: resolvedDescriptionExpandable
                 )
                 let renderKey = CoverSummaryRenderKey(
                     instanceID: instanceID,
@@ -382,7 +412,8 @@ struct CoverSummaryCard<Cover: View>: View {
                     moreMenuAnchorID: moreMenuAnchor.map(ObjectIdentifier.init),
                     isMoreMenuOpen: isMoreMenuOpen,
                     form: resolvedForm,
-                    canExpandDescription: resolvedExpandable,
+                    canExpandTitle: resolvedTitleExpandable,
+                    canExpandDescription: resolvedDescriptionExpandable,
                     popoverItem: popoverItem,
                     languageRevision: languageRevision
                 )
@@ -417,21 +448,23 @@ struct CoverSummaryCard<Cover: View>: View {
                         action: action,
                         secondaryAction: secondaryAction?.action,
                         onToggleMoreMenu: onToggleMoreMenu,
-                        onOpenDescriptionPopover: openDescriptionPopover
+                        onOpenDetailPopover: { kind, trigger in
+                            openDetailPopover(kind, trigger: trigger, layout: layout)
+                        }
                     )
                     .equatable()
                 }
                 .workbenchPopover(
                     item: Binding(
                         get: { popoverItem },
-                        set: { if $0 == nil { isDescriptionPopoverOpen = false } }
+                        set: { if $0 == nil { activeDetailPopover = nil } }
                     ),
                     configuration: { item in
                         WorkbenchPopoverConfiguration(
                             anchor: .hostFrame(item.layout.frame),
                             kind: .coverSummaryDescriptionPopover,
                             handleKey: { keyCode, _, _, dismiss in
-                                if keyCode == CoverSummaryDescriptionPopoverItem.escapeKeyCode {
+                                if keyCode == CoverSummaryDetailPopoverItem.escapeKeyCode {
                                     dismiss()
                                     return true
                                 }
@@ -440,7 +473,8 @@ struct CoverSummaryCard<Cover: View>: View {
                         )
                     },
                     content: { item, _, _, _ in
-                        CoverSummaryDescriptionDetailPopover(
+                        CoverSummaryDetailPopover(
+                            kind: item.kind,
                             fullText: item.fullText,
                             form: item.form,
                             layout: item.layout,
@@ -448,59 +482,120 @@ struct CoverSummaryCard<Cover: View>: View {
                         )
                     }
                 )
-                .onChange(of: resolvedExpandable) { isExpandable in
-                    if !isExpandable {
-                        isDescriptionPopoverOpen = false
+                .onChange(of: resolvedTitleExpandable) { isExpandable in
+                    if !isExpandable, activeDetailPopover == .title {
+                        activeDetailPopover = nil
+                    }
+                }
+                .onChange(of: resolvedDescriptionExpandable) { isExpandable in
+                    if !isExpandable, activeDetailPopover == .description {
+                        activeDetailPopover = nil
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: title) { _ in
+            if activeDetailPopover == .title {
+                activeDetailPopover = nil
+            }
+        }
         .onChange(of: supportingContent) { _ in
-            isDescriptionPopoverOpen = false
+            if activeDetailPopover == .description {
+                activeDetailPopover = nil
+            }
         }
         .onDisappear {
-            isDescriptionPopoverOpen = false
+            activeDetailPopover = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
     }
 
-    private func resolvedDescriptionPopoverItem(
+    private func resolvedDetailPopoverItem(
         layout: CoverSummaryCardLayout,
-        isExpandable: Bool
-    ) -> CoverSummaryDescriptionPopoverItem? {
-        guard isDescriptionPopoverOpen,
-              isExpandable,
-              case .metadata(_, _, .expandableDescription(let fullText)) = supportingContent,
-              !fullText.isEmpty
-        else {
+        canExpandTitle: Bool,
+        canExpandDescription: Bool
+    ) -> CoverSummaryDetailPopoverItem? {
+        guard let activeDetailPopover else {
             return nil
         }
-        return CoverSummaryDescriptionPopoverItem(
-            fullText: fullText,
-            form: layout.form,
-            layout: CoverSummaryDescriptionPopoverLayout.resolve(
-                contentFrame: layout.contentFrame,
-                descriptionTopOffset: CoverSummaryCardLayout.secondaryMetadataTopOffset,
-                descriptionText: fullText
+        switch activeDetailPopover {
+        case .title:
+            guard canExpandTitle, !title.isEmpty else {
+                return nil
+            }
+            return CoverSummaryDetailPopoverItem(
+                kind: .title,
+                fullText: title,
+                form: layout.form,
+                layout: CoverSummaryDescriptionPopoverLayout.resolve(
+                    contentFrame: layout.contentFrame,
+                    descriptionTopOffset: 0,
+                    descriptionText: title,
+                    font: CoverSummaryDescriptionPopoverLayout.titleFont,
+                    lineHeight: nil
+                )
             )
-        )
+        case .description:
+            guard canExpandDescription,
+                  case .metadata(_, _, .expandableDescription(let fullText)) = supportingContent,
+                  !fullText.isEmpty
+            else {
+                return nil
+            }
+            return CoverSummaryDetailPopoverItem(
+                kind: .description,
+                fullText: fullText,
+                form: layout.form,
+                layout: CoverSummaryDescriptionPopoverLayout.resolve(
+                    contentFrame: layout.contentFrame,
+                    descriptionTopOffset: CoverSummaryCardLayout.secondaryMetadataTopOffset,
+                    descriptionText: fullText
+                )
+            )
+        }
     }
 
-    private func openDescriptionPopover(trigger: String) {
+    private func openDetailPopover(
+        _ kind: CoverSummaryDetailPopoverKind,
+        trigger: String,
+        layout: CoverSummaryCardLayout
+    ) {
+        if pageChromeRole == .scrollableSummary,
+           let pageScrollbar
+        {
+            let topOffset: CGFloat = kind == .title ? 0 : CoverSummaryCardLayout.secondaryMetadataTopOffset
+            let popoverMinY = layout.contentFrame.minY
+                + topOffset
+                - WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY
+            let summaryShiftY = pageScrollbar.detailChromeScrollState.motion.visualSummaryShiftY
+            if CoverSummaryDescriptionPopoverLayout.requiresScrollToTop(
+                popoverMinY: popoverMinY,
+                summaryShiftY: summaryShiftY
+            ) {
+                pageScrollbar.scrollToTop()
+            }
+        }
         let startedAt = DebugInteractionLatencyProbe.now()
         DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "cover_summary_description_popover",
+            menuID: kind == .title
+                ? "cover_summary_title_popover"
+                : "cover_summary_description_popover",
             trigger: trigger,
             kind: "popover",
             startedAt: startedAt,
             measureMilliseconds: 0
         )
         _ = workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        isDescriptionPopoverOpen = true
+        activeDetailPopover = kind
     }
+}
+
+private enum CoverSummaryDetailPopoverKind: Hashable {
+    case title
+    case description
 }
 
 private struct CoverSummaryRenderKey: Equatable {
@@ -516,8 +611,9 @@ private struct CoverSummaryRenderKey: Equatable {
     let moreMenuAnchorID: ObjectIdentifier?
     let isMoreMenuOpen: Bool
     let form: CoverSummaryCardForm
+    let canExpandTitle: Bool
     let canExpandDescription: Bool
-    let popoverItem: CoverSummaryDescriptionPopoverItem?
+    let popoverItem: CoverSummaryDetailPopoverItem?
     let languageRevision: Int
 }
 
@@ -527,8 +623,9 @@ private struct CoverSummaryContentColumn: View, Equatable {
     let action: () -> Void
     let secondaryAction: (() -> Void)?
     let onToggleMoreMenu: (() -> Void)?
-    let onOpenDescriptionPopover: (String) -> Void
+    let onOpenDetailPopover: (CoverSummaryDetailPopoverKind, String) -> Void
 
+    @State private var isTitleHovered = false
     @State private var isSecondaryMetadataHovered = false
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -543,14 +640,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 alignment: .leading,
                 spacing: WorkbenchControlMetrics.redesignCoverSummaryTitleMetaGap
             ) {
-                WorkbenchSelectableText(
-                    renderKey.title,
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
-                    weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
-                    color: renderKey.form.titleColor,
-                    lineLimit: 1,
-                    truncationMode: .tail
-                )
+                titleView
 
                 supportingContentView(color: supportingColor)
             }
@@ -570,10 +660,65 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 actionRow
             }
         }
+        .onChange(of: renderKey.canExpandTitle) { isExpandable in
+            if !isExpandable {
+                isTitleHovered = false
+            }
+        }
         .onChange(of: renderKey.canExpandDescription) { isExpandable in
             if !isExpandable {
                 isSecondaryMetadataHovered = false
             }
+        }
+    }
+
+    @ViewBuilder
+    private var titleView: some View {
+        if renderKey.canExpandTitle {
+            let isPopoverOpen = renderKey.popoverItem?.kind == .title
+            WorkbenchSelectableText(
+                renderKey.title,
+                fullCopyText: renderKey.title,
+                fontSize: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
+                weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
+                color: renderKey.form.titleColor,
+                lineLimit: 1,
+                truncationMode: .tail,
+                preferredPointerShape: .grab,
+                showsUnderline: isTitleHovered && !isPopoverOpen,
+                onTap: {
+                    isTitleHovered = false
+                    onOpenDetailPopover(.title, "title_click")
+                }
+            )
+            .workbenchControlAccessibility(
+                nodeID: "workbench.coverSummary.title",
+                isEnabled: !isPopoverOpen,
+                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                isPlayerChrome: renderKey.form == .backdrop,
+                onActivate: {
+                    isTitleHovered = false
+                    onOpenDetailPopover(.title, "accessibility_activate")
+                    return true
+                }
+            )
+            .opacity(isPopoverOpen ? 0 : 1)
+            .contentShape(Rectangle())
+            .onPointerHover(showsHand: true) { isHovered in
+                isTitleHovered = isHovered
+            }
+            .onDisappear {
+                isTitleHovered = false
+            }
+        } else {
+            WorkbenchSelectableText(
+                renderKey.title,
+                fontSize: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
+                weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
+                color: renderKey.form.titleColor,
+                lineLimit: 1,
+                truncationMode: .tail
+            )
         }
     }
 
@@ -596,7 +741,8 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 monospacedDigits: true,
                 color: textColor,
                 lineLimit: 1,
-                truncationMode: .tail
+                truncationMode: .tail,
+                truncationTooltipScenarioID: "truncated.cover_summary.progress"
             )
             .frame(maxWidth: trackWidth, alignment: .leading)
 
@@ -669,7 +815,12 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 alignment: .leading,
                 spacing: WorkbenchControlMetrics.redesignCoverSummaryMetaLinesGap
             ) {
-                supportingText(primary, color: color, lineLimit: 1)
+                supportingText(
+                    primary,
+                    color: color,
+                    lineLimit: 1,
+                    truncationTooltipScenarioID: "truncated.cover_summary.primary_metadata"
+                )
                 secondarySupportingText(
                     secondary,
                     color: color,
@@ -689,6 +840,14 @@ private struct CoverSummaryContentColumn: View, Equatable {
         case .none:
             supportingText(text, color: color, lineLimit: 1)
 
+        case .staticPath:
+            supportingText(
+                text,
+                color: color,
+                lineLimit: 1,
+                truncationTooltipScenarioID: "truncated.cover_summary.path"
+            )
+
         case .clickablePath(_, let pathAction):
             WorkbenchSelectableText(
                 text,
@@ -700,7 +859,8 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 truncationMode: .tail,
                 preferredPointerShape: .grab,
                 showsUnderline: isSecondaryMetadataHovered,
-                onTap: pathAction
+                onTap: pathAction,
+                truncationTooltipScenarioID: "truncated.cover_summary.path"
             )
             .workbenchControlAccessibility(
                 nodeID: "workbench.coverSummary.path",
@@ -721,7 +881,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
 
         case .expandableDescription(let fullText):
             if renderKey.canExpandDescription {
-                let isPopoverOpen = renderKey.popoverItem != nil
+                let isPopoverOpen = renderKey.popoverItem?.kind == .description
                 WorkbenchSelectableText(
                     text,
                     fullCopyText: fullText,
@@ -735,7 +895,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
                     showsUnderline: isSecondaryMetadataHovered && !isPopoverOpen,
                     onTap: {
                         isSecondaryMetadataHovered = false
-                        onOpenDescriptionPopover("description_click")
+                        onOpenDetailPopover(.description, "description_click")
                     }
                 )
                 .workbenchControlAccessibility(
@@ -745,7 +905,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
                     isPlayerChrome: renderKey.form == .backdrop,
                     onActivate: {
                         isSecondaryMetadataHovered = false
-                        onOpenDescriptionPopover("accessibility_activate")
+                        onOpenDetailPopover(.description, "accessibility_activate")
                         return true
                     }
                 )
@@ -766,7 +926,8 @@ private struct CoverSummaryContentColumn: View, Equatable {
     private func supportingText(
         _ text: String,
         color: Color,
-        lineLimit: Int
+        lineLimit: Int,
+        truncationTooltipScenarioID: String? = nil
     ) -> some View {
         WorkbenchSelectableText(
             text,
@@ -775,22 +936,25 @@ private struct CoverSummaryContentColumn: View, Equatable {
             color: color,
             lineLimit: lineLimit,
             lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
-            truncationMode: .tail
+            truncationMode: .tail,
+            truncationTooltipScenarioID: truncationTooltipScenarioID
         )
     }
 }
 
-private struct CoverSummaryDescriptionPopoverItem: Identifiable, Equatable {
+private struct CoverSummaryDetailPopoverItem: Identifiable, Equatable {
     static let escapeKeyCode: UInt16 = 53
 
+    let kind: CoverSummaryDetailPopoverKind
     let fullText: String
     let form: CoverSummaryCardForm
     let layout: CoverSummaryDescriptionPopoverLayout
 
-    var id: Bool { true }
+    var id: CoverSummaryDetailPopoverKind { kind }
 }
 
-private struct CoverSummaryDescriptionDetailPopover: View {
+private struct CoverSummaryDetailPopover: View {
+    let kind: CoverSummaryDetailPopoverKind
     let fullText: String
     let form: CoverSummaryCardForm
     let layout: CoverSummaryDescriptionPopoverLayout
@@ -799,6 +963,7 @@ private struct CoverSummaryDescriptionDetailPopover: View {
     var body: some View {
         let radius = WorkbenchControlMetrics.redesignCornerRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let isTitle = kind == .title
         WorkbenchScrollView(
             .vertical,
             scrollbarInset: TableScrollbarPrimitiveMetrics.inset,
@@ -806,11 +971,17 @@ private struct CoverSummaryDescriptionDetailPopover: View {
         ) {
             WorkbenchSelectableText(
                 fullText,
-                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                weight: .regular,
-                color: form.supportingColor,
+                fontSize: isTitle
+                    ? WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle
+                    : WorkbenchControlMetrics.redesignFontSizeBody,
+                weight: isTitle
+                    ? WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle
+                    : .regular,
+                color: isTitle ? form.titleColor : form.supportingColor,
                 lineLimit: nil,
-                lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
+                lineHeight: isTitle
+                    ? nil
+                    : WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
                 alignment: .leading,
                 isSelectable: true,
                 preferredPointerShape: .iBeam,
