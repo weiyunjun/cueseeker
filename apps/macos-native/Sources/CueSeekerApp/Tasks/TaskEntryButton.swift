@@ -70,7 +70,7 @@ struct TaskEntryButton: View {
                         style: .superscript
                     )
                     .padding(.leading, WorkbenchControlMetrics.redesignTaskEntryBadgeLeadingOffset)
-                    .padding(.top, WorkbenchControlMetrics.redesignTaskEntryBadgeTopInset)
+                    .padding(.top, WorkbenchControlMetrics.redesignTaskCountBadgeSuperscriptTopInset)
                     .padding(.trailing, WorkbenchControlMetrics.redesignSpacing1)
                 }
             }

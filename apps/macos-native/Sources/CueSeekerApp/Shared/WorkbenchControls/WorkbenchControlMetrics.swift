@@ -515,14 +515,12 @@ enum WorkbenchControlMetrics {
     static let redesignTaskCountBadgeSuperscriptHeight: CGFloat = 14
     /// --padding-task-count-badge-superscript-x: 4px
     static let redesignTaskCountBadgeSuperscriptHorizontalPadding: CGFloat = 4
+    /// --inset-task-count-badge-superscript-top: 2px from the Task Entry button or Tab hit box top edge.
+    static let redesignTaskCountBadgeSuperscriptTopInset: CGFloat = 2
     /// --gap-task-entry-badge-x: 1px past the 21px `task-list` square's visible right ink edge.
     static let redesignTaskEntryBadgeGapX: CGFloat = 1
-    /// --inset-task-entry-badge-top: 2px from the Task Entry button's top edge.
-    static let redesignTaskEntryBadgeTopInset: CGFloat = 2
     /// --gap-tab-badge-superscript-x: 2px past the tab label's trailing edge.
     static let redesignTabBadgeSuperscriptGapX: CGFloat = 2
-    /// --offset-tab-badge-superscript-y: -5px above the tab label's line-box top edge.
-    static let redesignTabBadgeSuperscriptOffsetY: CGFloat = -5
 
     // ==========================================
     // Export to Anki Tokens

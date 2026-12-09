@@ -1927,6 +1927,51 @@ func workbenchTabsLayoutPreservesBadgeMinimumWidthsUnderNarrowProposals() {
     )
 }
 
+@Test
+func workbenchTabsUpwardHitExtensionAlignsWithIconButtonsWithoutShiftingTextOrHeader() {
+    let iconButtonSize = WorkbenchControlMetrics.redesignIconButtonSize
+    let topbarHeight = WorkbenchControlMetrics.redesignAppTopbarHeight
+    let iconButtonTop = (topbarHeight - iconButtonSize) / 2
+    let indicatorExtent = PlaybackOverlayMetrics.tabIndicatorGap + PlaybackOverlayMetrics.tabIndicatorHeight
+    let badgeBottomInTab = WorkbenchControlMetrics.redesignTaskCountBadgeSuperscriptTopInset
+        + WorkbenchControlMetrics.redesignTaskCountBadgeSuperscriptHeight
+
+    // English (~17pt) and CJK (~20pt) tab labels both extend upward to 6.5pt without moving text/indicator.
+    for (labelHeight, titleHeight): (CGFloat, CGFloat) in [(17, 24), (20, 28)] {
+        let contentHeight = labelHeight + indicatorExtent
+        let topExtension = WorkbenchTabsLayout.topHitExtension(forLabelHeight: labelHeight)
+        let tabHeight = contentHeight + topExtension
+        let slotHeight = WorkbenchTabsLayout.slotHeight(tabHeights: [tabHeight])
+
+        #expect(abs(topExtension - (iconButtonSize - contentHeight) / 2) < 0.001)
+        #expect(abs(slotHeight - iconButtonSize) < 0.001)
+        #expect(badgeBottomInTab < topExtension + labelHeight)
+
+        // 45pt topbar (Recent / Playback Overlay): top edge aligns at 6.5pt; text and bottom stay unshifted.
+        let topbarSlotMinY = (topbarHeight - slotHeight) / 2
+        let legacyTopbarTextY = (topbarHeight - contentHeight) / 2
+        #expect(abs(topbarSlotMinY - iconButtonTop) < 0.001)
+        #expect(abs((topbarSlotMinY + topExtension) - legacyTopbarTextY) < 0.001)
+        #expect(abs((topbarSlotMinY + tabHeight) - (legacyTopbarTextY + contentHeight)) < 0.001)
+
+        // TaskPanel dialog header: title, list start, and tab text/indicator stay unshifted with non-negative hit box.
+        let topInset = WorkbenchControlMetrics.redesignDialogTopPadding
+        let bottomInset = WorkbenchControlMetrics.redesignSpacing4 - WorkbenchControlMetrics.redesignSpacing1
+        let headerHeight = topInset + titleHeight + bottomInset
+        let rowMidY = topInset + titleHeight / 2
+        let dialogSlotMinY = rowMidY - slotHeight / 2
+        let legacyDialogTextY = topInset + (titleHeight - contentHeight) / 2
+        #expect(dialogSlotMinY > 0)
+        #expect(dialogSlotMinY + tabHeight < headerHeight)
+        #expect(abs((dialogSlotMinY + topExtension) - legacyDialogTextY) < 0.001)
+        #expect(abs((dialogSlotMinY + tabHeight) - (legacyDialogTextY + contentHeight)) < 0.001)
+    }
+
+    // Oversized labels clamp top extension at 0 without shrinking the slot.
+    #expect(WorkbenchTabsLayout.topHitExtension(forLabelHeight: 30) == 0)
+    #expect(WorkbenchTabsLayout.slotHeight(tabHeights: [36]) == 36)
+}
+
 @MainActor
 @Test
 func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async throws {
