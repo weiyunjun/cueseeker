@@ -509,6 +509,20 @@ enum WorkbenchControlMetrics {
     /// --font-size-caption.
     static let redesignTaskCountBadgeCompactHeight: CGFloat = 18
     static let redesignTaskCountBadgeCompactHorizontalPadding: CGFloat = 6
+    /// --font-size-task-count-badge-superscript: 10px
+    static let redesignFontSizeTaskCountBadgeSuperscript: CGFloat = 10
+    /// --size-task-count-badge-superscript: 14px
+    static let redesignTaskCountBadgeSuperscriptHeight: CGFloat = 14
+    /// --padding-task-count-badge-superscript-x: 4px
+    static let redesignTaskCountBadgeSuperscriptHorizontalPadding: CGFloat = 4
+    /// --gap-task-entry-badge-x: 1px past the 21px `task-list` square's visible right ink edge.
+    static let redesignTaskEntryBadgeGapX: CGFloat = 1
+    /// --inset-task-entry-badge-top: 2px from the Task Entry button's top edge.
+    static let redesignTaskEntryBadgeTopInset: CGFloat = 2
+    /// --gap-tab-badge-superscript-x: 2px past the tab label's trailing edge.
+    static let redesignTabBadgeSuperscriptGapX: CGFloat = 2
+    /// --offset-tab-badge-superscript-y: -5px above the tab label's line-box top edge.
+    static let redesignTabBadgeSuperscriptOffsetY: CGFloat = -5
 
     // ==========================================
     // Export to Anki Tokens
@@ -546,15 +560,22 @@ enum WorkbenchControlMetrics {
     static let redesignTaskEntryProgressIndeterminateDuration: Double = 1.05
     /// Indeterminate slider occupies 44% of the inner progress track width.
     static let redesignTaskEntryProgressIndeterminateWidthFraction: CGFloat = 0.44
-    /// Top offset of the running task entry progress bar inside the button box,
-    /// derived from the 21px `task-list` icon's visible bottom ink edge (`y = 216/256` + half stroke)
-    /// plus `--gap-task-entry-icon-to-progress`.
-    static let redesignTaskEntryProgressTopOffset: CGFloat = {
-        let iconTopInset = (redesignIconButtonSize - redesignControlIconSize) / 2
+    /// Distance from the `32px` button edge to the 21px `task-list` square's
+    /// far visible ink edge (`216/256` + half stroke), shared across both axes
+    /// because the square sits symmetrically at `40...216`.
+    private static let redesignTaskEntryIconVisualFarEdge: CGFloat = {
+        let iconEdgeInset = (redesignIconButtonSize - redesignControlIconSize) / 2
         let strokeWidth = AppIconLineWidth.bySize[redesignControlIconSize] ?? 1.35
-        let iconVisualBottom = iconTopInset + redesignControlIconSize * 216 / 256 + strokeWidth / 2
-        return iconVisualBottom + redesignTaskEntryIconToProgressGap
+        return iconEdgeInset + redesignControlIconSize * 216 / 256 + strokeWidth / 2
     }()
+    /// Top offset of the running task entry progress bar inside the button box,
+    /// `--gap-task-entry-icon-to-progress` below the `task-list` square's visible bottom edge.
+    static let redesignTaskEntryProgressTopOffset: CGFloat =
+        redesignTaskEntryIconVisualFarEdge + redesignTaskEntryIconToProgressGap
+    /// Leading offset of the superscript count badge inside the Task Entry button,
+    /// `--gap-task-entry-badge-x` right of the `task-list` square's visible right edge.
+    static let redesignTaskEntryBadgeLeadingOffset: CGFloat =
+        redesignTaskEntryIconVisualFarEdge + redesignTaskEntryBadgeGapX
     /// --height-task-panel: 500px
     static let redesignTaskPanelHeight: CGFloat = 500
     /// --height-filter-dialog: 600px

@@ -429,16 +429,7 @@ final class TaskQueueStore: ObservableObject {
     }
 
     func preferredOpeningTab() -> TaskQueueTab {
-        if !current.isEmpty {
-            return .current
-        }
-        if unreadCompletedCount > 0 {
-            return .completed
-        }
-        if unreadIncompleteCount > 0 {
-            return .incomplete
-        }
-        return .current
+        !current.isEmpty ? .current : .completed
     }
 
     /// Whether an Index, Add Folder, Remove Folder or rename exists, which is

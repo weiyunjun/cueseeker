@@ -39,7 +39,10 @@ struct WorkbenchTabs<Value: Hashable>: View {
                     onSelect(item.value)
                 } label: {
                     VStack(spacing: PlaybackOverlayMetrics.tabIndicatorGap) {
-                        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                        HStack(
+                            alignment: .top,
+                            spacing: WorkbenchControlMetrics.redesignTabBadgeSuperscriptGapX
+                        ) {
                             DirectClipTextLayout {
                                 WorkbenchTabLabel(
                                     label: item.label,
@@ -49,17 +52,25 @@ struct WorkbenchTabs<Value: Hashable>: View {
                             .clipped()
 
                             if item.badgeCount > 0 {
-                                TaskCountBadge(
+                                let badge = TaskCountBadge(
                                     count: item.badgeCount,
                                     background: WorkbenchRedesignColors.badgeNeutralBg,
                                     textColor: WorkbenchRedesignColors.textSecondary,
-                                    isCompact: true
+                                    style: .superscript
                                 )
-                                .fixedSize()
-                                .layoutPriority(1)
+                                badge
+                                    .hidden()
+                                    .accessibilityHidden(true)
+                                    .fixedSize()
+                                    .frame(height: 0, alignment: .top)
+                                    .overlay(alignment: .topLeading) {
+                                        badge
+                                            .fixedSize()
+                                            .offset(y: WorkbenchControlMetrics.redesignTabBadgeSuperscriptOffsetY)
+                                    }
+                                    .layoutPriority(1)
                             }
                         }
-                        .frame(minHeight: WorkbenchControlMetrics.redesignTaskCountBadgeCompactHeight)
 
                         Color.clear
                             .frame(

@@ -44,7 +44,7 @@ struct TaskEntryButton: View {
             : boxSize
 
         Button(action: onOpen) {
-            HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignTaskCountBadgeGap) {
+            ZStack(alignment: .topLeading) {
                 ZStack(alignment: .top) {
                     AppIconImage(.taskList, size: iconSize)
                         .foregroundStyle(resolvedIconColor)
@@ -53,24 +53,27 @@ struct TaskEntryButton: View {
                     if isRunning {
                         TaskEntryProgressBar(
                             runningEntries: runningEntries,
-                            color: progressColor,
+                            color: resolvedIconColor,
                             isPlayerChrome: isPlayerChrome
                         )
                         .padding(.top, WorkbenchControlMetrics.redesignTaskEntryProgressTopOffset)
                     }
                 }
                 .frame(width: iconSize, alignment: .top)
+                .padding(.leading, edgeInset)
 
                 if unreadCount > 0 {
                     TaskCountBadge(
                         count: unreadCount,
                         background: resolvedCountBackgroundColor,
-                        textColor: resolvedCountTextColor
+                        textColor: resolvedCountTextColor,
+                        style: .superscript
                     )
-                    .padding(.top, edgeInset)
+                    .padding(.leading, WorkbenchControlMetrics.redesignTaskEntryBadgeLeadingOffset)
+                    .padding(.top, WorkbenchControlMetrics.redesignTaskEntryBadgeTopInset)
+                    .padding(.trailing, WorkbenchControlMetrics.redesignSpacing1)
                 }
             }
-            .padding(.horizontal, edgeInset)
             .frame(minWidth: boxSize, alignment: .leading)
             .frame(height: visualHeight, alignment: .top)
             .background(
@@ -152,12 +155,6 @@ struct TaskEntryButton: View {
             return isPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled
         }
         return countTextColor
-    }
-
-    private var progressColor: Color {
-        isPlayerChrome
-            ? PlaybackTheme.textPrimary
-            : WorkbenchRedesignColors.spinnerIndicator
     }
 }
 
@@ -319,26 +316,42 @@ private struct TaskEntryIndeterminateProgressBar: View {
 /// with half-circle ends either way. The holder picks the fill and the
 /// number's color.
 struct TaskCountBadge: View {
+    enum Style {
+        case regular
+        case compact
+        case superscript
+    }
+
     let count: Int
     var background: Color = WorkbenchRedesignColors.badgeNeutralBg
     var textColor: Color = WorkbenchRedesignColors.textSecondary
-    /// Inside a button the count is as tall as the glyph beside it. Beside a
-    /// Filter dialog group name it sits next to 14px text rather than in a
-    /// button box, and the full size reads larger than the name, so it is
-    /// drawn smaller.
-    var isCompact: Bool = false
+    var style: Style = .regular
 
     var body: some View {
         let metrics = WorkbenchControlMetrics.self
-        let height = isCompact
-            ? metrics.redesignTaskCountBadgeCompactHeight
-            : metrics.redesignControlIconSize
-        let padding = isCompact
-            ? metrics.redesignTaskCountBadgeCompactHorizontalPadding
-            : metrics.redesignTaskCountBadgeHorizontalPadding
+        let (height, padding, fontSize): (CGFloat, CGFloat, CGFloat) = switch style {
+        case .regular:
+            (
+                metrics.redesignControlIconSize,
+                metrics.redesignTaskCountBadgeHorizontalPadding,
+                metrics.redesignFontSizeTaskCountBadge
+            )
+        case .compact:
+            (
+                metrics.redesignTaskCountBadgeCompactHeight,
+                metrics.redesignTaskCountBadgeCompactHorizontalPadding,
+                metrics.redesignFontSizeCaption
+            )
+        case .superscript:
+            (
+                metrics.redesignTaskCountBadgeSuperscriptHeight,
+                metrics.redesignTaskCountBadgeSuperscriptHorizontalPadding,
+                metrics.redesignFontSizeTaskCountBadgeSuperscript
+            )
+        }
         Text(String(count))
             .font(.system(
-                size: isCompact ? metrics.redesignFontSizeCaption : metrics.redesignFontSizeTaskCountBadge,
+                size: fontSize,
                 weight: metrics.redesignFontWeightTaskCountBadge
             ))
             .foregroundStyle(textColor)

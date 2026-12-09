@@ -268,15 +268,26 @@ func aLaunchClosesOutWhateverThePreviousOneLeftRunning() throws {
 
 @MainActor
 @Test
-func openingThePanelAlwaysStartsOnCurrent() throws {
+func openingThePanelLandsOnCompletedWhenIdleAndCurrentWhenActive() throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
     store.openPanel()
-    store.selectedTab = .completed
+    #expect(store.isPanelOpen)
+    #expect(store.selectedTab == .completed)
+
+    store.selectedTab = .current
     store.closePanel()
     store.openPanel()
+    #expect(store.selectedTab == .completed)
 
+    store.closePanel()
+    store.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Active.apkg")
+    )
+    store.openPanel()
     #expect(store.isPanelOpen)
     #expect(store.selectedTab == .current)
 }
@@ -1798,7 +1809,7 @@ func unreadCountsPersistAcrossRestartFollowAutoLandingPriorityAndSkipViewedTab()
     #expect(relaunched.unreadIncompleteCount == 3)
     #expect(relaunched.unreadTaskCount == 4)
 
-    // Priority: Completed > Incomplete when no current tasks exist.
+    // Idle queue always lands on Completed, clearing Completed unread while keeping Incomplete unread visible.
     relaunched.openPanel()
     #expect(relaunched.selectedTab == .completed)
     #expect(relaunched.unreadCompletedCount == 0)
@@ -1815,14 +1826,19 @@ func unreadCountsPersistAcrossRestartFollowAutoLandingPriorityAndSkipViewedTab()
     #expect(relaunched.unreadCompletedCount == 0)
     #expect(relaunched.unreadTaskCount == 3)
 
-    // Closing and reopening auto-lands on Incomplete and clears it to 0.
+    // Closing and reopening with only Incomplete unread still lands on Completed and preserves Incomplete unread.
     relaunched.closePanel()
     relaunched.openPanel()
-    #expect(relaunched.selectedTab == .incomplete)
+    #expect(relaunched.selectedTab == .completed)
+    #expect(relaunched.unreadIncompleteCount == 3)
+    #expect(relaunched.unreadTaskCount == 3)
+
+    // Switching explicitly to Incomplete clears its unread badge to 0.
+    relaunched.selectedTab = .incomplete
     #expect(relaunched.unreadIncompleteCount == 0)
     #expect(relaunched.unreadTaskCount == 0)
 
-    // Cleared state persists across another relaunch.
+    // Cleared state persists across another relaunch, and idle open with zero unread still lands on Completed.
     await relaunched.waitUntilIdle()
     let thirdLaunch = TaskQueueStore(
         database: try TaskRecordDatabase(path: databaseURL),
@@ -1830,6 +1846,8 @@ func unreadCountsPersistAcrossRestartFollowAutoLandingPriorityAndSkipViewedTab()
     )
     thirdLaunch.loadPersistedRecords()
     #expect(thirdLaunch.unreadTaskCount == 0)
+    thirdLaunch.openPanel()
+    #expect(thirdLaunch.selectedTab == .completed)
 
     // Current tasks take priority over unread Completed when opening the panel.
     let (busyGateStream, busyGateContinuation) = AsyncStream<Void>.makeStream()

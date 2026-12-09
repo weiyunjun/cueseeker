@@ -924,8 +924,9 @@ struct AppCoverPlaceholderIconView: View {
 
 /// Duotone large icons dedicated to `C-09.2 Empty State` across Workbench
 /// pages, Dialogs, Playback Overlay, and Command Panel (`search-hint`,
-/// `collage-hint`, `excerpt-hint`, and `folder-hint` use the system accent
-/// palette; the other 9 empty/unavailable icons use the neutral gray palette).
+/// `collage-hint`, `excerpt-hint`, `folder-hint`, and `task-check` use the
+/// system accent palette; the other 9 empty/unavailable icons use the neutral
+/// gray palette).
 enum AppEmptyStateIcon: String, CaseIterable, Sendable {
     case searchHint = "search-hint"
     case collageHint = "collage-hint"
@@ -1185,24 +1186,28 @@ struct AppEmptyStateIconView: View {
     }
 
     private var taskCheckIconView: some View {
-        let stroke = StrokeStyle(lineWidth: 11 * s, lineCap: .round, lineJoin: .round)
-        return ZStack {
-            EmptyStateTaskFrameShape()
-                .stroke(WorkbenchRedesignColors.accent, style: stroke)
+        ZStack {
+            EmptyStateTaskCardShape()
+                .fill(WorkbenchRedesignColors.cardIconAccentBase)
 
             EmptyStateTaskCheckShape()
-                .stroke(WorkbenchRedesignColors.accent, style: stroke)
+                .stroke(
+                    WorkbenchRedesignColors.cardIconAccentForeground,
+                    style: StrokeStyle(lineWidth: 15.5 * s, lineCap: .round, lineJoin: .round)
+                )
         }
     }
 
     private var taskCrossIconView: some View {
-        let stroke = StrokeStyle(lineWidth: 11 * s, lineCap: .round, lineJoin: .round)
-        return ZStack {
-            EmptyStateTaskFrameShape()
-                .stroke(WorkbenchRedesignColors.emptyIconForeground, style: stroke)
+        ZStack {
+            EmptyStateTaskCardShape()
+                .fill(WorkbenchRedesignColors.emptyIconBase)
 
             EmptyStateTaskCrossShape()
-                .stroke(WorkbenchRedesignColors.emptyIconForeground, style: stroke)
+                .stroke(
+                    WorkbenchRedesignColors.emptyIconForeground,
+                    style: StrokeStyle(lineWidth: 15.5 * s, lineCap: .round, lineJoin: .round)
+                )
         }
     }
 
@@ -1419,16 +1424,16 @@ private struct AccentDuotoneExcerptBookmarkShape: Shape {
     }
 }
 
-private struct EmptyStateTaskFrameShape: Shape {
+private struct EmptyStateTaskCardShape: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 256.0
-        let frameRect = CGRect(
-            x: rect.minX + 34 * s,
-            y: rect.minY + 34 * s,
-            width: 188 * s,
-            height: 188 * s
+        let cardRect = CGRect(
+            x: rect.minX + 28 * s,
+            y: rect.minY + 28 * s,
+            width: 200 * s,
+            height: 200 * s
         )
-        return Path(roundedRect: frameRect, cornerRadius: 30 * s, style: .circular)
+        return Path(roundedRect: cardRect, cornerRadius: 34 * s, style: .circular)
     }
 }
 
