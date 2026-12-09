@@ -50,14 +50,11 @@ extension AppCoordinator {
             .videos
             .first { $0.videoPath == source.videoPath }
         let wasPlaying = consumePlaybackHoldFreezeForModalPresentation()
-        let liveVideoDuration = playbackViewModel.duration
         let openSnapshot = PlaybackSubtitleFocusOpenSnapshot(
             source: source,
             timestampMilliseconds: timestampMilliseconds,
             wasPlaying: wasPlaying,
-            videoDuration: (liveVideoDuration.isFinite && liveVideoDuration > 0)
-                ? liveVideoDuration
-                : nil,
+            videoDuration: playbackViewModel.duration,
             videoPresentation: cachedVideoPresentation ?? (
                 try? library.libraryDatabase?
                     .completeLibraryFolderDetail(folderPath: folderPath)?

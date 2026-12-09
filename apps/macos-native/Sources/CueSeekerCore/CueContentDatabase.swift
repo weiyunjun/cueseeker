@@ -52,13 +52,9 @@ public final class CueContentDatabase: @unchecked Sendable {
                 videoPath: candidate.videoPath,
                 videoName: candidate.videoName,
                 displayTitle: candidate.displayTitle,
-                timeRange: SubtitleCueTimeRangeDisplay.text(
-                    startMilliseconds: cueRecord.line.startMilliseconds,
-                    endMilliseconds: cueRecord.line.endMilliseconds,
-                    videoDuration: candidate.videoDuration
-                ),
                 startMilliseconds: cueRecord.line.startMilliseconds,
                 endMilliseconds: cueRecord.line.endMilliseconds,
+                videoDuration: candidate.videoDuration,
                 durationMilliseconds: cueRecord.line.durationMilliseconds,
                 characterWidth: cueRecord.line.characterWidth,
                 content: cueRecord.line.content,

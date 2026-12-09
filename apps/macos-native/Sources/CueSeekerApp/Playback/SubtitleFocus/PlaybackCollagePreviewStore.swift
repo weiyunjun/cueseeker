@@ -523,7 +523,7 @@ final class PlaybackCollagePreviewStore: ObservableObject {
     ) -> Bool {
         guard let result = currentActionResult(),
               let destinationURL = chooseExportDestination(
-                SubtitleScreenshotExporter.defaultCollageFileName(
+                SubtitleCollageSelectionPlan.defaultCollageFileName(
                     displayTitle: displayTitle
                 )
               )

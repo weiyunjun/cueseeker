@@ -22,7 +22,13 @@ struct PlaybackSubtitleFocusOpenSnapshot: Equatable, Sendable {
         self.source = source
         self.timestampMilliseconds = max(0, timestampMilliseconds)
         self.wasPlaying = wasPlaying
-        self.videoDuration = videoDuration
+        self.videoDuration = [
+            videoDuration,
+            videoPresentation?.playbackDuration,
+            videoPresentation?.duration,
+        ]
+        .compactMap { $0 }
+        .first { $0.isFinite && $0 > 0 }
         self.videoPresentation = videoPresentation
         self.subtitleRenderSource = subtitleRenderSource
     }

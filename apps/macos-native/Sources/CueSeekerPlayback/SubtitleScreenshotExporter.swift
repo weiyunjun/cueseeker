@@ -569,18 +569,6 @@ public enum SubtitleScreenshotExporter {
         let subtitleBands: [SubtitleBand]
     }
 
-    public static func defaultCollageFileName(
-        displayTitle: String,
-        exportedAt: Date = Date(),
-        timeZone: TimeZone = .current
-    ) -> String {
-        SubtitleCollageSelectionPlan.defaultCollageFileName(
-            displayTitle: displayTitle,
-            exportedAt: exportedAt,
-            timeZone: timeZone
-        )
-    }
-
     public static func exportCollage(
         image: CGImage,
         to destinationURL: URL

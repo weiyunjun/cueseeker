@@ -1006,13 +1006,9 @@ public final class ExcerptDatabase: @unchecked Sendable {
             videoPath: row.videoPath,
             videoName: row.videoName,
             displayTitle: sorDisplayTitle ?? row.fallbackDisplayTitle,
-            timeRange: SubtitleCueTimeRangeDisplay.text(
-                startMilliseconds: row.startMilliseconds,
-                endMilliseconds: row.endMilliseconds,
-                videoDuration: row.videoDuration
-            ),
             startMilliseconds: row.startMilliseconds,
             endMilliseconds: row.endMilliseconds,
+            videoDuration: row.videoDuration,
             durationMilliseconds: row.durationMilliseconds,
             characterWidth: row.characterWidth,
             cueEventIndex: row.cueEventIndex,
@@ -1320,9 +1316,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
         } else {
             nil
         }
-        let startMilliseconds = statement.intColumn(5)
-        let endMilliseconds = statement.intColumn(6)
-        let videoDuration = statement.nullableDoubleColumn(19)
         return Excerpt(
             id: statement.int64Column(0),
             subtitleFileID: statement.nullableInt64Column(16),
@@ -1331,13 +1324,9 @@ public final class ExcerptDatabase: @unchecked Sendable {
             videoPath: statement.stringColumn(3),
             videoName: statement.stringColumn(4),
             displayTitle: statement.stringColumn(15),
-            timeRange: SubtitleCueTimeRangeDisplay.text(
-                startMilliseconds: startMilliseconds,
-                endMilliseconds: endMilliseconds,
-                videoDuration: videoDuration
-            ),
-            startMilliseconds: startMilliseconds,
-            endMilliseconds: endMilliseconds,
+            startMilliseconds: statement.intColumn(5),
+            endMilliseconds: statement.intColumn(6),
+            videoDuration: statement.nullableDoubleColumn(19),
             durationMilliseconds: statement.intColumn(17),
             characterWidth: statement.intColumn(18),
             cueEventIndex: statement.nullableIntColumn(7),

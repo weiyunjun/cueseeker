@@ -1345,13 +1345,9 @@ public final class SearchDatabase: @unchecked Sendable {
                         videoPath: fileMetadata.videoPath,
                         videoName: fileMetadata.videoName,
                         displayTitle: fileMetadata.order.displayTitle,
-                        timeRange: SubtitleCueTimeRangeDisplay.text(
-                            startMilliseconds: record.startMilliseconds,
-                            endMilliseconds: record.endMilliseconds,
-                            videoDuration: fileMetadata.videoDuration
-                        ),
                         startMilliseconds: record.startMilliseconds,
                         endMilliseconds: record.endMilliseconds,
+                        videoDuration: fileMetadata.videoDuration,
                         durationMilliseconds: record.durationMilliseconds,
                         characterWidth: record.characterWidth,
                         content: record.content,
@@ -1384,13 +1380,9 @@ public final class SearchDatabase: @unchecked Sendable {
                 videoPath: candidate.videoPath,
                 videoName: candidate.videoName,
                 displayTitle: candidate.order.displayTitle,
-                timeRange: SubtitleCueTimeRangeDisplay.text(
-                    startMilliseconds: cue.line.startMilliseconds,
-                    endMilliseconds: cue.line.endMilliseconds,
-                    videoDuration: candidate.videoDuration
-                ),
                 startMilliseconds: cue.line.startMilliseconds,
                 endMilliseconds: cue.line.endMilliseconds,
+                videoDuration: candidate.videoDuration,
                 durationMilliseconds: cue.line.durationMilliseconds,
                 characterWidth: cue.line.characterWidth,
                 content: cue.line.content,

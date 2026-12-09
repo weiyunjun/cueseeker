@@ -28,11 +28,6 @@ final class PlaybackCueResultReelAdapter {
         }
     }
 
-    private struct CueSliceStyleToken: Hashable {
-        let displayTitle: String
-        let durationSeconds: Int?
-    }
-
     private struct CueSliceState {
         static let defaultDatasetID = "current"
 
@@ -41,7 +36,7 @@ final class PlaybackCueResultReelAdapter {
         var signature: CueSliceSignature?
         var revision: UInt64 = 0
         var displayTitle = ""
-        var videoDuration: Double?
+        var videoDurationSeconds: Int?
         var snapshot = PlaybackVirtualReelSnapshot(
             datasetID: AnyHashable(defaultDatasetID),
             generation: 0,
@@ -109,10 +104,7 @@ final class PlaybackCueResultReelAdapter {
         case .windowStore:
             AnyHashable(showsCueGroup)
         case .cueSlice(let state):
-            AnyHashable(CueSliceStyleToken(
-                displayTitle: state.displayTitle,
-                durationSeconds: state.videoDuration.map(MediaDetailFormatter.playbackDisplayedSeconds(for:))
-            ))
+            AnyHashable([AnyHashable(state.displayTitle), AnyHashable(state.videoDurationSeconds)])
         }
     }
 
@@ -135,7 +127,6 @@ final class PlaybackCueResultReelAdapter {
             cues: cues,
             totalCount: resolvedTotalCount
         )
-        let previousDurationSeconds = state.videoDuration.map(MediaDetailFormatter.playbackDisplayedSeconds(for:))
         let nextDurationSeconds = videoDuration.map(MediaDetailFormatter.playbackDisplayedSeconds(for:))
         if state.snapshot.datasetID != resolvedDatasetID
             || state.snapshot.generation != generation {
@@ -143,13 +134,13 @@ final class PlaybackCueResultReelAdapter {
             invalidateMeasurements()
         } else if state.signature != nextSignature
             || state.displayTitle != displayTitle
-            || previousDurationSeconds != nextDurationSeconds {
+            || state.videoDurationSeconds != nextDurationSeconds {
             state.revision &+= 1
         }
         state.signature = nextSignature
         state.cues = cues
         state.displayTitle = displayTitle
-        state.videoDuration = videoDuration
+        state.videoDurationSeconds = nextDurationSeconds
         state.firstLoadedOrdinal = cues.first?.ordinal ?? 0
         let loadedOrdinalRange: Range<Int>
         if let firstOrdinal = cues.first?.ordinal,
@@ -214,7 +205,7 @@ final class PlaybackCueResultReelAdapter {
             return PlaybackCueResult(
                 cue: state.cues[index],
                 displayTitle: state.displayTitle,
-                videoDuration: state.videoDuration
+                videoDuration: state.videoDurationSeconds.map(Double.init)
             )
         }
     }
@@ -364,7 +355,7 @@ final class PlaybackCueResultReelAdapter {
             state.firstLoadedOrdinal = 0
             state.signature = nil
             state.displayTitle = ""
-            state.videoDuration = nil
+            state.videoDurationSeconds = nil
             source = .cueSlice(state)
             invalidateMeasurements()
         }

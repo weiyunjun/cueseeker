@@ -400,6 +400,7 @@ public struct Excerpt: Equatable, Sendable, Identifiable {
         timeRange: String = "",
         startMilliseconds: Int,
         endMilliseconds: Int,
+        videoDuration: Double? = nil,
         durationMilliseconds: Int? = nil,
         characterWidth: Int? = nil,
         cueEventIndex: Int? = nil,
@@ -425,7 +426,8 @@ public struct Excerpt: Equatable, Sendable, Identifiable {
         self.timeRange = timeRange.isEmpty
             ? SubtitleCueTimeRangeDisplay.text(
                 startMilliseconds: startMilliseconds,
-                endMilliseconds: endMilliseconds
+                endMilliseconds: endMilliseconds,
+                videoDuration: videoDuration
             )
             : timeRange
         self.startMilliseconds = startMilliseconds

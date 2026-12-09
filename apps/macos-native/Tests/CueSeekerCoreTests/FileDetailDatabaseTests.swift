@@ -731,15 +731,9 @@ func testMediaDetailFormatterShortVideoCodecsAndFileInfoPreservation() {
 
 @Test
 func testMediaDetailFormatterUnifiedZeroPaddedDurations() {
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 0) == "00:00")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 185) == "03:05")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 1422) == "23:42")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 3600) == "01:00:00")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 3930) == "01:05:30")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 185.9, roundingRule: .down) == "03:05")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: 3930.8, roundingRule: .down) == "01:05:30")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: -5) == "00:00")
-    #expect(MediaDetailFormatter.formattedDuration(seconds: Double.nan) == "00:00")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: 0, videoDurationSeconds: 0) == "00:00")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: -5, videoDurationSeconds: 0) == "00:00")
+    #expect(MediaDetailFormatter.formattedPlaybackTime(seconds: Double.nan, videoDuration: Double.nan) == "00:00")
 
     #expect(MediaDetailFormatter.shortDurationText(185.0) == "03:05")
     #expect(MediaDetailFormatter.shortDurationText(1_452.8) == "24:12")
@@ -749,6 +743,8 @@ func testMediaDetailFormatterUnifiedZeroPaddedDurations() {
     #expect(MediaDetailFormatter.shortDurationText(6_125.9) == "01:42:05")
     #expect(MediaDetailFormatter.shortDurationText(0.0) == nil)
     #expect(MediaDetailFormatter.shortDurationText(nil) == nil)
+    #expect(MediaDetailFormatter.shortDurationText(-5.0) == nil)
+    #expect(MediaDetailFormatter.shortDurationText(Double.nan) == nil)
 
     #expect(MediaDetailFormatter.durationText(185.0) == "03:05.000")
     #expect(MediaDetailFormatter.durationText(1_452.8) == "24:12.800")

@@ -5,28 +5,6 @@ import CueSeekerCore
 @testable import CueSeekerPlayback
 
 @Test
-func subtitleScreenshotCollageFilenameUsesDisplayTitleAndExportTimestamp() throws {
-    let timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3_600))
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = timeZone
-    let exportedAt = try #require(calendar.date(from: DateComponents(
-        year: 2026,
-        month: 12,
-        day: 10,
-        hour: 4,
-        minute: 18,
-        second: 54
-    )))
-    #expect(
-        SubtitleScreenshotExporter.defaultCollageFileName(
-            displayTitle: "Show - 01",
-            exportedAt: exportedAt,
-            timeZone: timeZone
-        ) == "Show - 01 - 2026-12-10 04-18-54.png"
-    )
-}
-
-@Test
 func subtitleScreenshotExporterUsesSharedSRTDrawingCore() throws {
     let baseImage = try #require(makeBlackExportTestImage(width: 640, height: 360))
     let rendered = try SubtitleScreenshotExporter.renderSRTFrame(

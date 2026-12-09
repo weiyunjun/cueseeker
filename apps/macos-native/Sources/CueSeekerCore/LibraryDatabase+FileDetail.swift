@@ -557,29 +557,6 @@ public enum MediaDetailFormatter {
         return formatter.string(from: date)
     }
 
-    /// Formats a non-negative integer second count as zero-padded `MM:SS`
-    /// under one hour or `HH:MM:SS` at one hour and above.
-    public static func formattedDuration(seconds totalSeconds: Int) -> String {
-        let clamped = max(0, totalSeconds)
-        let hours = clamped / 3_600
-        let minutes = (clamped % 3_600) / 60
-        let seconds = clamped % 60
-        if hours > 0 {
-            return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
-        }
-        return String(format: "%02d:%02d", minutes, seconds)
-    }
-
-    /// Formats a non-negative second count using the specified rounding rule
-    /// and zero-padded `MM:SS` / `HH:MM:SS` output.
-    public static func formattedDuration(
-        seconds: Double,
-        roundingRule: FloatingPointRoundingRule = .toNearestOrAwayFromZero
-    ) -> String {
-        let clamped = seconds.isFinite ? max(0, seconds) : 0
-        return formattedDuration(seconds: Int(clamped.rounded(roundingRule)))
-    }
-
     /// Floors a playback timestamp in seconds to a non-negative integer second.
     public static func playbackDisplayedSeconds(for rawSeconds: Double) -> Int {
         let safeSeconds = rawSeconds.isFinite ? max(0, rawSeconds) : 0
@@ -650,7 +627,7 @@ public enum MediaDetailFormatter {
     /// Returns a zero-padded duration string for file cards, or `nil` when missing.
     public static func shortDurationText(_ duration: Double?) -> String? {
         guard let duration, duration.isFinite, duration > 0 else { return nil }
-        return formattedDuration(seconds: duration, roundingRule: .down)
+        return formattedPlaybackTime(seconds: duration, videoDuration: duration)
     }
 
     public static func resolutionText(width: Int?, height: Int?) -> String {

@@ -36,9 +36,10 @@ public struct CueContent: Equatable, Sendable, Identifiable {
         videoPath: String,
         videoName: String,
         displayTitle: String,
-        timeRange: String,
+        timeRange: String = "",
         startMilliseconds: Int,
         endMilliseconds: Int,
+        videoDuration: Double? = nil,
         durationMilliseconds: Int? = nil,
         characterWidth: Int? = nil,
         content: String,
@@ -60,7 +61,8 @@ public struct CueContent: Equatable, Sendable, Identifiable {
         self.timeRange = timeRange.isEmpty
             ? SubtitleCueTimeRangeDisplay.text(
                 startMilliseconds: startMilliseconds,
-                endMilliseconds: endMilliseconds
+                endMilliseconds: endMilliseconds,
+                videoDuration: videoDuration
             )
             : timeRange
         self.startMilliseconds = startMilliseconds
@@ -120,6 +122,7 @@ public struct SubtitleSearchResult: Equatable, Sendable {
         timeRange: String = "",
         startMilliseconds: Int,
         endMilliseconds: Int,
+        videoDuration: Double? = nil,
         durationMilliseconds: Int? = nil,
         characterWidth: Int? = nil,
         content: String,
@@ -142,7 +145,8 @@ public struct SubtitleSearchResult: Equatable, Sendable {
         self.timeRange = timeRange.isEmpty
             ? SubtitleCueTimeRangeDisplay.text(
                 startMilliseconds: startMilliseconds,
-                endMilliseconds: endMilliseconds
+                endMilliseconds: endMilliseconds,
+                videoDuration: videoDuration
             )
             : timeRange
         self.startMilliseconds = startMilliseconds
