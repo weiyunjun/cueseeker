@@ -118,7 +118,7 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `play` | Fill | 播放 | 播放控制条 / 播放暂停；Cover Summary / Resume or Play；媒体卡片与 File 单集行菜单 / Play、Resume；表格行菜单 / Play；Settings / Play；Playback Feedback |
-| `pause` | Fill | 暂停 | 播放控制条 / 播放暂停；Playback Feedback（暂停、自动暂停） |
+| `pause` | Fill | 暂停 | 播放控制条 / 播放暂停；Playback Feedback |
 | `skip-back` | Fill | 上一个 | 播放控制条 / 上一个 |
 | `skip-forward` | Fill | 下一个 | 播放控制条 / 下一个 |
 | `list` | Regular | 播放浮层 | 播放控制条 / 播放浮层 |

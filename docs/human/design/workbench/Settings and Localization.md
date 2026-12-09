@@ -4,7 +4,7 @@
 # 1. General 设置规则
 1. `Language -> Application Language`：切换应用语言后立即全局生效，主窗口当前停留的页面、卡片与状态徽章、独立 `Settings` 窗口、系统菜单栏与弹出菜单、已打开的弹窗（含已显示的表单校验提示、远程连接弹窗连接/目录浏览失败报错与未完成任务报错文案）以及播放页与播放浮层均实时刷新为新语言，无需重进页面、重开弹窗或重启应用。
 # 2. Play 与 Decode 设置规则
-1. `Play -> Seek Forward Interval` / `Seek Backward Interval`（简体中文：`快进间隔` / `快退间隔`；繁体中文：`快轉間隔` / `倒轉間隔`）：默认均为 `5 s`，可设范围 `1 ~ 60 s`，步进 `1 s`，跨应用重启持久化；修改后立即作用于播放页快进/快退快捷键（含自定义键位与长按连发）及手柄左右方向/摇杆跳转，左上角双行跳转 HUD 按不超出片头/片尾的实际可移动整数秒差（不足 `1` 整秒最小显示为 `1`）与目标进度展示。
+1. `Play -> Seek Forward Interval` / `Seek Backward Interval`（简体中文：`快进间隔` / `快退间隔`；繁体中文：`快轉間隔` / `倒轉間隔`）：默认均为 `5 s`，可设范围 `1 ~ 60 s`，步进 `1 s`，跨应用重启持久化；修改后立即作用于播放页快进/快退快捷键（含自定义键位与长按连发）及手柄左右方向/摇杆的单次跳转秒数与左上角双行跳转 HUD 步长累加（步长累加与落点触达首尾边界展示规则详见 [`../playback/Playback Core.md` §1.1](../playback/Playback%20Core.md)）。
 2. `Play -> Default Current Cue`（简体中文：`默认当前台词选择`；繁体中文：`預設目前台詞選擇`）：提供 `First Matching Cue`（`符合要求的第一句`）与 `Last Matching Cue`（简 `符合要求的最后一句` / 繁 `符合要求的最後一句`）两项，默认选中 `Last Matching Cue`，跨应用重启持久化；当命中的目标时间段（含激活台词、空白间隙回退前一组及片头首句之前，涵盖 ASS 与非 ASS 同时间戳多句）存在多句台词时按所选项取第一句或最后一句，修改后立即生效于后续打开 `Playback Overlay` 的初始焦点台词（含 `Collage` 初始默认勾选）以及从播放页或 `Playback Overlay -> Video Playlist` 打开 `Command Panel` 时的 `Paste Current Cue`。
 3. `Play -> Auto Play Next Video`（简体中文：`自动播放下一个视频`；繁体中文：`自動播放下一部影片`）：位于 `Default Current Cue` 正下方，默认开启，跨应用重启持久化；修改后立即生效，控制视频播放列表模式的片尾自动连播与片尾暂停态触发播放行为（详见 [`Library and File.md` §1.1](Library%20and%20File.md)），不影响台词队列播放（运行期间将开关由关闭改为开启时，已停在片尾暂停的视频保持当前暂停态不变，待主动触发播放时按开启态规则响应）。
 4. 解码模式（`Decode -> Decoder`）：提供 `Hardware` 与 `Software` 两项，默认 `Hardware`（历史保存为 `Auto` 的配置自动归为 `Hardware`）。`Hardware` 优先使用硬件解码，当设备芯片不支持该编码硬解（如 M1 / M2 播放 AV1）、视频色深或色彩采样超出硬件支持规格（如 12-bit 视频、VP9 / AV1 的非 4:2:0 视频、H.264 的非 8-bit 4:2:0 视频）或硬解失败时，自动回退为软件解码；`Software` 强制使用软件解码。

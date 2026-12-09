@@ -128,7 +128,7 @@
 #### Position
 
 - Anchor：App 窗口左上角，不锚定视频画面
-- Padding Top：`--height-app-topbar` 与 `--spacing-3` 之和；当 `Player Error Banner` 同时可见时，排列在 `Player Error Banner` 下方 `--spacing-3` 处
+- Padding Top：`--height-app-topbar` 与 `--spacing-1` 之和；当 `Player Error Banner` 同时可见时，排列在 `Player Error Banner` 下方 `--spacing-1` 处
 - Padding Leading：`--spacing-6`
 - Layer：Above Video（仅在播放器画面展示；当 `Playback Overlay` 或 `Command Panel` 打开时隐藏）
 - 不随 Player UI 隐藏
@@ -153,7 +153,7 @@
 #### Position
 
 - Anchor：App 窗口左上角，不锚定视频画面
-- Padding Top：`--height-app-topbar` 与 `--spacing-3` 之和
+- Padding Top：`--height-app-topbar` 与 `--spacing-1` 之和
 - Padding Leading：`--spacing-6`
 - 窗口变窄使视频出现黑边时仍在顶栏之下，可落在黑边上；全屏同此规则
 - Layer：Above Video, Playback Overlay and Command Panel

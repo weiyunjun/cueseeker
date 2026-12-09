@@ -389,16 +389,6 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 自动暂停
-- 英文：Auto Pause
-- 简体中文：自动暂停
-- 繁体中文：自動暫停
-- 图标：pause (fill)
-- 持续时间：1秒
-- Scenario ID：playback.hud.auto_pause
-- 出现位置：Player Top-Left
-- 动画：None
-
 #### 快进 / 快退
 - 英文（第一行）：Forward {N} s / Backward {N} s
 - 简体中文（第一行）：快进 {N} 秒 / 快退 {N} 秒
