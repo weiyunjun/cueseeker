@@ -85,8 +85,8 @@
 | --- | --- | --- | --- |
 | `warning` | Regular | 警告、失败 | File Page / Index Status（失败）；Player Error Banner（视频加载失败、字幕加载失败、播放器其它错误、播放或打开不在数据库中的项）；Playback Feedback（播放列表无可用项）；Toast（报错、无字幕、不在媒体库中、Deep Link 校验与拦截提示） |
 | `check-circle` | Regular | 成功、已看完 | File Page / Index Status（成功）；Library 卡片菜单 / Mark as Finished |
-| `check-circle` | Fill | 已选 | Checkbox / Checked |
-| `circle` | Regular | 未看、未选 | Library 卡片菜单 / Mark as Unwatched；Checkbox / Unchecked |
+| `check-circle` | Fill | 已选 | Checkbox / Checked；Player Cue Queue Control Bar / Toggle Button，16px |
+| `circle` | Regular | 未看、未选 | Library 卡片菜单 / Mark as Unwatched；Checkbox / Unchecked；Player Cue Queue Control Bar / Toggle Button，16px |
 | `play-circle` | Regular | 在看 | Library 卡片菜单 / Mark as Watching |
 | `clock-counter-clockwise` | Regular | 字幕内容已变更 | Cue State Indicator / Content Changed，18px |
 | `question` | Regular | 条目不可用 | Cue State Indicator / Unavailable，18px |
@@ -131,8 +131,6 @@
 | `speaker-x` | Regular | 静音 | Player Volume Control；Playback Feedback |
 | `speaker-low` | Regular | 音量降低 | Playback Feedback |
 | `speaker-high` | Regular | 有声、音量升高 | Player Volume Control；Playback Feedback |
-| `push-pin` | Regular | 固定显示（未固定） | Player Cue Queue Control Bar / Pin Control Bar，16px |
-| `push-pin` | Fill | 固定显示（已固定） | Player Cue Queue Control Bar / Pin Control Bar（已固定），16px |
 
 ## 3.7 筛选与设置
 

@@ -1127,44 +1127,44 @@
   - Background：`--color-player-menu-bg`
   - Border：None
   - Radius：`--radius-player-cue-control-bar`
-  - 内部为「左侧独占两排全高 + 右侧上下两排」结构，左右两列间无垂直分隔线
-- Left Column — Queue Progress
-  - 垂直居中独占两排全高；只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），Font Size `--font-size-player-cue-progress`，Font Weight `600`，不接受点击、选词或聚焦
-- Right Column — Row 1（宽度严格贴合 Row 2 固有总宽，不被长来源文本撑宽）
-  - Source Display（只读，不接受点击、选词或聚焦）：`<来源标签>` + `<类别图标>` + `<单行来源内容>`
-    - 标签：英文 `Source:`（后接 `--spacing-1` 间距）、简体中文 `来源：`、繁体中文 `來源：`（全角冒号自带视觉留白，后不额外加间距）；颜色 `--color-player-text-secondary`，Font Size `--font-size-caption`，Font Weight `500`
-    - 类别图标：Icon Size `--size-player-cue-source-icon`，颜色 `--color-player-text-secondary`，与来源内容间距 `--spacing-1`（搜索结果 `magnifying-glass`、摘录集 `bookmark-simple`、单条台词 Deep Link `link-simple`）
-    - 来源内容：颜色 `--color-player-text-primary`，Font Size `--font-size-caption`，Font Weight `500`，单行尾部省略（`…`）
-  - Pin Button（固定显示纯图标按钮，位于右侧第一排最右 / 控制栏右上角）
-    - Border：None；Width / Height `--height-player-cue-control`；Radius `--radius-player-cue-control`；Icon Size `--size-player-cue-pin-icon`（`push-pin`，未固定 Regular / 已固定 Fill）
-- Right Column — Row 2
-  - Toggle Button（`Auto Pause`、`Auto Switch`）
-    - Radius：`--radius-player-cue-control`
-    - Border Width：`--border-width-control`（内描边）
-    - Label：Font Size `--font-size-caption`，Font Weight `600`
-  - Gap Stepper
-    - Step Buttons（`minus`、`plus`）：Width / Height `--height-player-cue-control`，Radius `--radius-player-cue-control`，Icon Size `--size-player-cue-stepper-icon`
-    - Value Label：只读等宽数字（`<N> ms`），Font Size `--font-size-player-time`，Font Weight `600`，居中对齐，不接受输入或聚焦
+  - 内部为「上排只读信息行 + 下排低频控制行」上下双排主次分层结构，两排间无水平分隔线
+- Row 1 — Info Row（高度 `--height-player-cue-info-row`，总宽严格贴合 Row 2 固有总宽，不被进度位数增减或长来源文本撑宽）
+  - Queue Progress：只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），分子、斜杠与分母等大字号 Font Size `--font-size-player-cue-progress`，Font Weight `600`，不接受点击、选词或聚焦
+  - Source Display（左起紧跟在 `Queue Progress` 右侧固定间距处，不右对齐；只读，不接受点击、选词或聚焦）：`<来源标签>` + `<类别图标>` + `<单行来源内容>`，整行三部分统一使用颜色 `--color-player-text-secondary`
+    - 标签：英文 `Source:`（后接 `--spacing-1` 间距）、简体中文 `来源：`、繁体中文 `來源：`（均保持完整全角冒号字宽渲染不被半角压缩，冒号后不额外加间距）；Font Size `--font-size-caption`，Font Weight `500`
+    - 类别图标：Icon Size `--size-player-cue-source-icon`，与来源内容间距 `--spacing-1`（搜索结果 `magnifying-glass`、摘录集 `bookmark-simple`、单条台词 Deep Link `link-simple`）
+    - 来源内容：Font Size `--font-size-caption`，Font Weight `500`，单行尾部省略（`…`）
+- Row 2 — Controls Row（高度 `--height-player-cue-control`）
+  - Toggle Button（`Auto Pause`、`Auto Switch`，前置圆形勾选图标 + 右侧文字的无常驻外框轻量开关）
+    - Border：None；Radius `--radius-player-cue-control`
+    - Leading Check Icon：Icon Size `--size-player-cue-toggle-icon`（未开启与禁用为 `circle` Regular；已开启为 `check-circle` Fill，镂空勾透出深色底）
+    - Label：Font Size `--font-size-caption`，Font Weight `--font-weight-control`
+  - Gap Stepper（对齐 `C-01.4 Number Field` 的一体化低压暗框步进器）
+    - Container：Height `--height-player-cue-control`，Radius `--radius-player-cue-control`，Border Width `--border-width-control`（内描边），内部无竖向分隔线
+    - Step Buttons（`minus`、`plus`）：Width / Height `--size-player-cue-stepper-button`，Radius `--radius-number-stepper-button`，Icon Size `--size-player-cue-stepper-icon`
+    - Value Region：右侧 `ms` 单位（Font Size `--font-size-player-time`，Font Weight `400`）固定距右侧 `+` 按钮 `--spacing-2`；左侧从 `−` 按钮右缘至 `ms` 左缘的完整剩余空间为只读等宽数字区（Font Size `--font-size-player-time`，Font Weight `600`），数字在该区间内严格水平居中，不接受输入或聚焦
 
 ##### Sizes
 
 - Height：`--height-player-cue-control-bar`
 - Padding：`--padding-player-cue-control-bar`
-- Column Gap：`--spacing-4`
 - Row Gap：`--gap-player-cue-control-bar-row`
-- Row 1 Gap（Source Display to Pin Button）：`--spacing-2`
-- Source Icon / English Label Gap：`--spacing-1`
-- Row 2 Item Gap：`--spacing-3`
+- Info Row Height：`--height-player-cue-info-row`
 - Control Height：`--height-player-cue-control`
 - Progress Leading Padding：`--padding-player-cue-progress-leading`
-- Toggle Padding Inline：`--padding-player-cue-toggle-x`
-- Gap Value Width：按等宽字体下最大位数（`10000`）+ 空格与 `ms` 的实测宽度加上左右各 `--spacing-1` 水平留白动态计算
+- Info Row Gap（Queue Progress to Source Display）：`--spacing-5`
+- Source Icon / English Label Gap：`--spacing-1`
+- Controls Row Item Gap：`--spacing-2`
+- Toggle Padding：Leading `--spacing-1`，Trailing `--spacing-2`
+- Toggle Icon to Label Gap：`--spacing-1`
+- Stepper Padding：`--padding-number-stepper`
+- Gap Stepper Total Width：按 `2 × --padding-number-stepper` + `2 × --size-player-cue-stepper-button` + `2 × --spacing-2` + `--font-size-player-time` 等宽字体下最大 5 位数字（`10000`）实测宽度 + `--spacing-1` + `ms` 单位实测宽度动态计算
 
 ##### Interaction
 
 - 与 `Settings -> Play` 中的台词队列播放设置实时双向同步，联动约束与基于 `gap` / `非 gap` 状态的即时生效规则详见 [`Playback Core.md`](../playback/Playback%20Core.md)（`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
-- 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / `Deep Link`），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip
-- Pin Button 切换固定显示状态并持久化保存（不纳入 `Settings -> Play`）；固定开启后与主 Player UI 显隐解耦（详见 [`UI Interaction Rules.md`](UI%20Interaction%20Rules.md) `# 10`）
+- 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / `Deep Link`），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip（长短来源切换后按当前实际截断状态实时恢复或收起）
+- 显隐完全跟随 `Player UI`（无独立固定常驻开关，详见 [`UI Interaction Rules.md`](UI%20Interaction%20Rules.md) `# 10`）
 - 步进按钮步长 `100ms`，范围 `0 ~ 10000 ms`
 - 操作本组件内任意控件均不触发 `Playback Feedback` 或 `Toast`
 
@@ -1176,25 +1176,18 @@
   - 当前台词已不在媒体库中，且队列有效条数为 `0`：`-/0`
 - Source Display
   - Default：完整展示单行来源内容，无 Tooltip
-  - Truncated：超出 Row 1 可用宽度时单行尾部省略，悬停 1 秒展示播放页深色 Tooltip 补全完整原文本
-- Pin Button
-  - Default（Off）：`push-pin` Regular；Background `Transparent`；Icon `--color-player-text-secondary`
-  - Hover（Off）：`push-pin` Regular；Background `--color-player-control-bg-hover`；Icon `--color-player-text-primary`
-  - Pressed（Off）：`push-pin` Regular；Background `--color-player-control-bg-pressed`；Icon `--color-player-text-primary`
-  - Selected（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg`；Icon `--color-player-text-primary`
-  - Selected + Hover（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg-hover`；Icon `--color-player-text-primary`
-  - Selected + Pressed（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg-pressed`；Icon `--color-player-text-primary`
+  - Truncated：超出上排剩余可用宽度时单行尾部省略，悬停 1 秒展示播放页深色 Tooltip 补全完整原文本
 - Toggle Button
-  - Default（Off）：Background `Transparent`；Border `--color-player-cue-toggle-border`；Label `--color-player-text-secondary`
-  - Hover（Off）：Background `--color-player-cue-toggle-bg-hover`；Border `--color-player-cue-toggle-border-hover`；Label `--color-player-text-primary`
-  - Pressed（Off）：Background `--color-player-cue-toggle-bg-pressed`；Border `--color-player-cue-toggle-border-hover`；Label `--color-player-text-primary`
-  - Selected（On）：Background `--color-player-cue-toggle-selected-bg`；Border `--color-player-cue-toggle-selected-border`；Label `--color-player-text-primary`
-  - Selected + Hover（On）：Background `--color-player-cue-toggle-selected-bg-hover`；Border `--color-player-cue-toggle-selected-border-hover`；Label `--color-player-text-primary`
-  - Selected + Pressed（On）：Background `--color-player-cue-toggle-selected-bg-pressed`；Border `--color-player-cue-toggle-selected-border-hover`；Label `--color-player-text-primary`
-  - Disabled：Background `Transparent`；Border `--color-player-cue-toggle-border-disabled`；Label `--color-player-text-tertiary`
+  - Default（Off）：Background `Transparent`；Icon `circle` Regular；Icon & Label `--color-player-text-secondary`
+  - Hover（Off）：Background `--color-player-cue-toggle-bg-hover`；Icon `circle` Regular；Icon & Label `--color-player-text-primary`
+  - Pressed（Off）：Background `--color-player-cue-toggle-bg-pressed`；Icon `circle` Regular；Icon & Label `--color-player-text-primary`
+  - Selected（On）：Background `Transparent`；Icon `check-circle` Fill；Icon & Label `--color-player-cue-control-active`
+  - Selected + Hover（On）：Background `--color-player-cue-toggle-bg-hover`；Icon `check-circle` Fill；Icon & Label `--color-player-text-primary`
+  - Selected + Pressed（On）：Background `--color-player-cue-toggle-bg-pressed`；Icon `check-circle` Fill；Icon & Label `--color-player-text-primary`
+  - Disabled：Background `Transparent`；Icon `circle` Regular；Icon & Label `--color-player-text-tertiary`
 - Gap Stepper
-  - Enabled：Value Label 数字 `--color-player-text-primary`、`ms` 单位 `--color-player-text-secondary`（与左侧队列总条数同色）；两侧按钮 Default `Transparent`、Hover `--color-player-control-bg-hover`、Pressed `--color-player-control-bg-pressed`，到达 `0 ms` 或 `10000 ms` 边界时对应按钮进入 `Disabled`（图标色 `--color-player-text-tertiary`）
-  - Disabled（`Auto Switch` 关闭）：两侧按钮与中间 Value Label（数字与 `ms`）均为 `--color-player-text-tertiary`
+  - Enabled：Container Background `--color-player-cue-stepper-bg`、Border `--color-player-cue-stepper-border`；数字 `--color-player-cue-control-active`、`ms` 单位 `--color-player-text-secondary`；两侧按钮 Default `Transparent` + `--color-player-text-secondary`、Hover `--color-player-control-bg-hover` + `--color-player-text-primary`、Pressed `--color-player-control-bg-pressed` + `--color-player-text-primary`，到达 `0 ms` 或 `10000 ms` 边界时对应按钮进入 `Disabled`（透明底 + `--color-player-text-tertiary`）
+  - Disabled（`Auto Switch` 关闭）：Container Background `--color-player-cue-stepper-bg-disabled`、Border `--color-player-cue-stepper-border-disabled`；两侧按钮与中间数字及 `ms` 单位均为 `--color-player-text-tertiary`
 
 ## 2.13 Playback Content
 

@@ -294,18 +294,6 @@
 - Scenario ID：player.control.auto_switch_gap.disabled
 - 所在位置：Player Cue Queue Control Bar（`Auto Switch` 关闭时整框触发）
 
-### 18.6 固定控制栏（Pin Control Bar）
-- 英文（未固定）：Pin Control Bar
-- 英文（已固定）：Unpin Control Bar
-- 简体中文（未固定）：固定控制栏
-- 简体中文（已固定）：取消固定控制栏
-- 繁体中文（未固定）：固定控制欄
-- 繁体中文（已固定）：取消固定控制欄
-- 快捷键：无
-- 触发延迟：1秒
-- Scenario ID：player.control.cue_queue_pin
-- 所在位置：Player Cue Queue Control Bar 右上角图钉按钮
-
 ---
 
 ## 三、通用输入、对话框与设置纯图标按钮（Inputs, Dialogs & Settings Icon Tooltips）
@@ -550,10 +538,10 @@
 
 ### 44. 台词队列控制栏来源文本（Cue Queue Source）
 - 显示内容：完整的台词队列来源原文本（搜索词、摘录集名称或 `Deep Link`）
-- 触发条件：单行来源文本超出控制栏右侧第一排可用宽度发生尾部省略（`...`）时
+- 触发条件：单行来源文本超出控制栏上排可用宽度发生尾部省略（`...`）时
 - 触发延迟：1秒
 - Scenario ID：truncated.player.cue_queue_source
-- 所在位置：Player Cue Queue Control Bar 右侧第一排来源内容区
+- 所在位置：Player Cue Queue Control Bar 上排来源内容区
 
 ### 45. 设置窗口顶栏分类标题（Settings Topbar Title）
 - 显示内容：完整的当前设置分类标题文本
