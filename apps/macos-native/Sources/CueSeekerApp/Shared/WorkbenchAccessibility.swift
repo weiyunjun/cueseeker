@@ -429,7 +429,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private var activeTextInputs: Set<ScopedTextInputKey> = []
     private var pendingTextInputFocus: [ScopedTextInputKey: Bool] = [:]
     private var pendingReconcileScopes: Set<AccessibilityScope> = []
-    private var pendingUnmountedRevealFocus: ScopedAccessibilityFocus?
+    private(set) var pendingUnmountedRevealFocus: ScopedAccessibilityFocus?
 
     /// Explicit window hosts wired by AppDelegate so background unfocus never depends on activeKeyWindow.
     weak var mainWindow: NSWindow?
@@ -1076,44 +1076,30 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         _ = clearMainFocus(keepTextInputFocus: true)
     }
 
-    func consumePendingUnmountedReveal(
-        for nodeID: String,
-        in scope: AccessibilityScope
-    ) -> Bool {
-        guard pendingUnmountedRevealFocus == ScopedAccessibilityFocus(scope: scope, nodeID: nodeID),
-              isScopedNodeFocused(nodeID, in: scope)
+    @discardableResult
+    func completePendingUnmountedRevealIfReady() -> Bool {
+        guard let pending = pendingUnmountedRevealFocus,
+              isScopedNodeFocused(pending.nodeID, in: pending.scope),
+              let node = mountedNodes[pending.scope]?[pending.nodeID],
+              Self.canRevealMountedNode(node)
         else {
             return false
         }
         pendingUnmountedRevealFocus = nil
-        return true
-    }
-
-    @discardableResult
-    func revealIfPendingAfterMount(
-        for nodeID: String,
-        in scope: AccessibilityScope,
-        targetView: NSView?,
-        performReveal: () -> Void
-    ) -> Bool {
-        guard let targetView,
-              targetView.window != nil,
-              targetView.bounds.width > 0,
-              targetView.bounds.height > 0,
-              let scrollView = targetView.enclosingScrollView,
-              scrollView.documentVisibleRect.height > 0,
-              consumePendingUnmountedReveal(for: nodeID, in: scope)
-        else {
-            return false
-        }
-        performReveal()
+        revealMountedNode(node)
         return true
     }
 
     private static func canRevealMountedNode(_ node: RegisteredNode) -> Bool {
         let targetView = node.revealBox?.reveal != nil ? node.view : (node.revealBox?.view ?? node.view)
-        guard let targetView else { return false }
-        return isViewLiveInWindow(targetView) && targetView.bounds.height > 0
+        guard let targetView,
+              isViewLiveInWindow(targetView),
+              targetView.bounds.width > 0,
+              targetView.bounds.height > 0
+        else {
+            return false
+        }
+        return (targetView.enclosingScrollView?.documentVisibleRect.height ?? 1) > 0
     }
 
     func setScopedFocus(_ nodeID: String?, in scope: AccessibilityScope, forwardRevealHint: Bool = true) {
@@ -1411,46 +1397,37 @@ final class AccessibilityRevealContainerBox {
     weak var view: NSView?
     var visibleWindowRect: (() -> CGRect?)?
     var reveal: ((NSView) -> Void)?
-    private var anchorLayoutHandlers: [ObjectIdentifier: () -> Void] = [:]
-
-    func setAnchorLayoutHandler(for token: ObjectIdentifier, _ handler: (() -> Void)?) {
-        anchorLayoutHandlers[token] = handler
-    }
-
-    func notifyAnchorDidLayout() {
-        for handler in anchorLayoutHandlers.values {
-            handler()
-        }
-    }
 }
 
 struct AccessibilityRevealAnchor: NSViewRepresentable {
     let box: AccessibilityRevealContainerBox
 
-    func makeNSView(context _: Context) -> AnchorView {
+    func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
         view.box = box
+        view.coordinator = context.environment.workbenchAccessibility
         box.view = view
         return view
     }
 
-    func updateNSView(_ nsView: AnchorView, context _: Context) {
+    func updateNSView(_ nsView: AnchorView, context: Context) {
         nsView.box = box
+        nsView.coordinator = context.environment.workbenchAccessibility
         box.view = nsView
     }
 
     static func dismantleNSView(_ nsView: AnchorView, coordinator _: Void) {
         if let box = nsView.box, box.view === nsView { box.view = nil }
+        nsView.coordinator = nil
     }
 
     final class AnchorView: NSView {
         weak var box: AccessibilityRevealContainerBox?
+        weak var coordinator: WorkbenchAccessibilityCoordinator?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func layout() {
             super.layout()
-            if window != nil, bounds.width > 0, bounds.height > 0 {
-                box?.notifyAnchorDidLayout()
-            }
+            coordinator?.completePendingUnmountedRevealIfReady()
         }
     }
 }
@@ -1543,7 +1520,6 @@ fileprivate final class AccessibilityProbeView: NSView {
     var entryID = "", section = 1, group = 0, subOrder = 0
     var kind: AccessibilityProbeKind = .range(source: .slots([]), reveal: { _, _ in }, onFocusChange: nil)
     private var registeredScope: AccessibilityScope?, registeredID: String?, registeredAsRange = false
-    private weak var observedRevealBox: AccessibilityRevealContainerBox?
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -1558,12 +1534,7 @@ fileprivate final class AccessibilityProbeView: NSView {
 
     override func layout() {
         super.layout()
-        _ = revealIfPendingAfterMount()
-    }
-
-    override func viewWillDraw() {
-        super.viewWillDraw()
-        _ = revealIfPendingAfterMount()
+        coordinator?.completePendingUnmountedRevealIfReady()
     }
 
     func syncRegistration() {
@@ -1573,21 +1544,11 @@ fileprivate final class AccessibilityProbeView: NSView {
         registeredScope = scope; registeredID = entryID; registeredAsRange = isRange
         switch kind {
         case .node(let isEnabled, let isTextInput, let revealBox, let onVisualFocusChange, let onActivate):
-            let token = ObjectIdentifier(self)
-            if observedRevealBox !== revealBox {
-                observedRevealBox?.setAnchorLayoutHandler(for: token, nil)
-                observedRevealBox = revealBox
-                revealBox?.setAnchorLayoutHandler(for: token) { [weak self] in
-                    _ = self?.revealIfPendingAfterMount()
-                }
-            }
             coordinator.registerMountedNode(entryID, in: scope, node: .init(
-                ownerToken: token, view: self, revealBox: revealBox, section: section, group: group, subOrder: subOrder,
+                ownerToken: ObjectIdentifier(self), view: self, revealBox: revealBox, section: section, group: group, subOrder: subOrder,
                 isEnabled: isEnabled, isTextInput: isTextInput, onVisualFocusChange: onVisualFocusChange, onActivate: onActivate
             ))
         case .range(let source, let reveal, let onFocusChange):
-            observedRevealBox?.setAnchorLayoutHandler(for: ObjectIdentifier(self), nil)
-            observedRevealBox = nil
             coordinator.registerRange(
                 entryID, in: scope, ownerToken: ObjectIdentifier(self), view: self,
                 section: section, group: group, subOrder: subOrder, source: source, reveal: reveal, onFocusChange: onFocusChange
@@ -1596,8 +1557,6 @@ fileprivate final class AccessibilityProbeView: NSView {
     }
 
     func unregister() {
-        observedRevealBox?.setAnchorLayoutHandler(for: ObjectIdentifier(self), nil)
-        observedRevealBox = nil
         if let coordinator, let oldScope = registeredScope, let oldID = registeredID {
             let token = ObjectIdentifier(self)
             if registeredAsRange { coordinator.unregisterRange(oldID, in: oldScope, ownerToken: token) }
@@ -1606,40 +1565,12 @@ fileprivate final class AccessibilityProbeView: NSView {
         registeredScope = nil; registeredID = nil
     }
 
-    func revealNodeOrContainerInEnclosingScrollView() {
-        if case .node(_, _, let box, _, _) = kind {
-            if let customReveal = box?.reveal {
-                customReveal(self)
-                return
-            }
-            if let container = box?.view {
-                container.revealAccessibilityInEnclosingScrollView()
-                return
-            }
-        }
-        revealAccessibilityInEnclosingScrollView()
-    }
-
-    @discardableResult
-    private func revealIfPendingAfterMount() -> Bool {
-        guard case .node(_, _, let box, _, _) = kind,
-              let coordinator,
-              let scope
-        else {
-            return false
-        }
-        let targetView: NSView? = box?.reveal != nil ? self : (box?.view ?? self)
-        return coordinator.revealIfPendingAfterMount(for: entryID, in: scope, targetView: targetView) {
-            revealNodeOrContainerInEnclosingScrollView()
-        }
-    }
-
     private func syncNodeFocusAfterAttach() {
         guard case .node(_, _, _, let onVisualFocusChange, _) = kind else { return }
         guard window != nil, let coordinator, let scope else { onVisualFocusChange(false); return }
         let focused = coordinator.isScopedNodeFocused(entryID, in: scope)
         onVisualFocusChange(focused)
-        if focused { _ = revealIfPendingAfterMount() }
+        if focused { coordinator.completePendingUnmountedRevealIfReady() }
     }
 }
 
@@ -1786,21 +1717,7 @@ private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
     }
 }
 
-private struct WorkbenchAccessibilityRevealContainerModifier: ViewModifier {
-    @State private var revealBox = AccessibilityRevealContainerBox()
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.workbenchAccessibilityRevealContainer, revealBox)
-            .background(AccessibilityRevealAnchor(box: revealBox))
-    }
-}
-
 extension View {
-    func workbenchAccessibilityRevealContainer() -> some View {
-        modifier(WorkbenchAccessibilityRevealContainerModifier())
-    }
-
     func workbenchAccessibilityNode(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
         isEnabled: Bool? = nil, isTextInput: Bool = false,

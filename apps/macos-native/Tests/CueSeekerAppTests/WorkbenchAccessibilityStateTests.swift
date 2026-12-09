@@ -921,10 +921,9 @@ struct WorkbenchAccessibilityStateTests {
         let idSubA = WorkbenchFileView.episodeGroupScrollID(for: subtitleOnlyA)
         let idSubB = WorkbenchFileView.episodeGroupScrollID(for: subtitleOnlyB)
 
-        #expect(idWithVideo == "file-episode-group:/Volumes/Media/Show/ep01.mkv")
-        #expect(idSubA != idSubB)
-        #expect(idSubA != idWithVideo)
-        #expect(idSubB != idWithVideo)
+        #expect(idWithVideo == "file-episode-group:10")
+        #expect(idSubA == "file-episode-group:11")
+        #expect(idSubB == "file-episode-group:12")
 
         let revealMap = WorkbenchFileView.episodeGroupRevealMap(for: [withVideo, subtitleOnlyA, subtitleOnlyB])
         let videoRowNode = AccessibilityNodeID.workbenchFileRowMore(withVideo.videoPath)
@@ -942,9 +941,10 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
-    func pendingUnmountedRevealConsumesOnceAndClearsOnFocusChangeOrExit() {
+    func pendingUnmountedRevealTracksUnmountedTargetAndClearsOnFocusChangeOrExit() {
         let coordinator = WorkbenchAccessibilityCoordinator()
         let owner = NSObject()
+        let scope = AccessibilityScope.dialog(.taskPanel)
         let slots = [
             AccessibilityNodeID.taskCardAction("history-1"),
             AccessibilityNodeID.taskCardAction("history-2"),
@@ -952,7 +952,7 @@ struct WorkbenchAccessibilityStateTests {
         var revealed: [(nodeID: String, forward: Bool)] = []
         coordinator.registerRange(
             "taskPanel.cards",
-            in: .dialog(.taskPanel),
+            in: scope,
             ownerToken: ObjectIdentifier(owner),
             view: nil,
             section: 1,
@@ -962,17 +962,21 @@ struct WorkbenchAccessibilityStateTests {
             }
         )
 
-        coordinator.setScopedFocus(slots[1], in: .dialog(.taskPanel), forwardRevealHint: false)
+        coordinator.setScopedFocus(slots[1], in: scope, forwardRevealHint: false)
         #expect(revealed.count == 1)
         #expect(revealed[0].nodeID == slots[1] && revealed[0].forward == false)
-        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[0], in: .dialog(.taskPanel)))
-        #expect(coordinator.consumePendingUnmountedReveal(for: slots[1], in: .dialog(.taskPanel)))
-        // Second call must not re-trigger reveal.
-        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[1], in: .dialog(.taskPanel)))
+        #expect(coordinator.pendingUnmountedRevealFocus == ScopedAccessibilityFocus(scope: scope, nodeID: slots[1]))
+        #expect(!coordinator.completePendingUnmountedRevealIfReady())
+        #expect(coordinator.pendingUnmountedRevealFocus == ScopedAccessibilityFocus(scope: scope, nodeID: slots[1]))
 
-        // Clearing focus discards any unconsumed pending reveal.
-        coordinator.setScopedFocus(slots[0], in: .dialog(.taskPanel), forwardRevealHint: true)
+        // Switching to a non-range node or clearing focus discards pending unmounted reveal.
+        coordinator.setScopedFocus(AccessibilityNodeID.dialogClose, in: scope)
+        #expect(coordinator.pendingUnmountedRevealFocus == nil)
+
+        coordinator.setScopedFocus(slots[0], in: scope, forwardRevealHint: true)
+        #expect(coordinator.pendingUnmountedRevealFocus == ScopedAccessibilityFocus(scope: scope, nodeID: slots[0]))
         _ = coordinator.clearMainFocus(keepTextInputFocus: true)
-        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[0], in: .dialog(.taskPanel)))
+        #expect(coordinator.pendingUnmountedRevealFocus == nil)
+        #expect(!coordinator.completePendingUnmountedRevealIfReady())
     }
 }
