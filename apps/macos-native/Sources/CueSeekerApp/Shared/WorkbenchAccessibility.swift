@@ -102,7 +102,6 @@ enum AccessibilityNodeID {
     static let playerCommandPanel = "player.topbar.commandPanel"
     static let playerTask = "player.topbar.task"
     static let playerSettings = "player.topbar.settings"
-    static let playerCueQueuePin = "player.cueQueue.pin"
     static let playerAutoPause = "player.cueQueue.autoPause"
     static let playerAutoSwitch = "player.cueQueue.autoSwitch"
     static let playerAutoSwitchGapDecrease = "player.cueQueue.gapDecrease"

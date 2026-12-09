@@ -1976,18 +1976,28 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
 @MainActor
 @Test
 func cueQueueSourceSnapshotLocksSearchExcerptAndDeepLinkAndMatchesLayoutTokens() async throws {
-    #expect(PlaybackChromeMetrics.cueQueueBarHeight == 78)
+    #expect(PlaybackChromeMetrics.cueQueueBarHeight == 72)
+    #expect(PlaybackChromeMetrics.cueQueueInfoRowHeight == 22)
+    #expect(PlaybackChromeMetrics.cueQueueControlHeight == 28)
     #expect(PlaybackChromeMetrics.cueQueueBarPadding == 8)
     #expect(PlaybackChromeMetrics.cueQueueProgressLeadingPadding == 4)
     #expect(PlaybackChromeMetrics.cueQueueProgressFontSize == 18)
     #expect(PlaybackChromeMetrics.cueQueueBarRowGap == 6)
-    #expect(PlaybackChromeMetrics.cueQueueBarColumnGap == 16)
-    #expect(PlaybackChromeMetrics.cueQueuePinIconSize == 16)
+    #expect(PlaybackChromeMetrics.cueQueueInfoRowGap == 12)
+    #expect(PlaybackChromeMetrics.cueQueueBarItemGap == 8)
+    #expect(PlaybackChromeMetrics.cueQueueToggleIconSize == 16)
+    #expect(PlaybackChromeMetrics.cueQueueStepperButtonSize == 22)
     #expect(PlaybackChromeMetrics.cueQueueSourceIconSize == 14)
     #expect(
         WorkbenchControlMetrics.redesignSpacing5
             + PlaybackChromeMetrics.cueQueueBarPadding
             + PlaybackChromeMetrics.cueQueueProgressLeadingPadding
+            == PlaybackChromeMetrics.progressRowHorizontalPadding
+    )
+    #expect(
+        WorkbenchControlMetrics.redesignSpacing5
+            + PlaybackChromeMetrics.cueQueueBarPadding
+            + WorkbenchControlMetrics.redesignSpacing1
             == PlaybackChromeMetrics.progressRowHorizontalPadding
     )
 

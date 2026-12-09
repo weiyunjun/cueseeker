@@ -27,7 +27,6 @@ struct PlaybackVideoStage: View {
         // Fullscreen keeps the bar; only the window controls leave, to the
         // system titlebar.
         let isPlayerUIVisible = chrome.isPlayerUIVisible
-        let isCueQueueBarVisible = isPlayerUIVisible || settings.isCueQueueControlBarPinned
         let areWindowControlsVisible = isPlayerUIVisible || isLayerOpen
         let isSameWindowLayerOpen = isLayerOpen || isDialogOpen
 
@@ -96,10 +95,10 @@ struct PlaybackVideoStage: View {
                             maxHeight: .infinity,
                             alignment: .bottomLeading
                         )
-                        .opacity(isCueQueueBarVisible ? 1 : 0)
-                        .allowsHitTesting(isCueQueueBarVisible)
-                        .accessibilityHidden(!isCueQueueBarVisible)
-                        .environment(\.isPlayerUIVisible, isCueQueueBarVisible)
+                        .opacity(isPlayerUIVisible ? 1 : 0)
+                        .allowsHitTesting(isPlayerUIVisible)
+                        .accessibilityHidden(!isPlayerUIVisible)
+                        .environment(\.isPlayerUIVisible, isPlayerUIVisible)
                 }
 
                 PlaybackChromeView(

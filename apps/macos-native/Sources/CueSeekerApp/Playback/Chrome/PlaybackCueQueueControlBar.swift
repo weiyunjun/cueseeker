@@ -14,104 +14,82 @@ struct PlaybackCueQueueControlBar: View {
     var body: some View {
         let isAutoPauseEnabled = settings.autoPauseAfterCueFinishesEnabled
         let isAutoSwitchEnabled = settings.autoSwitchToNextCuesInPlaylistEnabled
-        let isPinned = settings.isCueQueueControlBarPinned
-        let pinTooltipLabel = isPinned
-            ? L("tooltip.player.cue_queue.unpin")
-            : L("tooltip.player.cue_queue.pin")
 
-        HStack(alignment: .center, spacing: PlaybackChromeMetrics.cueQueueBarColumnGap) {
-            (
-                Text(verbatim: progress.numerator)
-                    .foregroundColor(PlaybackTheme.textPrimary)
-                + Text(verbatim: "/\(progress.denominator)")
-                    .foregroundColor(PlaybackTheme.textSecondary)
-            )
-            .font(
-                .system(
-                    size: PlaybackChromeMetrics.cueQueueProgressFontSize,
-                    weight: .semibold,
-                    design: .monospaced
+        PlaybackCueQueueRowsLayout(spacing: PlaybackChromeMetrics.cueQueueBarRowGap) {
+            HStack(alignment: .center, spacing: PlaybackChromeMetrics.cueQueueInfoRowGap) {
+                (
+                    Text(verbatim: progress.numerator)
+                        .foregroundColor(PlaybackTheme.textPrimary)
+                    + Text(verbatim: "/\(progress.denominator)")
+                        .foregroundColor(PlaybackTheme.textSecondary)
                 )
-            )
-            .monospacedDigit()
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+                .font(
+                    .system(
+                        size: PlaybackChromeMetrics.cueQueueProgressFontSize,
+                        weight: .semibold,
+                        design: .monospaced
+                    )
+                )
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+                if let source {
+                    sourceRow(for: source)
+                }
+            }
             .padding(.leading, PlaybackChromeMetrics.cueQueueProgressLeadingPadding)
-            .frame(maxHeight: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: PlaybackChromeMetrics.cueQueueInfoRowHeight)
             .allowsHitTesting(false)
 
-            PlaybackCueQueueRowsLayout(spacing: PlaybackChromeMetrics.cueQueueBarRowGap) {
-                HStack(spacing: PlaybackChromeMetrics.cueQueueTopRowGap) {
-                    if let source {
-                        sourceRow(for: source)
-                    } else {
-                        Spacer(minLength: 0)
+            HStack(spacing: PlaybackChromeMetrics.cueQueueBarItemGap) {
+                PlaybackCueQueueToggleButton(
+                    label: L("playback.auto_pause"),
+                    isOn: isAutoPauseEnabled,
+                    isDisabled: false,
+                    accessibilityNodeID: AccessibilityNodeID.playerAutoPause,
+                    accessibilityLabel: L("settings.play.auto_pause"),
+                    action: {
+                        settings.autoPauseAfterCueFinishesEnabled.toggle()
                     }
+                )
+                .workbenchTooltip(
+                    scenarioID: "player.control.auto_pause",
+                    label: L("settings.play.auto_pause")
+                )
 
-                    PlaybackCueQueuePinButton(
-                        isPinned: isPinned,
-                        accessibilityLabel: pinTooltipLabel,
-                        action: {
-                            settings.isCueQueueControlBarPinned.toggle()
-                        }
-                    )
-                    .workbenchTooltip(
-                        scenarioID: "player.control.cue_queue_pin",
-                        label: pinTooltipLabel
-                    )
-                }
-                .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
-                .environment(\.workbenchAccessibilityGroup, 0)
+                PlaybackCueQueueToggleButton(
+                    label: L("playback.auto_switch"),
+                    isOn: isAutoSwitchEnabled,
+                    isDisabled: !isAutoPauseEnabled,
+                    accessibilityNodeID: AccessibilityNodeID.playerAutoSwitch,
+                    accessibilityLabel: L("settings.play.auto_switch"),
+                    action: {
+                        settings.autoSwitchToNextCuesInPlaylistEnabled.toggle()
+                    }
+                )
+                .workbenchTooltip(
+                    scenarioID: "player.control.auto_switch",
+                    label: isAutoPauseEnabled
+                        ? L("settings.play.auto_switch")
+                        : L("tooltip.disabled.settings.play.auto_switch")
+                )
 
-                HStack(spacing: PlaybackChromeMetrics.cueQueueBarItemGap) {
-                    PlaybackCueQueueToggleButton(
-                        label: L("playback.auto_pause"),
-                        isOn: isAutoPauseEnabled,
-                        isDisabled: false,
-                        accessibilityNodeID: AccessibilityNodeID.playerAutoPause,
-                        accessibilityLabel: L("settings.play.auto_pause"),
-                        action: {
-                            settings.autoPauseAfterCueFinishesEnabled.toggle()
-                        }
-                    )
-                    .workbenchTooltip(
-                        scenarioID: "player.control.auto_pause",
-                        label: L("settings.play.auto_pause")
-                    )
-
-                    PlaybackCueQueueToggleButton(
-                        label: L("playback.auto_switch"),
-                        isOn: isAutoSwitchEnabled,
-                        isDisabled: !isAutoPauseEnabled,
-                        accessibilityNodeID: AccessibilityNodeID.playerAutoSwitch,
-                        accessibilityLabel: L("settings.play.auto_switch"),
-                        action: {
-                            settings.autoSwitchToNextCuesInPlaylistEnabled.toggle()
-                        }
-                    )
-                    .workbenchTooltip(
-                        scenarioID: "player.control.auto_switch",
-                        label: isAutoPauseEnabled
-                            ? L("settings.play.auto_switch")
-                            : L("tooltip.disabled.settings.play.auto_switch")
-                    )
-
-                    PlaybackCueQueueGapStepper(
-                        gapMilliseconds: settings.autoSwitchCueSequenceGapMilliseconds,
-                        isEnabled: isAutoSwitchEnabled,
-                        canDecrease: settings.canDecreaseAutoSwitchCueSequenceGap,
-                        canIncrease: settings.canIncreaseAutoSwitchCueSequenceGap,
-                        onDecrease: {
-                            settings.decreaseAutoSwitchCueSequenceGapMilliseconds()
-                        },
-                        onIncrease: {
-                            settings.increaseAutoSwitchCueSequenceGapMilliseconds()
-                        }
-                    )
-                }
-                .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
-                .environment(\.workbenchAccessibilityGroup, 1)
+                PlaybackCueQueueGapStepper(
+                    gapMilliseconds: settings.autoSwitchCueSequenceGapMilliseconds,
+                    isEnabled: isAutoSwitchEnabled,
+                    canDecrease: settings.canDecreaseAutoSwitchCueSequenceGap,
+                    canIncrease: settings.canIncreaseAutoSwitchCueSequenceGap,
+                    onDecrease: {
+                        settings.decreaseAutoSwitchCueSequenceGapMilliseconds()
+                    },
+                    onIncrease: {
+                        settings.increaseAutoSwitchCueSequenceGapMilliseconds()
+                    }
+                )
             }
+            .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
         }
         .padding(PlaybackChromeMetrics.cueQueueBarPadding)
         .frame(height: PlaybackChromeMetrics.cueQueueBarHeight)
@@ -143,13 +121,6 @@ struct PlaybackCueQueueControlBar: View {
 
         return HStack(spacing: 0) {
             Text(sourceLabel)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
-                        weight: .medium
-                    )
-                )
-                .foregroundStyle(PlaybackTheme.textSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, labelTrailingGap)
@@ -158,17 +129,9 @@ struct PlaybackCueQueueControlBar: View {
                 source.icon,
                 size: PlaybackChromeMetrics.cueQueueSourceIconSize
             )
-            .foregroundStyle(PlaybackTheme.textSecondary)
             .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
 
             Text(verbatim: source.displayText)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
-                        weight: .medium
-                    )
-                )
-                .foregroundStyle(PlaybackTheme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .workbenchTruncatedTextTooltip(
@@ -180,15 +143,20 @@ struct PlaybackCueQueueControlBar: View {
                     )
                 )
         }
+        .font(
+            .system(
+                size: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                weight: .medium
+            )
+        )
+        .foregroundStyle(PlaybackTheme.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
-        .allowsHitTesting(false)
     }
 }
 
-/// Stacks the cue queue top row (source + pin) above the bottom controls row,
-/// locking the top row's width strictly to the bottom row's intrinsic width so
-/// long source names tail-truncate instead of widening the control bar.
+/// Stacks the read-only info row (progress + source) above the bottom controls
+/// row, locking the top row's width strictly to the bottom row's intrinsic
+/// width so progress digit changes and long source names never widen the bar.
 private struct PlaybackCueQueueRowsLayout: Layout {
     let spacing: CGFloat
 
@@ -234,28 +202,48 @@ private struct PlaybackCueQueueRowsLayout: Layout {
     }
 }
 
-private struct PlaybackCueQueuePinButton: View {
-    let isPinned: Bool
+private struct PlaybackCueQueueToggleButton: View {
+    let label: String
+    let isOn: Bool
+    let isDisabled: Bool
+    let accessibilityNodeID: String
     let accessibilityLabel: String
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            AppIconImage(
-                .pushPin,
-                size: PlaybackChromeMetrics.cueQueuePinIconSize,
-                weight: isPinned ? .fill : .regular
-            )
-            .frame(
-                width: PlaybackChromeMetrics.cueQueueControlHeight,
-                height: PlaybackChromeMetrics.cueQueueControlHeight
-            )
+        let showsChecked = isOn && !isDisabled
+        Button {
+            guard !isDisabled else {
+                return
+            }
+            action()
+        } label: {
+            HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                AppIconImage(
+                    showsChecked ? .checkCircle : .circle,
+                    size: PlaybackChromeMetrics.cueQueueToggleIconSize,
+                    weight: showsChecked ? .fill : .regular
+                )
+                Text(label)
+                    .font(
+                        .system(
+                            size: PlaybackChromeMetrics.cueQueueToggleFontSize,
+                            weight: WorkbenchControlMetrics.redesignFontWeightControl
+                        )
+                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.leading, WorkbenchControlMetrics.redesignSpacing1)
+            .padding(.trailing, WorkbenchControlMetrics.redesignSpacing2)
+            .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
             .workbenchControlAccessibility(
-                nodeID: AccessibilityNodeID.playerCueQueuePin,
-                isEnabled: true,
+                nodeID: accessibilityNodeID,
+                isEnabled: !isDisabled,
                 cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
                 isPlayerChrome: true,
                 onActivate: {
+                    guard !isDisabled else { return false }
                     action()
                     return true
                 }
@@ -267,15 +255,19 @@ private struct PlaybackCueQueuePinButton: View {
                 )
             )
         }
-        .buttonStyle(PlaybackCueQueuePinButtonStyle(isPinned: isPinned))
+        .buttonStyle(
+            PlaybackCueQueueToggleButtonStyle(isOn: showsChecked)
+        )
+        .disabled(isDisabled)
         .focusable(false)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isPinned ? "1" : "0")
+        .accessibilityValue(isOn ? "1" : "0")
     }
 }
 
-private struct PlaybackCueQueuePinButtonStyle: ButtonStyle {
-    let isPinned: Bool
+private struct PlaybackCueQueueToggleButtonStyle: ButtonStyle {
+    let isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -295,148 +287,23 @@ private struct PlaybackCueQueuePinButtonStyle: ButtonStyle {
     }
 
     private func foregroundColor(isPressed: Bool) -> Color {
-        (isPinned || isHovered || isPressed)
-            ? PlaybackTheme.textPrimary
-            : PlaybackTheme.textSecondary
-    }
-
-    private func backgroundColor(isPressed: Bool) -> Color {
-        if isPinned {
-            if isPressed {
-                return PlaybackTheme.cueToggleSelectedPressedBackground
-            }
-            return isHovered
-                ? PlaybackTheme.cueToggleSelectedHoverBackground
-                : PlaybackTheme.cueToggleSelectedBackground
-        }
-        if isPressed {
-            return PlaybackTheme.controlPressedBackground
-        }
-        return isHovered ? PlaybackTheme.controlHoverBackground : Color.clear
-    }
-}
-
-private struct PlaybackCueQueueToggleButton: View {
-    let label: String
-    let isOn: Bool
-    let isDisabled: Bool
-    let accessibilityNodeID: String
-    let accessibilityLabel: String
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            guard !isDisabled else {
-                return
-            }
-            action()
-        } label: {
-            Text(label)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.cueQueueToggleFontSize,
-                        weight: .semibold
-                    )
-                )
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, PlaybackChromeMetrics.cueQueueToggleHorizontalPadding)
-                .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
-                .workbenchControlAccessibility(
-                    nodeID: accessibilityNodeID,
-                    isEnabled: !isDisabled,
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-                    isPlayerChrome: true,
-                    onActivate: {
-                        guard !isDisabled else { return false }
-                        action()
-                        return true
-                    }
-                )
-                .contentShape(
-                    RoundedRectangle(
-                        cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-                        style: .continuous
-                    )
-                )
-        }
-        .buttonStyle(
-            PlaybackCueQueueToggleButtonStyle(isOn: isOn)
-        )
-        .disabled(isDisabled)
-        .focusable(false)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isOn ? "1" : "0")
-    }
-}
-
-private struct PlaybackCueQueueToggleButtonStyle: ButtonStyle {
-    let isOn: Bool
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-            style: .continuous
-        )
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        let isPressed = configuration.isPressed
-        configuration.label
-            .foregroundStyle(foregroundColor(isPressed: isPressed))
-            .background(shape.fill(backgroundColor(isPressed: isPressed)))
-            .overlay(
-                shape.strokeBorder(
-                    borderColor(isPressed: isPressed),
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-            )
-            .cueSeekerInteractiveControl()
-            .onPointerHover { isHovered = $0 }
-            .syncButtonPressHover(isPressed, isHovered: $isHovered)
-    }
-
-    private func foregroundColor(isPressed: Bool) -> Color {
         guard isEnabled else {
             return PlaybackTheme.textTertiary
         }
-        return (isOn || isHovered || isPressed)
-            ? PlaybackTheme.textPrimary
-            : PlaybackTheme.textSecondary
+        if isHovered || isPressed {
+            return PlaybackTheme.textPrimary
+        }
+        return isOn ? PlaybackTheme.cueControlActive : PlaybackTheme.textSecondary
     }
 
     private func backgroundColor(isPressed: Bool) -> Color {
         guard isEnabled else {
             return Color.clear
         }
-        if isOn {
-            if isPressed {
-                return PlaybackTheme.cueToggleSelectedPressedBackground
-            }
-            return isHovered
-                ? PlaybackTheme.cueToggleSelectedHoverBackground
-                : PlaybackTheme.cueToggleSelectedBackground
-        }
         if isPressed {
             return PlaybackTheme.cueTogglePressedBackground
         }
         return isHovered ? PlaybackTheme.cueToggleHoverBackground : Color.clear
-    }
-
-    private func borderColor(isPressed: Bool) -> Color {
-        guard isEnabled else {
-            return PlaybackTheme.cueToggleDisabledBorder
-        }
-        if isOn {
-            return (isHovered || isPressed)
-                ? PlaybackTheme.cueToggleSelectedHoverBorder
-                : PlaybackTheme.cueToggleSelectedBorder
-        }
-        return (isHovered || isPressed)
-            ? PlaybackTheme.cueToggleHoverBorder
-            : PlaybackTheme.cueToggleBorder
     }
 }
 
@@ -469,6 +336,10 @@ private struct PlaybackCueQueueGapStepper: View {
             SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
         )
         let gapText = "\(gapMilliseconds) ms"
+        let shape = RoundedRectangle(
+            cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+            style: .continuous
+        )
 
         HStack(spacing: 0) {
             PlaybackCueQueueStepperIconButton(
@@ -484,33 +355,43 @@ private struct PlaybackCueQueueGapStepper: View {
                 label: canDecrease ? decreaseLabel : decreaseDisabledLabel
             )
 
-            (
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(verbatim: "\(gapMilliseconds)")
-                    .foregroundColor(
-                        isEnabled ? PlaybackTheme.textPrimary : PlaybackTheme.textTertiary
+                    .font(
+                        .system(
+                            size: PlaybackChromeMetrics.timeFontSize,
+                            weight: .semibold,
+                            design: .monospaced
+                        )
                     )
-                + Text(verbatim: " ms")
-                    .foregroundColor(
-                        isEnabled ? PlaybackTheme.textSecondary : PlaybackTheme.textTertiary
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isEnabled
+                            ? PlaybackTheme.cueControlActive
+                            : PlaybackTheme.textTertiary
                     )
-            )
-            .font(
-                .system(
-                    size: PlaybackChromeMetrics.timeFontSize,
-                    weight: .semibold,
-                    design: .monospaced
-                )
-            )
-            .monospacedDigit()
-            .lineLimit(1)
-            .frame(
-                width: PlaybackChromeMetrics.cueQueueGapValueWidth(
-                    maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
-                ),
-                height: PlaybackChromeMetrics.cueQueueControlHeight,
-                alignment: .center
-            )
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                Text(verbatim: "ms")
+                    .font(
+                        .system(
+                            size: PlaybackChromeMetrics.timeFontSize,
+                            weight: .regular
+                        )
+                    )
+                    .foregroundStyle(
+                        isEnabled
+                            ? PlaybackTheme.textSecondary
+                            : PlaybackTheme.textTertiary
+                    )
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, WorkbenchControlMetrics.redesignSpacing2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(L("settings.play.auto_switch_gap"))
             .accessibilityValue(gapText)
 
@@ -527,7 +408,29 @@ private struct PlaybackCueQueueGapStepper: View {
                 label: canIncrease ? increaseLabel : increaseDisabledLabel
             )
         }
-        .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+        .padding(.horizontal, WorkbenchControlMetrics.redesignNumberStepperPadding)
+        .frame(
+            width: PlaybackChromeMetrics.cueQueueGapStepperWidth(
+                maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
+            ),
+            height: PlaybackChromeMetrics.cueQueueControlHeight
+        )
+        .background(
+            shape
+                .fill(
+                    isEnabled
+                        ? PlaybackTheme.cueStepperBackground
+                        : PlaybackTheme.cueStepperDisabledBackground
+                )
+                .overlay(
+                    shape.strokeBorder(
+                        isEnabled
+                            ? PlaybackTheme.cueStepperBorder
+                            : PlaybackTheme.cueStepperDisabledBorder,
+                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                    )
+                )
+        )
         .workbenchTooltip(
             scenarioID: "player.control.auto_switch_gap.disabled",
             isActive: !isEnabled,
@@ -555,13 +458,13 @@ private struct PlaybackCueQueueStepperIconButton: View {
                 size: PlaybackChromeMetrics.cueQueueStepperIconSize
             )
             .frame(
-                width: PlaybackChromeMetrics.cueQueueControlHeight,
-                height: PlaybackChromeMetrics.cueQueueControlHeight
+                width: PlaybackChromeMetrics.cueQueueStepperButtonSize,
+                height: PlaybackChromeMetrics.cueQueueStepperButtonSize
             )
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 isEnabled: !isDisabled,
-                cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
                 isPlayerChrome: true,
                 onActivate: {
                     guard !isDisabled else { return false }
@@ -571,7 +474,7 @@ private struct PlaybackCueQueueStepperIconButton: View {
             )
             .contentShape(
                 RoundedRectangle(
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
                     style: .continuous
                 )
             )
@@ -588,20 +491,28 @@ private struct PlaybackCueQueueStepperIconButtonStyle: ButtonStyle {
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed
         configuration.label
-            .foregroundStyle(
-                isEnabled ? PlaybackTheme.textPrimary : PlaybackTheme.textTertiary
-            )
+            .foregroundStyle(foregroundColor(isPressed: isPressed))
             .background(
                 RoundedRectangle(
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
                     style: .continuous
                 )
-                .fill(backgroundColor(isPressed: configuration.isPressed))
+                .fill(backgroundColor(isPressed: isPressed))
             )
             .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
-            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
+            .syncButtonPressHover(isPressed, isHovered: $isHovered)
+    }
+
+    private func foregroundColor(isPressed: Bool) -> Color {
+        guard isEnabled else {
+            return PlaybackTheme.textTertiary
+        }
+        return (isHovered || isPressed)
+            ? PlaybackTheme.textPrimary
+            : PlaybackTheme.textSecondary
     }
 
     private func backgroundColor(isPressed: Bool) -> Color {

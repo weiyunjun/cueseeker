@@ -88,7 +88,6 @@ final class SettingsStore: ObservableObject {
     private static let seekBackwardIntervalSecondsKey = "seekBackwardIntervalSeconds"
     private static let defaultCurrentCuePreferenceKey = "defaultCurrentCuePreference"
     private static let autoPlayNextVideoEnabledKey = "autoPlayNextVideoEnabled"
-    private static let isCueQueueControlBarPinnedKey = "isCueQueueControlBarPinned"
     private static let showsPlayerRemainingTimeKey = "showsPlayerRemainingTime"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
     static let autoSwitchCueSequenceGapDefaultMilliseconds = 500
@@ -184,15 +183,6 @@ final class SettingsStore: ObservableObject {
             userDefaults.set(
                 autoPlayNextVideoEnabled,
                 forKey: Self.autoPlayNextVideoEnabledKey
-            )
-        }
-    }
-
-    @Published var isCueQueueControlBarPinned: Bool {
-        didSet {
-            userDefaults.set(
-                isCueQueueControlBarPinned,
-                forKey: Self.isCueQueueControlBarPinnedKey
             )
         }
     }
@@ -317,7 +307,6 @@ final class SettingsStore: ObservableObject {
             Self.seekBackwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
             Self.defaultCurrentCuePreferenceKey: SubtitleFocusDefaultCuePreference.last.rawValue,
             Self.autoPlayNextVideoEnabledKey: true,
-            Self.isCueQueueControlBarPinnedKey: false,
             Self.showsPlayerRemainingTimeKey: false
         ])
         self.cueGroupPresentation = CueGroupPresentationStore(
@@ -354,9 +343,6 @@ final class SettingsStore: ObservableObject {
         )
         self.autoPlayNextVideoEnabled = userDefaults.bool(
             forKey: Self.autoPlayNextVideoEnabledKey
-        )
-        self.isCueQueueControlBarPinned = userDefaults.bool(
-            forKey: Self.isCueQueueControlBarPinnedKey
         )
         self.showsPlayerRemainingTime = userDefaults.bool(
             forKey: Self.showsPlayerRemainingTimeKey

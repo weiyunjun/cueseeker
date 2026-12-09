@@ -188,26 +188,20 @@ public enum PlaybackTheme {
         Color.white.opacity(0.24)
     }
 
-    /// --color-player-cue-toggle-border: rgba(255,255,255,0.16)
-    public static let cueToggleBorder = Color.white.opacity(0.16)
-    /// --color-player-cue-toggle-border-hover: rgba(255,255,255,0.26)
-    public static let cueToggleHoverBorder = Color.white.opacity(0.26)
-    /// --color-player-cue-toggle-border-disabled: rgba(255,255,255,0.08)
-    public static let cueToggleDisabledBorder = Color.white.opacity(0.08)
     /// --color-player-cue-toggle-bg-hover: rgba(255,255,255,0.10)
     public static let cueToggleHoverBackground = Color.white.opacity(0.10)
     /// --color-player-cue-toggle-bg-pressed: rgba(255,255,255,0.16)
     public static let cueTogglePressedBackground = Color.white.opacity(0.16)
-    /// --color-player-cue-toggle-selected-bg: rgba(255,255,255,0.18)
-    public static let cueToggleSelectedBackground = Color.white.opacity(0.18)
-    /// --color-player-cue-toggle-selected-bg-hover: rgba(255,255,255,0.25)
-    public static let cueToggleSelectedHoverBackground = Color.white.opacity(0.25)
-    /// --color-player-cue-toggle-selected-bg-pressed: rgba(255,255,255,0.32)
-    public static let cueToggleSelectedPressedBackground = Color.white.opacity(0.32)
-    /// --color-player-cue-toggle-selected-border: rgba(255,255,255,0.74)
-    public static let cueToggleSelectedBorder = Color.white.opacity(0.74)
-    /// --color-player-cue-toggle-selected-border-hover: rgba(255,255,255,0.88)
-    public static let cueToggleSelectedHoverBorder = Color.white.opacity(0.88)
+    /// --color-player-cue-control-active: rgba(255,255,255,0.80)
+    public static let cueControlActive = Color.white.opacity(0.80)
+    /// --color-player-cue-stepper-bg: rgba(255,255,255,0.05)
+    public static let cueStepperBackground = Color.white.opacity(0.05)
+    /// --color-player-cue-stepper-border: rgba(255,255,255,0.12)
+    public static let cueStepperBorder = Color.white.opacity(0.12)
+    /// --color-player-cue-stepper-bg-disabled: rgba(255,255,255,0.02)
+    public static let cueStepperDisabledBackground = Color.white.opacity(0.02)
+    /// --color-player-cue-stepper-border-disabled: rgba(255,255,255,0.06)
+    public static let cueStepperDisabledBorder = Color.white.opacity(0.06)
 
     /// --color-player-menu-bg
     public static var menuBackground: Color {
@@ -660,50 +654,57 @@ enum PlaybackChromeMetrics {
     static let cueQueueBarPadding: CGFloat = 8
     /// --padding-player-cue-progress-leading: 4px
     static let cueQueueProgressLeadingPadding: CGFloat = 4
-    /// --spacing-4: 16px (left full-height progress column to right two-row controls column)
-    static let cueQueueBarColumnGap = WorkbenchControlMetrics.redesignSpacing4
-    /// --gap-player-cue-control-bar-row: 6px (right column row 1 to row 2 gap)
+    /// --gap-player-cue-control-bar-row: 6px (top info row to bottom controls row gap)
     static let cueQueueBarRowGap: CGFloat = 6
-    /// --spacing-2: 8px (row 1 source display to pin button gap)
-    static let cueQueueTopRowGap = WorkbenchControlMetrics.redesignSpacing2
+    /// --spacing-3: 12px (top info row queue progress to source display gap)
+    static let cueQueueInfoRowGap = WorkbenchControlMetrics.redesignSpacing3
     /// --spacing-1: 4px (English "Source:" trailing gap & source icon to text gap)
     static let cueQueueSourceGap = WorkbenchControlMetrics.redesignSpacing1
-    /// --spacing-3: 12px (row 2 toggles and gap stepper spacing)
-    static let cueQueueBarItemGap = WorkbenchControlMetrics.redesignSpacing3
+    /// --spacing-2: 8px (bottom row toggles and gap stepper spacing)
+    static let cueQueueBarItemGap = WorkbenchControlMetrics.redesignSpacing2
     /// --radius-player-cue-control-bar: 10px
     static let cueQueueBarRadius: CGFloat = 10
+    /// --height-player-cue-info-row: 22px
+    static let cueQueueInfoRowHeight: CGFloat = 22
     /// --height-player-cue-control: 28px
     static let cueQueueControlHeight: CGFloat = 28
-    /// --height-player-cue-control-bar: 78px (2 * 28 + 6 + 2 * 8)
+    /// --height-player-cue-control-bar: 72px (22 + 28 + 6 + 2 * 8)
     static let cueQueueBarHeight: CGFloat =
-        cueQueueControlHeight * 2 + cueQueueBarRowGap + cueQueueBarPadding * 2
+        cueQueueInfoRowHeight + cueQueueControlHeight + cueQueueBarRowGap + cueQueueBarPadding * 2
     /// --radius-player-cue-control: 6px
     static let cueQueueControlRadius: CGFloat = 6
     /// --font-size-player-cue-progress: 18px
     static let cueQueueProgressFontSize: CGFloat = 18
-    /// --font-size-player-cue-toggle: 12px (--font-size-caption)
+    /// --font-size-caption: 12px (toggle label)
     static let cueQueueToggleFontSize = WorkbenchControlMetrics.redesignFontSizeCaption
+    /// --size-player-cue-toggle-icon: 16px
+    static let cueQueueToggleIconSize: CGFloat = 16
     /// --font-size-caption: 12px (source label and value)
     static let cueQueueSourceFontSize = WorkbenchControlMetrics.redesignFontSizeCaption
-    /// --padding-player-cue-toggle-x: 10px
-    static let cueQueueToggleHorizontalPadding: CGFloat = 10
+    /// --size-player-cue-stepper-button: 22px
+    static let cueQueueStepperButtonSize: CGFloat = 22
     /// --size-player-cue-stepper-icon: 14px
     static let cueQueueStepperIconSize: CGFloat = 14
-    /// --size-player-cue-pin-icon: 16px
-    static let cueQueuePinIconSize: CGFloat = 16
     /// --size-player-cue-source-icon: 14px
     static let cueQueueSourceIconSize: CGFloat = 14
-    /// Dynamic width of C-12.7 Gap Stepper value label: measured max digits + " ms"
-    /// in monospaced time font plus --spacing-1 (4px) horizontal padding on each side.
-    static func cueQueueGapValueWidth(maximumMilliseconds: Int) -> CGFloat {
+    /// Fixed total width of C-12.7 framed Gap Stepper, aligned with C-01.4 Number Field:
+    /// 2 × stepperPadding (3) + 2 × stepperButtonSize (22) + 2 × spacing2 (8)
+    /// + measured max digits (12pt semibold monospaced) + spacing1 (4) + measured "ms" (12pt regular).
+    static func cueQueueGapStepperWidth(maximumMilliseconds: Int) -> CGFloat {
         let maxDigits = max(String(abs(maximumMilliseconds)).count, 1)
-        let sample = String(repeating: "8", count: maxDigits) + " ms"
-        let font = NSFont.monospacedSystemFont(
+        let sample = String(repeating: "8", count: maxDigits)
+        let digitsFont = NSFont.monospacedSystemFont(
             ofSize: timeFontSize,
             weight: .semibold
         )
-        let textWidth = ceil((sample as NSString).size(withAttributes: [.font: font]).width)
-        return textWidth + WorkbenchControlMetrics.redesignSpacing1 * 2
+        let digitsWidth = ceil((sample as NSString).size(withAttributes: [.font: digitsFont]).width)
+        let unitWidth = WorkbenchNumberField.measuredUnitWidth("ms", fontSize: timeFontSize)
+        return 2 * WorkbenchControlMetrics.redesignNumberStepperPadding
+            + 2 * cueQueueStepperButtonSize
+            + 2 * WorkbenchControlMetrics.redesignSpacing2
+            + digitsWidth
+            + WorkbenchControlMetrics.redesignSpacing1
+            + unitWidth
     }
     /// --gap-player-cue-control-bar-bottom: 4px (--spacing-1) above the 18px scrubber hit area
     static let cueQueueBarBottomGap = WorkbenchControlMetrics.redesignSpacing1

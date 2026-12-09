@@ -59,7 +59,6 @@ enum AppIcon: String, CaseIterable, Sendable {
     case clipboard = "clipboard"
     case export = "export"
     case linkSimple = "link-simple"
-    case pushPin = "push-pin"
     case play = "play"
     case pause = "pause"
     case skipBack = "skip-back"

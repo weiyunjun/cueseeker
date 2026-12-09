@@ -871,8 +871,6 @@
 "tooltip.player.auto_switch_gap.decrease.disabled" = "Already at minimum gap (%d ms).";
 "tooltip.player.auto_switch_gap.increase" = "Increase Auto Switch Gap (%d ms)";
 "tooltip.player.auto_switch_gap.increase.disabled" = "Already at maximum gap (%d ms).";
-"tooltip.player.cue_queue.pin" = "Pin Control Bar";
-"tooltip.player.cue_queue.unpin" = "Unpin Control Bar";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "All subtitle settings are already at default values.";
 "tooltip.disabled.settings.maintenance.actions" = "Unavailable while folder removal or database compaction is running.";
 "tooltip.disabled.edit_cover.save" = "Choose an image first.";

@@ -15,7 +15,7 @@ struct AppIconAssetTests {
         }
 
         let filled: [AppIcon] = [
-            .checkCircle, .minusCircle, .bookmarkSimple, .pushPin,
+            .checkCircle, .minusCircle, .bookmarkSimple,
             .play, .pause, .skipBack, .skipForward, .dotsThree
         ]
         for icon in filled {
@@ -25,9 +25,9 @@ struct AppIconAssetTests {
             )
         }
 
-        #expect(AppIcon.allCases.contains(.pushPin))
-        #expect(AppIconStore.image(.pushPin, size: PlaybackChromeMetrics.cueQueuePinIconSize, weight: .regular) != nil)
-        #expect(AppIconStore.image(.pushPin, size: PlaybackChromeMetrics.cueQueuePinIconSize, weight: .fill) != nil)
+        #expect(!AppIcon.allCases.map(\.rawValue).contains("push-pin"))
+        #expect(AppIconStore.image(.circle, size: PlaybackChromeMetrics.cueQueueToggleIconSize, weight: .regular) != nil)
+        #expect(AppIconStore.image(.checkCircle, size: PlaybackChromeMetrics.cueQueueToggleIconSize, weight: .fill) != nil)
         #expect(AppIcon.allCases.contains(.taskList))
         #expect(!AppIcon.allCases.map(\.rawValue).contains("tray"))
         #expect(Bundle.appResources.url(forResource: "task-list", withExtension: "svg") != nil)

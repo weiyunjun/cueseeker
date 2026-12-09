@@ -20,7 +20,6 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(store.autoPlayNextVideoEnabled)
         #expect(store.playbackDecodeMode == .hardware)
         #expect(store.srtSubtitleStyle.size == 70)
-        #expect(!store.isCueQueueControlBarPinned)
         #expect(!store.showsPlayerRemainingTime)
     }
 }
@@ -532,23 +531,6 @@ func playbackNavigationFeedbackTracksTwoLineProgressAndConsecutiveMultipliers() 
     viewModel.showNoAvailableNavigationFeedback(text: L("playback.hud.no_available_videos"))
     #expect(viewModel.feedback?.text == "No Available Videos")
     #expect(viewModel.feedback?.secondaryText == nil)
-}
-
-@MainActor
-@Test
-func settingsStorePersistsCueQueueControlBarPinnedAcrossLaunches() {
-    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
-        let store = SettingsStore(userDefaults: userDefaults)
-        #expect(!store.isCueQueueControlBarPinned)
-
-        store.isCueQueueControlBarPinned = true
-        let pinnedReload = SettingsStore(userDefaults: userDefaults)
-        #expect(pinnedReload.isCueQueueControlBarPinned)
-
-        pinnedReload.isCueQueueControlBarPinned = false
-        let unpinnedReload = SettingsStore(userDefaults: userDefaults)
-        #expect(!unpinnedReload.isCueQueueControlBarPinned)
-    }
 }
 
 @MainActor

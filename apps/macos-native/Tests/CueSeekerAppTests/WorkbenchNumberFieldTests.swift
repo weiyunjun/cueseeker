@@ -169,22 +169,33 @@ struct WorkbenchNumberFieldTests {
     }
 
     @Test
-    func playbackGapStepperDynamicWidthMeasuresMonospacedDigitsAndUnitWithHorizontalPadding() {
-        let widthTwoDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(maximumMilliseconds: 50)
-        let widthThreeDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(maximumMilliseconds: 500)
-        let widthFiveDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(
+    func playbackGapStepperDynamicWidthMeasuresFramedButtonsDigitsAndUnit() {
+        let widthTwoDigits = PlaybackChromeMetrics.cueQueueGapStepperWidth(maximumMilliseconds: 50)
+        let widthThreeDigits = PlaybackChromeMetrics.cueQueueGapStepperWidth(maximumMilliseconds: 500)
+        let widthFiveDigits = PlaybackChromeMetrics.cueQueueGapStepperWidth(
             maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
         )
 
         #expect(widthTwoDigits < widthThreeDigits)
         #expect(widthThreeDigits < widthFiveDigits)
 
-        let font = NSFont.monospacedSystemFont(
+        let digitsFont = NSFont.monospacedSystemFont(
             ofSize: PlaybackChromeMetrics.timeFontSize,
             weight: .semibold
         )
-        let expectedTextWidth = ceil(("10000 ms" as NSString).size(withAttributes: [.font: font]).width)
-        #expect(widthFiveDigits == expectedTextWidth + WorkbenchControlMetrics.redesignSpacing1 * 2)
+        let expectedDigitsWidth = ceil(("88888" as NSString).size(withAttributes: [.font: digitsFont]).width)
+        let expectedUnitWidth = WorkbenchNumberField.measuredUnitWidth(
+            "ms",
+            fontSize: PlaybackChromeMetrics.timeFontSize
+        )
+        let expectedTotalWidth =
+            2 * WorkbenchControlMetrics.redesignNumberStepperPadding
+                + 2 * PlaybackChromeMetrics.cueQueueStepperButtonSize
+                + 2 * WorkbenchControlMetrics.redesignSpacing2
+                + expectedDigitsWidth
+                + WorkbenchControlMetrics.redesignSpacing1
+                + expectedUnitWidth
+        #expect(widthFiveDigits == expectedTotalWidth)
     }
 
     @Test
