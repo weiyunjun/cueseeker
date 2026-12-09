@@ -28,7 +28,7 @@
 - Width：`--width-app-sidebar`
 - Padding Inline：`--padding-app-sidebar-x`
 - Padding Top：`--spacing-5`（首项与右侧页面 `--spacing-5` 顶部基准水平对齐）
-- Padding Bottom：`--spacing-4`
+- Padding Bottom：`--spacing-5`
 - Navigation Item Gap：`--spacing-1`
 
 #### States
@@ -125,12 +125,12 @@
 
 - Page Padding Inline：`--spacing-8`
 - Page Scrollbar Channel：`--width-page-scrollbar-channel`，位于 Trailing Padding 之外并恒定预留
-- Page Padding Top：`--spacing-5`（无顶部固定栏的纯滚动页面如 `L-03.1 Recent` 将其作为滚动视口外的恒定顶部呼吸带，不滚动与滚动时裁切距顶栏横线一致为 `20px`，且呼吸带正常响应滚轮）
-- Page Padding Bottom：`--spacing-4`（统一作为滚动页内容末尾底距、向下键盘/无障碍导航底部安全距离及表格页表格外框底距；`Search`、`Recent`、`Library`、`File`、`Excerpt` 全部整页空状态统一扣除顶部 `--spacing-5` 与底部 `--spacing-4` 计算垂直居中区域）
+- Page Padding Top：`--spacing-5`（无顶部固定栏的纯滚动页面如 `L-03.1 Recent` 滚动视口直通顶栏下沿至窗口底边，将 `--spacing-5` 置于滚动内容内部顶部内边距，中间滚动时内容直达顶栏横线裁切）
+- Page Padding Bottom：`--spacing-5`（统一作为滚动页内容末尾底距、向下键盘/手柄/无障碍导航底部定位距离及表格页表格外框底距；`Search`、`Recent`、`Library`、`File`、`Excerpt` 全部整页空状态统一扣除顶部 `--spacing-5` 与底部 `--spacing-5` 对称计算垂直居中区域）
 
 #### Scrolling
 
-- Vertical Scrollbar：Page Viewport Trailing Edge（从主窗口顶栏下沿贯通至窗口底边，页面顶部固定、吸顶区域或恒定呼吸带均不缩短滑轨）
+- Vertical Scrollbar：Page Viewport Trailing Edge（从主窗口顶栏下沿贯通至窗口底边，页面顶部固定或吸顶区域均不缩短滑轨）
 
 ### L-01.4 Toast Layout
 
@@ -228,7 +228,7 @@
 
 - Padding Inline：`--padding-app-sidebar-x`
 - Padding Top：`--spacing-5`（首项 `General` 的垂直与水平起点与 `L-01.1` 首项 `Search` 及右侧页面顶部基准对齐）
-- Padding Bottom：`--spacing-4`
+- Padding Bottom：`--spacing-5`
 - Item Gap：`--spacing-1`
 
 #### States
@@ -271,7 +271,7 @@
 
 #### Spacing
 
-- Page Padding：Leading `--spacing-6`；Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`；Top `--spacing-5`（作为滚动视口外的恒定顶部呼吸带，垂直滚动条从右侧顶栏横线贯通至窗口底边，呼吸带正常响应滚轮）；Bottom `--spacing-4`（无障碍聚焦设置行内控件时按整行揭示，保持末行卡片底边框距窗口底边 `--spacing-4`）
+- Page Padding：滚动视口与垂直滚动条从右侧顶栏横线 100% 贯通至窗口底边（中间滚动时卡片直达顶栏横线与窗口底边裁切）；滚动内容内部 Leading `--spacing-6`，Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`，Top `--spacing-5`，Bottom `--spacing-5`（无障碍聚焦设置行内控件时按整行揭示，向上距顶栏横线与向下距窗口底边定位距离均为 `--spacing-5`）
 - Group 之间：`--spacing-6`
 - Group Title 水平缩进：`--spacing-4`
 - Group Title 与 Card：`--spacing-2`
@@ -373,7 +373,7 @@
 
 #### Spacing
 
-- App Icon 与 App Name：`--spacing-3`（Project Header 顶边直接对齐分类滚动视口 `--spacing-5` 顶部呼吸带，不额外叠加内边距）
+- App Icon 与 App Name：`--spacing-3`（Project Header 顶边直接对齐分类滚动内容顶部 `--spacing-5` 内边距，不额外叠加内边距）
 - App Name 与版本号：`--spacing-1`
 - 版本号与 Project Description：`--spacing-4`
 - 状态提示与操作按钮：`--spacing-3`
@@ -475,7 +475,7 @@
 #### Layout
 
 - Page Layout：Workbench Titled Page Layout
-- Action Bar（含折为两行时）在页面顶部固定置顶并以不透明页面底色遮挡下方滚入内容，保持 `--spacing-8` 水平边距；下方文件夹网格使用 `--padding-workbench-media-card-grid-inline` 并独立纵向滚动（保留首排卡片顶部无障碍外圈光环显示余量）。
+- Action Bar（含折为两行时）在页面顶部固定置顶并以不透明页面底色遮挡下方滚入内容，保持 `--spacing-8` 水平边距与底部 `--spacing-4` 内边距；下方文件夹网格滚动视口紧贴置顶容器下沿直通窗口底边，滚动内容使用 `--padding-workbench-media-card-grid-inline`、顶部内边距 `0px`、底部内边距 `--spacing-5` 并独立纵向滚动（初始与滚动裁切上边界均距 Action Bar `--spacing-4`）。
 - Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
 - 搜索框宽度与换行规则：单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与右侧统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，统计文本自动换至第二行靠左显示（行间距 `--spacing-2`），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
 - 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为默认排序、最晚入库、最早入库。
@@ -543,13 +543,13 @@
 
 - Content Page Padding Inline：`--spacing-8`
 - Content Page Padding Top：`--spacing-5`
-- Content Page Padding Bottom：`--spacing-4`
-- Cover Summary to Episode Grid Gap：`--spacing-6`
+- Content Page Padding Bottom：`--spacing-5`
+- Cover Summary to Episode Grid Gap：`--spacing-4`
 
 #### Scrolling
 
-- Cover Summary：Pinned（保持不透明页面底色遮挡下方滚入内容；随宽度在 Split Form 与 Backdrop Form 间切换高度时，下方滚动区上沿同步跟随）
-- Episode Grid：Scrollable（独立纵向滚动，保留首排卡片顶部无障碍外圈光环显示余量）
+- Cover Summary：Pinned（保持不透明页面底色遮挡下方滚入内容，底部内边距 `--spacing-4`；随宽度在 Split Form 与 Backdrop Form 间切换高度时，下方滚动区上沿同步跟随）
+- Episode Grid：Scrollable（滚动视口紧贴置顶 Cover Summary 容器下沿直通窗口底边，滚动内容顶部内边距 `0px`、底部内边距 `--spacing-5`，初始与滚动裁切上边界均距 Cover Summary `--spacing-4`）
 - Vertical Scrollbar：Page Viewport Trailing Edge
 
 #### States
@@ -764,10 +764,10 @@
 
 - Page Padding Inline：`--spacing-8`
 - Cover Padding Top：`--spacing-5`
-- Cover to Toolbar Gap：`--gap-cover-summary-to-toolbar`
-- Pinned Toolbar Padding Top：`--spacing-5`（吸顶时与顶栏底边保持页面标准顶部留白，并保留不透明页面底色遮挡后方滚动内容；未滚动时与封面简介之间总间距保持 `--gap-cover-summary-to-toolbar`）
+- Cover Padding Bottom：`--spacing-2`
+- Pinned Toolbar Padding Top：`--spacing-5`（吸顶时与顶栏底边保持页面标准顶部留白，并保留不透明页面底色遮挡后方滚动内容；未滚动时叠加 `Cover Summary` 底部 `--spacing-2` 内边距，与封面简介之间总间距为 `28px`）
 - Pinned Region Item Gap：`--spacing-3`
-- Page Padding Bottom：`--spacing-4`，与 Workbench Titled Page Layout 一致
+- Page Padding Bottom：`--spacing-5`，与 Workbench Titled Page Layout 一致
 
 #### Scrolling
 

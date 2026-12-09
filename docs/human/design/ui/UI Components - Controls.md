@@ -927,9 +927,9 @@
 - Selected（仅 Command Panel Root 选项使用）
   - Background：`--color-menu-item-selected-bg`
   - 与 Hover 同时落在该项时只显示 Selected 背景，不叠加
-- Focused（弹出菜单与二级菜单项）
+- Focused（弹出菜单、二级菜单项与 Command Panel Root 选项）
   - Inset Ring Color：`--color-focus-ring`；在 Player Chrome 上为 `--color-player-focus-ring`
-  - Inset Ring Width：`--focus-ring-width`（紧贴圆角内沿向内绘制，向外零扩张；Command Panel Root 选项仍使用标准外圈光圈）
+  - Inset Ring Width：`--focus-ring-width`（紧贴圆角内沿向内绘制，向外零扩张）
 - Disabled
   - Label Color：`--color-text-disabled`；在 Player Chrome 上为 `--color-player-text-tertiary`
   - Icon Color：`--color-text-disabled`；在 Player Chrome 上为 `--color-player-text-tertiary`

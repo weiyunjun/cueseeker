@@ -484,7 +484,6 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--gap-library-list-item`: `20px`
 - `--gap-library-list-info-vertical`: `8px`
 - `--gap-library-folder-card-content`: `12px`
-- `--gap-cover-summary-to-toolbar`: `24px`
 - `--gap-cover-summary-split`: `24px`
 - `--gap-cover-summary-title-meta`: `12px`
 - `--gap-cover-summary-meta-lines`: `10px`
