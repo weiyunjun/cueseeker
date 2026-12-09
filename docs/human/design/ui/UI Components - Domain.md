@@ -203,19 +203,20 @@
   - Component：Keycap / Popover Surface；在 Player Chrome 上为 Keycap / Player Chrome
   - Gap：`--spacing-1`
   - 修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap
-- Content Gap：`--spacing-2`
+- Content Gap：`6px`（说明文字与右侧 `Shortcut` 按键帽组之间的水平间距）
 
 ##### Sizes
 
-- Single-line Height：`--height-control`（多行折行时上下边距与单行一致）
-- Padding Inline：`--padding-control-x`
-- Maximum Width：`--width-tooltip-max`（仅截断补全文本；单行未超出时按内容宽度自适应包裹，超出时换行）
+- Single-line Height：`--height-control`（上下内边距恒定 `7px`，多行折行时保持一致）
+- Padding Inline：无 `Shortcut` 时左右均为 `--padding-control-x`（`14px`）；右侧带 `Shortcut` 按键帽（高 `--height-keycap`: `22px`）时右侧内边距收紧为 `7px`（使按键帽上、下、右三边留白严格等距 `7px`）
+- Maximum Width：`--width-tooltip-max`（`320px`；所有不带 `Shortcut` 的 Tooltip 单行未超出时按内容自然宽度包裹，超出 `320px` 时自动多行左对齐折行，针对无空格超长文件名或路径支持字符级断行）
 
 ##### Placement
 
 - Anchor Gap：`--spacing-2`
-- Viewport Margin：`--spacing-2`
-- Default：目标上方居中；顶部空间不足时翻转至下方居中；左右超出窗口安全边距时水平内移
+- Topbar Safe Boundary：主窗口与独立 `Settings` 窗口所有界面（含全屏与非全屏），可放置区域顶部安全上界统一收紧至顶栏下沿（`--height-app-topbar` / `--height-workbench-topbar`: `45px`），绝不进入顶栏或遮挡红绿灯
+- Viewport Margin：窗口左、右、底边缘 `--spacing-2`
+- Default：目标上方居中；上方空间不足以使气泡完整落于 `45px` 顶栏下沿以下时翻转至目标下方居中（顶栏内部按钮与截断标题的 Tooltip 向下弹出时同样严格位于 `45px` 顶栏下沿以外）；左右超出窗口安全边距时水平内移
 
 ##### States
 
@@ -782,20 +783,22 @@
 - Title
   - Font Size：`--font-size-cover-summary-title`
   - Font Weight：`--font-weight-cover-summary-title`
+  - Line Height：`--line-height-cover-summary-title`
   - Color：Split Form `--color-text-primary`；Backdrop Form `--color-cover-summary-text`
   - Maximum Lines：`1`
+  - Overflow：Tail Truncation（实际发生单行尾部省略时支持点击原地展开详情浮层，Hover 显示同色下划线与 Grab 指针；完整显示时为普通 I-beam 静态可选文本）
 - Supporting Content
   - Font Size：`--font-size-body`
   - Line Height：`--line-height-cover-summary-description`
   - Color：Split Form `--color-text-secondary`；Backdrop Form `--color-cover-summary-text` with `--opacity-cover-summary-description`
   - Text Hierarchy：Secondary
   - Each Item Maximum Lines：`1`
-  - Each Item Overflow：Tail Truncation
+  - Each Item Overflow：Tail Truncation（`Library` 二级路径与 `Excerpt` 二级第 1 行统计发生省略时悬停展示完整原文 Tooltip；主标题与 `Excerpt` 描述由点击详情浮层承载，不弹 Tooltip）
   - Interactive Item Hover：可点击文本在 Hover 时显示与当前文字同色的下划线，Pointer 为 Grab（文本选词与拖拽分流详见 `UI Text Selection Rules.md`）
-- Description Detail Popover（当 Secondary Metadata 为未完整显示的描述并点击展开时）
-  - Position & Size：首行文字起点及折行宽度与展开前第 2 行重合，外框向左右外扩 `--padding-cover-summary-description-popover-x`、向上下外扩 `--padding-cover-summary-description-popover-y`，下外框最高延伸至 Action Row 下外沿；圆角 `--radius-control`，外边框 `--border-width-control`
+- Title / Description Detail Popover（当单行截断的 Title 或未完整显示的 Secondary Metadata 描述被点击/无障碍触发展开时，同一时刻最多展开 1 个）
+  - Position & Size：首行文字水平起点、垂直基线及折行宽度与展开前对应行严格重合（零跳变），外框向左右外扩 `--padding-cover-summary-description-popover-x`、向上下外扩 `--padding-cover-summary-description-popover-y`，下外框最高延伸至 Action Row 下外沿；圆角 `--radius-control`，外边框 `--border-width-control`（在 `Excerpt` 二级已部分上滚、点击标题时若浮层上外沿会越过 `45px` 顶栏下沿，自动回滚页面至顶部后再展开）
   - Surface：Split Form 背景 `--color-bg-popover`、边框 `--color-border-control`、阴影 `--shadow-popover`；Backdrop Form 背景 `--color-cover-summary-description-popover-backdrop-bg`、边框 `--color-cover-summary-text`（`--opacity-cover-summary-button-border`）、阴影 `--shadow-player-overlay`
-  - Content & Interaction：字号 `--font-size-body`、行高 `--line-height-cover-summary-description`、颜色同 Supporting Content，保留换行，超出最大高度时右侧悬浮显示 `C-07.1 Scrollbar / Vertical`；点击容器外部或按 `Esc` 收起（遵循菜单模态屏蔽规则）
+  - Content & Interaction：标题浮层使用 `--font-size-cover-summary-title`、`--font-weight-cover-summary-title`、固定行高 `--line-height-cover-summary-title` 与 Title 颜色；描述浮层使用 `--font-size-body`、固定行高 `--line-height-cover-summary-description` 与 Supporting Content 颜色；多行自然折行并保留换行，支持 `I-beam` 划选复制，超出最大高度时右侧悬浮显示 `C-07.1 Scrollbar / Vertical`；点击容器外部或按 `Esc` 收起（遵循菜单模态屏蔽规则）
 - Progress Label
   - Font Size：`--font-size-caption`
   - Font Weight：`500`
@@ -1313,7 +1316,7 @@
 ##### Sizes
 
 - Maximum Content Width：`--width-subtitle-focus-content-max`
-- Viewport Vertical Inset：`--spacing-3`（滚动视口在上下分界横线内侧恒定缩进 `12px` 呼吸带；垂直滚动条仍从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮，顶/底栏不误触发）
+- Viewport Vertical Inset：`Playback Overlay`（`Current`、`Subtitle Playlist`、`Collage Editor` 右侧字幕流）顶部缩进 `--spacing-5`（`20px`）、底部缩进 `--spacing-4`（`16px`）；`Command Panel -> Search Results` 顶部与底部对称缩进 `--spacing-4`（`16px`）；垂直滚动条仍从顶栏/头部横线贯通至底栏横线，呼吸带正常响应滚轮，顶/底栏不误触发
 - Cue Gap：`--gap-subtitle-focus-cue`
 - Marker to Cue Gap：`--spacing-6`
 - Connector Width：`--width-playback-cue-timeline-connector`
@@ -1321,7 +1324,7 @@
 
 ##### Edge Clamping & Oversized Cues
 
-- 首尾贴边不强制居中：选中项位于列表开头区域时，第 1 条顶部自然贴齐视口顶边（即顶栏横线下方 `--spacing-3`）起排，向下切换前几条时画面保持贴顶不动、仅高亮下移，直至目标字幕中心越过视口垂直中线后恢复居中跟滚；选中项位于列表末尾区域、末条底部到达视口底边（底栏横线上方 `--spacing-3`）时对称贴底停住；总内容不足一屏时整体从视口顶边起排且隐藏滚动条。
+- 首尾贴边不强制居中：选中项位于列表开头区域时，第 1 条顶部自然贴齐视口顶边（`Playback Overlay` 为顶栏横线下方 `--spacing-5`，`Command Panel -> Search Results` 为头部横线下方 `--spacing-4`）起排，向下切换前几条时画面保持贴顶不动、仅高亮下移，直至目标字幕中心越过视口垂直中线后恢复居中跟滚；选中项位于列表末尾区域、末条底部到达视口底边（底栏横线上方 `--spacing-4`）时对称贴底停住；总内容不足一屏时整体从视口顶边起排且隐藏滚动条。
 - 两端连续选词：画布贴顶或贴底停住后，继续通过键盘、滚轮/触控板或拖拽滚动条滑动仍可平滑将焦点推进至第 1 条与最后 1 条并正常完成松手落焦与交互。
 - 超长字幕完整排版与整屏步进：单条字幕不截断高度，完整展示全部折行与底部 `Playback Cue Metadata`。通过方向键、手柄或带刻度鼠标滚轮单步导航时，从上方进入超长字幕对齐视口顶边展示开头首屏，从下方退回对齐视口底边展示末尾末屏（初始默认落于超长字幕时对齐顶边展示首屏）；焦点位于超长字幕且滚动方向仍有未露出内容（含剩余不足一屏）时，每次保持当前焦点不变并整行对齐滚动一整屏（视口边缘截断某行文字或元数据时将该行对齐新视口内侧，仅在列表首末边界贴边夹紧），剩余不足一屏滚完后该字幕末尾或开头停在视口上半区或下半区并自然露出相邻字幕，后续在目标未越过视口垂直中线前仅移动焦点不回滚。若窗口拉高使仍有部分内容被切在视口上下边缘外的当前选中字幕恢复为不超过一屏，首次朝被裁切侧单步导航先保持焦点滚回该字幕完整显示位置，再下一步才切往相邻字幕。
 - 连续滑动与滚动条松手停靠：触控板双指滑动与拖拽滚动条松手停稳时，若位于超长字幕内部、列表首尾贴边区或视口内仍含部分超长字幕的未居中衔接区，画面原地停住不回弹（后续方向键或刻度滚轮直接从当前停留位置接续起算）；仅在常规短字幕居中区就近居中停靠。

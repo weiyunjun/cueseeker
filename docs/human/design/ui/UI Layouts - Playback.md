@@ -215,7 +215,7 @@
 #### Sizes
 
 - Content Padding Inline：`--spacing-8`
-- Scroll Viewport Vertical Inset：`--spacing-3`（各内容滚动视口在顶栏下沿线与底栏上沿线内侧恒定缩进 `12px` 呼吸带；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
+- Scroll Viewport Vertical Inset：顶部 `--spacing-5`（`20px`）、底部 `--spacing-4`（`16px`）（各内容模块距 `45px` 顶栏分割线恒定 `20px`、距 `Playback Footer` 顶部分割线恒定 `16px`；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### States
 
@@ -366,7 +366,7 @@
 
 #### Structure / Video Playlist
 
-1. Library Episode Grid（滚动视口上下恒定缩进 `--spacing-3`，滚动内容内部上下各额外保留 `--spacing-1` 无障碍外圈光圈余量；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
+1. Library Episode Grid（滚动视口顶部缩进 `--spacing-4`、底部缩进 `--spacing-3`，滚动内容内部上下各额外保留 `--spacing-1` 无障碍外圈光圈余量，使首行与向上导航卡片选中框距顶栏横线 `20px`、末行与向下导航卡片选中框距底栏横线 `16px`；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### Components
 
@@ -419,7 +419,7 @@
 
 - Region Width：1fr / 1fr
 - Region Padding Inline：`--spacing-8`
-- Scroll Viewport Vertical Inset：`--spacing-3`（左右两栏滚动视口均在上下分界横线内侧恒定缩进 `12px` 且基准线齐平，双栏垂直滚动条均从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
+- Scroll Viewport Vertical Inset：顶部 `--spacing-5`（`20px`）、底部 `--spacing-4`（`16px`）（左右两栏滚动视口在顶栏横线下方恒定缩进 `20px`、底栏横线上方恒定缩进 `16px` 且基准线齐平，双栏垂直滚动条均从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### Cue Timeline
 
@@ -437,7 +437,7 @@
 - Exporting
 - Group Hovered
   - 指针所在的截图组整体放大：Scale `--scale-collage-group-hover`，Duration `--duration-collage-group-hover`，easeOut
-  - 放大部分水平可越过图片边缘与相邻组、垂直可在上下 `--spacing-3` 呼吸带内自然展开且不越过上下分界横线；其余画面不变
+  - 放大部分水平可越过图片边缘与相邻组、垂直可在顶部 `--spacing-5` 与底部 `--spacing-4` 呼吸带内自然展开且不越过上下分界横线；其余画面不变
 
 ## 3.9 Command Panel
 
@@ -477,7 +477,7 @@
 
 - Placement & Window Margin：与 `C-10.1 Dialog` 共用同一套窗口正中居中与外边距规则（水平 `--margin-dialog-window-x`，对称纵向 `--height-app-topbar` + `--gap-dialog-window-topbar`，静止态顶边距顶栏下沿至少 `24px`）
 - Width：`min(--width-command-panel-max, 窗口宽 - 2 × --margin-dialog-window-x)`（任意窗宽下与 `L-06.6 Filter` 完全同宽）
-- Height：固定高度模式，取 `min(--height-command-panel-max, 窗口高 - 2 × (--height-app-topbar + --gap-dialog-window-topbar))`（一级与所有二级视图保持固定高度不随内容增减跳变；一级根视图顶部搜索框与底栏固定，窗口高度不足容纳全部选项时中间选项列表垂直滚动，保留上下 `--spacing-1` 无障碍外圈光圈防裁切余量且保持搜索框与首项间 `--spacing-5` 视觉间距不变，键盘/无障碍切换选中项时自动滚入可视区）
+- Height：固定高度模式，取 `min(--height-command-panel-max, 窗口高 - 2 × (--height-app-topbar + --gap-dialog-window-topbar))`（一级与所有二级视图保持固定高度不随内容增减跳变；一级根视图顶部搜索框与底栏固定，中间选项列表滚动视口底部缩进 `--spacing-3` 且滚动内容内部上下各保留 `--spacing-1` 外圈光圈防裁切余量，保持首项距搜索框 `--spacing-5`（`16 + 4 = 20px`）、末项距底栏横线 `--spacing-4`（`12 + 4 = 16px`），窗口高度不足时垂直滚动并在键盘/无障碍切换选中项时自动按该边距滚入可视区）
 - Content Padding：`--spacing-5`
 - Option Item Height：`--height-command-panel-item`
 - Option Item Radius：`--radius-action-menu-item`
@@ -531,7 +531,7 @@
 - Header Height：`--height-command-panel-header`
 - Header Item Gap：`--spacing-3`
 - Content Horizontal Padding：`--spacing-5`
-- Scroll Viewport Vertical Inset：`--spacing-3`（二级视图内容滚动视口在头部横线与底栏横线内侧恒定缩进 `12px` 呼吸带；垂直滚动条从头部横线贯通至底栏横线，呼吸带正常响应滚轮；`Recent Videos` 与 `Recent Excerpt Lists` 因顶部为时间分组标题仅在滚动内容底部额外保留 `--spacing-1` 无障碍外圈光圈余量）
+- Scroll Viewport Vertical Inset：头部横线下方与底栏横线上方对称保持 `--spacing-4`（`16px`）——`Search Results` 滚动视口顶/底恒定缩进 `--spacing-4`；`Recent Videos` 与 `Recent Excerpt Lists` 滚动视口顶/底恒定缩进 `--spacing-3`（`12px`）并在滚动内容内部上下各保留 `--spacing-1`（`4px`）余量，使未滚动首组标题及向上/向下导航卡片选中框距头部横线与底栏横线均为 `16px`（垂直滚动条从头部横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### Layout
 

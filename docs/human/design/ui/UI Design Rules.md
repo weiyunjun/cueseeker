@@ -76,8 +76,8 @@
 
 ## 4.1 页面滚动条恒定预留通道
 - 自定义滚动条（`C-07.1 Scrollbar`）本身为 Overlay 渲染（不占布局流），但为防止页面级垂直滚动条遮挡右侧内容，Workbench 页面在右侧 Trailing Padding 之外**恒定预留 `--width-page-scrollbar-channel`（`16px`）的专属通道**：
-  - **Workbench 标准页面（`L-01.3`、`L-04.3`、`L-05.3`）**：内容区 Leading 边距为 `--spacing-8`（`32px`），Trailing 边距为 `--spacing-8`（`32px`）+ `--width-page-scrollbar-channel`（`16px`）= `48px`；顶部内边距 `--spacing-3`（`12px`），底部内边距 `--spacing-6`（`24px`）。
-  - **Settings 分类内容页（`L-02.3`）**：Top 恒定呼吸带 `--spacing-3`（`12px`），Leading `--spacing-6`（`24px`），Trailing `--spacing-6` + `--width-page-scrollbar-channel` = `40px`，Bottom `--spacing-6`（`24px`）。
+  - **Workbench 标准页面（`L-01.3`、`L-04.3`、`L-05.3`）**：内容区 Leading 边距为 `--spacing-8`（`32px`），Trailing 边距为 `--spacing-8`（`32px`）+ `--width-page-scrollbar-channel`（`16px`）= `48px`；顶部内边距 `--spacing-5`（`20px`），底部内边距 `--spacing-4`（`16px`，全部整页空状态统一扣除该顶部 `20px` 与底部 `16px` 计算居中区域）。
+  - **Settings 分类内容页（`L-02.3`）**：Top 恒定呼吸带 `--spacing-5`（`20px`），Leading `--spacing-6`（`24px`），Trailing `--spacing-6` + `--width-page-scrollbar-channel` = `40px`，Bottom `--spacing-4`（`16px`）。
   - **顶栏右侧边距（`L-01.2`、`L-02.1`、`L-07.1`、`L-08.2`）**：统一使用 `--padding-app-topbar-trailing`（`--spacing-6` + `--width-page-scrollbar-channel` = `40px`）。
 
 ## 4.2 媒体卡片网格（Media Card Grid）水平对齐补偿法则

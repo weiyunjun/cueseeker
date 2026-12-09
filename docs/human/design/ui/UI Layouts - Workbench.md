@@ -27,7 +27,8 @@
 
 - Width：`--width-app-sidebar`
 - Padding Inline：`--padding-app-sidebar-x`
-- Padding Block：`--padding-app-sidebar-y`
+- Padding Top：`--spacing-5`（首项与右侧页面 `--spacing-5` 顶部基准水平对齐）
+- Padding Bottom：`--spacing-4`
 - Navigation Item Gap：`--spacing-1`
 
 #### States
@@ -124,8 +125,8 @@
 
 - Page Padding Inline：`--spacing-8`
 - Page Scrollbar Channel：`--width-page-scrollbar-channel`，位于 Trailing Padding 之外并恒定预留
-- Page Padding Top：`--spacing-3`（无顶部固定栏的纯滚动页面如 `L-03.1 Recent` 将其作为滚动视口外的恒定顶部呼吸带，不滚动与滚动时裁切距顶栏横线一致为 `12px`，且呼吸带正常响应滚轮）
-- Page Padding Bottom：`--spacing-6`
+- Page Padding Top：`--spacing-5`（无顶部固定栏的纯滚动页面如 `L-03.1 Recent` 将其作为滚动视口外的恒定顶部呼吸带，不滚动与滚动时裁切距顶栏横线一致为 `20px`，且呼吸带正常响应滚轮）
+- Page Padding Bottom：`--spacing-4`（统一作为滚动页内容末尾底距、向下键盘/无障碍导航底部安全距离及表格页表格外框底距；`Search`、`Recent`、`Library`、`File`、`Excerpt` 全部整页空状态统一扣除顶部 `--spacing-5` 与底部 `--spacing-4` 计算垂直居中区域）
 
 #### Scrolling
 
@@ -226,7 +227,8 @@
 #### Spacing
 
 - Padding Inline：`--padding-app-sidebar-x`
-- Padding Block：`--padding-app-sidebar-y`（首项 `General` 的垂直与水平起点与 `L-01.1` 首项 `Search` 对齐）
+- Padding Top：`--spacing-5`（首项 `General` 的垂直与水平起点与 `L-01.1` 首项 `Search` 及右侧页面顶部基准对齐）
+- Padding Bottom：`--spacing-4`
 - Item Gap：`--spacing-1`
 
 #### States
@@ -269,7 +271,7 @@
 
 #### Spacing
 
-- Page Padding：Leading `--spacing-6`；Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`；Top `--spacing-3`（作为滚动视口外的恒定顶部呼吸带，垂直滚动条从右侧顶栏横线贯通至窗口底边，呼吸带正常响应滚轮）；Bottom `--spacing-6`
+- Page Padding：Leading `--spacing-6`；Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`；Top `--spacing-5`（作为滚动视口外的恒定顶部呼吸带，垂直滚动条从右侧顶栏横线贯通至窗口底边，呼吸带正常响应滚轮）；Bottom `--spacing-4`（无障碍聚焦设置行内控件时按整行揭示，保持末行卡片底边框距窗口底边 `--spacing-4`）
 - Group 之间：`--spacing-6`
 - Group Title 水平缩进：`--spacing-4`
 - Group Title 与 Card：`--spacing-2`
@@ -371,8 +373,7 @@
 
 #### Spacing
 
-- Project Header Top Padding：`--spacing-4`
-- App Icon 与 App Name：`--spacing-3`
+- App Icon 与 App Name：`--spacing-3`（Project Header 顶边直接对齐分类滚动视口 `--spacing-5` 顶部呼吸带，不额外叠加内边距）
 - App Name 与版本号：`--spacing-1`
 - 版本号与 Project Description：`--spacing-4`
 - 状态提示与操作按钮：`--spacing-3`
@@ -541,8 +542,8 @@
 #### Spacing
 
 - Content Page Padding Inline：`--spacing-8`
-- Content Page Padding Top：`--spacing-3`
-- Content Page Padding Bottom：`--spacing-6`
+- Content Page Padding Top：`--spacing-5`
+- Content Page Padding Bottom：`--spacing-4`
 - Cover Summary to Episode Grid Gap：`--spacing-6`
 
 #### Scrolling
@@ -762,11 +763,11 @@
 #### Spacing
 
 - Page Padding Inline：`--spacing-8`
-- Cover Padding Top：`--spacing-3`
+- Cover Padding Top：`--spacing-5`
 - Cover to Toolbar Gap：`--gap-cover-summary-to-toolbar`
-- Pinned Toolbar Padding Top：`--spacing-3`（吸顶时与顶栏底边保持页面标准顶部留白，并保留不透明页面底色遮挡后方滚动内容；未滚动时与封面简介之间总间距保持 `--gap-cover-summary-to-toolbar`）
+- Pinned Toolbar Padding Top：`--spacing-5`（吸顶时与顶栏底边保持页面标准顶部留白，并保留不透明页面底色遮挡后方滚动内容；未滚动时与封面简介之间总间距保持 `--gap-cover-summary-to-toolbar`）
 - Pinned Region Item Gap：`--spacing-3`
-- Page Padding Bottom：`--spacing-6`，与 Workbench Titled Page Layout 一致
+- Page Padding Bottom：`--spacing-4`，与 Workbench Titled Page Layout 一致
 
 #### Scrolling
 

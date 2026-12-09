@@ -22,7 +22,7 @@
      1. `Search` 与 `Excerpt` 二级页表格普通模式（非 `Select Mode`）下，有效数据行 `Cues` 列的主台词与 `Cue Group` 附加字幕（`C-06.4 Interactive Text`）：单击跳转播放；
      2. `File` 页面顶部操作栏（及一级空状态下方）除从未索引 `Last Updated: -` 外的可点击状态文字（`C-08.5 Workbench Status Indicator`，左侧图标除外）：单击打开对应任务的 `Task Info` 弹窗；
      3. `Library` 二级详情页 `C-11.2 Cover Summary` 第 2 行的本地文件夹路径文字（远程文件夹路径不可点击，归入纯静态 `I-beam` 文本）：单击在 Finder 中打开；
-     4. `Excerpt` 二级详情页 `C-11.2 Cover Summary` 第 2 行发生单行截断或包含换行的摘录列表描述文字（完整单行描述与 `No description` 占位文案不可点击，归入纯静态 `I-beam` 文本）：单击原地展开 `Description Detail Popover`；
+     4. `Library` 二级与 `Excerpt` 二级详情页 `C-11.2 Cover Summary` 实际发生单行截断的主标题，以及 `Excerpt` 二级第 2 行发生单行截断或包含换行的摘录列表描述文字（完整单行主标题、完整单行描述与 `No description` 占位文案不可点击，归入纯静态 `I-beam` 文本）：单击原地展开对应 `Title / Description Detail Popover`；
      5. `Settings -> About` 页 `Repository` 行右侧的 `GitHub Repository` 链接文字（与右侧 `link-simple` 图标组成统一点击与 Hover 热区，图标自身不可选）：单击在默认浏览器中打开项目仓库。
    - **指针与交互规则**：上述 5 处链接悬停时显示与当前文字同色的下划线（线宽 `--width-interactive-text-underline`，自当前行字体默认下划线位置向下偏移 `--offset-interactive-text-underline`）及 `Grab` 手型指针，均不响应双击与三击选词。`C-05.6 Breadcrumb` 面包屑左侧可点击上级节点保持默认箭头指针与无下划线外观，且与上述 5 处链接共享同一超链接起选规则：直接从热区内按下左键拖动绝不起选文字，移出热区取消下划线与手型、移回恢复，仅在热区内松开触发单击动作（其中表格有效行 `Cues` 移出文字矩形热区但留在同行时保持整行 `Hover`、移出该行则同步取消行 `Hover`）；仅当从外部空白（含表格 `Cues` 单元格文字旁空白、面包屑 `caret-right` 分隔符与行留白）或周边静态可选文字起手拖动划过时才正常选中其文字并锁定 `I-beam` 指针（途经期间不点亮下划线与手型）。
 
@@ -49,7 +49,7 @@
        1. 主窗口当前工作台页面内容区（`Recent`、`Library`、`File`、`Search` 页面文字与普通模式表格、`Excerpt` 页面文字/`Cover Summary` 与普通模式表格）；
        2. 独立 `Settings` 窗口右侧当前分类内容区（`General`、`Play`、`Shortcuts`、`Subtitle`、`About`）；
        3. 当前最上层模态对话框或 `Task Panel` 内容区（多层对话框叠加时仅最上层接受新选词，并与同窗口下层共享单窗口唯一选区）；
-       4. 展开态 `Description Detail Popover` 浮层内部（遵循菜单模态，与下层 `Cover Summary` 隔离）；
+       4. 展开态 `Cover Summary` 详情浮层（`Title / Description Detail Popover`）内部（遵循菜单模态，与下层 `Cover Summary` 隔离）；
        5. `Playback Overlay` 或 `Command Panel` 的非字幕流静态区（如 `Command Panel` 二级页顶栏标题、时间分组标题、空状态提示语与底部 `Playback Footer` 左侧状态计数）。
      - **表格范围与 `Select Mode` 边界**：表格表面收束于固定表头与表体最后一行真实数据行底边以内（最后一行数据底边下方的页面留白归属页面承载容器空白区）；进入批量选择模式（`Select Mode`）或表格结果刷新时，仅裁切清除失效的表格（及随批量栏切换卸载的工具栏统计文字）选区片段，`Cover Summary` 等未卸载且未改字的上方页面选区保留不变，`Select Mode` 期间禁止表头与表体选词（工具栏第 1 行的已选计数与批量选择提示文案仍归属页面连续流正常可选）。
    - **作用域 ③：播放字幕流单条单逻辑行作用域（`C-13.4 Playback Cue Reel`）**
@@ -72,7 +72,7 @@
    - 拖选激活期间（含静态文本流、表格与播放字幕流，以及双击/三击选词后的拖动扩选与拖出窗口边界外继续移动期间），选区持续跟随指针更新，主窗口内指针锁定为 `I-beam`；其中表格文字划选激活瞬间立即清除表头/行高亮、台词下划线、首列复选框与状态提示，松手前划回原行或表头不再闪回，松开左键后按当前落点重新判定 Hover 与指针。
 
 3. **视口边缘自动滚屏与跨入滚屏门控**
-   - 在任意可滚动容器（工作台页面、`Settings` 分类页、对话框滚动区、`Description Detail Popover`、表格表体、`Playback Cue Reel`）内拖拽选词移至或超出滚动视口上下边缘（横向滚动表格含左右边缘）时，所属滚动容器自动连续平滑滚屏并实时扩展或收缩选区，直至指针移回视口内部、到达滚动边界或松开左键；若起手位于滚动视口外上方或视口上边缘感应带内向下拖入已不在顶部的滚动区域，须先进入滚动视口内部区域再反向拖回上边缘后才触发向上自动滚屏（下边缘反向同理）。
+   - 在任意可滚动容器（工作台页面、`Settings` 分类页、对话框滚动区、`Title / Description Detail Popover`、表格表体、`Playback Cue Reel`）内拖拽选词移至或超出滚动视口上下边缘（横向滚动表格含左右边缘）时，所属滚动容器自动连续平滑滚屏并实时扩展或收缩选区，直至指针移回视口内部、到达滚动边界或松开左键；若起手位于滚动视口外上方或视口上边缘感应带内向下拖入已不在顶部的滚动区域，须先进入滚动视口内部区域再反向拖回上边缘后才触发向上自动滚屏（下边缘反向同理）。
 
 4. **无整卡左键点击动作的列表卡片交互共存**
    - **覆盖范围**：`File` 二/三级页面单集分组内的视频与字幕文件行（`L-04.5` / `L-04.6`）、`Task Panel` 各标签页中的任务卡片（`L-06.10`）、远程文件夹弹窗 Step 2（`L-06.4`）中的已添加（`Added`）文件夹主卡片（`Added` 徽章与卡片外独立 `>` 按钮除外）及纯视频/字幕文件卡片。
@@ -140,11 +140,11 @@
 | **App Shell & 通用反馈**（`L-01.1` ~ `L-01.4`、`C-09.2`） | 各处 `Empty State` 图标下方的提示语（`I-beam`） | 主窗口顶栏（红绿灯、前后退、侧栏开关、顶栏页面标题、任务/设置入口）、左侧 `Sidebar`、`Empty State` 操作按钮、`Toast`、`Tooltip` |
 | **Recent**（`L-03.1`） | 时间分组标题 `Last 7 Days` / `Last 30 Days` / `Earlier` / `Never Played`、空状态提示语（`I-beam`） | 顶栏 `Videos` / `Excerpt Lists` 标签页、全部 `C-11.5 Media Card` 封面卡片（含封面、进度、徽章、标题、集数、`dots-three`） |
 | **Library 一级**（`L-04.1`） | 搜索框（输入 `I-beam`）；`xx folders` 统计文字、空状态提示语（`I-beam`） | 排序按钮、全部文件夹封面卡片 |
-| **Library 二级详情**（`L-04.3`） | `Cover Summary` 主标题、`xx videos  yy subtitles`、远程文件夹路径、进度文字、空状态提示语（`I-beam`）；本地文件夹路径（`Grab`，单击在 Finder 定位选中） | `Cover Summary` 封面图、进度条、底部操作按钮；下方全部剧集封面卡片 |
+| **Library 二级详情**（`L-04.3`） | `Cover Summary` 完整单行主标题、`xx videos  yy subtitles`、远程文件夹路径、进度文字、空状态提示语（`I-beam`）；单行截断主标题（`Grab`，单击展开浮层）与本地文件夹路径（`Grab`，单击在 Finder 定位选中）；展开态 `Title Detail Popover` 全文（独立浮层流 `I-beam`） | `Cover Summary` 封面图、进度条、底部操作按钮；下方全部剧集封面卡片 |
 | **File 一/二/三级**（`L-04.5` / `L-04.6`） | 顶部状态文字中 `Last Updated: -`（`I-beam`）与其余可点击状态文字（`Grab`，单击打开 `Task Info`）；一级 `All Folders` 标题；二/三级 `C-05.6 Breadcrumb` 当前目录末级节点（`I-beam`）与上级可点击节点（默认箭头，单击返回上级，外部拖过可连选）；二/三级单集分组顶部 `Display Title` 标题栏、单集内视频/字幕文件行的文件名与副标题；空状态提示语（`I-beam`） | `Add Folder` / `Index All` 按钮、状态指示器左侧图标、面包屑 `caret-right` 分隔符图标（支持起手拖选）、一/二级独立文件夹卡片整体、文件行左侧大图标与右侧 `dots-three` 按钮 |
 | **Search**（`L-05.4` / `L-05.5`） | 搜索框（输入 `I-beam`）；工具栏 `xx results`、`Select Mode` 下 `xx / yy rows selected` 与批量选择提示文案、空状态提示语、普通模式表头数据列标题、表体 `Display Title` / `Time Range` 及失效行 `Cues` 文本（页面连续流 `I-beam`），有效行 `Cues` 文本（页面连续流 `Grab`，单击播放） | 工具栏全部按钮、`Select Mode` 下整张表格、普通模式表头与行首 `#` 字符/序号及正中央 `Checkbox` 圆圈控件、失效行 `?` 图标、行尾 `dots-three` 按钮 |
 | **Excerpt 一级**（`L-05.1`） | 搜索框（输入 `I-beam`）；`xx excerpt lists  yy cues` 统计文字、空状态提示语（`I-beam`） | 排序按钮、`+ New Excerpt List` 按钮、全部摘录集封面卡片 |
-| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 主标题、`xx cues  Created on ...`、完整单行描述 / `No description`、进度文字（页面连续流 `I-beam`）；截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
+| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 完整单行主标题、`xx cues  Created on ...`、完整单行描述 / `No description`、进度文字（页面连续流 `I-beam`）；单行截断主标题及截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Title / Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
 
 ## 5.2 Settings 设置窗口（`L-02.1` ~ `L-02.6`）
 

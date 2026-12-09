@@ -286,6 +286,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--font-size-library-list-meta`: `12px`
 - `--font-size-cover-summary-title`: `22px`
 - `--font-weight-cover-summary-title`: `700`
+- `--line-height-cover-summary-title`: `28px`
 - `--line-height-cover-summary-description`: `20px`
 
 ### Text Decoration
@@ -402,7 +403,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--width-playback-feedback-max`: `520px`
 - `--size-toast-icon`: `16px`
 - `--width-toast`: `260px`
-- `--width-tooltip-max`: `280px`
+- `--width-tooltip-max`: `320px`
 - `--width-playback-cue-timeline-connector`: `1px`
 - `--width-subtitle-focus-content-max`: `960px`
 - `--aspect-library-cover`: `16 / 9`
@@ -510,7 +511,6 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--padding-table-cell-trailing`: `14px`
 - `--padding-subtitle-focus-cue-y`: `8px`
 - `--padding-app-sidebar-x`: `12px`
-- `--padding-app-sidebar-y`: `12px`
 - `--padding-app-sidebar-item-x`: `10px`
 - `--padding-settings-row-y`: `6px`
 - `--padding-player-chrome-x`: `24px`

@@ -1220,7 +1220,7 @@
 
 - Default
 - Hover
-  - Background：`--color-table-row-hover`（表头整行任意位置 Hover 触发，且存在可选中行时首列切换显示 Checkbox）
+  - Background：`--color-table-row-hover`（表头整行任意位置 Hover 触发，且存在可选中行时首列切换显示 Checkbox；普通模式下无打开菜单与拖拽选词时，悬停 `Display Title` 表头单元格满 `--delay-tooltip-hover` 锚定当前可见列宽中心展示格式说明 Tooltip）
 - Disabled
 
 #### Variants
@@ -1303,6 +1303,7 @@
 - Alignment：Vertical Center
 - Selection：Enabled（仅非 Select Mode；详见 `UI Text Selection Rules.md`）
 - Pointer：I-beam
+- Tooltip：普通模式下无打开菜单与拖拽选词时，悬停任意数据行（含 Unavailable 行）`Display Title` 单元格满 `--delay-tooltip-hover`，锚定该格当前可见水平范围中心展示解码后的完整可读字幕文件路径（含文件名与后缀）
 
 ##### Index Text
 
