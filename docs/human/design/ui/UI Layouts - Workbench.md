@@ -621,14 +621,13 @@
 
 #### Spacing
 
-- Status and Action Row to Breadcrumb / Content：`--spacing-4`
-- Breadcrumb to Content：`--spacing-3`
+- Status and Action Row to All Folders Title / Breadcrumb：`--spacing-5`（仅由 Status and Action Row 底部内边距提供）
+- All Folders Title / Breadcrumb to Card List：`--spacing-5`（由第二排底部内边距提供，下方卡片滚动内容顶部内边距为 `0px`，底部内边距为 `--spacing-5`）
 - Subfolders to Direct Episode Groups Gap：`--spacing-6`
-- All Folders Title to Card List：`--spacing-3`
 - Episode Group Gap：`--spacing-4`
 - Episode Header Bar Padding Inline：`--spacing-4`
 - Action Row Gap：`--spacing-4`
-- Card Gap：`--spacing-3`（仅用于独立文件夹卡片之间；单集容器内部文件行紧贴排列，以 1px 等宽分割线分隔）
+- Card Gap：`--spacing-4`（仅用于独立文件夹卡片之间；单集容器内部文件行紧贴排列，以 1px 等宽分割线分隔）
 
 #### Status Indicator
 
@@ -1010,7 +1009,7 @@
 
 - Width：`--width-dialog-large`
 - 采用顶部固定 Header、中间仅 Info Region 自适应滚动（内容未超出窗口可用高度时紧贴内容且无滚动条；仅矮窗口或长文本折行溢出时独立垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内并保留上下 `--spacing-1` 防裁切余量）、底部固定 `New Name` 与操作按钮的纵向单列结构。
-- Info Region 复用 `L-06.8` 的 `Settings` 风格分组卡片（小标题 `--font-size-body`、字重 `600`、左右内边距 `--spacing-4`，行内右侧属性值多行自然折行）：
+- Info Region 复用 `L-06.8` 的只读属性分组卡片（小标题 `--font-size-body`、字重 `600`、左右内边距 `--spacing-4`；卡片内各只读行四边内边距均为 `--spacing-4`，无最小行高约束，行内右侧属性值多行自然折行）：
   - `Rename Folder` 的 `Folder Info` 4 行数据口径与 `L-06.8 Folder Info` 一致（远程路径解码展示；根目录汇总其路径范围内含入库配对视频的全部媒体文件夹去重数，非根目录扁平文件夹沿用单层口径且含在库视频时显示 `1`）；
   - `Rename Files` 的 `File Info` 5 行依次展示公共名 `Current Name`、按「当前视频排第 1、其余配对字幕按 Data 既定字幕顺序」保留的带前导 `.` 后缀并以 `, ` 连接的 `Extensions`、解码后的父文件夹路径 `Folder Path`、视频数 `Video Count`（现行逻辑为 `1`）及配对字幕数 `Subtitle Count`。
 - `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 在弹窗内直接执行（不展示按钮 `Spinner`、不闪现控件禁用态、不计入 `Tasks` 且不弹 Toast），成功时直接关闭弹窗，前置格式校验、冲突拦截或执行/写库失败时停留在弹窗内以红色（`--color-danger-text`）报错文案覆盖提示并显示红框（切换应用语言时实时更新文案），不自动转移焦点；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
@@ -1062,13 +1061,14 @@
 - Step 1 Width：`--width-dialog-medium`；Form Region 为左 Label（宽度 `--width-form-label`）、右输入框的双列水平布局；`Address` 必填（粘贴百分号编码链接时即时还原为可读字符；`WebDAV Folder`、`SMB Folder`、`FTP Folder` 与 `NFS Folder` 未带对应协议前缀时点击 `Connect` 自动补全 `http://`、`smb://`、`ftp://` 或 `nfs://` 解析，不修改输入框内容；`NFS Folder` 支持斜杠路径或 `主机:/导出路径` 写法并由后台自动连接标准 `2049` 端口），`SMB Folder` 与 `FTP Folder` 的 `Port` 必填且分别默认预填 `445` 与 `21`，`Username` 与 `Password` 选填（留空以匿名/访客方式访问），均无占位提示；仅最下方输入框下预留 1 行 Validation Message（左边缘与输入框内文本左对齐），成功加载初始目录列表前的任何报错均停留在 Step 1 显示红字。
 - Step 2 Width：`--width-dialog-x-large`，Height：`--height-task-panel`；Header、Breadcrumb 与 Footer 固定，中间列表垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内（从 Header 下方跨过 Breadcrumb 贯通至 Footer 上方）。
 - Breadcrumb Navigation：以 Step 1 所填地址对应的目录名称或主机名称为起点（不展示或回退至更上层父目录）。
-- Browser Card List：仅展示文件夹（或 SMB 顶层共享文件夹、NFS 顶层导出目录）、受支持的视频与字幕文件（文件夹在上、文件在下，按名称排序）。文件夹行拆分为左侧文件夹主卡片与右侧独立的 `>` 进入按钮（间距 `--spacing-3`）：左侧主卡片复用 `L-04.6 File Card Layout` 单行形态（高度 `68px`、内边距 `--spacing-4`、图标底容器 `36×36px`、标题 `--font-size-body` Medium 单行尾部截断；已添加文件夹在主卡片内部右侧展示复用 `Watch Status Badge` `Finished` 样式的 `Added` / `已添加` / `已加入` 胶囊标签）；右侧 `>` 按钮与主卡片等高（圆角 `--radius-control`、边框 `--color-border-control`、水平内边距 `--padding-control-x`、居中 `caret-right` 图标 `--size-card-chevron`，右边缘与底部主按钮右边缘对齐）。文件卡片无右侧 `>` 按钮，右边框与上方文件夹主卡片右边框对齐。
+- Browser Card List：仅展示文件夹（或 SMB 顶层共享文件夹、NFS 顶层导出目录）、受支持的视频与字幕文件（文件夹在上、文件在下，按名称排序）。文件夹行拆分为左侧文件夹主卡片与右侧独立的 `>` 进入按钮（间距 `--spacing-4`）：左侧主卡片复用 `L-04.6 File Card Layout` 单行形态（高度 `68px`、内边距 `--spacing-4`、图标底容器 `36×36px`、标题 `--font-size-body` Medium 单行尾部截断；已添加文件夹在主卡片内部右侧展示复用 `Watch Status Badge` `Finished` 样式的 `Added` / `已添加` / `已加入` 胶囊标签）；右侧 `>` 按钮与主卡片等高（圆角 `--radius-control`、边框 `--color-border-control`、水平内边距 `--padding-control-x`、居中 `caret-right` 图标 `--size-card-chevron`，右边缘与底部主按钮右边缘对齐）。文件卡片无右侧 `>` 按钮，右边框与上方文件夹主卡片右边框对齐。
 - 交互与选中态：文件卡片与已添加文件夹（或其子目录）主卡片本体不可点击选中，无 Hover 与 Pressed 效果。未添加文件夹主卡片支持单击切换同层级多选（未选中时默认背景 `--color-table-bg`、Hover `--color-row-hover`、Pressed `--color-file-folder-card-bg-pressed`、边框 `--color-border-control`；选中时复用 `Filter Chip` 选中态样式，背景 `--color-filter-chip-selected-bg`、Hover `--color-filter-chip-selected-bg-hover`、Pressed `--color-filter-chip-selected-bg-pressed`、边框 `--color-filter-chip-selected-content`）。所有文件夹（含未添加与已添加文件夹）右侧独立的 `>` 按钮均支持单击进入下一级子目录（默认背景 `--color-table-bg`、Hover `--color-row-hover`、Pressed `--color-file-folder-card-bg-pressed`；图标默认 `--color-text-muted`，Hover 与 Pressed 为 `--color-text-primary`）。进入子目录、点击面包屑跳转或点击 `Back` 返回 Step 1 时清空当前选中项；`Back` 返回 Step 1 时保留已输入的表单内容，仅关闭弹窗时清空。
 
 #### Spacing
 
-- Region Gap：`--spacing-4`
-- Field Gap / Card Gap：`--spacing-3`
+- Region Gap：`--spacing-4`（Step 2 列表滚动区顶、底无额外 `--spacing-1` 光圈预留，紧贴上方面包屑与下方 Footer 各 `--spacing-4` 边界裁切）
+- Step 1 Field Gap：`--spacing-5`（仅作用于相邻输入行之间，不增加末行到底部按钮区的距离）
+- Step 2 Card Gap / Enter Button Gap：`--spacing-4`
 - Label to Field Gap：`--spacing-3`
 - Footer Action Gap：`--spacing-4`
 
@@ -1113,7 +1113,7 @@
 - Form Region 单列，占满内容宽度；超出窗口高度时中间表单区域垂直滚动，Header 与 Footer 固定。
 - Card Columns：包含 `Front` 与 `Back` 两列等宽卡片列（间距 `--spacing-5`）：
   - 顶部标题行：`Front` / `Back` 标题（`--font-size-body`，字重 `600`，左内边距 `--spacing-2` 与卡片内数据对象左边缘对齐），右侧紧邻 `+` 按钮（间距 `--spacing-1`，容器 `--size-anki-export-add-button: 24px`，图标 `--size-anki-export-add-icon: 16px`）。
-  - 下方白色卡片容器：固定高度 `--height-anki-export-card-box`（`288px`，固定容纳全部 7 个数据对象），背景 `--color-bg-control`，边框 `--color-border-control`，圆角 `--radius-control`，内边距 `--spacing-2`；为空时不显示占位提示。
+  - 下方白色卡片容器：固定高度 `--height-anki-export-card-box`（`312px`，固定容纳全部 7 个数据对象），背景 `--color-bg-control`，边框 `--color-border-control`，圆角 `--radius-control`，内边距 `--spacing-2`；为空时不显示占位提示。
 - 数据对象添加、删除与拖拽交互：
   - 同一面（`Front` 或 `Back`）内不重复添加同一数据对象；不同面之间可独立添加同一数据对象。
   - 当该面剩余未添加项 $\ge 2$ 个时，点击 `+` 在按钮正下方左对齐弹出 `Dropdown Menu`，按固定标准顺序展示剩余未添加项，点击后追加至该面末尾；当仅剩 1 个未添加项时，点击 `+` 不弹出菜单，直接将该项追加至末尾；当 7 个数据对象全部添加后，`+` 按钮变为 `Disabled`。
@@ -1132,7 +1132,7 @@
 - Side Title to Add Button Gap：`--spacing-1`
 - Label to Field Gap：`--spacing-3`
 - Card Layout Column Gap：`--spacing-5`
-- Badge Gap：`--spacing-2`
+- Badge Gap：`--spacing-3`
 - Footer Action Gap：`--spacing-4`
 
 #### States
@@ -1234,7 +1234,7 @@
    1. File Header Row
       - `Folder Info`：静态文件夹图标与名称（最多 2 行，超出省略），随下方内容滚动
       - `File Info`：与 Header 一起固定在顶部不随下方滚动的配对文件下拉触发器（撑满内容宽，圆角 `--radius-settings-group`，边框 `--border-width-control`，内边距纵向 `--spacing-3`、横向 `--spacing-4`；Default 背景 `--color-table-bg`、边框 `--color-border-control`，Hover / Open 背景 `--color-bg-hover`、边框 `--color-border-control-hover`，Pressed 背景 `--color-bg-pressed`、边框 `--color-border-control-hover`），内部依次为文件大图标、文件名（最多 2 行，超出省略）与右侧 `caret-down`（`--size-card-chevron`，`--color-text-secondary`）。点击在正下方（间距 `--spacing-1`）弹出等宽下拉菜单，按「视频在上、配对字幕在下（按 Data 中的字幕顺序）」列出全部配对文件（包含当前文件；菜单项复用 `Action Menu Item`，无勾选标记，左侧 `18px` `video` / `subtitles` 图标对齐首行，右侧完整文件名多行自然折行、上下内边距 `--padding-settings-row-y`）；选择后切换详情并使下方滚动区回到顶部，弹窗打开期间配对列表与各文件详情保持冻结快照不变
-   2. Property Groups：Settings 风格卡片组
+   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束，单行与多行折行上下留白一致）
       - Folder（Root Folder / Subfolder）：`Folder Info`（Location、Folder Count、Video Count、Subtitle Count；根目录按与 `Library` 一级总览一致的口径汇总其路径范围内直接含入库配对视频的全部媒体文件夹去重数及全部入库视频与字幕总数，非根目录扁平文件夹按单层口径统计且含入库配对视频时 `Folder Count` 为 `1`；从 `Library` 一/二级打开时同样按该文件夹是否为 `File` 一级已添加根目录区分口径）、`Index Info`（Added、Updated）
       - Video File：`Video`（Resolution `W × H`、Frame Rate、Codec、Bit Depth、Pixel Format、HDR、Color Primaries、Transfer Function、Mastering Display、MaxCLL、MaxFALL、Duration；其中 HDR 至 MaxFALL 共 6 项仅在 HDR 视频中按实际有效项展示，HDR 行支持多标准组合与已知杜比视界 Profile 标注）、`Audio #N`（无有效音轨时不显示此分组；Codec、Channels、Sample Rate、Bit Depth、Language、Track Name，仅展示有效项）、`Associated Subtitles`、`Details`（File Size、Bitrate、Format 按内部实际容器格式展示且同容器家族保持原后缀对应名称、Location、Modified）
       - Subtitle File：`Subtitle Specifications`（Encoding、Raw Cues、Valid Cues）、`Associated Video`、`Details`（File Size、Format、Location、Modified）
@@ -1286,8 +1286,8 @@
 
 #### Spacing
 
-- Region Gap：`--spacing-4`
-- Card Gap：`--spacing-3`
+- Region Gap：`--spacing-4`（列表滚动区顶部无 `--spacing-1` 光圈预留，滚动时紧贴 Header 下方 `--spacing-4` 边界裁切）
+- Card Gap：`--spacing-4`
 - Task Card List：卡片与左右边缘相距 `--inset-dialog`，滚到底时最后一张卡片与底边相距 `--inset-dialog`
 
 #### States
@@ -1372,7 +1372,7 @@
    2. Close Button
 2. Content
    1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Index All`、`Index`、`Add Folder`、`Remove Folder`）
-   2. Property Groups：Settings 风格卡片组，上方为业务信息分组（数量均为纯阿拉伯数字），最下方固定为 `Task Status` 分组
+   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束），上方为业务信息分组（数量均为纯阿拉伯数字），最下方固定为 `Task Status` 分组
       - Export to Anki：`Export Info`（File Name、Location、Card Count，以及 In Progress / Completed / Incomplete 状态下展示 Succeeded、Failed；Incomplete 状态下 Succeeded 固定为 0、Failed 固定为总数量）
       - Index：单文件夹为 `Index Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count）；Index All 为常驻 `Index Info`（Completed 展示当前全部锁定目标去重汇总在库的 Folder Count、Video Count、Subtitle Count，与 `Library` 一级总览口径一致；Queued / In Progress / Incomplete 仅展示 `Folder Count: -`）、`Target Folders`（仅已进入执行锁定目标且目标根目录数 > 0 时展示，`#1`、`#2`... 完整文件夹路径）
       - Add Folder：`Folder Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count；因无有效配对未入库时均为 `0`）

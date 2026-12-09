@@ -603,7 +603,7 @@
   - 固定高度类（Layout 显式规定设定高时）：高度不随内容变化，取 `min(设定高, --max-height-dialog, 窗口高 - 2 × (--height-app-topbar + --gap-dialog-window-topbar))`；内容不足时下方留白或空状态居中，超出时 Header 与 Footer 固定、中间内容垂直滚动
   - 随内容高度类（Layout 未规定设定高时）：高度随内容自然贴合，并受 `--max-height-dialog`（`720px`）与窗口可用高度双重封顶，取 `min(内容自然高度, --max-height-dialog, 窗口高 - 2 × (--height-app-topbar + --gap-dialog-window-topbar))`；超出上限时 Header 与 Footer 固定、中间内容垂直滚动
   - 右侧纵向滚动条位于 `--inset-dialog` 通道内，从 Header 下方贯通至 Footer 上方（无 Footer 时至弹窗底边，内容区顶部固定的子头部不缩短滑轨），且不遮挡内容
-- Scroll Focus Ring Clearance：所有可滚动弹窗（含自适应高度、固定高度与含顶部固定子头部的滚动弹窗）均在滚动视口内部默认预留 `--spacing-1`（`4px`）上下无障碍外圈光圈防裁切内边距（无 Footer 的弹窗底部维持 `--inset-dialog`，仅顶部预留 `--spacing-1`），并等量从滚动区紧邻的外部区域间距中扣减，保证未滚动时的视觉总间距、空状态/加载态居中位置及全高滚动条滑轨长度均保持不变
+- Scroll Focus Ring Clearance：所有可滚动弹窗（含自适应高度、固定高度与含顶部固定子头部的滚动弹窗）均在滚动视口内部默认预留 `--spacing-1`（`4px`）上下无障碍外圈光圈防裁切内边距（无 Footer 的弹窗底部维持 `--inset-dialog`，仅顶部预留 `--spacing-1`），并等量从滚动区紧邻的外部区域间距中扣减，保证未滚动时的视觉总间距、空状态/加载态居中位置及全高滚动条滑轨长度均保持不变；例外：列表内无可超出卡片边界的外圈光圈的固定高列表弹窗（`L-06.4` Step 2 目录浏览与 `L-06.9 Task Panel`）滚动视口内部不设 `--spacing-1` 预留，紧邻外部区域直接保持完整 `Region Gap`（`--spacing-4`）并在该边界裁切（`L-06.9 Task Panel` 滚动内容底部仍维持 `--inset-dialog`）
 - Visual Inset：`--inset-dialog`，四边相等
   - 量到看得见的边：文字的水平边取文本框边缘，文字的上边取 cap 顶；有边框或背景的控件取可见边缘；纯图标按钮取图标字形的墨迹边缘
   - 覆盖：标题与正文的左缘、正文的折行边界、最右侧按钮的右缘、最下方按钮的下缘、关闭按钮字形的右缘与顶缘

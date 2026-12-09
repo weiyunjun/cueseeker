@@ -349,7 +349,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--height-settings-window`: `640px`
 - `--min-height-settings-window`: `420px`
 - `--min-height-settings-row`: `52px`
-- `--height-anki-export-card-box`: `288px`
+- `--height-anki-export-card-box`: `312px`
 
 ### Size
 
