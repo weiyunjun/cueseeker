@@ -17,7 +17,7 @@ struct PlaybackCueQueueControlBar: View {
         let isAutoSwitchEnabled = settings.autoSwitchToNextCuesInPlaylistEnabled
 
         PlaybackCueQueueRowsLayout(spacing: PlaybackChromeMetrics.cueQueueBarRowGap) {
-            HStack(alignment: .center, spacing: 0) {
+            HStack(alignment: .center, spacing: PlaybackChromeMetrics.cueQueueInfoRowGap) {
                 (
                     Text(verbatim: progress.numerator)
                         .foregroundColor(PlaybackTheme.textPrimary)
@@ -36,10 +36,7 @@ struct PlaybackCueQueueControlBar: View {
                 .fixedSize(horizontal: true, vertical: false)
 
                 if let source {
-                    Spacer(minLength: PlaybackChromeMetrics.cueQueueInfoRowGap)
                     sourceRow(for: source)
-                } else {
-                    Spacer(minLength: 0)
                 }
             }
             .padding(.leading, PlaybackChromeMetrics.cueQueueProgressLeadingPadding)
@@ -115,72 +112,80 @@ struct PlaybackCueQueueControlBar: View {
         .environment(\.workbenchAccessibilitySection, 1)
     }
 
-    struct SourceLabelMetrics {
-        let line: CTLine
-        let width: CGFloat
-        let ascent: CGFloat
-        let descent: CGFloat
+    private static var cjkSourceLabelImages: [String: NSImage] = [:]
 
-        var contentSize: CGSize {
-            CGSize(width: ceil(width), height: ceil(ascent + descent))
+    /// Renders CJK full-width colon prefixes ("来源：" / "來源：") as a cached
+    /// vector template image via CoreText so macOS SwiftUI `Text` cannot
+    /// half-width compress the trailing U+FF1A colon.
+    private static func cjkSourceLabelImage(
+        _ text: String,
+        localeIdentifier: String
+    ) -> NSImage {
+        let cacheKey = "\(localeIdentifier)|\(text)"
+        if let cached = cjkSourceLabelImages[cacheKey] {
+            return cached
         }
-    }
-
-    static func sourceLabelNSFont(for locale: Locale = AppLocalization.locale) -> NSFont {
         let size = PlaybackChromeMetrics.cueQueueSourceFontSize
-        let identifier = locale.identifier.replacingOccurrences(of: "_", with: "-")
-        let fontName: String?
-        if identifier.hasPrefix("zh-Hant") {
-            fontName = "PingFangTC-Medium"
-        } else if identifier.hasPrefix("zh-Hans") {
-            fontName = "PingFangSC-Medium"
-        } else {
-            fontName = nil
-        }
-        guard let fontName, let baseFont = NSFont(name: fontName, size: size) else {
-            return .systemFont(ofSize: size, weight: .medium)
-        }
+        let fontName = localeIdentifier.replacingOccurrences(of: "_", with: "-").hasPrefix("zh-Hant")
+            ? "PingFangTC-Medium"
+            : "PingFangSC-Medium"
+        let baseFont = NSFont(name: fontName, size: size) ?? .systemFont(ofSize: size, weight: .medium)
         let descriptor = baseFont.fontDescriptor.addingAttributes([
             .featureSettings: [[
                 NSFontDescriptor.FeatureKey.typeIdentifier: kTextSpacingType,
                 NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedTextSelector,
             ]]
         ])
-        return NSFont(descriptor: descriptor, size: size) ?? baseFont
-    }
-
-    static func makeSourceLabelLine(
-        text: String,
-        locale: Locale = AppLocalization.locale
-    ) -> SourceLabelMetrics {
+        let font = NSFont(descriptor: descriptor, size: size) ?? baseFont
         let attributed = NSAttributedString(
             string: text,
-            attributes: [
-                .font: sourceLabelNSFont(for: locale),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.62),
-            ]
+            attributes: [.font: font, .foregroundColor: NSColor.black]
         )
         let line = CTLineCreateWithAttributedString(attributed)
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         var leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        return SourceLabelMetrics(line: line, width: width, ascent: ascent, descent: descent)
+        let imageSize = NSSize(width: ceil(width), height: ceil(ascent + descent))
+        let image = NSImage(size: imageSize, flipped: false) { bounds in
+            guard let cgContext = NSGraphicsContext.current?.cgContext else {
+                return false
+            }
+            cgContext.saveGState()
+            cgContext.textMatrix = .identity
+            cgContext.textPosition = CGPoint(
+                x: 0,
+                y: (bounds.height - (ascent + descent)) * 0.5 + descent
+            )
+            CTLineDraw(line, cgContext)
+            cgContext.restoreGState()
+            return true
+        }
+        image.isTemplate = true
+        cjkSourceLabelImages[cacheKey] = image
+        return image
     }
 
     private func sourceRow(for source: PlaybackCueQueueSource) -> some View {
-        let locale = AppLocalization.locale
         let sourceLabel = L("playback.cue_queue.source_label")
-        // Full-width CJK colon already carries optical trailing whitespace;
-        // ASCII "Source:" adds --spacing-1 (4px) before the category icon.
-        let labelTrailingGap: CGFloat = sourceLabel.hasSuffix("：")
-            ? 0
-            : PlaybackChromeMetrics.cueQueueSourceGap
 
         return HStack(spacing: 0) {
-            PlaybackCueQueueSourceLabelView(text: sourceLabel, locale: locale)
-                .fixedSize()
-                .padding(.trailing, labelTrailingGap)
+            if sourceLabel.hasSuffix("：") {
+                // Full-width CJK colon already carries optical trailing whitespace.
+                Image(
+                    nsImage: Self.cjkSourceLabelImage(
+                        sourceLabel,
+                        localeIdentifier: AppLocalization.locale.identifier
+                    )
+                )
+                .renderingMode(.template)
+                .accessibilityLabel(sourceLabel)
+            } else {
+                Text(verbatim: sourceLabel)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
+            }
 
             AppIconImage(
                 source.icon,
@@ -189,12 +194,6 @@ struct PlaybackCueQueueControlBar: View {
             .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
 
             Text(verbatim: source.displayText)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
-                        weight: .medium
-                    )
-                )
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .workbenchTruncatedTextTooltip(
@@ -206,87 +205,14 @@ struct PlaybackCueQueueControlBar: View {
                     )
                 )
         }
+        .font(
+            .system(
+                size: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                weight: .medium
+            )
+        )
         .foregroundStyle(PlaybackTheme.textSecondary)
-        .environment(\.locale, locale)
-    }
-}
-
-private struct PlaybackCueQueueSourceLabelView: NSViewRepresentable {
-    let text: String
-    let locale: Locale
-
-    func makeNSView(context: Context) -> PlaybackCueQueueSourceLabelNSView {
-        PlaybackCueQueueSourceLabelNSView(text: text, locale: locale)
-    }
-
-    func updateNSView(_ nsView: PlaybackCueQueueSourceLabelNSView, context: Context) {
-        nsView.update(text: text, locale: locale)
-    }
-
-    func sizeThatFits(
-        _ proposal: ProposedViewSize,
-        nsView: PlaybackCueQueueSourceLabelNSView,
-        context: Context
-    ) -> CGSize? {
-        nsView.intrinsicContentSize
-    }
-}
-
-private final class PlaybackCueQueueSourceLabelNSView: NSView {
-    private var text: String
-    private var localeIdentifier: String
-    private var metrics: PlaybackCueQueueControlBar.SourceLabelMetrics
-
-    init(text: String, locale: Locale) {
-        self.text = text
-        self.localeIdentifier = locale.identifier
-        self.metrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
-            text: text,
-            locale: locale
-        )
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override var intrinsicContentSize: NSSize {
-        metrics.contentSize
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-
-    func update(text: String, locale: Locale) {
-        guard self.text != text || self.localeIdentifier != locale.identifier else {
-            return
-        }
-        self.text = text
-        self.localeIdentifier = locale.identifier
-        self.metrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
-            text: text,
-            locale: locale
-        )
-        invalidateIntrinsicContentSize()
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let cgContext = NSGraphicsContext.current?.cgContext else {
-            return
-        }
-        cgContext.saveGState()
-        cgContext.textMatrix = .identity
-        let lineHeight = metrics.ascent + metrics.descent
-        cgContext.textPosition = CGPoint(
-            x: 0,
-            y: (bounds.height - lineHeight) * 0.5 + metrics.descent
-        )
-        CTLineDraw(metrics.line, cgContext)
-        cgContext.restoreGState()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -546,9 +472,7 @@ private struct PlaybackCueQueueGapStepper: View {
         }
         .padding(.horizontal, WorkbenchControlMetrics.redesignNumberStepperPadding)
         .frame(
-            width: PlaybackChromeMetrics.cueQueueGapStepperWidth(
-                maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
-            ),
+            width: PlaybackChromeMetrics.defaultCueQueueGapStepperWidth,
             height: PlaybackChromeMetrics.cueQueueControlHeight
         )
         .background(

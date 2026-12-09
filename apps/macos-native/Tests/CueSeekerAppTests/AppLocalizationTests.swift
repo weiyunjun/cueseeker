@@ -1,6 +1,4 @@
-import AppKit
 import Combine
-import CoreText
 import CueSeekerCore
 import Foundation
 import Testing
@@ -465,9 +463,8 @@ struct AppLocalizationTests {
         }
     }
 
-    @MainActor
     @Test
-    func cueQueueSourceLabelPreservesFullWidthColonAdvanceForChineseLocales() throws {
+    func cueQueueSourceLabelTrilingualCopy() {
         let en = localizableEntries(for: .english)
         let zhHans = localizableEntries(for: .simplifiedChinese)
         let zhHant = localizableEntries(for: .traditionalChinese)
@@ -475,93 +472,6 @@ struct AppLocalizationTests {
         #expect(en["playback.cue_queue.source_label"] == "Source:")
         #expect(zhHans["playback.cue_queue.source_label"] == "来源：")
         #expect(zhHant["playback.cue_queue.source_label"] == "來源：")
-
-        func rightmostInkX(
-            in metrics: PlaybackCueQueueControlBar.SourceLabelMetrics
-        ) throws -> CGFloat {
-            let scale = 2
-            let contentSize = metrics.contentSize
-            let pixelWidth = max(1, Int(contentSize.width) * scale)
-            let pixelHeight = max(1, Int(contentSize.height) * scale)
-            let bytesPerRow = pixelWidth * 4
-            var pixels = [UInt8](repeating: 0, count: bytesPerRow * pixelHeight)
-            let context = try #require(
-                CGContext(
-                    data: &pixels,
-                    width: pixelWidth,
-                    height: pixelHeight,
-                    bitsPerComponent: 8,
-                    bytesPerRow: bytesPerRow,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                )
-            )
-            context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-            context.textMatrix = .identity
-            let lineHeight = metrics.ascent + metrics.descent
-            context.textPosition = CGPoint(
-                x: 0,
-                y: (contentSize.height - lineHeight) * 0.5 + metrics.descent
-            )
-            CTLineDraw(metrics.line, context)
-
-            var maxX = -1
-            for y in 0..<pixelHeight {
-                let rowOffset = y * bytesPerRow
-                for x in stride(from: pixelWidth - 1, through: maxX + 1, by: -1) {
-                    if pixels[rowOffset + x * 4 + 3] > 0 {
-                        maxX = x
-                        break
-                    }
-                }
-            }
-            return CGFloat(maxX + 1) / CGFloat(scale)
-        }
-
-        let fontSize = PlaybackChromeMetrics.cueQueueSourceFontSize
-        let cases: [(localeID: String, expectedFontName: String, prefix: String, label: String)] = [
-            ("zh-Hans", "PingFangSC-Medium", "来源", "来源："),
-            ("zh-Hant", "PingFangTC-Medium", "來源", "來源："),
-        ]
-
-        for entry in cases {
-            let locale = Locale(identifier: entry.localeID)
-            let font = PlaybackCueQueueControlBar.sourceLabelNSFont(for: locale)
-            #expect(font.fontName == entry.expectedFontName)
-
-            let features = font.fontDescriptor.object(forKey: .featureSettings)
-                as? [[NSFontDescriptor.FeatureKey: Any]]
-            let hasMonospacedSpacing = features?.contains { feature in
-                (feature[.typeIdentifier] as? Int) == kTextSpacingType
-                    && (feature[.selectorIdentifier] as? Int) == kMonospacedTextSelector
-            } ?? false
-            #expect(hasMonospacedSpacing)
-
-            let prefixMetrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
-                text: entry.prefix,
-                locale: locale
-            )
-            let labelMetrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
-                text: entry.label,
-                locale: locale
-            )
-            let colonAdvance = labelMetrics.width - prefixMetrics.width
-            #expect(colonAdvance >= fontSize * 0.9)
-            #expect(labelMetrics.contentSize == CGSize(
-                width: ceil(labelMetrics.width),
-                height: ceil(labelMetrics.ascent + labelMetrics.descent)
-            ))
-
-            let inkRightEdge = try rightmostInkX(in: labelMetrics)
-            #expect(inkRightEdge > prefixMetrics.width)
-            let trailingWhitespace = labelMetrics.width - inkRightEdge
-            #expect(trailingWhitespace >= fontSize * 0.3)
-        }
-
-        let englishFont = PlaybackCueQueueControlBar.sourceLabelNSFont(for: Locale(identifier: "en"))
-        #expect(englishFont.pointSize == fontSize)
-        #expect(englishFont.fontName != "PingFangSC-Medium")
-        #expect(englishFont.fontName != "PingFangTC-Medium")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

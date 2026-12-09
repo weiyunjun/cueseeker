@@ -656,7 +656,7 @@ enum PlaybackChromeMetrics {
     static let cueQueueProgressLeadingPadding: CGFloat = 4
     /// --gap-player-cue-control-bar-row: 6px (top info row to bottom controls row gap)
     static let cueQueueBarRowGap: CGFloat = 6
-    /// --spacing-5: 20px (minimum gap between queue progress and right-aligned source display)
+    /// --spacing-5: 20px (fixed gap between queue progress and left-aligned source display)
     static let cueQueueInfoRowGap = WorkbenchControlMetrics.redesignSpacing5
     /// --spacing-1: 4px (English "Source:" trailing gap & source icon to text gap)
     static let cueQueueSourceGap = WorkbenchControlMetrics.redesignSpacing1
@@ -706,6 +706,10 @@ enum PlaybackChromeMetrics {
             + WorkbenchControlMetrics.redesignSpacing1
             + unitWidth
     }
+    @MainActor
+    static let defaultCueQueueGapStepperWidth = cueQueueGapStepperWidth(
+        maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
+    )
     /// --gap-player-cue-control-bar-bottom: 4px (--spacing-1) above the 18px scrubber hit area
     static let cueQueueBarBottomGap = WorkbenchControlMetrics.redesignSpacing1
 

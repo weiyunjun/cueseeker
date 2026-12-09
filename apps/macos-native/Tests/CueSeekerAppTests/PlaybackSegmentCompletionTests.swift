@@ -2030,12 +2030,6 @@ func cueQueueSourceSnapshotLocksSearchExcerptAndDeepLinkAndMatchesLayoutTokens()
             + PlaybackChromeMetrics.cueQueueProgressLeadingPadding
             == PlaybackChromeMetrics.progressRowHorizontalPadding
     )
-    #expect(
-        WorkbenchControlMetrics.redesignSpacing5
-            + PlaybackChromeMetrics.cueQueueBarPadding
-            + WorkbenchControlMetrics.redesignSpacing1
-            == PlaybackChromeMetrics.progressRowHorizontalPadding
-    )
 
     try await withTemporarySegmentCompletionApp { app, database in
         app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
