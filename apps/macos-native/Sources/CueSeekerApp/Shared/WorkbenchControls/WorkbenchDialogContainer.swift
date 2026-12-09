@@ -88,7 +88,7 @@ struct WorkbenchDialogContainer<
     @ViewBuilder
     private var dialogFrame: some View {
         let base = dialogBody
-            .padding(.top, outerTopPadding)
+            .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
             .padding(.bottom, outerBottomPadding)
             .workbenchDialogWidth(width)
 
@@ -113,12 +113,12 @@ struct WorkbenchDialogContainer<
             let maxHeight = max(
                 0,
                 min(WorkbenchControlMetrics.redesignDialogMaxHeight, availableSize.height)
-                    - outerTopPadding
+                    - WorkbenchControlMetrics.redesignDialogTopPadding
                     - outerBottomPadding
             )
 
             WorkbenchDialogColumn(
-                topSpacing: hasCenteredHeaderContent ? 0 : headerBottomSpacing,
+                topSpacing: hasSubheader ? spacing : scrollAdjacentSpacing,
                 bottomSpacing: hasFooter ? scrollAdjacentSpacing : spacing,
                 maxHeight: maxHeight
             ) {
@@ -153,7 +153,7 @@ struct WorkbenchDialogContainer<
             VStack(spacing: 0) {
                 headerSection
                     .padding(.horizontal, hasCenteredHeaderContent ? 0 : WorkbenchControlMetrics.redesignDialogInset)
-                    .padding(.bottom, hasCenteredHeaderContent ? 0 : headerBottomSpacing)
+                    .padding(.bottom, hasSubheader ? spacing : scrollAdjacentSpacing)
 
                 if hasSubheader {
                     VStack(spacing: scrollAdjacentSpacing) {
@@ -185,14 +185,6 @@ struct WorkbenchDialogContainer<
         max(0, spacing - Self.scrollAntiClipPadding)
     }
 
-    private var headerBottomSpacing: CGFloat {
-        hasSubheader ? spacing : scrollAdjacentSpacing
-    }
-
-    private var outerTopPadding: CGFloat {
-        hasCenteredHeaderContent ? 0 : WorkbenchControlMetrics.redesignDialogTopPadding
-    }
-
     private var outerBottomPadding: CGFloat {
         hasFooter ? WorkbenchControlMetrics.redesignDialogInset : 0
     }
@@ -210,11 +202,7 @@ struct WorkbenchDialogContainer<
         WorkbenchAdaptiveHeaderBar(
             leadingInset: WorkbenchControlMetrics.redesignDialogInset,
             trailingInset: WorkbenchControlMetrics.redesignDialogInset,
-            minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-            verticalContentInsets: (
-                top: WorkbenchControlMetrics.redesignDialogTopPadding,
-                bottom: headerBottomSpacing
-            )
+            minimumGap: WorkbenchControlMetrics.redesignSpacing3
         ) {
             WorkbenchSelectableText(
                 title,

@@ -38,11 +38,11 @@ struct WorkbenchTabs<Value: Hashable>: View {
                 Button {
                     onSelect(item.value)
                 } label: {
-                    VStack(spacing: PlaybackOverlayMetrics.tabIndicatorGap) {
-                        HStack(
-                            alignment: .top,
-                            spacing: WorkbenchControlMetrics.redesignTabBadgeSuperscriptGapX
-                        ) {
+                    HStack(
+                        alignment: .top,
+                        spacing: WorkbenchControlMetrics.redesignTabBadgeSuperscriptGapX
+                    ) {
+                        VStack(spacing: PlaybackOverlayMetrics.tabIndicatorGap) {
                             DirectClipTextLayout {
                                 WorkbenchTabLabel(
                                     label: item.label,
@@ -51,24 +51,25 @@ struct WorkbenchTabs<Value: Hashable>: View {
                             }
                             .clipped()
 
-                            if item.badgeCount > 0 {
-                                TaskCountBadge(
-                                    count: item.badgeCount,
-                                    background: WorkbenchRedesignColors.badgeNeutralBg,
-                                    textColor: WorkbenchRedesignColors.textSecondary,
-                                    style: .superscript
+                            Color.clear
+                                .frame(
+                                    width: 0,
+                                    height: PlaybackOverlayMetrics.tabIndicatorHeight
                                 )
-                                .padding(.top, WorkbenchControlMetrics.redesignTaskCountBadgeSuperscriptTopInset)
-                                .fixedSize()
-                                .layoutPriority(1)
-                            }
                         }
+                        .frame(maxHeight: .infinity, alignment: .bottom)
 
-                        Color.clear
-                            .frame(
-                                width: 0,
-                                height: PlaybackOverlayMetrics.tabIndicatorHeight
+                        if item.badgeCount > 0 {
+                            TaskCountBadge(
+                                count: item.badgeCount,
+                                background: WorkbenchRedesignColors.badgeNeutralBg,
+                                textColor: WorkbenchRedesignColors.textSecondary,
+                                style: .superscript
                             )
+                            .padding(.top, WorkbenchControlMetrics.redesignTaskCountBadgeSuperscriptTopInset)
+                            .fixedSize()
+                            .layoutPriority(1)
+                        }
                     }
                     .padding(.horizontal, PlaybackOverlayMetrics.tabHorizontalPadding)
                     .workbenchControlAccessibility(
@@ -123,21 +124,12 @@ struct WorkbenchTabsLayout: Layout, Animatable {
         set { indicatorPosition = newValue }
     }
 
-    static func topHitExtension(
-        forLabelHeight labelHeight: CGFloat,
-        indicatorGap: CGFloat = PlaybackOverlayMetrics.tabIndicatorGap,
-        indicatorHeight: CGFloat = PlaybackOverlayMetrics.tabIndicatorHeight,
-        targetControlHeight: CGFloat = WorkbenchControlMetrics.redesignIconButtonSize
-    ) -> CGFloat {
-        let contentHeight = max(0, labelHeight) + indicatorGap + indicatorHeight
-        return max(0, (targetControlHeight - contentHeight) / 2)
-    }
-
-    static func slotHeight(
-        tabHeights: [CGFloat],
-        targetControlHeight: CGFloat = WorkbenchControlMetrics.redesignIconButtonSize
-    ) -> CGFloat {
-        max(targetControlHeight, tabHeights.max() ?? 0)
+    static func extendedTabHeight(forContentHeight contentHeight: CGFloat) -> CGFloat {
+        let resolved = max(0, contentHeight)
+        return max(
+            resolved,
+            (resolved + WorkbenchControlMetrics.redesignIconButtonSize) / 2
+        )
     }
 
     static func resolveTabWidths(
@@ -210,10 +202,7 @@ struct WorkbenchTabsLayout: Layout, Animatable {
             availableWidth: proposal.width
         )
         let width = resolvedWidths.reduce(0, +) + CGFloat(max(0, resolvedWidths.count - 1)) * PlaybackOverlayMetrics.tabGap
-        return CGSize(
-            width: width,
-            height: Self.slotHeight(tabHeights: cache.map(\.naturalSize.height))
-        )
+        return CGSize(width: width, height: cache.reduce(0) { max($0, $1.naturalSize.height) })
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CachedTabMetrics]) {
@@ -224,18 +213,16 @@ struct WorkbenchTabsLayout: Layout, Animatable {
             minimumWidths: cache.map(\.minimumWidth),
             availableWidth: bounds.width
         )
-        let resolvedSlotHeight = Self.slotHeight(tabHeights: cache.map(\.naturalSize.height))
-        let slotMinY = bounds.minY + (bounds.height - resolvedSlotHeight) / 2
         var indicatorTargetRects: [CGRect] = []
         indicatorTargetRects.reserveCapacity(tabCount)
         var currentX = bounds.minX
         for index in 0..<tabCount {
             let entry = cache[index]
             let width = resolvedWidths[index]
-            let height = entry.naturalSize.height
+            let height = Self.extendedTabHeight(forContentHeight: entry.naturalSize.height)
             let rect = CGRect(
                 x: currentX,
-                y: slotMinY,
+                y: bounds.maxY - height,
                 width: width,
                 height: height
             )
@@ -271,25 +258,23 @@ struct WorkbenchTabsLayout: Layout, Animatable {
 
 /// Hugs its child's natural width when space suffices and shrinks down to 0
 /// while keeping the child proposed at its full natural width so `.clipped()`
-/// performs direct right-edge clipping without `...` ellipsis. Also reserves
-/// the upward hit-area extension above the label so every Tab aligns its top
-/// edge with adjacent `32px` icon buttons while keeping text and indicator fixed.
+/// performs direct right-edge clipping without `...` ellipsis.
 private struct DirectClipTextLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         guard let subview = subviews.first else { return .zero }
         let ideal = subview.sizeThatFits(.unspecified)
-        let topExtension = WorkbenchTabsLayout.topHitExtension(forLabelHeight: ideal.height)
-        let width = proposal.width.map { min(ideal.width, max(0, $0)) } ?? ideal.width
-        return CGSize(width: width, height: topExtension + ideal.height)
+        if let proposedWidth = proposal.width {
+            return CGSize(width: min(ideal.width, max(0, proposedWidth)), height: ideal.height)
+        }
+        return ideal
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let subview = subviews.first else { return }
         let ideal = subview.sizeThatFits(.unspecified)
-        let topExtension = WorkbenchTabsLayout.topHitExtension(forLabelHeight: ideal.height)
         subview.place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY + topExtension),
-            anchor: .topLeading,
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
             proposal: ProposedViewSize(ideal)
         )
     }

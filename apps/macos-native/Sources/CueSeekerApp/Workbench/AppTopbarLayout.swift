@@ -118,22 +118,9 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
     let trailingInset: CGFloat
     var minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     var keepsCenterOnMidline: Bool = false
-    /// When set (e.g. a dialog header hosting centered `WorkbenchTabs`), anchors
-    /// the bar's natural height and vertical midline to the leading title row plus
-    /// these top/bottom insets so taller centered controls stay inside non-negative
-    /// bounds without shifting the title or subsequent content.
-    var verticalContentInsets: (top: CGFloat, bottom: CGFloat)? = nil
     var dockedZoom: DockedZoomContext? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        if let insets = verticalContentInsets, let leading = subviews.first {
-            let leadingHeight = leading.sizeThatFits(.unspecified).height
-            let height = max(
-                insets.top + leadingHeight + insets.bottom,
-                subviews.dropFirst().reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).height) }
-            )
-            return CGSize(width: proposal.width ?? 0, height: proposal.height ?? height)
-        }
         let naturalHeight = subviews.reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).height) }
         return CGSize(width: proposal.width ?? 0, height: proposal.height ?? naturalHeight)
     }
@@ -169,21 +156,16 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let leadingFittedHeight = subviews[0].sizeThatFits(
             ProposedViewSize(width: geometry.leadingFrame.width, height: leadingNaturalSize.height)
         ).height
-        let rowMidY: CGFloat = if let insets = verticalContentInsets {
-            bounds.minY + insets.top + leadingFittedHeight / 2
-        } else {
-            bounds.midY
-        }
         subviews[0].place(
-            at: CGPoint(x: regionOriginX + geometry.leadingFrame.minX, y: rowMidY - leadingFittedHeight / 2),
+            at: CGPoint(x: regionOriginX + geometry.leadingFrame.minX, y: bounds.minY + (bounds.height - leadingFittedHeight) / 2),
             anchor: .topLeading, proposal: ProposedViewSize(width: geometry.leadingFrame.width, height: leadingFittedHeight)
         )
         subviews[1].place(
-            at: CGPoint(x: regionOriginX + geometry.centerFrame.minX, y: rowMidY - centerNaturalSize.height / 2),
+            at: CGPoint(x: regionOriginX + geometry.centerFrame.minX, y: bounds.minY + geometry.centerFrame.minY),
             anchor: .topLeading, proposal: ProposedViewSize(width: geometry.centerFrame.width, height: centerNaturalSize.height)
         )
         subviews[2].place(
-            at: CGPoint(x: regionOriginX + geometry.trailingFrame.minX, y: rowMidY - trailingNaturalSize.height / 2),
+            at: CGPoint(x: regionOriginX + geometry.trailingFrame.minX, y: bounds.minY + geometry.trailingFrame.minY),
             anchor: .topLeading, proposal: ProposedViewSize(width: geometry.trailingFrame.width, height: trailingNaturalSize.height)
         )
     }
@@ -198,7 +180,6 @@ struct WorkbenchAdaptiveHeaderBar<
     let trailingInset: CGFloat
     var minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     var keepsCenterOnMidline: Bool = false
-    var verticalContentInsets: (top: CGFloat, bottom: CGFloat)? = nil
     let leading: Leading
     let center: Center
     let trailing: Trailing
@@ -208,7 +189,6 @@ struct WorkbenchAdaptiveHeaderBar<
         trailingInset: CGFloat,
         minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3,
         keepsCenterOnMidline: Bool = false,
-        verticalContentInsets: (top: CGFloat, bottom: CGFloat)? = nil,
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder center: () -> Center,
         @ViewBuilder trailing: () -> Trailing
@@ -217,7 +197,6 @@ struct WorkbenchAdaptiveHeaderBar<
         self.trailingInset = trailingInset
         self.minimumGap = minimumGap
         self.keepsCenterOnMidline = keepsCenterOnMidline
-        self.verticalContentInsets = verticalContentInsets
         self.leading = leading()
         self.center = center()
         self.trailing = trailing()
@@ -228,8 +207,7 @@ struct WorkbenchAdaptiveHeaderBar<
             leadingInset: leadingInset,
             trailingInset: trailingInset,
             minimumGap: minimumGap,
-            keepsCenterOnMidline: keepsCenterOnMidline,
-            verticalContentInsets: verticalContentInsets
+            keepsCenterOnMidline: keepsCenterOnMidline
         ) {
             HStack(spacing: 0) {
                 leading
