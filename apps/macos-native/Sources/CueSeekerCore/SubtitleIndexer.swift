@@ -28,6 +28,8 @@ public struct SubtitleIndexingResult: Equatable, Sendable {
     public var libraryIDs: [Int64] = []
     public var presentationRefreshRequestsByLibraryID:
         [Int64: LibraryPresentationRefreshRequest] = [:]
+    public var changeDetails = TaskIndexChangeDetails()
+    public var mediaCounts = IndexedMediaCounts(folderCount: 0, videoCount: 0, subtitleCount: 0)
 
     public init() {}
 
@@ -111,16 +113,14 @@ public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
     }
 
     case incomplete(path: String, stage: Stage, cause: Cause)
+    case noValidPairs(path: String)
 
     public var errorDescription: String? {
         switch self {
-        case let .incomplete(path, stage, cause):
-            switch stage {
-            case .libraryScan:
-                return "Couldn’t finish scanning “\(path)”. Index was not updated: \(cause.errorDescription)"
-            case .videoMatching:
-                return "Couldn’t finish matching videos in “\(path)”. Index was not updated: \(cause.errorDescription)"
-            }
+        case let .incomplete(_, _, cause):
+            return cause.errorDescription
+        case .noValidPairs:
+            return "No valid video and subtitle pairs found."
         }
     }
 }
@@ -250,12 +250,22 @@ struct PublishedLibraryIndexMutation: Equatable, Sendable {
     let clearedCueChangeNotices: Bool
     let refreshedVideoMetadata: Bool
     let presentationRefreshRequestsByLibraryID: [Int64: LibraryPresentationRefreshRequest]
+    let changeDetails: TaskIndexChangeDetails
+    let mediaCounts: IndexedMediaCounts
+}
+
+public struct PreparedSubtitleIndexBatch: Sendable {
+    public let folders: [URL]
+    public let coverCandidateVideos: [LibraryCoverEligibleVideo]
+    public let reprobedVideoPaths: Set<String>
+    fileprivate let folderStates: [SubtitleIndexer.FolderScanState]
+    fileprivate let partialResult: SubtitleIndexingResult
 }
 
 public struct SubtitleIndexer {
     public typealias VideoPlayabilityProbe = @Sendable (URL) throws -> VideoPlayabilityProbeOutcome
 
-    private struct FolderScanState {
+    fileprivate struct FolderScanState: Sendable {
         let folder: URL
         let isRemote: Bool
         let expectedVolume: LocalVolumeIdentity?
@@ -407,14 +417,34 @@ public struct SubtitleIndexer {
 
     /// Scans, parses subtitles, and probes videos across all `folders` outside any
     /// SQLite write transaction, then commits every target folder atomically in a
-    /// single transaction. Any blocking error or cancellation before commit leaves
-    /// the database completely untouched.
+    /// single transaction. Any blocking error, zero-valid-pair root, or cancellation
+    /// before commit leaves the database completely untouched.
     public func index(
         folders rawFolders: [URL],
         into database: IndexingDatabase,
         batchTimestamp: Date = Date(),
         onStageProgress: (@Sendable (SubtitleIndexingStage, URL, Int, Int) -> Void)? = nil
     ) throws -> SubtitleIndexingResult {
+        guard let batch = try prepareIndex(
+            folders: rawFolders,
+            into: database,
+            batchTimestamp: batchTimestamp,
+            onStageProgress: onStageProgress
+        ) else {
+            return SubtitleIndexingResult()
+        }
+        return try commitPreparedIndex(batch, into: database)
+    }
+
+    /// Runs Stages 1–3 (scan, subtitle parse, video probe) without writing to
+    /// SQLite, returning a prepared batch that callers can generate covers for
+    /// in memory before committing atomically via `commitPreparedIndex`.
+    public func prepareIndex(
+        folders rawFolders: [URL],
+        into database: IndexingDatabase,
+        batchTimestamp: Date = Date(),
+        onStageProgress: (@Sendable (SubtitleIndexingStage, URL, Int, Int) -> Void)? = nil
+    ) throws -> PreparedSubtitleIndexBatch? {
         var folders: [URL] = []
         var seenFolderPaths = Set<String>()
         for rawFolder in rawFolders {
@@ -424,7 +454,7 @@ public struct SubtitleIndexer {
             }
         }
         guard !folders.isEmpty else {
-            return SubtitleIndexingResult()
+            return nil
         }
 
         let playbackDatabase = try PlaybackSubtitleDatabase(
@@ -450,6 +480,7 @@ public struct SubtitleIndexer {
             uniqueKeysWithValues: try database.subtitleFiles().map { ($0.subtitlePath, $0) }
         )
         let indexedVideoStates = try database.indexedVideoStates()
+        let tombstonedUserCoverVideoPaths = try database.tombstonedUserCoverVideoPaths()
 
         var workItems: [SubtitleWorkItem] = []
         var survivingSubtitles: [SurvivingSubtitle] = []
@@ -798,6 +829,9 @@ public struct SubtitleIndexer {
             }
         }
 
+        var coverCandidatesByVideoPath: [String: LibraryCoverEligibleVideo] = [:]
+        var reprobedVideoPaths = Set<String>()
+
         for surviving in survivingSubtitles {
             try Task.checkCancellation()
             let folderIndex = surviving.folderIndex
@@ -828,21 +862,56 @@ public struct SubtitleIndexer {
             let videoObservation: SubtitleFileObservation
             let wasProbed: Bool
             let isWriteInProgressPreserved: Bool
+            let probedDuration: Double?
             switch evaluation {
             case .validUnchanged(let obs):
-                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, false, false)
+                (videoObservation, wasProbed, isWriteInProgressPreserved, probedDuration) = (obs, false, false, nil)
             case .validProbed(let obs, let metadata):
-                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, true, false)
+                (videoObservation, wasProbed, isWriteInProgressPreserved, probedDuration) = (obs, true, false, metadata?.durationSeconds)
                 if let metadata {
                     folderStates[folderIndex].prepared.probedVideoMetadataByPath[videoFile.mediaPath] = metadata
                 }
             case .writeInProgressExisting(let obs):
-                (videoObservation, wasProbed, isWriteInProgressPreserved) = (obs, false, true)
+                (videoObservation, wasProbed, isWriteInProgressPreserved, probedDuration) = (obs, false, true, nil)
             case .invalid:
                 continue
             }
 
             folderStates[folderIndex].prepared.keptSubtitlePaths.insert(subtitleMediaPath)
+
+            let videoMediaPath = videoFile.mediaPath
+            if wasProbed && !isWriteInProgressPreserved {
+                reprobedVideoPaths.insert(videoMediaPath)
+            }
+            let existingVideo = indexedVideoStates[videoMediaPath]
+            let subtitleFormat = SubtitleFormat(fileExtension: subtitleFile.pathExtension)
+                ?? existingSubtitle?.subtitleFormat
+                ?? .srt
+            let candidateVideo = LibraryCoverEligibleVideo(
+                videoFileID: existingVideo?.id ?? 0,
+                videoPath: videoMediaPath,
+                videoName: videoFile.lastPathComponent,
+                fileSize: videoObservation.fileSize,
+                duration: probedDuration ?? existingVideo?.duration,
+                subtitlePath: subtitleMediaPath,
+                subtitleFormat: subtitleFormat,
+                folderPath: MediaFolderPathMatching.folderPath(forSubtitlePath: subtitleMediaPath),
+                hasUserCover: existingVideo?.hasUserCover
+                    ?? tombstonedUserCoverVideoPaths.contains(videoMediaPath)
+            )
+            if let existingCandidate = coverCandidatesByVideoPath[videoMediaPath] {
+                if VideoSubtitles.compareSubtitles(
+                    lhsSubtitlePath: candidateVideo.subtitlePath,
+                    lhsFormat: candidateVideo.subtitleFormat,
+                    rhsSubtitlePath: existingCandidate.subtitlePath,
+                    rhsFormat: existingCandidate.subtitleFormat,
+                    forVideoPath: videoMediaPath
+                ) {
+                    coverCandidatesByVideoPath[videoMediaPath] = candidateVideo
+                }
+            } else {
+                coverCandidatesByVideoPath[videoMediaPath] = candidateVideo
+            }
 
             switch surviving.payload {
             case let .unchanged(metadata, rawCueCountRefresh, assOffsetRefresh):
@@ -906,13 +975,47 @@ public struct SubtitleIndexer {
             }
         }
 
-        // Final pre-commit check: cancellation & local volume online
+        // Pre-commit validation: cancellation, local volume online, and >= 1 valid pair per root
         try Task.checkCancellation()
         for state in folderStates {
             try validateLocalVolume(state, stage: .libraryScan)
+            if state.prepared.keptSubtitlePaths.isEmpty {
+                throw SubtitleIndexingError.noValidPairs(path: state.folder.mediaPath)
+            }
         }
 
-        let mutation = try database.publishLibraryIndices(folderStates.map(\.prepared))
+        let sortedCoverCandidates = coverCandidatesByVideoPath.values.sorted { lhs, rhs in
+            MediaSorting.compareLibraryVideos(
+                lhs.libraryVideo,
+                rhs.libraryVideo,
+                selectedRoots: folders
+            )
+        }
+
+        return PreparedSubtitleIndexBatch(
+            folders: folders,
+            coverCandidateVideos: sortedCoverCandidates,
+            reprobedVideoPaths: reprobedVideoPaths,
+            folderStates: folderStates,
+            partialResult: result
+        )
+    }
+
+    public func validateLocalVolumes(for batch: PreparedSubtitleIndexBatch) throws {
+        for state in batch.folderStates {
+            try validateLocalVolume(state, stage: .libraryScan)
+        }
+    }
+
+    public func commitPreparedIndex(
+        _ batch: PreparedSubtitleIndexBatch,
+        into database: IndexingDatabase
+    ) throws -> SubtitleIndexingResult {
+        try Task.checkCancellation()
+        try validateLocalVolumes(for: batch)
+
+        var result = batch.partialResult
+        let mutation = try database.publishLibraryIndices(batch.folderStates.map(\.prepared))
         result.changedSubtitlePaths = mutation.changedSubtitlePaths.sorted()
         result.affectedVideoPaths = mutation.affectedVideoPaths.sorted()
         result.affectedFolderPaths = mutation.affectedFolderPaths.sorted()
@@ -920,6 +1023,8 @@ public struct SubtitleIndexer {
         result.refreshedVideoMetadata = mutation.refreshedVideoMetadata
         result.libraryIDs = mutation.libraryIDs
         result.presentationRefreshRequestsByLibraryID = mutation.presentationRefreshRequestsByLibraryID
+        result.changeDetails = mutation.changeDetails
+        result.mediaCounts = mutation.mediaCounts
 
         return result
     }

@@ -25,29 +25,29 @@ func anAddedFolderJoinsTheListOnceItIsIndexed() async throws {
     #expect(app.tasks.completed.first?.oldPaths == [fixture.show.path])
 }
 
-/// A folder a root already holds has nothing new to index: it joins the list
-/// and its task completes at once.
+/// Adding a subfolder already covered by an outer root scans from disk,
+/// joins the list without duplicate cards, and records zero changes when unchanged.
 @MainActor
 @Test
-func addingAFolderARootHoldsIndexesNothing() async throws {
+func addingAFolderARootHoldsScansFromDiskAndRecordsZeroChanges() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
-    try DatabaseBootstrap.prepare(at: fixture.databaseURL)
-    let indexingDB = try IndexingDatabase(path: fixture.databaseURL)
-    _ = try SubtitleIndexer().index(folder: fixture.show, into: indexingDB)
-    fixture.userDefaults.set([fixture.show.path], forKey: "selectedFolderPaths")
     let app = fixture.makeApp()
+    app.addFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
 
+    let countBefore = app.tasks.completed.count
     app.addFolder(fixture.seasonOne)
     await app.tasks.waitUntilIdle()
     app.addFolder(fixture.show)
     await app.tasks.waitUntilIdle()
 
+    let newlyCompleted = Array(app.tasks.completed.prefix(app.tasks.completed.count - countBefore))
     #expect(app.indexing.selectedFolders.map(\.mediaPath) == [fixture.show.mediaPath, fixture.seasonOne.mediaPath])
-    #expect(app.tasks.completed.map(\.folderCount) == [2, 1])
-    #expect(app.tasks.completed.map(\.videoCount) == [2, 1])
-    #expect(app.tasks.completed.map(\.itemCount) == [2, 1])
-    #expect(app.indexing.indexingStatus == .idle)
+    #expect(newlyCompleted.map(\.folderCount) == [2, 1])
+    #expect(newlyCompleted.map(\.videoCount) == [2, 1])
+    #expect(newlyCompleted.map(\.itemCount) == [2, 1])
+    #expect(newlyCompleted.allSatisfy { $0.changeDetails == TaskIndexChangeDetails() })
 }
 
 /// A removed Add Folder is as if the folder had never been added.
@@ -71,18 +71,18 @@ func aRemovedFolderAdditionLeavesNothingBehind() async throws {
     #expect(try IndexingDatabase(path: fixture.databaseURL).subtitleFiles().isEmpty)
 }
 
-/// An Add Folder removed once its subtitles are published, in a later stage,
-/// is taken back from the Filter Dialog too: its folders are no longer listed.
+/// An Add Folder cancelled during the final cover-generation stage commits
+/// zero SQLite rows and leaves no folder in the Filter Dialog.
 @MainActor
 @Test
-func aFolderAdditionRemovedAfterPublishingLeavesNoFolderInTheFilter() async throws {
+func aFolderAdditionCancelledDuringCoverGenerationWritesZeroDatabaseRows() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
     let app = fixture.makeApp()
     let addFolder = app.tasks.runAddFolder
     app.tasks.runAddFolder = { folders, onProgress in
         try await addFolder(folders) { progress in
-            if progress.stage == .readingVideoInfo {
+            if progress.stage == .generatingCovers {
                 withUnsafeCurrentTask { $0?.cancel() }
             }
             onProgress(progress)
@@ -93,7 +93,9 @@ func aFolderAdditionRemovedAfterPublishingLeavesNoFolderInTheFilter() async thro
     await app.tasks.waitUntilIdle()
 
     #expect(app.indexing.selectedFolders.isEmpty)
+    #expect(app.tasks.incomplete.map(\.kind) == [.addFolder])
     #expect(try IndexingDatabase(path: fixture.databaseURL).subtitleFiles().isEmpty)
+    #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
     #expect(filterFolderPaths(of: app).isEmpty)
 }
 
@@ -133,10 +135,12 @@ func anUnfinishedFolderAdditionIsTakenBackAtLaunch() async throws {
     #expect(filterFolderPaths(of: app) == [fixture.seasonOne.path])
 }
 
-/// Index Now indexes the outermost root of every group once, in group order.
+/// Index All splits into independent serial single-folder Index tasks in exact
+/// File Level 1 order (no parent-child deduplication), sharing one createdAt
+/// timestamp, and a failure in the middle does not block subsequent tasks.
 @MainActor
 @Test
-func indexNowIndexesEachGroupOnceInGroupOrder() async throws {
+func indexAllEnqueuesIndependentSerialSingleFolderTasksInExactOrder() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
     let other = fixture.container.appendingPathComponent("Other", isDirectory: true)
@@ -153,10 +157,47 @@ func indexNowIndexesEachGroupOnceInGroupOrder() async throws {
 
     app.indexAllFolders()
 
-    #expect(app.tasks.current.first?.record.oldPaths == [fixture.show.path, other.path])
-    let index = try #require(app.tasks.current.first)
-    app.tasks.removeCurrentTask(id: index.id)
+    #expect(app.tasks.current.count == 3)
+    #expect(app.tasks.current.map(\.record.kind) == [.index, .index, .index])
+    #expect(app.tasks.current.map(\.record.fileName) == ["Season 1", "Other", "Show"])
+    #expect(app.tasks.current.map(\.record.oldPaths) == [[fixture.seasonOne.path], [other.path], [fixture.show.path]])
+    #expect(app.tasks.current.map(\.record.state) == [.running, .queued, .queued])
+    let createdDates = Set(app.tasks.current.map(\.record.createdAt))
+    #expect(createdDates.count == 1)
+    #expect(app.tasks.current[0].record.startedAt != nil)
+    #expect(app.tasks.current[1].record.startedAt == nil)
+    #expect(app.tasks.current[2].record.startedAt == nil)
+
+    for entry in app.tasks.current.reversed() {
+        app.tasks.removeCurrentTask(id: entry.id)
+    }
     await app.tasks.waitUntilIdle()
+
+    // Re-run with a fresh fixture where middle folder ("Other") does not exist:
+    // tasks 1 and 3 succeed while task 2 enters Incomplete without blocking task 3.
+    let realFixture = try LibraryFolderAdditionFixture()
+    defer { realFixture.cleanUp() }
+    let realOther = realFixture.container.appendingPathComponent("Other", isDirectory: true)
+        .standardizedFileURL
+    realFixture.userDefaults.set(
+        [realFixture.seasonOne.path, realOther.path, realFixture.show.path],
+        forKey: "selectedFolderPaths"
+    )
+    let realApp = realFixture.makeApp()
+    realApp.indexAllFolders()
+    await realApp.tasks.waitUntilIdle()
+
+    #expect(realApp.tasks.completed.map(\.fileName) == ["Show", "Season 1"])
+    #expect(realApp.tasks.incomplete.map(\.fileName) == ["Other"])
+    #expect(realApp.tasks.incomplete.first?.displayErrorMessage == L("task.error.scan.folder_not_found"))
+    let allRecords = realApp.tasks.completed + realApp.tasks.incomplete
+    #expect(Set(allRecords.map(\.createdAt)).count == 1)
+    let orderedByStart = allRecords.sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }
+    #expect(orderedByStart.map(\.fileName) == ["Season 1", "Other", "Show"])
+    for (earlier, later) in zip(orderedByStart, orderedByStart.dropFirst()) {
+        #expect((earlier.startedAt ?? .distantPast) <= (later.startedAt ?? .distantPast))
+        #expect(earlier.stateChangedAt <= later.stateChangedAt)
+    }
 }
 
 /// Index This Folder indexes only the selected root folder even when it is
@@ -269,10 +310,11 @@ func indexKeepsPlayingAVideoItTakesOutOfTheLibrary() async throws {
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
 
-    guard case let .completedAll(_, result) = app.indexing.indexingStatus else {
-        Issue.record("Expected Index Now to complete, got \(app.indexing.indexingStatus)")
+    guard case let .completed(completedFolder, result) = app.indexing.indexingStatus else {
+        Issue.record("Expected Index to complete, got \(app.indexing.indexingStatus)")
         return
     }
+    #expect(completedFolder.mediaPath == fixture.show.mediaPath)
     #expect(result.hasIndexedContentChanges)
     #expect(app.library.selectedLibraryVideo == video)
     #expect(!app.currentPlaybackItemLeftLibrary)
@@ -473,7 +515,7 @@ func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() 
     defer { fixture.cleanUp() }
     let app = fixture.makeApp()
 
-    // 1. Standalone folder with audio-only video + subtitle -> rejected cleanly without entering selectedFolders.
+    // 1. Standalone folder with audio-only video + subtitle -> Incomplete with no_valid_pairs, zero DB writes.
     let audioOnlyFolder = fixture.container.appendingPathComponent("AudioOnly", isDirectory: true).standardizedFileURL
     try FileManager.default.createDirectory(at: audioOnlyFolder, withIntermediateDirectories: true)
     try "1\n00:00:01,000 --> 00:00:02,000\nAudio only line\n"
@@ -486,13 +528,21 @@ func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() 
     #expect(app.indexing.selectedFolders.isEmpty)
     #expect(app.toast.visibleItems.isEmpty)
     #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
-    let rejectedTask = try #require(app.tasks.completed.first)
+    let rejectedTask = try #require(app.tasks.incomplete.first)
     #expect(rejectedTask.kind == .addFolder)
-    #expect(rejectedTask.folderCount == 0)
-    #expect(rejectedTask.videoCount == 0)
-    #expect(rejectedTask.itemCount == 0)
+    #expect(rejectedTask.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
 
-    // 2. Adding a valid root records real in-library Folder Count, Video Count, and Subtitle Count.
+    // 1b. Unreadable folder (chmod 000) -> Incomplete with permission_denied, zero DB writes.
+    let unreadableFolder = fixture.container.appendingPathComponent("NoRead", isDirectory: true).standardizedFileURL
+    try FileManager.default.createDirectory(at: unreadableFolder, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableFolder.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableFolder.path) }
+    app.addFolder(unreadableFolder)
+    await app.tasks.waitUntilIdle()
+    #expect(app.indexing.selectedFolders.isEmpty)
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.scan.permission_denied"))
+
+    // 2. Adding a valid root records real in-library counts and added changeDetails.
     app.addFolder(fixture.show)
     await app.tasks.waitUntilIdle()
     #expect(app.indexing.selectedFolders == [fixture.show])
@@ -500,31 +550,35 @@ func addFolderRejectsEmptyAndUnplayableFoldersAndReportsActualCountsOnReindex() 
     #expect(addedTask.folderCount == 2)
     #expect(addedTask.videoCount == 2)
     #expect(addedTask.itemCount == 2)
+    #expect(addedTask.changeDetails?.addedFolders.count == 2)
+    #expect(addedTask.changeDetails?.addedVideos.count == 2)
+    #expect(addedTask.changeDetails?.addedSubtitles.count == 2)
 
-    // 3. Adding an empty subfolder covered by an outer root is also rejected.
+    // 3. Adding an empty subfolder covered by an outer root also enters Incomplete with no_valid_pairs.
     let emptySubfolder = fixture.show.appendingPathComponent("EmptySub", isDirectory: true).standardizedFileURL
     try FileManager.default.createDirectory(at: emptySubfolder, withIntermediateDirectories: true)
     app.addFolder(emptySubfolder)
     await app.tasks.waitUntilIdle()
     #expect(!app.indexing.selectedFolders.contains(emptySubfolder))
-    #expect(app.tasks.completed.first?.folderCount == 0)
-    #expect(app.tasks.completed.first?.videoCount == 0)
-    #expect(app.tasks.completed.first?.itemCount == 0)
+    #expect(app.tasks.incomplete.first?.fileName == "EmptySub")
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
 
-    // 4. Unchanged Index All still reports actual in-library Folder Count (2), Video Count (2), and Subtitle Count (2).
+    // 4. Unchanged Index All still reports actual in-library counts and empty changeDetails.
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
     let reindexTask = try #require(app.tasks.completed.first)
     #expect(reindexTask.kind == .index)
+    #expect(reindexTask.fileName == "Show")
     #expect(reindexTask.oldPaths == [fixture.show.mediaPath])
     #expect(reindexTask.folderCount == 2)
     #expect(reindexTask.videoCount == 2)
     #expect(reindexTask.itemCount == 2)
+    #expect(reindexTask.changeDetails == TaskIndexChangeDetails())
 }
 
 @MainActor
 @Test
-func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHoldingLastFolderRoute() async throws {
+func indexRetainsRootsAndExistingDataOnEmptyOrMissingRootWhilePruningPartialSubfolders() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
     let app = fixture.makeApp()
@@ -535,7 +589,7 @@ func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHolding
     await app.tasks.waitUntilIdle()
     #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
 
-    // Save an excerpt on Episode 1 so cue/video tombstones are preserved upon eviction.
+    // Save an excerpt on Episode 1 so cue/video tombstones are preserved when Season 1 is pruned from Show.
     let ep1Subtitle = fixture.seasonOne.appendingPathComponent("Episode 1.srt")
     let ep1Video = fixture.seasonOne.appendingPathComponent("Episode 1.mkv")
     let selection = try #require(
@@ -548,40 +602,52 @@ func indexAutoEvictsEmptyRootAndNestedSubrootWhilePreservingTombstonesAndHolding
     let list = try excerptDB.createExcerptList(name: "Saved")
     _ = try excerptDB.upsertExcerpt(selection: selection, listID: list.id)
 
-    // Delete Season 1 files -> Index All evicts Season 1 while keeping Show (Season 2 remains).
+    // Delete Season 1 files -> Index All runs Show (Completed, prunes Season 1, keeps Season 2)
+    // and Season 1 (Incomplete with no_valid_pairs, retains Season 1 in selectedFolders).
     try FileManager.default.removeItem(at: ep1Subtitle)
     try FileManager.default.removeItem(at: ep1Video)
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
-    #expect(app.indexing.selectedFolders == [fixture.show])
-    #expect(app.tasks.completed.first?.folderCount == 1)
-    #expect(app.tasks.completed.first?.videoCount == 1)
-    #expect(app.tasks.completed.first?.itemCount == 1)
+    #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
+    let showReindex = try #require(app.tasks.completed.first { $0.kind == .index && $0.fileName == "Show" })
+    #expect(showReindex.folderCount == 1)
+    #expect(showReindex.videoCount == 1)
+    #expect(showReindex.itemCount == 1)
+    #expect(showReindex.changeDetails?.removedFolders == [fixture.seasonOne.mediaPath])
+    let failedSeasonOne = try #require(app.tasks.incomplete.first { $0.fileName == "Season 1" })
+    #expect(failedSeasonOne.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
 
-    // Delete Season 2 files while viewing File Level 2 of Show -> Index evicts last root & holds route.
-    let showRoute = WorkbenchRoute.fileFolder(rootPath: fixture.show.mediaPath)
-    app.navigateWorkbench(to: showRoute)
+    // Delete Season 2 files so Show now has 0 valid pairs -> Index enters Incomplete,
+    // retains Show in selectedFolders, and preserves Season 2's previously indexed DB rows.
     try FileManager.default.removeItem(
         at: fixture.show.appendingPathComponent("Season 2/Episode 2.srt")
     )
     app.indexFolder(fixture.show)
     await app.tasks.waitUntilIdle()
 
-    #expect(app.indexing.selectedFolders.isEmpty)
-    #expect(app.tasks.completed.first?.folderCount == 0)
-    #expect(app.tasks.completed.first?.videoCount == 0)
-    #expect(app.tasks.completed.first?.itemCount == 0)
-    #expect(app.workbenchLayout.route.heldWorkbenchRoute == showRoute)
-    #expect(try IndexingDatabase(path: fixture.databaseURL).libraryPathRecords().isEmpty)
+    #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
+    #expect(app.tasks.incomplete.first?.fileName == "Show")
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
+    #expect(try IndexingDatabase(path: fixture.databaseURL).subtitleFiles().count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Episode 2", limit: 10).results.count == 1)
 
-    // Excerpt and tombstones remain intact after automatic eviction.
+    // Move Show away -> Index enters Incomplete with folder_not_found and still preserves root & DB rows.
+    let movedShow = fixture.container.appendingPathComponent("MovedShow", isDirectory: true)
+    try FileManager.default.moveItem(at: fixture.show, to: movedShow)
+    app.indexFolder(fixture.show)
+    await app.tasks.waitUntilIdle()
+    #expect(app.indexing.selectedFolders == [fixture.show, fixture.seasonOne])
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.scan.folder_not_found"))
+    #expect(try IndexingDatabase(path: fixture.databaseURL).subtitleFiles().count == 1)
+
+    // Saved excerpt remains intact throughout.
     let savedExcerpts = try excerptDB.excerpts(listID: list.id)
     #expect(savedExcerpts.count == 1)
 }
 
 @MainActor
 @Test
-func multiFolderIndexAllProgressAdvancesMonotonicallyAcrossAllFourStagesIncludingCovers() async throws {
+func serialIndexAllProgressAdvancesMonotonicallyPerFolderAcrossAllFourStagesIncludingCovers() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
 
@@ -597,12 +663,13 @@ func multiFolderIndexAllProgressAdvancesMonotonicallyAcrossAllFourStagesIncludin
     let app = fixture.makeApp()
 
     let lock = NSLock()
-    nonisolated(unsafe) var samples: [TaskIndexProgress] = []
+    nonisolated(unsafe) var samplesByFolder: [String: [TaskIndexProgress]] = [:]
     let originalRunIndex = app.tasks.runIndex
     app.tasks.runIndex = { folders, onProgress in
-        try await originalRunIndex(folders) { progress in
+        let folderName = folders.first?.lastPathComponent ?? ""
+        return try await originalRunIndex(folders) { progress in
             lock.lock()
-            samples.append(progress)
+            samplesByFolder[folderName, default: []].append(progress)
             lock.unlock()
             onProgress(progress)
         }
@@ -611,25 +678,25 @@ func multiFolderIndexAllProgressAdvancesMonotonicallyAcrossAllFourStagesIncludin
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
 
-    #expect(!samples.isEmpty)
-    #expect(samples.first?.stage == .scanningFiles)
-    let fractions = samples.map(\.fraction)
-    #expect(fractions.allSatisfy { $0 >= 0 && $0 <= 1 })
-    for (previous, current) in zip(fractions, fractions.dropFirst()) {
-        #expect(current >= previous - 1e-12)
+    for folderName in ["Show", "SecondShow"] {
+        let samples = try #require(samplesByFolder[folderName])
+        #expect(!samples.isEmpty)
+        #expect(samples.first?.stage == .scanningFiles)
+        let fractions = samples.map(\.fraction)
+        #expect(fractions.allSatisfy { $0 >= 0 && $0 <= 1 })
+        for (previous, current) in zip(fractions, fractions.dropFirst()) {
+            #expect(current >= previous - 1e-12)
+        }
+        let coverSamples = samples.filter { $0.stage == .generatingCovers }
+        #expect(!coverSamples.isEmpty)
+        #expect(coverSamples.allSatisfy { $0.fraction >= 0.8 - 1e-12 && $0.fraction <= 1.0 + 1e-12 })
+        #expect(coverSamples.allSatisfy { !$0.label.contains(folderName) })
     }
-
-    let coverSamples = samples.filter { $0.stage == .generatingCovers }
-    #expect(coverSamples.contains { $0.folderName == "Show" })
-    #expect(coverSamples.contains { $0.folderName == "SecondShow" })
-    #expect(coverSamples.allSatisfy { $0.fraction >= 0.8 - 1e-12 && $0.fraction <= 1.0 + 1e-12 })
-    let secondFolderCoverStart = try #require(coverSamples.first { $0.folderName == "SecondShow" })
-    #expect(secondFolderCoverStart.fraction >= 0.9 - 1e-12)
 }
 
 @MainActor
 @Test
-func multiRootIndexAllAndUnchangedRerunMatchLibraryFolderCountCaliber() async throws {
+func serialIndexAllAndUnchangedRerunReportPerFolderCountsAndZeroChanges() async throws {
     let fixture = try LibraryFolderAdditionFixture()
     defer { fixture.cleanUp() }
 
@@ -658,13 +725,14 @@ func multiRootIndexAllAndUnchangedRerunMatchLibraryFolderCountCaliber() async th
     app.addFolders([fixture.show, standaloneRoot])
     await app.tasks.waitUntilIdle()
 
-    // Also add nested Season 1 as a covered root so Index All must deduplicate via representatives.
+    // Also add nested Season 1 as a covered root.
     app.addFolder(fixture.seasonOne)
     await app.tasks.waitUntilIdle()
     let coveredAddRecord = try #require(app.tasks.completed.first)
     #expect(coveredAddRecord.folderCount == 1)
     #expect(coveredAddRecord.videoCount == 1)
     #expect(coveredAddRecord.itemCount == 1)
+    #expect(coveredAddRecord.changeDetails == TaskIndexChangeDetails())
 
     // Single-folder Index on Show (unchanged files) retains Folder Count = 4, Video Count = 4, Subtitle Count = 4.
     app.indexFolder(fixture.show)
@@ -673,22 +741,22 @@ func multiRootIndexAllAndUnchangedRerunMatchLibraryFolderCountCaliber() async th
     #expect(singleIndexRecord.folderCount == 4)
     #expect(singleIndexRecord.videoCount == 4)
     #expect(singleIndexRecord.itemCount == 4)
+    #expect(singleIndexRecord.changeDetails == TaskIndexChangeDetails())
 
-    // Index All (unchanged files) deduplicates across Show + Standalone and matches Library overview card count (5).
+    // Index All runs three independent tasks in selectedFolders order: Show, Standalone, Season 1.
+    let beforeCount = app.tasks.completed.count
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
-    let indexAllRecord = try #require(app.tasks.completed.first)
-    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
-    let libraryFolders = try libraryDB.libraryPresentation(
-        under: LibraryRootGroups.representatives(of: app.indexing.selectedFolders)
-    )
-    #expect(indexAllRecord.oldPaths == [fixture.show.mediaPath, standaloneRoot.mediaPath])
-    #expect(indexAllRecord.folderCount == libraryFolders.count)
-    #expect(indexAllRecord.folderCount == 5)
-    #expect(indexAllRecord.videoCount == 5)
-    #expect(indexAllRecord.itemCount == 5)
+    let newRecords = Array(app.tasks.completed.prefix(app.tasks.completed.count - beforeCount)).reversed()
+    #expect(newRecords.map(\.fileName) == ["Show", "Standalone", "Season 1"])
+    #expect(newRecords.map(\.folderCount) == [4, 1, 1])
+    #expect(newRecords.map(\.videoCount) == [4, 1, 1])
+    #expect(newRecords.map(\.itemCount) == [4, 1, 1])
+    #expect(newRecords.allSatisfy { $0.changeDetails == TaskIndexChangeDetails() })
 
-    // Persisted record keeps folderCount across database reopen.
+    // Persisted records keep folderCount and changeDetails across database reopen.
     let persisted = try TaskRecordDatabase(path: fixture.databaseURL).records()
-    #expect(persisted.first?.folderCount == 5)
+    #expect(persisted.first?.fileName == "Season 1")
+    #expect(persisted.first?.folderCount == 1)
+    #expect(persisted.first?.changeDetails == TaskIndexChangeDetails())
 }

@@ -29,9 +29,9 @@ func scansSupportedSubtitleFilesRecursivelyAndIgnoresOtherFiles() throws {
 }
 
 @Test
-func safeScanOnOnlineVolumeTreatsFileMissingAndUnreadableRootAsEmpty() throws {
+func safeScanOnOnlineVolumeDistinguishesMissingFileAndUnreadableRoot() throws {
     let temp = FileManager.default.temporaryDirectory
-        .appendingPathComponent("CueSeekerScannerNonBlocking-\(UUID().uuidString)")
+        .appendingPathComponent("CueSeekerScannerRootValidation-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
     let fileRoot = temp.appendingPathComponent("NotADir.txt")
     try "not a directory".write(to: fileRoot, atomically: true, encoding: .utf8)
@@ -45,9 +45,15 @@ func safeScanOnOnlineVolumeTreatsFileMissingAndUnreadableRootAsEmpty() throws {
     }
 
     let scanner = SubtitleFileScanner()
-    #expect(try scanner.scanSubtitleFilesSafely(in: fileRoot).isEmpty)
-    #expect(try scanner.scanSubtitleFilesSafely(in: missingRoot).isEmpty)
-    #expect(try scanner.scanSubtitleFilesSafely(in: unreadableRoot).isEmpty)
+    #expect(throws: SubtitleFileScanningError.folderNotFound(fileRoot.path)) {
+        _ = try scanner.scanSubtitleFilesSafely(in: fileRoot)
+    }
+    #expect(throws: SubtitleFileScanningError.folderNotFound(missingRoot.path)) {
+        _ = try scanner.scanSubtitleFilesSafely(in: missingRoot)
+    }
+    #expect(throws: SubtitleFileScanningError.permissionDenied(unreadableRoot.path)) {
+        _ = try scanner.scanSubtitleFilesSafely(in: unreadableRoot)
+    }
 }
 
 @Test

@@ -245,7 +245,7 @@ struct FileRouteNavigationTests {
         // Status transition test
         let newStore = IndexingStore(userDefaults: statusDefaults)
         #expect(newStore.lastUpdatedDate == nil)
-        newStore.indexingStatus = .completedAll(folderCount: 1, SubtitleIndexingResult())
+        newStore.indexingStatus = .completed(URL(fileURLWithPath: "/Volumes/Media/Anime"), SubtitleIndexingResult())
         #expect(newStore.lastUpdatedDate != nil)
     }
 
@@ -267,11 +267,7 @@ struct FileRouteNavigationTests {
         store.clearTransientNotice()
         #expect(store.operationNotice == nil)
 
-        // 3. Indexing all completion sets operationNotice
-        store.indexingStatus = .completedAll(folderCount: 3, SubtitleIndexingResult())
-        #expect(store.operationNotice == .indexedAll)
-
-        // 4. Index failure sets operationNotice
+        // 3. Index failure sets operationNotice
         store.indexingStatus = .failed(testFolder, "disk error")
         #expect(store.operationNotice == .indexFailed(folderName: "Anime"))
 
@@ -473,7 +469,7 @@ struct FileRouteNavigationTests {
         #expect(app.toast.visibleItems.isEmpty)
 
         // 3. In Progress state opens the currently running File status task without opening TaskPanel
-        app.tasks.runIndexFolder = { _, _ in
+        app.tasks.runIndex = { _, _ in
             try await Task.sleep(nanoseconds: 3_600_000_000_000)
             return .zero
         }
@@ -491,7 +487,7 @@ struct FileRouteNavigationTests {
         app.tasks.closeTaskDetail()
 
         // 4. Completed task updates both lastFileStatusNoticeTaskID and indexing.lastUpdatedTaskID
-        app.tasks.runIndexFolder = { _, _ in TaskIndexResult(videoCount: 3, subtitleCount: 5) }
+        app.tasks.runIndex = { _, _ in TaskIndexResult(videoCount: 3, subtitleCount: 5) }
         app.indexing.recordLastUpdatedDate(Date(timeIntervalSince1970: 1_727_856_000))
         _ = app.tasks.enqueueIndexFolder(URL(fileURLWithPath: "/Volumes/Media/Anime"))
         await app.tasks.waitUntilIdle()
@@ -828,7 +824,7 @@ struct FileRouteNavigationTests {
         let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
         let indexingDB = try #require(app.indexingDatabase)
         let libraryDB = try #require(app.library.libraryDatabase)
-        for root in [rootDirectAndSub, rootSubOnly, rootEmpty] {
+        for root in [rootDirectAndSub, rootSubOnly] {
             let result = try SubtitleIndexer().index(folder: root, into: indexingDB)
             try libraryDB.refreshPresentationAfterIndexedContentChange(
                 affectedFolderPaths: Set(result.affectedFolderPaths)

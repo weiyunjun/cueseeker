@@ -60,6 +60,12 @@ enum TaskErrorCodec {
               payload.cueSeekerTaskError == TaskErrorPayload.currentVersion,
               !payload.key.isEmpty
         else { return stored }
+        if payload.key == "task.error.indexing.library_scan_incomplete"
+            || payload.key == "task.error.indexing.video_matching_incomplete",
+           let inner = payload.args?.first, !inner.isEmpty
+        {
+            return displayText(for: inner, bundle: bundle, depth: depth + 1)
+        }
         let lookupKey = resolvedLocalizationKey(for: payload.key)
         let template = bundle.localizedString(forKey: lookupKey, value: missingKeySentinel, table: nil)
         guard template != missingKeySentinel, !template.isEmpty else { return stored }
@@ -74,6 +80,10 @@ enum TaskErrorCodec {
              "export.error.database_bind",
              "export.error.database_write":
             return "export.error.package_write"
+        case "status.folder_index_removal_failed":
+            return "task.error.folder_removal_failed"
+        case "status.database_not_initialized":
+            return "task.error.database_unavailable"
         default:
             return key
         }
@@ -104,6 +114,9 @@ enum TaskErrorCodec {
             specs[pos] = template[j]
             i = template.index(after: j)
         }
+        if specs.isEmpty {
+            return template.replacingOccurrences(of: "%%", with: "%")
+        }
         if key == "export.error.process_exit" {
             guard args.count == 2, specs == [1: "@", 2: "d"], let code = Int32(args[1]) else { return nil }
             return String(format: template, args[0], code)
@@ -127,19 +140,22 @@ enum TaskErrorCodec {
         case AnkiPackageExportError.sqliteOpenFailed(let m): return TaskErrorPayload(key: "export.error.database_create", args: [m])
         case AnkiPackageExportError.packageWriteFailed(let m): return TaskErrorPayload(key: "export.error.package_write", args: [m])
         case AnkiPackageExportError.processFailed(let exe, let code): return TaskErrorPayload(key: "export.error.process_exit", args: [exe, "\(code)"])
-        case LibraryTaskFailure.databaseNotInitialized: return TaskErrorPayload(key: "status.database_not_initialized")
-        case LibraryTaskFailure.folderIndexRemovalFailed(let inner):
-            return TaskErrorPayload(key: "status.folder_index_removal_failed", args: [encoded(for: inner)])
-        case let SubtitleIndexingError.incomplete(path, stage, cause):
-            let key = stage == .libraryScan
-                ? "task.error.indexing.library_scan_incomplete"
-                : "task.error.indexing.video_matching_incomplete"
-            let causeText = cause.underlyingError.map { encoded(for: $0) } ?? cause.errorDescription
-            return TaskErrorPayload(key: key, args: [causeText, path])
-        case SubtitleFileScanningError.volumeDisconnected(let path):
-            return TaskErrorPayload(key: "task.error.scan.volume_disconnected", args: [path])
-        case SubtitleFileScanningError.diskIOError(let path):
-            return TaskErrorPayload(key: "task.error.scan.disk_io_error", args: [path])
+        case is SQLiteDatabaseError, is DatabaseBootstrapError, LibraryTaskFailure.databaseNotInitialized:
+            return TaskErrorPayload(key: "task.error.database_unavailable")
+        case LibraryTaskFailure.folderIndexRemovalFailed:
+            return TaskErrorPayload(key: "task.error.folder_removal_failed")
+        case SubtitleIndexingError.noValidPairs:
+            return TaskErrorPayload(key: "task.error.indexing.no_valid_pairs")
+        case let SubtitleIndexingError.incomplete(_, _, cause):
+            return cause.underlyingError.flatMap { payload(for: $0) }
+        case SubtitleFileScanningError.volumeDisconnected:
+            return TaskErrorPayload(key: "task.error.scan.volume_disconnected")
+        case SubtitleFileScanningError.diskIOError:
+            return TaskErrorPayload(key: "task.error.scan.disk_io_error")
+        case SubtitleFileScanningError.folderNotFound:
+            return TaskErrorPayload(key: "task.error.scan.folder_not_found")
+        case SubtitleFileScanningError.permissionDenied:
+            return TaskErrorPayload(key: "task.error.scan.permission_denied")
         default: return remotePayload(for: error)
         }
     }
@@ -164,6 +180,7 @@ enum TaskErrorCodec {
         case WebDAVError.directoryNotFound, SMBError.directoryNotFound, FTPError.directoryNotFound, NFSError.directoryNotFound: return remote("directory_not_found")
         case WebDAVError.notADirectory, SMBError.notADirectory, FTPError.notADirectory, NFSError.notADirectory: return remote("not_a_directory")
         case SMBError.targetAlreadyExists, FTPError.targetAlreadyExists, NFSError.targetAlreadyExists: return remote("target_already_exists")
+        case WebDAVError.networkError, SMBError.networkError, FTPError.networkError, NFSError.networkError: return remote("network_error")
         default: return nil
         }
     }

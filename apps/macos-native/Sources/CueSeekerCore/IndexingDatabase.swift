@@ -20,10 +20,73 @@ public final class IndexingDatabase: @unchecked Sendable {
     }
 
     struct IndexedVideoState: Sendable {
+        let id: Int64
         let path: String
         let fileSize: Int64?
         let modifiedAt: Date?
+        let duration: Double?
         let hasProbedMetadata: Bool
+        let hasUserCover: Bool
+    }
+
+    private struct IndexedScopeSnapshot {
+        struct VideoRecord {
+            let fileSize: Int64?
+            let modifiedAt: Double?
+            let duration: Double?
+            let durationRetryPending: Int
+            let videoWidth: Int?
+            let videoHeight: Int?
+            let frameRate: Double?
+            let videoCodec: String?
+            let videoBitDepth: Int?
+            let videoPixelFormat: String?
+            let containerFormat: String?
+            let hdrMetadata: String?
+            let audioTracks: String?
+
+            func matches(_ other: Self) -> Bool {
+                fileSize == other.fileSize
+                    && IndexingDatabase.doublesMatch(modifiedAt, other.modifiedAt, tolerance: 0.001)
+                    && IndexingDatabase.doublesMatch(duration, other.duration, tolerance: 0.0001)
+                    && durationRetryPending == other.durationRetryPending
+                    && videoWidth == other.videoWidth
+                    && videoHeight == other.videoHeight
+                    && IndexingDatabase.doublesMatch(frameRate, other.frameRate, tolerance: 0.0001)
+                    && videoCodec == other.videoCodec
+                    && videoBitDepth == other.videoBitDepth
+                    && videoPixelFormat == other.videoPixelFormat
+                    && containerFormat == other.containerFormat
+                    && hdrMetadata == other.hdrMetadata
+                    && audioTracks == other.audioTracks
+            }
+        }
+
+        struct SubtitleRecord {
+            let format: String
+            let fileSize: Int64?
+            let modifiedAt: Double?
+            let rawCueCount: Int?
+            let encoding: String?
+            let indexAlgorithmVersion: Int
+            let assOffsetAlgorithmVersion: Int?
+            let assOffsetEventCount: Int?
+
+            func matches(_ other: Self) -> Bool {
+                format == other.format
+                    && fileSize == other.fileSize
+                    && IndexingDatabase.doublesMatch(modifiedAt, other.modifiedAt, tolerance: 0.001)
+                    && rawCueCount == other.rawCueCount
+                    && encoding == other.encoding
+                    && indexAlgorithmVersion == other.indexAlgorithmVersion
+                    && assOffsetAlgorithmVersion == other.assOffsetAlgorithmVersion
+                    && assOffsetEventCount == other.assOffsetEventCount
+            }
+        }
+
+        var folderPaths = Set<String>()
+        var videosByPath: [String: VideoRecord] = [:]
+        var subtitlesByPath: [String: SubtitleRecord] = [:]
     }
 
     private struct UpsertedSubtitleFile {
@@ -53,19 +116,28 @@ public final class IndexingDatabase: @unchecked Sendable {
     func indexedVideoStates() throws -> [String: IndexedVideoState] {
         let statement = try database.prepare(
             """
-            SELECT path, file_size, modified_at, duration_retry_pending, audio_tracks, hdr_metadata
-            FROM video_files;
+            SELECT vf.id, vf.path, vf.file_size, vf.modified_at, vf.duration,
+                   vf.duration_retry_pending, vf.audio_tracks, vf.hdr_metadata,
+                   EXISTS (
+                       SELECT 1
+                       FROM user_video_covers uvc
+                       WHERE uvc.video_file_id = vf.id
+                   )
+            FROM video_files vf;
             """
         )
         var states: [String: IndexedVideoState] = [:]
         let decoder = JSONDecoder()
         while try statement.step() {
-            let path = statement.stringColumn(0)
-            let fileSize = statement.nullableInt64Column(1)
-            let modifiedAt = statement.nullableDoubleColumn(2).map(Date.init(timeIntervalSince1970:))
-            let retryPending = statement.intColumn(3) != 0
-            let audioTracksJSON = statement.nullableStringColumn(4)
-            let hdrMetadataJSON = statement.nullableStringColumn(5)
+            let id = statement.int64Column(0)
+            let path = statement.stringColumn(1)
+            let fileSize = statement.nullableInt64Column(2)
+            let modifiedAt = statement.nullableDoubleColumn(3).map(Date.init(timeIntervalSince1970:))
+            let duration = statement.nullableDoubleColumn(4)
+            let retryPending = statement.intColumn(5) != 0
+            let audioTracksJSON = statement.nullableStringColumn(6)
+            let hdrMetadataJSON = statement.nullableStringColumn(7)
+            let hasUserCover = statement.intColumn(8) != 0
             let needsProbe = Self.videoNeedsMetadataProbe(
                 retryPending: retryPending,
                 audioTracksJSON: audioTracksJSON,
@@ -73,13 +145,31 @@ public final class IndexingDatabase: @unchecked Sendable {
                 decoder: decoder
             )
             states[path] = IndexedVideoState(
+                id: id,
                 path: path,
                 fileSize: fileSize,
                 modifiedAt: modifiedAt,
-                hasProbedMetadata: !needsProbe
+                duration: duration,
+                hasProbedMetadata: !needsProbe,
+                hasUserCover: hasUserCover
             )
         }
         return states
+    }
+
+    func tombstonedUserCoverVideoPaths() throws -> Set<String> {
+        let statement = try database.prepare(
+            """
+            SELECT video_path
+            FROM video_tombstones
+            WHERE user_cover_path IS NOT NULL AND user_cover_path != '';
+            """
+        )
+        var paths = Set<String>()
+        while try statement.step() {
+            paths.insert(statement.stringColumn(0))
+        }
+        return paths
     }
 
     func publishLibraryIndex(
@@ -99,7 +189,9 @@ public final class IndexingDatabase: @unchecked Sendable {
                 affectedFolderPaths: [],
                 clearedCueChangeNotices: false,
                 refreshedVideoMetadata: false,
-                presentationRefreshRequestsByLibraryID: [:]
+                presentationRefreshRequestsByLibraryID: [:],
+                changeDetails: TaskIndexChangeDetails(),
+                mediaCounts: IndexedMediaCounts(folderCount: 0, videoCount: 0, subtitleCount: 0)
             )
         }
 
@@ -113,7 +205,10 @@ public final class IndexingDatabase: @unchecked Sendable {
             }
         }
 
+        let targetFolders = indices.map { $0.folder.standardizedMediaURL }
+
         return try database.withImmediateTransaction {
+            let beforeSnapshot = try indexedScopeSnapshotInCurrentTransaction(under: targetFolders)
             let publishedAt = ISO8601DateFormatter().string(from: Date())
             var libraryIDs: [Int64] = []
             var seenLibraryIDs = Set<Int64>()
@@ -121,6 +216,7 @@ public final class IndexingDatabase: @unchecked Sendable {
             var affectedFoldersByLibraryID: [Int64: Set<String>] = [:]
 
             var changedSubtitlePaths = Set<String>()
+            var updatedSubtitlePaths = Set<String>()
             var affectedVideoPaths = Set<String>()
             var affectedFolderPaths = Set<String>()
             var clearedCueChangeNotices = false
@@ -182,6 +278,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                             rebuildSearchDerivedIndex: false
                         )
                         changedSubtitlePaths.insert(mutation.subtitlePath)
+                        updatedSubtitlePaths.insert(mutation.subtitlePath)
                         if file.refreshVideoMetadata {
                             affectedVideoPaths.insert(mutation.videoPath)
                         }
@@ -231,6 +328,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                         try statement.bind(refresh.encoding, at: 2)
                         try statement.bind(refresh.subtitleFile.mediaPath, at: 3)
                         try statement.run()
+                        updatedSubtitlePaths.insert(refresh.subtitleFile.mediaPath)
                     }
 
                     for refresh in index.assEventOffsetIndexRefreshes {
@@ -245,6 +343,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                             modifiedAt: refresh.modifiedAt,
                             index: refresh.index
                         )
+                        updatedSubtitlePaths.insert(refresh.subtitleFile.mediaPath)
                     }
                 }
 
@@ -308,18 +407,6 @@ public final class IndexingDatabase: @unchecked Sendable {
                 )
             }
 
-            let removedLibraryIDs = try cleanupEmptyRootFoldersInCurrentTransaction(
-                relatedTo: indices.map { $0.folder.standardizedMediaURL },
-                libraryDatabase: libraryDB
-            )
-            if !removedLibraryIDs.isEmpty {
-                libraryIDs.removeAll { removedLibraryIDs.contains($0) }
-                for id in removedLibraryIDs {
-                    affectedFoldersByLibraryID.removeValue(forKey: id)
-                    hadPendingPresentationByLibraryID.removeValue(forKey: id)
-                }
-            }
-
             if !affectedFolderPaths.isEmpty {
                 try refreshSearchOrderRows(
                     affectedFolderPaths: affectedFolderPaths
@@ -333,6 +420,19 @@ public final class IndexingDatabase: @unchecked Sendable {
                 }
                 try CueFacetCountCache.rebuildAll(on: database)
             }
+
+            let afterSnapshot = try indexedScopeSnapshotInCurrentTransaction(under: targetFolders)
+            let changeDetails = Self.computeChangeDetails(
+                before: beforeSnapshot,
+                after: afterSnapshot,
+                updatedSubtitlePaths: updatedSubtitlePaths,
+                selectedRoots: targetFolders
+            )
+            let mediaCounts = IndexedMediaCounts(
+                folderCount: afterSnapshot.folderPaths.count,
+                videoCount: afterSnapshot.videosByPath.count,
+                subtitleCount: afterSnapshot.subtitlesByPath.count
+            )
 
             var presentationRefreshRequestsByLibraryID: [Int64: LibraryPresentationRefreshRequest] = [:]
             for libraryID in libraryIDs {
@@ -352,8 +452,166 @@ public final class IndexingDatabase: @unchecked Sendable {
                 affectedFolderPaths: affectedFolderPaths,
                 clearedCueChangeNotices: clearedCueChangeNotices,
                 refreshedVideoMetadata: !probedMetadataToApply.isEmpty,
-                presentationRefreshRequestsByLibraryID: presentationRefreshRequestsByLibraryID
+                presentationRefreshRequestsByLibraryID: presentationRefreshRequestsByLibraryID,
+                changeDetails: changeDetails,
+                mediaCounts: mediaCounts
             )
+        }
+    }
+
+    private func indexedScopeSnapshotInCurrentTransaction(
+        under folders: [URL]
+    ) throws -> IndexedScopeSnapshot {
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
+        guard !prefixes.isEmpty else {
+            return IndexedScopeSnapshot()
+        }
+
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: prefixes.count
+        )
+        let statement = try database.prepare(
+            """
+            SELECT sf.subtitle_path,
+                   sf.format,
+                   sf.file_size,
+                   sf.modified_at,
+                   sf.raw_cue_count,
+                   sf.encoding,
+                   sf.index_algorithm_version,
+                   aeo.algorithm_version,
+                   aeo.event_count,
+                   vf.path,
+                   vf.file_size,
+                   vf.modified_at,
+                   vf.duration,
+                   vf.duration_retry_pending,
+                   vf.video_width,
+                   vf.video_height,
+                   vf.frame_rate,
+                   vf.video_codec,
+                   vf.video_bit_depth,
+                   vf.video_pixel_format,
+                   vf.container_format,
+                   vf.hdr_metadata,
+                   vf.audio_tracks
+            FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
+            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            JOIN video_files vf ON vf.id = m.video_file_id
+            LEFT JOIN ass_event_offset_indexes aeo ON aeo.subtitle_file_id = sf.id
+            WHERE (\(scopeCondition));
+            """
+        )
+        try statement.bindPathPrefixRanges(prefixes)
+
+        var snapshot = IndexedScopeSnapshot()
+        while try statement.step() {
+            let subtitlePath = statement.stringColumn(0)
+            let videoPath = statement.stringColumn(9)
+            let folderPath = MediaFolderPathMatching.folderPath(forSubtitlePath: videoPath)
+            snapshot.folderPaths.insert(folderPath)
+            snapshot.subtitlesByPath[subtitlePath] = IndexedScopeSnapshot.SubtitleRecord(
+                format: statement.stringColumn(1),
+                fileSize: statement.nullableInt64Column(2),
+                modifiedAt: statement.nullableDoubleColumn(3),
+                rawCueCount: statement.nullableIntColumn(4),
+                encoding: statement.nullableStringColumn(5),
+                indexAlgorithmVersion: statement.intColumn(6),
+                assOffsetAlgorithmVersion: statement.nullableIntColumn(7),
+                assOffsetEventCount: statement.nullableIntColumn(8)
+            )
+            if snapshot.videosByPath[videoPath] == nil {
+                snapshot.videosByPath[videoPath] = IndexedScopeSnapshot.VideoRecord(
+                    fileSize: statement.nullableInt64Column(10),
+                    modifiedAt: statement.nullableDoubleColumn(11),
+                    duration: statement.nullableDoubleColumn(12),
+                    durationRetryPending: statement.intColumn(13),
+                    videoWidth: statement.nullableIntColumn(14),
+                    videoHeight: statement.nullableIntColumn(15),
+                    frameRate: statement.nullableDoubleColumn(16),
+                    videoCodec: statement.nullableStringColumn(17),
+                    videoBitDepth: statement.nullableIntColumn(18),
+                    videoPixelFormat: statement.nullableStringColumn(19),
+                    containerFormat: statement.nullableStringColumn(20),
+                    hdrMetadata: statement.nullableStringColumn(21),
+                    audioTracks: statement.nullableStringColumn(22)
+                )
+            }
+        }
+        return snapshot
+    }
+
+    private static func computeChangeDetails(
+        before: IndexedScopeSnapshot,
+        after: IndexedScopeSnapshot,
+        updatedSubtitlePaths: Set<String>,
+        selectedRoots: [URL]
+    ) -> TaskIndexChangeDetails {
+        func sortFolders(_ paths: Set<String>) -> [String] {
+            paths.sorted {
+                MediaSorting.compareFolderPaths($0, $1, selectedRoots: selectedRoots) == .orderedAscending
+            }
+        }
+        func sortFiles(_ paths: Set<String>) -> [String] {
+            paths.sorted {
+                MediaSorting.compareMediaFilePaths($0, $1, selectedRoots: selectedRoots) == .orderedAscending
+            }
+        }
+
+        let addedFolders = after.folderPaths.subtracting(before.folderPaths)
+        let removedFolders = before.folderPaths.subtracting(after.folderPaths)
+
+        let beforeVideoPaths = Set(before.videosByPath.keys)
+        let afterVideoPaths = Set(after.videosByPath.keys)
+        let addedVideos = afterVideoPaths.subtracting(beforeVideoPaths)
+        let removedVideos = beforeVideoPaths.subtracting(afterVideoPaths)
+        var modifiedVideos = Set<String>()
+        for path in beforeVideoPaths.intersection(afterVideoPaths) {
+            if let beforeRec = before.videosByPath[path],
+               let afterRec = after.videosByPath[path],
+               !beforeRec.matches(afterRec)
+            {
+                modifiedVideos.insert(path)
+            }
+        }
+
+        let beforeSubtitlePaths = Set(before.subtitlesByPath.keys)
+        let afterSubtitlePaths = Set(after.subtitlesByPath.keys)
+        let addedSubtitles = afterSubtitlePaths.subtracting(beforeSubtitlePaths)
+        let removedSubtitles = beforeSubtitlePaths.subtracting(afterSubtitlePaths)
+        var modifiedSubtitles = Set<String>()
+        for path in beforeSubtitlePaths.intersection(afterSubtitlePaths) {
+            if updatedSubtitlePaths.contains(path) {
+                modifiedSubtitles.insert(path)
+            } else if let beforeRec = before.subtitlesByPath[path],
+                      let afterRec = after.subtitlesByPath[path],
+                      !beforeRec.matches(afterRec)
+            {
+                modifiedSubtitles.insert(path)
+            }
+        }
+
+        return TaskIndexChangeDetails(
+            addedFolders: sortFolders(addedFolders),
+            removedFolders: sortFolders(removedFolders),
+            addedVideos: sortFiles(addedVideos),
+            removedVideos: sortFiles(removedVideos),
+            modifiedVideos: sortFiles(modifiedVideos),
+            addedSubtitles: sortFiles(addedSubtitles),
+            removedSubtitles: sortFiles(removedSubtitles),
+            modifiedSubtitles: sortFiles(modifiedSubtitles)
+        )
+    }
+
+    private static func doublesMatch(_ lhs: Double?, _ rhs: Double?, tolerance: Double) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (.some(l), .some(r)):
+            return abs(l - r) < tolerance
+        default:
+            return false
         }
     }
 

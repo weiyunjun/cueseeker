@@ -346,7 +346,6 @@
 "settings.category.appearance" = "外觀";
 "settings.category.search" = "搜尋";
 "settings.category.decode" = "解碼";
-"settings.category.maintenance" = "維護";
 "settings.category.developer" = "開發者選項";
 "settings.category.about" = "關於";
 
@@ -364,46 +363,26 @@
 "settings.about.repository.link" = "GitHub 儲存庫";
 
 /* File page */
-"file.breadcrumb.home" = "首頁";
 "file.status.indexed" = "已索引：%@";
-"file.status.indexed_all" = "已索引全部資料夾";
 "file.status.indexing" = "正在索引：%@";
-"file.status.indexing_all" = "正在索引全部資料夾";
 "file.status.failed" = "索引失敗：%@";
 "file.status.removing" = "正在移除：%@";
 "file.status.removed" = "已移除：%@";
 "file.status.removal_failed" = "移除失敗：%@";
-"file.status.last_indexed" = "上次索引：%@";
-"file.status.last_indexed_never" = "上次索引：-";
 "file.status.last_updated" = "上次更新：%@";
 "file.status.last_updated_never" = "上次更新：-";
-"file.description" = "字幕檔案與同名的影片檔案配對。同一個資料夾下的影片與字幕算作一組，並以該資料夾的名稱作為組名，子資料夾不計入其中。";
 "file.empty_folder_items" = "此資料夾中沒有已入庫的項目。";
-"file.direct_content_suffix" = "（根目錄直屬內容）";
 "file.card.raw_cue_count.one" = "1 條原始台詞";
 "file.card.raw_cue_count.other" = "%d 條原始台詞";
 "file.card.valid_cue_count.one" = "1 條有效台詞";
 "file.card.valid_cue_count.other" = "%d 條有效台詞";
 
 /* Settings: Library */
-"settings.library.description" = "管理用於索引與搜尋的字幕資料夾。";
 "settings.library.add_folder" = "加入資料夾";
 "settings.library.index_now" = "索引全部";
 "settings.library.choose_folder" = "選擇資料夾";
 "settings.library.remove_folder_title" = "移除資料夾";
 "settings.library.remove_folder_message" = "要從字幕求索中移除「%@」嗎？原始檔案不會被刪除。";
-"settings.library.database_path" = "資料庫：%@";
-"settings.library.removed" = "已移除 %@";
-"settings.library.indexed" = "已索引 %@";
-"settings.library.indexed_folders" = "已索引 %d 個資料夾";
-"settings.library.index_failed" = "索引 %@ 失敗";
-"settings.library.files_failed" = "%1$d 個檔案失敗。第一個：%2$@";
-"settings.library.scanned" = "已掃描 %d";
-"settings.library.indexed_files" = "已索引 %d 個檔案";
-"settings.library.entries" = "%d 個項目";
-"settings.library.unchanged" = "%d 個未變更";
-"settings.library.missing_videos" = "%d 部遺失影片";
-"settings.library.unreadable" = "%d 個無法讀取";
 
 /* Settings: Play */
 "settings.play.auto_pause" = "目前台詞結束後自動暫停";
@@ -507,22 +486,6 @@
 "settings.decode.software" = "軟體解碼";
 "settings.decode.accessibility" = "解碼器 %@";
 
-/* Settings: Maintenance */
-"settings.maintenance.description" = "檢視本機資料庫儲存空間並回收未使用空間。";
-"settings.maintenance.database_size" = "資料庫大小";
-"settings.maintenance.used_estimate" = "已用估計";
-"settings.maintenance.reclaimable" = "可回收空間";
-"settings.maintenance.wal_size" = "WAL 大小";
-"settings.maintenance.shm_size" = "SHM 大小";
-"settings.maintenance.compaction_recommended" = "建議進行壓縮";
-"settings.maintenance.within_threshold" = "資料庫儲存空間在維護門檻以內";
-"settings.maintenance.stats_unavailable" = "無法取得儲存空間統計";
-"settings.maintenance.refresh" = "重新整理";
-"settings.maintenance.compact" = "壓縮資料庫";
-"settings.maintenance.compact_title" = "壓縮資料庫？";
-"settings.maintenance.compact_confirm" = "壓縮";
-"settings.maintenance.compact_message" = "字幕求索將回收未使用的 SQLite 空間。壓縮期間搜尋與索引會暫停。";
-
 /* Settings: Developer */
 "settings.developer.description" = "設定開發期間使用的本機診斷功能。";
 "settings.developer.fts_diagnostics" = "FTS 詞表診斷";
@@ -600,35 +563,39 @@
 "task.title.index" = "索引全部";
 "task.title.index_folder" = "索引：";
 "task.title.add_folder" = "加入資料夾：";
-"task.title.remove" = "移除：";
-"task.error.cancelled" = "已被使用者取消。";
-"task.error.interrupted" = "任務未完成即被中斷。";
-"task.error.indexing.library_scan_incomplete" = "未能完成掃描「%2$@」，索引未更新：%1$@";
-"task.error.indexing.video_matching_incomplete" = "未能完成配對「%2$@」中的影片，索引未更新：%1$@";
-"task.error.scan.volume_disconnected" = "所屬儲存卷未連接或已斷開：%@";
-"task.error.scan.disk_io_error" = "磁碟讀寫錯誤：%@";
+"task.title.remove" = "移除資料夾：";
+"task.error.cancelled" = "使用者手動取消。";
+"task.error.interrupted" = "應用程式結束，任務已中斷。";
+"task.error.indexing.no_valid_pairs" = "找不到有效的影片與字幕配對。";
+"task.error.scan.folder_not_found" = "資料夾不存在。";
+"task.error.scan.permission_denied" = "沒有此資料夾的讀取權限。";
+"task.error.scan.volume_disconnected" = "資料夾所在的磁碟未連接或已中斷連線。";
+"task.error.scan.disk_io_error" = "讀取檔案時發生磁碟錯誤。";
 "task.error.remote.invalid_address" = "無效的 %@ 資料夾位址。";
 "task.error.remote.invalid_port" = "無效的 %@ 連接埠。";
 "task.error.remote.authentication_failed" = "%@ 驗證失敗，請檢查使用者名稱和密碼。";
 "task.error.remote.directory_not_found" = "找不到 %@ 資料夾。";
 "task.error.remote.not_a_directory" = "指定的 %@ 位址不是資料夾。";
 "task.error.remote.target_already_exists" = "%@ 上已存在同名項目。";
+"task.error.remote.network_error" = "無法連線至 %@ 伺服器。";
 "task.error.webdav.http_error" = "WebDAV 伺服器傳回 HTTP %@。";
 "task.error.webdav.invalid_response" = "WebDAV 伺服器傳回無效回應。";
 "task.error.nfs.authentication_failed" = "NFS 存取被拒，請檢查 NAS 上針對此裝置的 NFS 權限。";
+"task.error.folder_removal_failed" = "移除資料夾失敗。";
+"task.error.database_unavailable" = "無法存取本機資料庫。";
 "task.confirm.remove.title" = "移除任務";
-"task.confirm.remove.message" = "「%@」將停止並移入未完成。已匯出的卡片會被捨棄。";
+"task.confirm.remove.message" = "匯出「%@」將停止並移入未完成。";
 "task.confirm.delete.title" = "刪除記錄";
-"task.confirm.delete.message" = "「%@」的記錄將被刪除。匯出的檔案不會被刪除。";
+"task.confirm.delete.message" = "僅刪除「%@」的任務記錄，已匯出的檔案不會被刪除。";
 "task.empty.current" = "沒有正在進行或等待中的任務。";
 "task.empty.completed" = "還沒有已完成的任務。";
 "task.empty.incomplete" = "沒有未完成的任務。";
 "task.name.index" = "索引";
 "task.name.add_folder" = "加入資料夾";
 "task.name.remove_folder" = "移除資料夾";
-"task.confirm.remove.index" = "索引將停止並移入未完成。已完成索引的資料夾會保留資料。";
-"task.confirm.remove.add_folder" = "加入「%@」將停止並移入未完成。該資料夾不會被加入，已索引的內容會被清除。";
-"task.confirm.delete.other" = "僅刪除此筆記錄，不會復原該任務已做的變更。";
+"task.confirm.remove.index" = "索引「%@」將停止並移入未完成，本次索引不會生效。";
+"task.confirm.remove.add_folder" = "加入「%@」將停止並移入未完成，本次加入不會生效。";
+"task.confirm.delete.other" = "僅刪除此筆任務記錄，媒體庫內容不受影響。";
 "task.menu.remove" = "移除任務";
 "task.menu.delete" = "刪除記錄";
 "toast.task_status_changed" = "任務狀態已經改變";
@@ -637,7 +604,6 @@
 "index.stage.subtitles" = "正在解析字幕";
 "index.stage.video_info" = "正在讀取影片資訊";
 "index.stage.covers" = "正在產生封面";
-"index.result_count" = "已索引 %d 個字幕";
 
 /* File page tabs and in-App rename */
 "file.section.index" = "索引";
@@ -758,6 +724,19 @@
 "task_detail.started" = "開始時間";
 "task_detail.completed" = "完成時間";
 "task_detail.ended" = "終止時間";
+"task_detail.folder_count.with_changes" = "%1$d（新增 %2$d，移除 %3$d）";
+"task_detail.media_count.with_changes" = "%1$d（新增 %2$d，移除 %3$d，修改 %4$d）";
+"task_detail.section.folder_changes" = "資料夾變更";
+"task_detail.section.video_changes" = "影片變更";
+"task_detail.section.subtitle_changes" = "字幕變更";
+"task_detail.change.added_folder" = "新增資料夾位置 #%d";
+"task_detail.change.removed_folder" = "移除資料夾位置 #%d";
+"task_detail.change.added_video" = "新增影片位置 #%d";
+"task_detail.change.removed_video" = "移除影片位置 #%d";
+"task_detail.change.modified_video" = "修改影片位置 #%d";
+"task_detail.change.added_subtitle" = "新增字幕位置 #%d";
+"task_detail.change.removed_subtitle" = "移除字幕位置 #%d";
+"task_detail.change.modified_subtitle" = "修改字幕位置 #%d";
 
 /* WebDAV Folder Support */
 "file.all_folders" = "全部資料夾";
@@ -856,7 +835,6 @@
 "tooltip.player.auto_switch_gap.increase" = "增加自動切換間隔 (%d ms)";
 "tooltip.player.auto_switch_gap.increase.disabled" = "已達到最大間隔 (%d ms)。";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "目前全部字幕設定皆為預設值。";
-"tooltip.disabled.settings.maintenance.actions" = "移除資料夾或壓縮資料庫期間無法使用。";
 "tooltip.disabled.edit_cover.save" = "請先選擇一張圖片。";
 
 /* No-folder onboarding and File empty state */

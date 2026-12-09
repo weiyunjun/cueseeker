@@ -13,11 +13,12 @@ func createsFreshDatabaseAtCurrentSchemaVersion() throws {
 
     #expect(result.didCreateSchema)
     #expect(try sqliteSchemaVersion(at: databaseURL) == DatabaseBootstrap.currentSchemaVersion)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
     #expect(try sqliteColumnNames(in: "video_files", databaseURL: databaseURL).contains("hdr_metadata"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("folder_count"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("change_details"))
     #expect(try sqliteColumnNames(in: "library_root_folders", databaseURL: databaseURL).isSuperset(of: [
         "volume_mount_point", "volume_fs_type", "volume_uuid"
     ]))
@@ -101,10 +102,11 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("folder_count"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("change_details"))
     #expect(try sqliteColumnNames(in: "library_root_folders", databaseURL: databaseURL).isSuperset(of: [
         "volume_mount_point", "volume_fs_type", "volume_uuid"
     ]))
@@ -115,11 +117,12 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
     #expect(records.allSatisfy { !$0.isUnread })
     #expect(records.allSatisfy { $0.folderCount == 0 })
     #expect(records.allSatisfy { $0.videoCount == 0 })
+    #expect(records.allSatisfy { $0.changeDetails == nil })
 
-    // Running prepare again on migrated v72 is a no-op.
+    // Running prepare again on migrated v73 is a no-op.
     let secondResult = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!secondResult.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
 }
 
 @Test
@@ -169,26 +172,27 @@ func migratesSchema71To72AddingVolumeIdentityAndTaskVideoCount() throws {
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
 
     let records = try TaskRecordDatabase(path: databaseURL).records()
     #expect(records.count == 1)
     #expect(records[0].itemCount == 4)
     #expect(records[0].folderCount == 0)
     #expect(records[0].videoCount == 0)
+    #expect(records[0].changeDetails == nil)
     #expect(records[0].isUnread)
 
     let indexingDB = try IndexingDatabase(path: databaseURL)
     #expect(try indexingDB.rootFolderVolumeIdentity(for: URL(fileURLWithPath: "/Volumes/External/Anime")) == nil)
 
-    // Re-running prepare on v72 is idempotent.
+    // Re-running prepare on v73 is idempotent.
     let second = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!second.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
 }
 
 @Test
-func existingSchema72DatabaseIdempotentlyBackfillsMissingTaskFolderCountWithoutRedundantWrites() throws {
+func migratesSchema72To73BackfillingFolderCountAndAddingChangeDetailsWithoutRedundantWrites() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {
         removeTemporaryDatabase(at: databaseURL)
@@ -228,16 +232,18 @@ func existingSchema72DatabaseIdempotentlyBackfillsMissingTaskFolderCountWithoutR
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 72)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("folder_count"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("change_details"))
 
     let records = try TaskRecordDatabase(path: databaseURL).records()
     #expect(records.count == 1)
     #expect(records[0].folderCount == 0)
     #expect(records[0].videoCount == 3)
     #expect(records[0].itemCount == 5)
+    #expect(records[0].changeDetails == nil)
 
-    // Subsequent verification on a complete Schema 72 database executes zero write transactions.
+    // Subsequent verification on a complete Schema 73 database executes zero write transactions.
     let readOnlyDB = try SQLiteDatabase(path: databaseURL, access: .readOnly)
     let schemaVersionBefore = try readOnlyDB.intPragma("schema_version")
     let didCreateOnReadOnly = try DatabaseBootstrap.prepareSchema(on: readOnlyDB)

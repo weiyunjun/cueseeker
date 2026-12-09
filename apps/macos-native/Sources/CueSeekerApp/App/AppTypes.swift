@@ -6,44 +6,14 @@ import CueSeekerCore
 enum IndexingStatus: Equatable {
     case idle
     case indexing(URL)
-    case indexingAll(currentFolder: URL, completedFolders: Int, totalFolders: Int)
     case completed(URL, SubtitleIndexingResult)
-    case completedAll(folderCount: Int, SubtitleIndexingResult)
     case failed(URL, String)
 
     var isIndexing: Bool {
-        switch self {
-        case .indexing, .indexingAll:
+        if case .indexing = self {
             return true
-        case .idle, .completed, .completedAll, .failed:
-            return false
         }
-    }
-
-    static func running(
-        for folders: [URL],
-        at offset: Int,
-        isAllFolders: Bool
-    ) -> IndexingStatus {
-        guard isAllFolders else {
-            return .indexing(folders[offset])
-        }
-        return .indexingAll(
-            currentFolder: folders[offset],
-            completedFolders: offset,
-            totalFolders: folders.count
-        )
-    }
-
-    static func completed(
-        for folders: [URL],
-        result: SubtitleIndexingResult,
-        isAllFolders: Bool
-    ) -> IndexingStatus {
-        guard isAllFolders else {
-            return .completed(folders[0], result)
-        }
-        return .completedAll(folderCount: folders.count, result)
+        return false
     }
 }
 

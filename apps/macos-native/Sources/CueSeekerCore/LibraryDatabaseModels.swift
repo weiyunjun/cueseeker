@@ -296,6 +296,28 @@ public struct LibraryCoverEligibleVideo: Equatable, Sendable, Identifiable {
     public let folderPath: String
     public let hasUserCover: Bool
 
+    public init(
+        videoFileID: Int64,
+        videoPath: String,
+        videoName: String,
+        fileSize: Int64?,
+        duration: Double?,
+        subtitlePath: String,
+        subtitleFormat: SubtitleFormat,
+        folderPath: String,
+        hasUserCover: Bool
+    ) {
+        self.videoFileID = videoFileID
+        self.videoPath = videoPath
+        self.videoName = videoName
+        self.fileSize = fileSize
+        self.duration = duration
+        self.subtitlePath = subtitlePath
+        self.subtitleFormat = subtitleFormat
+        self.folderPath = folderPath
+        self.hasUserCover = hasUserCover
+    }
+
     public var id: Int64 {
         videoFileID
     }
@@ -809,6 +831,32 @@ public enum MediaSorting {
             return lhsPath < rhsPath ? .orderedAscending : .orderedDescending
         }
         return .orderedSame
+    }
+
+    public static func compareMediaFilePaths(
+        _ lhsPath: String,
+        _ rhsPath: String,
+        selectedRoots: [URL] = []
+    ) -> ComparisonResult {
+        if lhsPath == rhsPath {
+            return .orderedSame
+        }
+        let lhsURL = URL.fromMediaPath(lhsPath)
+        let rhsURL = URL.fromMediaPath(rhsPath)
+        let folderCompare = compareFolderPaths(
+            lhsURL.deletingLastPathComponent().mediaPath,
+            rhsURL.deletingLastPathComponent().mediaPath,
+            selectedRoots: selectedRoots
+        )
+        if folderCompare != .orderedSame {
+            return folderCompare
+        }
+        return compareVideoFiles(
+            lhsName: lhsURL.lastPathComponent,
+            lhsPath: lhsPath,
+            rhsName: rhsURL.lastPathComponent,
+            rhsPath: rhsPath
+        )
     }
 
     public static func compareLibraryVideos(

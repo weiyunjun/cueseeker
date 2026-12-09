@@ -20,7 +20,7 @@ public struct DatabaseBootstrapResult: Equatable, Sendable {
 }
 
 public enum DatabaseBootstrap {
-    public static let currentSchemaVersion = 72
+    public static let currentSchemaVersion = 73
 
     @discardableResult
     public static func prepare(at path: URL) throws -> DatabaseBootstrapResult {
@@ -43,17 +43,6 @@ extension DatabaseBootstrap {
         let previousVersion = try schemaVersion(in: database)
         switch previousVersion {
         case DatabaseBootstrap.currentSchemaVersion:
-            let taskColumns = try columnNames(of: "task_records", in: database)
-            if !taskColumns.isEmpty && !taskColumns.contains("folder_count") {
-                try database.withImmediateTransaction {
-                    let refreshed = try columnNames(of: "task_records", in: database)
-                    if !refreshed.isEmpty && !refreshed.contains("folder_count") {
-                        try database.execute(
-                            "ALTER TABLE task_records ADD COLUMN folder_count INTEGER NOT NULL DEFAULT 0;"
-                        )
-                    }
-                }
-            }
             AppLogger.shared.debug(
                 .database,
                 "Database schema verified",
@@ -63,9 +52,14 @@ extension DatabaseBootstrap {
         case 70:
             try migrateSchema70To71(on: database)
             try migrateSchema71To72(on: database)
+            try migrateSchema72To73(on: database)
             return false
         case 71:
             try migrateSchema71To72(on: database)
+            try migrateSchema72To73(on: database)
+            return false
+        case 72:
+            try migrateSchema72To73(on: database)
             return false
         case 0:
             break
@@ -622,6 +616,31 @@ extension DatabaseBootstrap {
         )
     }
 
+    private static func migrateSchema72To73(on database: SQLiteDatabase) throws {
+        try database.withImmediateTransaction {
+            let taskColumns = try columnNames(of: "task_records", in: database)
+            if !taskColumns.isEmpty {
+                if !taskColumns.contains("folder_count") {
+                    try database.execute(
+                        "ALTER TABLE task_records ADD COLUMN folder_count INTEGER NOT NULL DEFAULT 0;"
+                    )
+                }
+                if !taskColumns.contains("change_details") {
+                    try database.execute(
+                        "ALTER TABLE task_records ADD COLUMN change_details TEXT;"
+                    )
+                }
+            }
+
+            try database.execute("PRAGMA user_version = 73;")
+        }
+        AppLogger.shared.info(
+            .database,
+            "Database schema migrated",
+            details: "from=72 to=73"
+        )
+    }
+
     static let subtitleCueGroupsFTSTableSQL = """
         CREATE VIRTUAL TABLE IF NOT EXISTS subtitle_cue_groups_fts USING fts5(
             content,
@@ -649,7 +668,8 @@ extension DatabaseBootstrap {
             failed_count INTEGER NOT NULL DEFAULT 0,
             is_unread INTEGER NOT NULL DEFAULT 0,
             video_count INTEGER NOT NULL DEFAULT 0,
-            folder_count INTEGER NOT NULL DEFAULT 0
+            folder_count INTEGER NOT NULL DEFAULT 0,
+            change_details TEXT
         );
         """
 

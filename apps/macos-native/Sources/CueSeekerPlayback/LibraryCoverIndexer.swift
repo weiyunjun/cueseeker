@@ -68,6 +68,41 @@ public struct LibraryCoverIndexer: Sendable {
         self.ffmpegCommand = Self.resolveFFmpegCommand(configuredPath: configuration.ffmpegPath)
     }
 
+    public func prepareCovers(
+        videos: [LibraryCoverEligibleVideo],
+        affectedVideoPaths: Set<String> = [],
+        from database: any LibraryCoverPersistence,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async throws -> LibraryCoverCandidateScorer.PreparedCovers {
+        try await LibraryCoverCandidateScorer.prepareCovers(
+            videos: videos,
+            affectedVideoPaths: affectedVideoPaths,
+            coverDirectory: configuration.coverDirectory,
+            algorithmVersion: Self.algorithmVersion,
+            from: database
+        ) { jobs in
+            await self.generateCovers(for: jobs, onProgress: onProgress)
+        }
+    }
+
+    @discardableResult
+    public func commitPreparedCovers(
+        _ prepared: LibraryCoverCandidateScorer.PreparedCovers,
+        under folders: [URL],
+        affectedFolderPaths: Set<String> = [],
+        into database: any LibraryCoverPersistence
+    ) throws -> LibraryCoverIndexingResult {
+        try LibraryCoverCandidateScorer.commitPreparedCovers(
+            prepared,
+            under: folders,
+            affectedFolderPaths: affectedFolderPaths,
+            coverDirectory: configuration.coverDirectory,
+            displayRenditionCommitToken: configuration.displayRenditionCommitToken,
+            algorithmVersion: Self.algorithmVersion,
+            into: database
+        )
+    }
+
     /// `onProgress` reports how many covers have been generated and how many
     /// were found to need generating.
     @discardableResult
@@ -334,13 +369,8 @@ public struct LibraryCoverIndexer: Sendable {
         masterData: Data,
         displayRendition: LibraryCoverEncodedDisplayRendition
     ) {
-        try FileManager.default.createDirectory(
-            at: coverURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let temporaryURL = coverURL
-            .deletingLastPathComponent()
-            .appendingPathComponent("\(UUID().uuidString).jpg")
+        let temporaryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cueseeker-cover-\(UUID().uuidString).jpg")
         try? FileManager.default.removeItem(at: temporaryURL)
         defer {
             try? FileManager.default.removeItem(at: temporaryURL)

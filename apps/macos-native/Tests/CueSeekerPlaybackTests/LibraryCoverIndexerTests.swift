@@ -234,10 +234,10 @@ func unchangedAutomaticCoverRemainsFreshDuringFallbackRetryScan() async throws {
     #expect(result.failedCoverCount == 0)
 }
 
-/// A removed Index starts no further cover once the one in hand is done, and
-/// keeps the covers it already made.
+/// A cancelled cover index starts no further cover once the one in hand is done,
+/// and leaves both SQLite and the cover directory completely untouched.
 @Test
-func cancelledCoverIndexStartsNoFurtherCover() async throws {
+func cancelledCoverIndexStartsNoFurtherCoverAndWritesNothing() async throws {
     let fixture = try makeAutomaticCoverFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     try addAutomaticCoverVideos(["Episode 2", "Episode 3"], to: fixture)
@@ -248,6 +248,8 @@ func cancelledCoverIndexStartsNoFurtherCover() async throws {
         sourceJPEG: sourceJPEG
     )
 
+    let lock = NSLock()
+    nonisolated(unsafe) var maxGenerated = 0
     await #expect(throws: CancellationError.self) {
         try await makeAutomaticCoverIndexer(
             coverDirectory: fixture.coverDirectory,
@@ -256,16 +258,21 @@ func cancelledCoverIndexStartsNoFurtherCover() async throws {
             under: fixture.mediaDirectory,
             into: fixture.coverDatabase
         ) { generated, _ in
+            lock.lock()
+            maxGenerated = max(maxGenerated, generated)
+            lock.unlock()
             if generated == 1 {
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
     }
 
+    #expect(maxGenerated == 1)
     let storedCovers = try fixture.coverDatabase
         .libraryCoverEligibleVideos(under: [fixture.mediaDirectory])
         .compactMap { try fixture.coverDatabase.libraryVideoCover(forVideoFileID: $0.videoFileID) }
-    #expect(storedCovers.map(\.status) == [.generated])
+    #expect(storedCovers.isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.coverDirectory.path).isEmpty)
 }
 
 /// Every cover waits on ffmpeg. While they are generated, work at the priority

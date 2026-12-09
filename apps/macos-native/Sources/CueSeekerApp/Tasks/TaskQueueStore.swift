@@ -29,9 +29,7 @@ enum TaskQueueTab: String, CaseIterable, Identifiable {
 /// export is holding never reach the database.
 enum TaskWork {
     case ankiExport(items: [AnkiExportItem], options: AnkiExportOptions, destinationURL: URL)
-    /// Index All, resolving the current library roots when the task starts running.
-    case index
-    /// Index This Folder, over a single root folder.
+    /// Index over a single root folder.
     case indexFolder(URL)
     case addFolder(URL)
     case removeFolder(URL)
@@ -103,38 +101,24 @@ enum TaskIndexStage: Equatable, Sendable {
     }
 }
 
-/// How far a running Index has got: which stage it is in, which folder it is
-/// working on, and how far through that stage (sliced sequentially across
-/// folders in `.generatingCovers`).
+/// How far a running Index has got: which stage it is in and how far through
+/// that stage.
 struct TaskIndexProgress: Equatable, Sendable {
     var stage = TaskIndexStage.scanningFiles
-    var folderName = ""
     var stageCompleted = 0
     var stageTotal = 0
-    var stageSliceIndex = 0
-    var stageSliceCount = 1
 
-    /// Each stage owns its fixed share (`0-20%`, `20-60%`, `60-80%`, `80-100%`),
-    /// advancing monotonically across sequential folder slices within a stage.
+    /// Each stage owns its fixed share (`0-20%`, `20-60%`, `60-80%`, `80-100%`).
     var fraction: Double {
-        let slices = max(1, stageSliceCount)
-        let sliceIndex = max(0, min(slices - 1, stageSliceIndex))
-        let withinStage = (Double(sliceIndex) + stageFraction) / Double(slices)
-        return min(1, stage.start + stage.weight * withinStage)
+        min(1, stage.start + stage.weight * stageFraction)
     }
 
-    /// The stage, the folder it is working on, and the stage's own count. The
-    /// scan has no count to show: it only knows how many files there are once
-    /// it has finished.
+    /// The stage and its count (scanning has no count; zero totals show only the stage).
     var label: String {
-        var parts = [stage.label]
-        if !folderName.isEmpty {
-            parts.append(folderName)
-        }
         if stage != .scanningFiles, stageTotal > 0 {
-            parts.append("\(stageCompleted) / \(stageTotal)")
+            return "\(stage.label)  \(stageCompleted) / \(stageTotal)"
         }
-        return parts.joined(separator: "  ")
+        return stage.label
     }
 
     private var stageFraction: Double {
@@ -189,11 +173,18 @@ struct TaskIndexResult: Equatable, Sendable {
     let folderCount: Int
     let videoCount: Int
     let subtitleCount: Int
+    let changeDetails: TaskIndexChangeDetails?
 
-    init(folderCount: Int = 0, videoCount: Int, subtitleCount: Int) {
+    init(
+        folderCount: Int = 0,
+        videoCount: Int,
+        subtitleCount: Int,
+        changeDetails: TaskIndexChangeDetails? = nil
+    ) {
         self.folderCount = folderCount
         self.videoCount = videoCount
         self.subtitleCount = subtitleCount
+        self.changeDetails = changeDetails
     }
 
     static let zero = TaskIndexResult(folderCount: 0, videoCount: 0, subtitleCount: 0)
@@ -284,7 +275,7 @@ struct TaskQueueEntry: Identifiable {
         switch work {
         case .ankiExport:
             .export
-        case .index, .indexFolder, .addFolder, .removeFolder:
+        case .indexFolder, .addFolder, .removeFolder:
             .library
         }
     }
@@ -294,7 +285,7 @@ struct TaskQueueEntry: Identifiable {
     /// stopping leaves anything consistent.
     var canBeRemovedWhileRunning: Bool {
         switch work {
-        case .ankiExport, .index, .indexFolder, .addFolder:
+        case .ankiExport, .indexFolder, .addFolder:
             true
         case .removeFolder:
             false
@@ -402,10 +393,8 @@ final class TaskQueueStore: ObservableObject {
     )
     var runExport: TaskExportRunner
     var runIndex: TaskIndexRunner
-    var runIndexFolder: TaskIndexRunner
     var runAddFolder: TaskIndexRunner
     var runRemoveFolder: TaskRemoveFolderRunner
-    var resolveIndexAllFolders: (() -> [URL])?
     var onCancelQueuedAddFolder: ((URL) -> Void)?
     var onCompleteFileStatusTask: ((Int64) -> Void)?
     private weak var ankiExportSettings: SettingsStore?
@@ -432,7 +421,6 @@ final class TaskQueueStore: ObservableObject {
         runIndex: @escaping TaskIndexRunner = { _, _ in
             throw LibraryTaskFailure.databaseNotInitialized
         },
-        runIndexFolder: TaskIndexRunner? = nil,
         runAddFolder: @escaping TaskIndexRunner = { _, _ in
             throw LibraryTaskFailure.databaseNotInitialized
         },
@@ -443,7 +431,6 @@ final class TaskQueueStore: ObservableObject {
         self.database = database
         self.runExport = runExport
         self.runIndex = runIndex
-        self.runIndexFolder = runIndexFolder ?? runIndex
         self.runAddFolder = runAddFolder
         self.runRemoveFolder = runRemoveFolder
     }
@@ -526,31 +513,55 @@ final class TaskQueueStore: ObservableObject {
         }
     }
 
-    /// Starts Index All, resolving the current library root representatives when
-    /// the task transitions to running.
-    @discardableResult
-    func enqueueIndexAll() -> Bool {
-        enqueueLibraryTask(
-            kind: .index,
-            fileName: "",
-            itemCount: 0,
-            oldPaths: [],
-            work: .index
-        )
-    }
-
-    /// Starts Index This Folder over one root folder. The count it will show is
-    /// only known once it has run, so the record starts at zero.
+    /// Enqueues a single-folder Index task.
     @discardableResult
     func enqueueIndexFolder(_ folder: URL) -> Bool {
-        let normalized = folder.standardizedMediaURL
-        return enqueueLibraryTask(
-            kind: .index,
-            fileName: IndexingStore.displayName(for: normalized),
-            itemCount: 0,
-            oldPaths: [normalized.mediaPath],
-            work: .indexFolder(normalized)
-        )
+        enqueueIndexFolders([folder])
+    }
+
+    /// Enqueues one serial single-folder Index task per folder in exact input
+    /// order, sharing a single command timestamp (`createdAt`) across the batch.
+    @discardableResult
+    func enqueueIndexFolders(_ folders: [URL]) -> Bool {
+        guard !folders.isEmpty, let database, !hasLibraryTask else {
+            return false
+        }
+
+        let commandCreatedAt = Date()
+        do {
+            for folder in folders {
+                let normalized = folder.standardizedMediaURL
+                let record = try database.insertQueuedTask(
+                    kind: .index,
+                    fileName: IndexingStore.displayName(for: normalized),
+                    folderPath: "",
+                    itemCount: 0,
+                    oldPaths: [normalized.mediaPath],
+                    createdAt: commandCreatedAt
+                )
+                current.append(
+                    TaskQueueEntry(
+                        record: record,
+                        work: .indexFolder(normalized),
+                        progress: TaskProgressModel()
+                    )
+                )
+                AppLogger.shared.info(
+                    .task,
+                    "Task queued",
+                    details: "id=\(record.id) kind=\(record.kind.rawValue) target=\"\(record.fileName)\""
+                )
+            }
+            startEligibleTasks()
+            return true
+        } catch {
+            AppLogger.shared.error(
+                .task,
+                "Failed to queue task",
+                details: "kind=\(TaskRecordKind.index.rawValue) error=\"\(error.localizedDescription)\""
+            )
+            return false
+        }
     }
 
     @discardableResult
@@ -805,19 +816,7 @@ final class TaskQueueStore: ObservableObject {
             return
         }
 
-        let entry = current[index]
-        let resolvedIndexAllFolders: [URL]?
-        let lockedOldPaths: [String]?
-        if case .index = entry.work {
-            let folders = (resolveIndexAllFolders?() ?? []).map(\.standardizedMediaURL)
-            resolvedIndexAllFolders = folders
-            lockedOldPaths = folders.map(\.mediaPath)
-        } else {
-            resolvedIndexAllFolders = nil
-            lockedOldPaths = nil
-        }
-
-        setState(.running, at: index, oldPaths: lockedOldPaths)
+        setState(.running, at: index)
         let startedEntry = current[index]
         if startedEntry.record.kind.isFileStatusTask {
             activeFileStatusTaskID = startedEntry.id
@@ -849,15 +848,8 @@ final class TaskQueueStore: ObservableObject {
                 }
                 return nil
             }
-        case .index:
-            let folders = resolvedIndexAllFolders ?? []
-            if folders.isEmpty {
-                run(id: startedEntry.id) { .zero }
-            } else {
-                runIndexing(startedEntry, folders: folders, runner: runIndex)
-            }
         case .indexFolder(let folder):
-            runIndexing(startedEntry, folders: [folder], runner: runIndexFolder)
+            runIndexing(startedEntry, folders: [folder], runner: runIndex)
         case .addFolder(let folder):
             runIndexing(startedEntry, folders: [folder], runner: runAddFolder)
         case .removeFolder(let folder):
@@ -938,7 +930,8 @@ final class TaskQueueStore: ObservableObject {
             current[index].record = current[index].record.withMediaCounts(
                 folderCount: mediaCounts.folderCount,
                 videoCount: mediaCounts.videoCount,
-                itemCount: mediaCounts.subtitleCount
+                itemCount: mediaCounts.subtitleCount,
+                changeDetails: mediaCounts.changeDetails
             )
             let database = self.database
             writeQueue.async {
@@ -947,7 +940,8 @@ final class TaskQueueStore: ObservableObject {
                         id: id,
                         folderCount: mediaCounts.folderCount,
                         videoCount: mediaCounts.videoCount,
-                        itemCount: mediaCounts.subtitleCount
+                        itemCount: mediaCounts.subtitleCount,
+                        changeDetails: mediaCounts.changeDetails
                     )
                 } catch {
                     AppLogger.shared.error(
@@ -1231,9 +1225,9 @@ extension TaskRecord {
         case .ankiExport:
             return L("task.confirm.remove.message", fileName)
         case .index:
-            return L("task.confirm.remove.index")
+            return L("task.confirm.remove.index", titleTargetName)
         case .addFolder:
-            return L("task.confirm.remove.add_folder", fileName)
+            return L("task.confirm.remove.add_folder", titleTargetName)
         case .removeFolder:
             return ""
         }

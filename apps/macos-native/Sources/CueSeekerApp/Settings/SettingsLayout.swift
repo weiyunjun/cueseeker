@@ -39,13 +39,16 @@ struct SettingsPage<Content: View>: View {
 /// A group on a page: its optional title, then its rows on one card as wide as the page.
 struct SettingsGroup<Content: View>: View {
     private let title: String?
+    private let titleLazyItemID: AnyHashable?
     private let content: Content
 
     init(
         title: String? = nil,
+        titleLazyItemID: AnyHashable? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
+        self.titleLazyItemID = titleLazyItemID
         self.content = content()
     }
 
@@ -62,6 +65,7 @@ struct SettingsGroup<Content: View>: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
+                .workbenchLazyItemID(titleLazyItemID)
             }
 
             VStack(spacing: 0) {

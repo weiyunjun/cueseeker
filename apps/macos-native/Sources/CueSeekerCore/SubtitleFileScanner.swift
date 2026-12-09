@@ -99,13 +99,19 @@ public struct LocalVolumeIdentity: Equatable, Sendable {
 public enum SubtitleFileScanningError: LocalizedError, Equatable, Sendable {
     case volumeDisconnected(String)
     case diskIOError(String)
+    case folderNotFound(String)
+    case permissionDenied(String)
 
     public var errorDescription: String? {
         switch self {
-        case .volumeDisconnected(let path):
-            return "Storage volume is not connected or has been disconnected: \(path)"
-        case .diskIOError(let path):
-            return "Disk read/write error: \(path)"
+        case .volumeDisconnected:
+            return "The disk containing this folder is not connected."
+        case .diskIOError:
+            return "A disk error occurred while reading files."
+        case .folderNotFound:
+            return "Folder does not exist."
+        case .permissionDenied:
+            return "No permission to read this folder."
         }
     }
 }
@@ -169,33 +175,46 @@ public struct SubtitleFileScanner: @unchecked Sendable {
         )
         let activeExpectedVolume = expectedVolume ?? resolvedVolume
 
-        func ensureOnlineAndReturnEmpty() throws -> ([URL], LocalVolumeIdentity) {
+        func verifyVolumeOnline() throws {
             _ = try validateLocalVolumeOnline(
                 for: standardizedFolder,
                 expectedVolume: activeExpectedVolume
             )
-            return ([], resolvedVolume)
         }
 
         var rootStat = stat()
         if stat(standardizedFolder.path, &rootStat) != 0 {
-            if let blocking = Self.blockingError(fromPOSIXErrno: errno, path: standardizedFolder.path) {
+            let err = errno
+            if let blocking = Self.blockingError(fromPOSIXErrno: err, path: standardizedFolder.path) {
                 throw blocking
             }
-            return try ensureOnlineAndReturnEmpty()
+            try verifyVolumeOnline()
+            if err == EACCES || err == EPERM {
+                throw SubtitleFileScanningError.permissionDenied(standardizedFolder.path)
+            }
+            throw SubtitleFileScanningError.folderNotFound(standardizedFolder.path)
         }
 
         guard (rootStat.st_mode & S_IFMT) == S_IFDIR else {
-            return ([], resolvedVolume)
+            try verifyVolumeOnline()
+            throw SubtitleFileScanningError.folderNotFound(standardizedFolder.path)
         }
 
         if let dir = Darwin.opendir(standardizedFolder.path) {
             Darwin.closedir(dir)
         } else {
-            if let blocking = Self.blockingError(fromPOSIXErrno: errno, path: standardizedFolder.path) {
+            let err = errno
+            if let blocking = Self.blockingError(fromPOSIXErrno: err, path: standardizedFolder.path) {
                 throw blocking
             }
-            return try ensureOnlineAndReturnEmpty()
+            try verifyVolumeOnline()
+            if err == EACCES || err == EPERM {
+                throw SubtitleFileScanningError.permissionDenied(standardizedFolder.path)
+            }
+            if err == ENOENT || err == ENOTDIR {
+                throw SubtitleFileScanningError.folderNotFound(standardizedFolder.path)
+            }
+            throw SubtitleFileScanningError.diskIOError(standardizedFolder.path)
         }
 
         let resourceKeys: [URLResourceKey] = [
@@ -220,7 +239,8 @@ public struct SubtitleFileScanner: @unchecked Sendable {
                 return true
             }
         ) else {
-            return try ensureOnlineAndReturnEmpty()
+            try verifyVolumeOnline()
+            throw SubtitleFileScanningError.permissionDenied(standardizedFolder.path)
         }
 
         var subtitleFiles: [URL] = []

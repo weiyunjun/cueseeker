@@ -20,7 +20,7 @@ func migratedSchemaCarriesTheTaskRecordTable() throws {
         try sqliteColumnNames(in: "task_records", databaseURL: databaseURL) == [
             "id", "kind", "file_name", "folder_path", "item_count", "video_count", "folder_count",
             "state", "error_message", "created_at", "state_changed_at",
-            "old_paths", "new_paths", "started_at", "failed_count", "is_unread"
+            "old_paths", "new_paths", "started_at", "failed_count", "is_unread", "change_details"
         ]
     )
 }
@@ -299,7 +299,7 @@ func legacyRenameTaskRecordsAreSilentlyIgnoredOnReadAtSchema72() throws {
     let (database, databaseURL) = try makeTaskRecordDatabase()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 73)
 
     try executeDatabaseTestSQLite(
         at: databaseURL,
@@ -446,4 +446,67 @@ func unreadFlagsPersistAcrossReopenAndClearPerHistoryState() throws {
     let clearedIncomplete = try reopened.markRecordsRead(in: .incomplete)
     #expect(clearedIncomplete == 1)
     #expect(try reopened.records().allSatisfy { !$0.isUnread })
+}
+
+@Test
+func changeDetailsRoundTripAndDistinguishEmptySnapshotFromLegacyNil() throws {
+    let (database, databaseURL) = try makeTaskRecordDatabase()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    let withDiff = try database.insertQueuedTask(
+        kind: .index,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 0,
+        oldPaths: ["/Media/Show"]
+    )
+    let details = TaskIndexChangeDetails(
+        addedFolders: ["/Media/Show/Season 2"],
+        removedFolders: ["/Media/Show/OVA"],
+        addedVideos: ["/Media/Show/Season 2/EP01.mkv"],
+        removedVideos: ["/Media/Show/OVA/Special.mkv"],
+        modifiedVideos: ["/Media/Show/Season 1/EP01.mkv"],
+        addedSubtitles: ["/Media/Show/Season 2/EP01.srt"],
+        removedSubtitles: ["/Media/Show/OVA/Special.srt"],
+        modifiedSubtitles: ["/Media/Show/Season 1/EP02.srt"]
+    )
+    try database.updateMediaCounts(
+        id: withDiff.id,
+        folderCount: 2,
+        videoCount: 3,
+        itemCount: 3,
+        changeDetails: details
+    )
+
+    let zeroDiff = try database.insertQueuedTask(
+        kind: .index,
+        fileName: "Unchanged",
+        folderPath: "",
+        itemCount: 0,
+        oldPaths: ["/Media/Unchanged"]
+    )
+    try database.updateMediaCounts(
+        id: zeroDiff.id,
+        folderCount: 1,
+        videoCount: 1,
+        itemCount: 1,
+        changeDetails: TaskIndexChangeDetails()
+    )
+
+    let legacyNil = try database.insertQueuedTask(
+        kind: .index,
+        fileName: "Legacy",
+        folderPath: "",
+        itemCount: 0,
+        oldPaths: ["/Media/Legacy"]
+    )
+    try database.updateMediaCounts(id: legacyNil.id, folderCount: 1, videoCount: 2, itemCount: 2)
+
+    let reloaded = Dictionary(
+        uniqueKeysWithValues: try TaskRecordDatabase(path: databaseURL).records().map { ($0.id, $0) }
+    )
+    #expect(reloaded[withDiff.id]?.changeDetails == details)
+    #expect(reloaded[zeroDiff.id]?.changeDetails == TaskIndexChangeDetails())
+    #expect(reloaded[zeroDiff.id]?.changeDetails?.isEmpty == true)
+    #expect(reloaded[legacyNil.id]?.changeDetails == nil)
 }

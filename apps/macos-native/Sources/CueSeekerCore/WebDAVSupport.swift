@@ -1008,6 +1008,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         }
         let baseComponents = URLComponents(url: davDirectoryURL, resolvingAgainstBaseURL: false)
         let expectedSelfPath = normalizeDAVPath(davDirectoryURL.path)
+        var sawSelfCollection = false
 
         for entry in entries {
             try Task.checkCancellation()
@@ -1016,6 +1017,13 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
             }
             let entryPath = normalizeDAVPath(resolvedDAVURL.path)
             if entryPath == expectedSelfPath {
+                if !entry.isCollection {
+                    if isRoot {
+                        throw WebDAVError.notADirectory
+                    }
+                    return
+                }
+                sawSelfCollection = true
                 continue
             }
 
@@ -1048,6 +1056,10 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
                     )
                 )
             }
+        }
+
+        if isRoot, !sawSelfCollection, entries.count == 1, entries[0].isCollection == false {
+            throw WebDAVError.notADirectory
         }
     }
 

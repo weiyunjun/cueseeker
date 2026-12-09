@@ -163,17 +163,20 @@ struct WorkbenchDetailHeaderRow: View {
 struct WorkbenchDetailRow<Trailing: View>: View {
     let label: String
     let isIndex: Bool
+    let singleLineLabel: Bool
     let alignment: VerticalAlignment
     let trailing: Trailing
 
     init(
         label: String,
         isIndex: Bool = false,
+        singleLineLabel: Bool = false,
         alignment: VerticalAlignment = .top,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.label = label
         self.isIndex = isIndex
+        self.singleLineLabel = singleLineLabel
         self.alignment = alignment
         self.trailing = trailing()
     }
@@ -184,16 +187,18 @@ struct WorkbenchDetailRow<Trailing: View>: View {
                 label,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
                 color: WorkbenchRedesignColors.textSecondary,
-                lineLimit: nil,
-                alignment: .leading
+                lineLimit: singleLineLabel ? 1 : nil,
+                alignment: .leading,
+                lazyLineIndex: 0
             )
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: singleLineLabel, vertical: true)
             .frame(
                 minWidth: isIndex
                     ? WorkbenchControlMetrics.redesignDetailIndexLabelMinWidth
                     : WorkbenchControlMetrics.redesignDetailLabelMinWidth,
                 alignment: .leading
             )
+            .layoutPriority(singleLineLabel ? 1 : 0)
 
             Spacer(minLength: WorkbenchControlMetrics.redesignSpacing4)
 
@@ -214,7 +219,8 @@ struct WorkbenchDetailValueText: View {
             monospacedDigits: true,
             color: valueColor,
             lineLimit: nil,
-            alignment: .leading
+            alignment: .leading,
+            lazyLineIndex: 1
         )
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -225,9 +231,10 @@ extension WorkbenchDetailRow where Trailing == WorkbenchDetailValueText {
         label: String,
         value: String,
         isIndex: Bool = false,
+        singleLineLabel: Bool = false,
         valueColor: Color = WorkbenchRedesignColors.textPrimary
     ) {
-        self.init(label: label, isIndex: isIndex, alignment: .top) {
+        self.init(label: label, isIndex: isIndex, singleLineLabel: singleLineLabel, alignment: .top) {
             WorkbenchDetailValueText(value: value, valueColor: valueColor)
         }
     }

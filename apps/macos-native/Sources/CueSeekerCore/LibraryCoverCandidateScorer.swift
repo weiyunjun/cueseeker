@@ -143,6 +143,151 @@ public struct LibraryCoverCandidateScorer: Sendable {
         }
     }
 
+    public struct PreparedDisplayBackfill: Sendable {
+        public let videoPath: String
+        public let destinationURL: URL
+        public let encodedRendition: LibraryCoverEncodedDisplayRendition?
+        public let clearsInvalidDisplay: Bool
+    }
+
+    public struct PreparedCovers: Sendable {
+        public let eligibleVideoCount: Int
+        public let skippedFreshCoverCount: Int
+        public let generationResults: [GenerationResult]
+        public let displayBackfills: [PreparedDisplayBackfill]
+        public let failedDisplayBackfillCount: Int
+        public let startedAt: Date
+    }
+
+    /// Generates missing/stale covers and display backfills strictly in memory
+    /// (zero disk writes under `coverDirectory`, zero SQLite writes) so callers
+    /// can abort or cancel at any point up to 100% without side effects.
+    public static func prepareCovers(
+        videos: [LibraryCoverEligibleVideo],
+        affectedVideoPaths: Set<String>,
+        coverDirectory: URL,
+        algorithmVersion: Int = LibraryCoverCandidateScorer.algorithmVersion,
+        from database: any LibraryCoverPersistence,
+        generateCovers: ([GenerationJob]) async -> [GenerationResult]
+    ) async throws -> PreparedCovers {
+        let startedAt = Date()
+        let videoCoverDirectory = coverDirectory
+            .appendingPathComponent("Videos", isDirectory: true)
+        let displayCoverDirectory = coverDirectory
+            .appendingPathComponent("Display", isDirectory: true)
+            .appendingPathComponent(
+                "v\(LibraryCoverDisplayProfile.current.version)",
+                isDirectory: true
+            )
+
+        var jobs: [GenerationJob] = []
+        var skippedFreshCoverCount = 0
+        var displayBackfills: [PreparedDisplayBackfill] = []
+        var failedDisplayBackfillCount = 0
+        let currentProfileVersion = LibraryCoverDisplayProfile.current.version
+
+        for (index, video) in videos.enumerated() {
+            try Task.checkCancellation()
+            guard !video.hasUserCover else {
+                continue
+            }
+            let coverURL = coverURL(for: video, in: videoCoverDirectory)
+            let displayURL = LibraryCoverDisplayRenditionIndexer.displayURL(
+                forVideoPath: video.videoPath,
+                in: displayCoverDirectory
+            )
+            let existingCover = video.videoFileID > 0
+                ? try database.libraryVideoCover(forVideoFileID: video.videoFileID)
+                : nil
+
+            if !affectedVideoPaths.contains(video.videoPath),
+               isFreshCover(existingCover, for: video, algorithmVersion: algorithmVersion),
+               let existingCover
+            {
+                skippedFreshCoverCount += 1
+                let hasFreshDisplay = existingCover.displayProfileVersion == currentProfileVersion
+                    && existingCover.displayCoverPath.map {
+                        !$0.isEmpty && FileManager.default.fileExists(atPath: $0)
+                    } == true
+                if !hasFreshDisplay {
+                    let hasInvalidCurrentDisplay = existingCover.displayProfileVersion == currentProfileVersion
+                        && existingCover.displayCoverPath?.isEmpty == false
+                    do {
+                        let encoded = try LibraryCoverDisplayRenditionGenerator().encode(
+                            masterURL: URL(fileURLWithPath: existingCover.masterCoverPath)
+                        )
+                        displayBackfills.append(
+                            PreparedDisplayBackfill(
+                                videoPath: video.videoPath,
+                                destinationURL: displayURL,
+                                encodedRendition: encoded,
+                                clearsInvalidDisplay: false
+                            )
+                        )
+                    } catch {
+                        failedDisplayBackfillCount += 1
+                        if hasInvalidCurrentDisplay {
+                            displayBackfills.append(
+                                PreparedDisplayBackfill(
+                                    videoPath: video.videoPath,
+                                    destinationURL: displayURL,
+                                    encodedRendition: nil,
+                                    clearsInvalidDisplay: true
+                                )
+                            )
+                        }
+                    }
+                }
+            } else {
+                jobs.append(
+                    GenerationJob(
+                        order: index,
+                        video: video,
+                        coverURL: coverURL,
+                        displayURL: displayURL,
+                        existingCover: existingCover
+                    )
+                )
+            }
+        }
+
+        let results = await generateCovers(jobs)
+        try Task.checkCancellation()
+        return PreparedCovers(
+            eligibleVideoCount: videos.count,
+            skippedFreshCoverCount: skippedFreshCoverCount,
+            generationResults: results,
+            displayBackfills: displayBackfills,
+            failedDisplayBackfillCount: failedDisplayBackfillCount,
+            startedAt: startedAt
+        )
+    }
+
+    /// Persists pre-generated covers and display backfills to disk and SQLite
+    /// after `publishLibraryIndices` has committed the new `video_files` rows.
+    public static func commitPreparedCovers(
+        _ prepared: PreparedCovers,
+        under folders: [URL],
+        affectedFolderPaths: Set<String>,
+        coverDirectory: URL,
+        displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken?,
+        algorithmVersion: Int = LibraryCoverCandidateScorer.algorithmVersion,
+        into database: any LibraryCoverPersistence
+    ) throws -> LibraryCoverIndexingResult {
+        let committedVideos = try database.libraryCoverEligibleVideos(under: folders)
+        return try persistPreparedCovers(
+            prepared,
+            committedVideos: committedVideos,
+            folderReferenceVideos: committedVideos,
+            affectedFolderPaths: affectedFolderPaths,
+            coverDirectory: coverDirectory,
+            displayRenditionCommitToken: displayRenditionCommitToken,
+            algorithmVersion: algorithmVersion,
+            throwOnRevokedCommit: false,
+            into: database
+        )
+    }
+
     public static func indexCovers(
         videos: [LibraryCoverEligibleVideo],
         folderReferenceVideos: [LibraryCoverEligibleVideo],
@@ -154,52 +299,59 @@ public struct LibraryCoverCandidateScorer: Sendable {
         into database: any LibraryCoverPersistence,
         generateCovers: ([GenerationJob]) async -> [GenerationResult]
     ) async throws -> LibraryCoverIndexingResult {
-        let startedAt = Date()
+        let prepared = try await prepareCovers(
+            videos: videos,
+            affectedVideoPaths: affectedVideoPaths,
+            coverDirectory: coverDirectory,
+            algorithmVersion: algorithmVersion,
+            from: database,
+            generateCovers: generateCovers
+        )
+        return try persistPreparedCovers(
+            prepared,
+            committedVideos: videos,
+            folderReferenceVideos: folderReferenceVideos,
+            affectedFolderPaths: affectedFolderPaths,
+            coverDirectory: coverDirectory,
+            displayRenditionCommitToken: displayRenditionCommitToken,
+            algorithmVersion: algorithmVersion,
+            throwOnRevokedCommit: true,
+            into: database
+        )
+    }
+
+    private static func persistPreparedCovers(
+        _ prepared: PreparedCovers,
+        committedVideos: [LibraryCoverEligibleVideo],
+        folderReferenceVideos: [LibraryCoverEligibleVideo],
+        affectedFolderPaths: Set<String>,
+        coverDirectory: URL,
+        displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken?,
+        algorithmVersion: Int,
+        throwOnRevokedCommit: Bool,
+        into database: any LibraryCoverPersistence
+    ) throws -> LibraryCoverIndexingResult {
         let videoCoverDirectory = coverDirectory
             .appendingPathComponent("Videos", isDirectory: true)
-        let displayCoverDirectory = coverDirectory
-            .appendingPathComponent("Display", isDirectory: true)
-            .appendingPathComponent(
-                "v\(LibraryCoverDisplayProfile.current.version)",
-                isDirectory: true
-            )
         try FileManager.default.createDirectory(
             at: videoCoverDirectory,
             withIntermediateDirectories: true
         )
         let commitToken = displayRenditionCommitToken
             ?? LibraryCoverDisplayRenditionCommitGate().beginGeneration()
+        let videoFileIDByPath = Dictionary(
+            uniqueKeysWithValues: committedVideos.map { ($0.videoPath, $0.videoFileID) }
+        )
 
-        var jobs: [GenerationJob] = []
-        var skippedFreshCoverCount = 0
-        for (index, video) in videos.enumerated() {
-            guard !video.hasUserCover else {
+        var generatedCoverCount = 0
+        var failedCoverCount = 0
+        var generatedDisplayCoverCount = 0
+        var generatedFolderPaths = Set<String>()
+
+        for result in prepared.generationResults.sorted(by: { $0.order < $1.order }) {
+            guard let videoFileID = videoFileIDByPath[result.video.videoPath] else {
                 continue
             }
-            let coverURL = coverURL(for: video, in: videoCoverDirectory)
-            let existingCover = try database.libraryVideoCover(forVideoFileID: video.videoFileID)
-            if !affectedVideoPaths.contains(video.videoPath),
-               isFreshCover(existingCover, for: video, algorithmVersion: algorithmVersion)
-            {
-                skippedFreshCoverCount += 1
-            } else {
-                jobs.append(
-                    GenerationJob(
-                        order: index,
-                        video: video,
-                        coverURL: coverURL,
-                        displayURL: LibraryCoverDisplayRenditionIndexer.displayURL(
-                            forVideoPath: video.videoPath,
-                            in: displayCoverDirectory
-                        ),
-                        existingCover: existingCover
-                    )
-                )
-            }
-        }
-
-        let results = await generateCovers(jobs)
-        for result in results.sorted(by: { $0.order < $1.order }) {
             switch result.status {
             case .generated:
                 guard let masterData = result.masterData,
@@ -217,11 +369,10 @@ public struct LibraryCoverCandidateScorer: Sendable {
                         to: result.displayURL
                     )
                     try database.upsertLibraryVideoCover(
-                        videoFileID: result.video.videoFileID,
+                        videoFileID: videoFileID,
                         masterCoverPath: result.coverURL.path,
                         displayCoverPath: result.displayURL.path,
-                        displayProfileVersion:
-                            LibraryCoverDisplayProfile.current.version,
+                        displayProfileVersion: LibraryCoverDisplayProfile.current.version,
                         sourceTimeMilliseconds: result.sourceTimeMilliseconds,
                         score: result.score,
                         algorithmVersion: algorithmVersion,
@@ -232,15 +383,23 @@ public struct LibraryCoverCandidateScorer: Sendable {
                     )
                     return true
                 }) == true else {
-                    throw CancellationError()
+                    if throwOnRevokedCommit {
+                        throw CancellationError()
+                    }
+                    continue
                 }
+                generatedCoverCount += 1
+                generatedDisplayCoverCount += 1
+                generatedFolderPaths.insert(result.video.folderPath)
+
             case .failed:
+                failedCoverCount += 1
                 guard result.existingCover?.status != .generated else {
                     continue
                 }
-                guard try commitToken.commit({
+                let committed = try commitToken.commit {
                     try database.upsertLibraryVideoCover(
-                        videoFileID: result.video.videoFileID,
+                        videoFileID: videoFileID,
                         masterCoverPath: result.coverURL.path,
                         sourceTimeMilliseconds: result.sourceTimeMilliseconds,
                         score: result.score,
@@ -251,49 +410,58 @@ public struct LibraryCoverCandidateScorer: Sendable {
                         errorMessage: result.errorMessage
                     )
                     return true
-                }) == true else {
+                }
+                if committed != true && throwOnRevokedCommit {
                     throw CancellationError()
                 }
             }
         }
 
-        let displayIndexer = LibraryCoverDisplayRenditionIndexer(
-            configuration: .init(
-                coverDirectory: coverDirectory,
-                commitToken: commitToken
-            )
-        )
-        let displayBackfillResult = try await displayIndexer
-            .backfillDisplayRenditions(
-                videoPaths: Set(
-                    videos.lazy.filter { !$0.hasUserCover }.map(\.videoPath)
-                ),
-                into: database
-            )
-        let generatedFolderPaths = Set(
-            results.lazy
-                .filter { $0.status == .generated }
-                .map(\.video.folderPath)
-        )
+        for backfill in prepared.displayBackfills {
+            guard let videoFileID = videoFileIDByPath[backfill.videoPath] else {
+                continue
+            }
+            if let encodedRendition = backfill.encodedRendition {
+                if try commitToken.commit({
+                    try LibraryCoverDisplayRenditionGenerator.publish(
+                        encodedRendition.data,
+                        to: backfill.destinationURL
+                    )
+                    try database.updateLibraryVideoDisplayCover(
+                        videoFileID: videoFileID,
+                        displayCoverPath: backfill.destinationURL.path,
+                        displayProfileVersion: LibraryCoverDisplayProfile.current.version
+                    )
+                    return true
+                }) == true {
+                    generatedDisplayCoverCount += 1
+                }
+            } else if backfill.clearsInvalidDisplay {
+                _ = try commitToken.commit {
+                    try database.updateLibraryVideoDisplayCover(
+                        videoFileID: videoFileID,
+                        displayCoverPath: nil,
+                        displayProfileVersion: nil
+                    )
+                    return true
+                }
+            }
+        }
+
         try refreshFolderCoverReferences(
             for: folderReferenceVideos,
-            affectedFolderPaths: affectedFolderPaths.union(
-                generatedFolderPaths
-            ),
+            affectedFolderPaths: affectedFolderPaths.union(generatedFolderPaths),
             in: database
         )
 
-        let generatedCoverCount = results.filter { $0.status == .generated }.count
-        let failedCoverCount = results.filter { $0.status == .failed }.count
         return LibraryCoverIndexingResult(
-            eligibleVideoCount: videos.count,
-            skippedFreshCoverCount: skippedFreshCoverCount,
+            eligibleVideoCount: prepared.eligibleVideoCount,
+            skippedFreshCoverCount: prepared.skippedFreshCoverCount,
             generatedCoverCount: generatedCoverCount,
             failedCoverCount: failedCoverCount,
-            generatedDisplayCoverCount: generatedCoverCount
-                + displayBackfillResult.generatedDisplayCoverCount,
-            failedDisplayCoverCount: displayBackfillResult.failedDisplayCoverCount,
-            elapsedSeconds: Date().timeIntervalSince(startedAt)
+            generatedDisplayCoverCount: generatedDisplayCoverCount,
+            failedDisplayCoverCount: prepared.failedDisplayBackfillCount,
+            elapsedSeconds: Date().timeIntervalSince(prepared.startedAt)
         )
     }
 

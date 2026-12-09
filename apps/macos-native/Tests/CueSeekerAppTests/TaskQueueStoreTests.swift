@@ -30,8 +30,7 @@ private func makeTaskQueueStore(
     runExport: @escaping TaskExportRunner = neverFinishingExport,
     runIndex: @escaping TaskIndexRunner = neverFinishingIndex,
     runAddFolder: @escaping TaskIndexRunner = neverFinishingIndex,
-    runRemoveFolder: @escaping TaskRemoveFolderRunner = neverFinishingRemoveFolder,
-    resolveIndexAllFolders: (() -> [URL])? = { [showRootFolder] }
+    runRemoveFolder: @escaping TaskRemoveFolderRunner = neverFinishingRemoveFolder
 ) throws -> (TaskQueueStore, URL) {
     let databaseURL = taskQueueTestDatabaseURL()
     try DatabaseBootstrap.prepare(at: databaseURL)
@@ -43,7 +42,6 @@ private func makeTaskQueueStore(
         runAddFolder: runAddFolder,
         runRemoveFolder: runRemoveFolder
     )
-    store.resolveIndexAllFolders = resolveIndexAllFolders
     return (store, databaseURL)
 }
 
@@ -204,20 +202,22 @@ func aLaunchClosesOutWhateverThePreviousOneLeftRunning() throws {
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
 
-    let firstLaunch = TaskQueueStore(
-        database: try TaskRecordDatabase(path: databaseURL),
-        runExport: neverFinishingExport
-    )
-    firstLaunch.enqueueAnkiExport(
-        items: exportItems(1),
-        options: AnkiExportOptions(),
-        destinationURL: URL(fileURLWithPath: "/Exports/Running.apkg")
-    )
-    firstLaunch.enqueueAnkiExport(
-        items: exportItems(1),
-        options: AnkiExportOptions(),
-        destinationURL: URL(fileURLWithPath: "/Exports/Queued.apkg")
-    )
+    do {
+        let firstLaunch = TaskQueueStore(
+            database: try TaskRecordDatabase(path: databaseURL),
+            runExport: neverFinishingExport
+        )
+        firstLaunch.enqueueAnkiExport(
+            items: exportItems(1),
+            options: AnkiExportOptions(),
+            destinationURL: URL(fileURLWithPath: "/Exports/Running.apkg")
+        )
+        firstLaunch.enqueueAnkiExport(
+            items: exportItems(1),
+            options: AnkiExportOptions(),
+            destinationURL: URL(fileURLWithPath: "/Exports/Queued.apkg")
+        )
+    }
 
     let secondLaunch = TaskQueueStore(
         database: try TaskRecordDatabase(path: databaseURL),
@@ -425,7 +425,7 @@ func anExportAndAnIndexRunTogether() throws {
         options: AnkiExportOptions(),
         destinationURL: URL(fileURLWithPath: "/Exports/First.apkg")
     )
-    store.enqueueIndexAll()
+    store.enqueueIndexFolder(showRootFolder)
 
     #expect(store.current.map(\.record.state) == [.running, .running])
     #expect(store.current.map(\.record.kind) == [.ankiExport, .index])
@@ -439,10 +439,10 @@ func aLibraryTaskRefusesEveryOtherWhileItExists() throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    #expect(store.enqueueIndexAll())
+    #expect(store.enqueueIndexFolder(showRootFolder))
     #expect(store.hasLibraryTask)
 
-    #expect(!store.enqueueIndexAll())
+    #expect(!store.enqueueIndexFolders([showRootFolder]))
     #expect(!store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other")))
     #expect(!store.enqueueRemoveFolder(showRootFolder))
 
@@ -464,7 +464,7 @@ func aLibraryTaskCanStartOnceTheLastOneEnds() async throws {
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndexAll()
+    store.enqueueIndexFolder(showRootFolder)
     await waitUntil { store.current.isEmpty }
     #expect(store.enqueueRemoveFolder(showRootFolder))
     await waitUntil { store.current.isEmpty }
@@ -482,7 +482,7 @@ func aRunningIndexOrAddFolderCanBeRemoved() async throws {
     let (store, databaseURL) = try makeTaskQueueStore()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndexAll()
+    store.enqueueIndexFolder(showRootFolder)
     let index = try #require(store.current.first)
     #expect(index.record.state == .running)
     store.removeCurrentTask(id: index.id)
@@ -521,21 +521,27 @@ func aRunningFolderRemovalCannotBeRemoved() throws {
 @MainActor
 @Test
 func aFinishedIndexRecordsWhatItIndexed() async throws {
+    let details = TaskIndexChangeDetails(
+        addedFolders: ["/Videos/Show"],
+        addedVideos: ["/Videos/Show/EP01.mkv"],
+        addedSubtitles: ["/Videos/Show/EP01.srt"]
+    )
     let (store, databaseURL) = try makeTaskQueueStore(
-        runIndex: { _, _ in TaskIndexResult(folderCount: 6, videoCount: 18, subtitleCount: 42) },
-        runAddFolder: { _, _ in TaskIndexResult(folderCount: 2, videoCount: 3, subtitleCount: 7) }
+        runIndex: { _, _ in TaskIndexResult(folderCount: 6, videoCount: 18, subtitleCount: 42, changeDetails: details) },
+        runAddFolder: { _, _ in TaskIndexResult(folderCount: 2, videoCount: 3, subtitleCount: 7, changeDetails: TaskIndexChangeDetails()) }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    store.enqueueIndexAll()
+    store.enqueueIndexFolder(showRootFolder)
     #expect(store.current.first?.record.oldPaths == ["/Videos/Show"])
-    await waitUntil { store.current.isEmpty }
+    await store.waitUntilIdle()
     store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other"))
-    await waitUntil { store.current.isEmpty }
+    await store.waitUntilIdle()
 
     #expect(store.completed.map(\.folderCount) == [2, 6])
     #expect(store.completed.map(\.videoCount) == [3, 18])
     #expect(store.completed.map(\.itemCount) == [7, 42])
+    #expect(store.completed.map(\.changeDetails) == [TaskIndexChangeDetails(), details])
     let database = try TaskRecordDatabase(path: databaseURL)
     #expect(try database.records().map(\.folderCount).sorted() == [2, 6])
     #expect(try database.records().map(\.videoCount).sorted() == [3, 18])
@@ -551,11 +557,13 @@ func relaunchAnswersTheFolderAdditionsItClosedOut() throws {
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
 
-    let firstLaunch = TaskQueueStore(
-        database: try TaskRecordDatabase(path: databaseURL),
-        runAddFolder: neverFinishingIndex
-    )
-    firstLaunch.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Added"))
+    do {
+        let firstLaunch = TaskQueueStore(
+            database: try TaskRecordDatabase(path: databaseURL),
+            runAddFolder: neverFinishingIndex
+        )
+        firstLaunch.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Added"))
+    }
 
     let secondLaunch = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
     let unfinished = secondLaunch.loadPersistedRecords()
@@ -567,26 +575,23 @@ func relaunchAnswersTheFolderAdditionsItClosedOut() throws {
 }
 
 /// The bar allocates fixed ranges per stage (`0-20%`, `20-60%`, `60-80%`, `80-100%`)
-/// and slices `.generatingCovers` monotonically across target folders inside `0.8...1.0`.
+/// and renders stage text without duplicating the folder name.
 @MainActor
 @Test
-func theIndexBarDividesStagesMonotonicallyIncludingMultiFolderCoverSlices() {
+func theIndexBarDividesStagesMonotonicallyAndOmitsFolderNameInStageLabel() {
     let timeline: [TaskIndexProgress] = [
-        TaskIndexProgress(stage: .scanningFiles, folderName: "Alpha", stageCompleted: 0, stageTotal: 2),
-        TaskIndexProgress(stage: .scanningFiles, folderName: "Beta", stageCompleted: 1, stageTotal: 2),
-        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Alpha", stageCompleted: 0, stageTotal: 4),
-        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Alpha", stageCompleted: 2, stageTotal: 4),
-        TaskIndexProgress(stage: .indexingSubtitles, folderName: "Beta", stageCompleted: 4, stageTotal: 4),
-        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Alpha", stageCompleted: 0, stageTotal: 2),
-        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Alpha", stageCompleted: 1, stageTotal: 2),
-        TaskIndexProgress(stage: .readingVideoInfo, folderName: "Beta", stageCompleted: 2, stageTotal: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 0, stageTotal: 0, stageSliceIndex: 0, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 0, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 2, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Alpha", stageCompleted: 4, stageTotal: 4, stageSliceIndex: 0, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 0, stageTotal: 0, stageSliceIndex: 1, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 1, stageTotal: 2, stageSliceIndex: 1, stageSliceCount: 2),
-        TaskIndexProgress(stage: .generatingCovers, folderName: "Beta", stageCompleted: 2, stageTotal: 2, stageSliceIndex: 1, stageSliceCount: 2),
+        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 0, stageTotal: 2),
+        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 0, stageTotal: 4),
+        TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 2, stageTotal: 4),
+        TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 4, stageTotal: 4),
+        TaskIndexProgress(stage: .readingVideoInfo, stageCompleted: 0, stageTotal: 2),
+        TaskIndexProgress(stage: .readingVideoInfo, stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .readingVideoInfo, stageCompleted: 2, stageTotal: 2),
+        TaskIndexProgress(stage: .generatingCovers, stageCompleted: 0, stageTotal: 0),
+        TaskIndexProgress(stage: .generatingCovers, stageCompleted: 0, stageTotal: 4),
+        TaskIndexProgress(stage: .generatingCovers, stageCompleted: 2, stageTotal: 4),
+        TaskIndexProgress(stage: .generatingCovers, stageCompleted: 4, stageTotal: 4),
     ]
 
     let fractions = timeline.map(\.fraction)
@@ -601,27 +606,25 @@ func theIndexBarDividesStagesMonotonicallyIncludingMultiFolderCoverSlices() {
         .map(\.fraction)
     #expect(coverFractions.allSatisfy { $0 >= 0.8 - 1e-12 && $0 <= 1.0 + 1e-12 })
     #expect(abs(coverFractions[0] - 0.8) < 1e-12)
-    #expect(abs(coverFractions[2] - 0.85) < 1e-12)
-    #expect(abs(coverFractions[3] - 0.9) < 1e-12)
-    #expect(abs(coverFractions[4] - 0.9) < 1e-12)
-    #expect(abs(coverFractions[5] - 0.95) < 1e-12)
-    #expect(abs(coverFractions[6] - 1.0) < 1e-12)
+    #expect(abs(coverFractions[2] - 0.9) < 1e-12)
+    #expect(abs(coverFractions[3] - 1.0) < 1e-12)
 
     // A stage with nothing to do sits at its own start and is stepped over.
     #expect(TaskIndexProgress(stage: .readingVideoInfo).fraction == 0.6)
     #expect(
         TaskIndexProgress(
             stage: .generatingCovers,
-            folderName: "Anime",
             stageCompleted: 12,
-            stageTotal: 40,
-            stageSliceIndex: 1,
-            stageSliceCount: 2
-        ).label == "\(L("index.stage.covers"))  Anime  12 / 40"
+            stageTotal: 40
+        ).label == "\(L("index.stage.covers"))  12 / 40"
     )
     #expect(
-        TaskIndexProgress(stage: .scanningFiles, folderName: "Anime").label
-            == "\(L("index.stage.scanning"))  Anime"
+        TaskIndexProgress(stage: .scanningFiles).label
+            == L("index.stage.scanning")
+    )
+    #expect(
+        TaskIndexProgress(stage: .generatingCovers, stageCompleted: 0, stageTotal: 0).label
+            == L("index.stage.covers")
     )
 }
 
@@ -708,9 +711,9 @@ func taskRecordTitlesAndIconsFollowRedesignSpecification() throws {
         oldPaths: ["/Videos/OldArchiveFolder"]
     )
     #expect(removeFolderRecord.icon == .folderMinus)
-    #expect(removeFolderRecord.titleActionPrefix == "Remove: ")
+    #expect(removeFolderRecord.titleActionPrefix == "Remove Folder: ")
     #expect(removeFolderRecord.titleTargetName == "OldArchiveFolder")
-    #expect(removeFolderRecord.displayTitle == "Remove: OldArchiveFolder")
+    #expect(removeFolderRecord.displayTitle == "Remove Folder: OldArchiveFolder")
 }
 
 @MainActor
@@ -720,8 +723,8 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     defer { removeTemporaryDatabase(at: databaseURL) }
 
     var indexedFolders: [URL] = []
-    store.runIndexFolder = { folders, _ in
-        indexedFolders = folders
+    store.runIndex = { folders, _ in
+        await MainActor.run { indexedFolders = folders }
         return TaskIndexResult(folderCount: 1, videoCount: 2, subtitleCount: 3)
     }
 
@@ -732,7 +735,7 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     #expect(running.record.displayTitle == "Index: Show")
     #expect(running.record.oldPaths == ["/Videos/Show"])
     #expect(running.canBeRemovedWhileRunning)
-    #expect(!store.enqueueIndexAll())
+    #expect(!store.enqueueIndexFolders([showRootFolder]))
 
     await waitUntil { store.current.isEmpty }
     #expect(indexedFolders == [showRootFolder.standardizedMediaURL])
@@ -1126,30 +1129,38 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     let databaseURL = taskQueueTestDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
-    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 73)
 
     let cases: [(name: String, error: Error, requiredArgs: [String])] = [
         ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),
         ("ProcessExit.apkg", AnkiPackageExportError.processFailed("ffmpeg", 2), ["ffmpeg", "2"]),
-        ("LocalMissing", SubtitleFileScanningError.volumeDisconnected("/Volumes/External/Missing"), ["/Volumes/External/Missing"]),
-        ("VideoMatch", SubtitleIndexingError.incomplete(
+        ("NoValidPairs", SubtitleIndexingError.noValidPairs(path: "/Videos/Empty"), []),
+        ("LocalMissing", SubtitleFileScanningError.folderNotFound("/Videos/Missing"), []),
+        ("LocalDenied", SubtitleFileScanningError.permissionDenied("/Videos/Locked"), []),
+        ("VolumeOffline", SubtitleFileScanningError.volumeDisconnected("/Volumes/External/Missing"), []),
+        ("DiskIO", SubtitleIndexingError.incomplete(
             path: "/Videos/Show",
             stage: .videoMatching,
             cause: .scanning(.diskIOError("/Videos/Show"))
-        ), ["/Videos/Show"]),
+        ), []),
         ("WebDAV503", SubtitleIndexingError.incomplete(
             path: "webdav://nas/Shows",
             stage: .libraryScan,
             cause: .webdav(.httpError(statusCode: 503))
-        ), ["503", "webdav://nas/Shows"]),
+        ), ["503"]),
+        ("WebDAVNet", WebDAVError.networkError("timed out"), ["WebDAV"]),
         ("SMBAuth", SubtitleIndexingError.incomplete(
             path: "smb://nas/Shows",
             stage: .libraryScan,
             cause: .smb(.authenticationFailed)
-        ), ["SMB", "smb://nas/Shows"]),
+        ), ["SMB"]),
+        ("SMBNet", SMBError.networkError("unreachable"), ["SMB"]),
         ("FTPExists", FTPError.targetAlreadyExists, ["FTP"]),
+        ("FTPNet", FTPError.networkError("refused"), ["FTP"]),
         ("NFSDenied", NFSError.authenticationFailed, ["NFS"]),
-        ("RemoveFail", LibraryTaskFailure.folderIndexRemovalFailed(SQLiteDatabaseError.executeFailed("disk full")), ["disk full"]),
+        ("NFSNet", NFSError.networkError("stale"), ["NFS"]),
+        ("DBUnavailable", LibraryTaskFailure.databaseNotInitialized, []),
+        ("RemoveFail", LibraryTaskFailure.folderIndexRemovalFailed(SQLiteDatabaseError.executeFailed("disk full")), []),
     ]
 
     let store = TaskQueueStore(
@@ -1175,9 +1186,11 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/AllFailed.apkg"))
     store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/ProcessExit.apkg"))
     await store.waitUntilIdle()
-    for name in ["LocalMissing", "VideoMatch", "WebDAV503", "SMBAuth", "FTPExists", "NFSDenied"] {
-        store.resolveIndexAllFolders = { [URL(fileURLWithPath: "/Test/\(name)")] }
-        store.enqueueIndexAll()
+    for name in [
+        "NoValidPairs", "LocalMissing", "LocalDenied", "VolumeOffline", "DiskIO",
+        "WebDAV503", "WebDAVNet", "SMBAuth", "SMBNet", "FTPExists", "FTPNet", "NFSDenied", "NFSNet", "DBUnavailable"
+    ] {
+        store.enqueueIndexFolder(URL(fileURLWithPath: "/Test/\(name)"))
         await store.waitUntilIdle()
     }
     store.enqueueRemoveFolder(showRootFolder)
@@ -1229,7 +1242,7 @@ func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
     AppLocalization.apply(.simplifiedChinese)
 
     let deepNested = (0..<5).reduce("base error") { inner, _ in
-        TaskErrorCodec.encoded(key: "status.folder_index_removal_failed", args: [inner])
+        TaskErrorCodec.encoded(key: "task.error.indexing.library_scan_incomplete", args: [inner, "/Media"])
     }
     let fallbackInputs = [
         "Cancelled by user",
@@ -1237,7 +1250,6 @@ func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
         #"{"cueSeekerTaskError":99,"key":"task.error.cancelled"}"#,
         #"{"cueSeekerTaskError":1,"key":"task.error.nonexistent_key"}"#,
         #"{"cueSeekerTaskError":1,"key":"task.error.webdav.http_error"}"#,
-        #"{"cueSeekerTaskError":1,"key":"task.error.cancelled","args":["extra"]}"#,
         #"{"cueSeekerTaskError":1,"key":"task.progress.exported.other","args":["1","2"]}"#,
         #"{"cueSeekerTaskError":1,"key":"export.error.process_exit","args":["ffmpeg","not_an_int"]}"#,
     ]
@@ -1332,15 +1344,26 @@ func ankiExportSingleCardPluralizationAndHistoricalErrorPayloadsDecodeAcrossLang
         #expect(TaskErrorCodec.displayText(for: payload, bundle: zhHantBundle) == "無法寫入 Anki 匯出資料：disk full")
     }
 
-    // Historical indexing incomplete payload retains args=[cause, path] ordering (%2$@ path, %1$@ cause).
+    // Historical indexing incomplete wrapper payloads unwrap directly to their inner cause across all languages.
     let legacyScanPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.library_scan_incomplete","args":["Permission denied.","/Media"]}"#
     let legacyMatchPayload = #"{"cueSeekerTaskError":1,"key":"task.error.indexing.video_matching_incomplete","args":["Permission denied.","/Media"]}"#
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: enBundle) == "Couldn’t finish scanning “/Media”. Index was not updated: Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: enBundle) == "Couldn’t finish matching videos in “/Media”. Index was not updated: Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHansBundle) == "未能完成扫描“/Media”，索引未更新：Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHansBundle) == "未能完成匹配“/Media”中的视频，索引未更新：Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHantBundle) == "未能完成掃描「/Media」，索引未更新：Permission denied.")
-    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHantBundle) == "未能完成配對「/Media」中的影片，索引未更新：Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: enBundle) == "Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: enBundle) == "Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHansBundle) == "Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHansBundle) == "Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHantBundle) == "Permission denied.")
+    #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHantBundle) == "Permission denied.")
+
+    // Historical 1-arg scan errors and legacy removal/database keys render cleanly with the new single-sentence templates.
+    let legacyVolumePayload = #"{"cueSeekerTaskError":1,"key":"task.error.scan.volume_disconnected","args":["/Volumes/Ext"]}"#
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: enBundle) == "The disk containing this folder is not connected.")
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHansBundle) == "文件夹所在的磁盘未连接或已断开。")
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHantBundle) == "資料夾所在的磁碟未連接或已中斷連線。")
+
+    let legacyRemovalPayload = #"{"cueSeekerTaskError":1,"key":"status.folder_index_removal_failed","args":["disk full"]}"#
+    #expect(TaskErrorCodec.displayText(for: legacyRemovalPayload, bundle: enBundle) == "Couldn’t remove folder.")
+    #expect(TaskErrorCodec.displayText(for: legacyRemovalPayload, bundle: zhHansBundle) == "移除文件夹失败。")
+    #expect(TaskErrorCodec.displayText(for: legacyRemovalPayload, bundle: zhHantBundle) == "移除資料夾失敗。")
 }
 
 #if DEBUG
@@ -1698,58 +1721,167 @@ func workbenchTabsExtendedHeightAlignsTopEdgeWithIconButtonsWithoutShiftingConte
 
 @MainActor
 @Test
-func indexAllResolvesTargetFoldersDynamicallyOnStartAndHandlesEmptyRoots() async throws {
+func enqueueIndexFoldersRunsSeriallyWithSharedCreatedAtAndContinuesPastSingleFailure() async throws {
     let databaseURL = taskQueueTestDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
 
-    var dynamicRoots: [URL] = [
-        URL(fileURLWithPath: "/Videos/Alpha"),
-        URL(fileURLWithPath: "/Videos/Beta")
-    ]
-    var observedRunFolders: [[URL]] = []
+    let alpha = URL(fileURLWithPath: "/Videos/Alpha")
+    let beta = URL(fileURLWithPath: "/Videos/Beta")
+    let gamma = URL(fileURLWithPath: "/Videos/Gamma")
+    var observedOrder: [String] = []
     let store = TaskQueueStore(
         database: try TaskRecordDatabase(path: databaseURL),
         runIndex: { folders, _ in
-            await MainActor.run { observedRunFolders.append(folders) }
-            return TaskIndexResult(folderCount: 3, videoCount: 4, subtitleCount: 6)
+            let path = folders.first?.path ?? ""
+            await MainActor.run { observedOrder.append(path) }
+            if path == beta.path {
+                throw SubtitleFileScanningError.folderNotFound(path)
+            }
+            return TaskIndexResult(
+                folderCount: 1,
+                videoCount: 2,
+                subtitleCount: 3,
+                changeDetails: TaskIndexChangeDetails(
+                    addedFolders: [path],
+                    addedVideos: ["\(path)/EP01.mkv"],
+                    addedSubtitles: ["\(path)/EP01.srt"]
+                )
+            )
         }
     )
-    store.resolveIndexAllFolders = { dynamicRoots }
 
-    #expect(store.enqueueIndexAll())
+    #expect(!store.enqueueIndexFolders([]))
+    #expect(store.enqueueIndexFolders([alpha, beta, gamma]))
+    #expect(store.current.count == 3)
+    #expect(store.current.map(\.record.fileName) == ["Alpha", "Beta", "Gamma"])
+    #expect(store.current.map(\.record.state) == [.running, .queued, .queued])
+    let sharedCreatedAt = try #require(store.current.first?.record.createdAt)
+    #expect(store.current.allSatisfy { $0.record.createdAt == sharedCreatedAt })
+
     await store.waitUntilIdle()
 
-    #expect(observedRunFolders.count == 1)
-    #expect(observedRunFolders[0].map(\.path) == ["/Videos/Alpha", "/Videos/Beta"])
-    let firstRecord = try #require(store.completed.first)
-    #expect(firstRecord.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
-    #expect(firstRecord.folderCount == 3)
-    #expect(firstRecord.videoCount == 4)
-    #expect(firstRecord.itemCount == 6)
+    #expect(observedOrder == [alpha.path, beta.path, gamma.path])
+    #expect(store.completed.map(\.fileName) == ["Gamma", "Alpha"])
+    #expect(store.incomplete.map(\.fileName) == ["Beta"])
+    #expect(store.incomplete.first?.displayErrorMessage == L("task.error.scan.folder_not_found"))
 
-    // When all roots are gone before Index All starts, it locks empty targets and completes with 0/0/0.
-    dynamicRoots = []
-    #expect(store.enqueueIndexAll())
-    await store.waitUntilIdle()
-
-    #expect(observedRunFolders.count == 1)
-    let emptyRecord = try #require(store.completed.first)
-    #expect(emptyRecord.oldPaths.isEmpty)
-    #expect(emptyRecord.startedAt != nil)
-    #expect(emptyRecord.folderCount == 0)
-    #expect(emptyRecord.videoCount == 0)
-    #expect(emptyRecord.itemCount == 0)
-
-    // Persisted oldPaths, folderCount, and videoCount survive database reload.
+    // Persisted records keep shared createdAt, counts, and changeDetails across reload.
     let reloaded = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
     reloaded.loadPersistedRecords()
     #expect(reloaded.completed.count == 2)
-    #expect(reloaded.completed.first?.oldPaths.isEmpty == true)
-    #expect(reloaded.completed.first?.folderCount == 0)
-    #expect(reloaded.completed.last?.oldPaths == ["/Videos/Alpha", "/Videos/Beta"])
-    #expect(reloaded.completed.last?.folderCount == 3)
-    #expect(reloaded.completed.last?.videoCount == 4)
-    #expect(reloaded.completed.last?.itemCount == 6)
+    #expect(reloaded.incomplete.count == 1)
+    let reloadedAll = reloaded.completed + reloaded.incomplete
+    #expect(Set(reloadedAll.map(\.createdAt)).count == 1)
+    if let persistedCreatedAt = reloadedAll.first?.createdAt {
+        #expect(abs(persistedCreatedAt.timeIntervalSince(sharedCreatedAt)) < 0.005)
+    }
+    #expect(reloaded.completed.first?.changeDetails?.addedFolders == [gamma.path])
+}
+
+@MainActor
+@Test
+func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguages() {
+    defer { AppLocalization.apply(.english) }
+
+    let now = Date()
+    let details = TaskIndexChangeDetails(
+        addedFolders: ["http://nas.local/dav/%E5%8A%A8%E6%BC%AB/Season%202"],
+        removedFolders: ["/Media/Show/OVA"],
+        addedVideos: ["/Media/Show/Season 2/EP01.mkv"],
+        removedVideos: [],
+        modifiedVideos: ["/Media/Show/Season 1/EP01.mkv"],
+        addedSubtitles: [],
+        removedSubtitles: ["/Media/Show/OVA/Special.srt"],
+        modifiedSubtitles: ["/Media/Show/Season 1/EP02.srt"]
+    )
+    let populated = TaskRecord(
+        id: 1,
+        kind: .addFolder,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 15,
+        folderCount: 4,
+        videoCount: 12,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: details
+    )
+    let zeroChanges = TaskRecord(
+        id: 2,
+        kind: .index,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 15,
+        folderCount: 4,
+        videoCount: 12,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: TaskIndexChangeDetails()
+    )
+    let legacyNil = TaskRecord(
+        id: 3,
+        kind: .index,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 15,
+        folderCount: 4,
+        videoCount: 12,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: nil
+    )
+
+    AppLocalization.apply(.english)
+    #expect(populated.detailFolderCountText == "4 (1 added, 1 removed)")
+    #expect(populated.detailVideoCountText == "12 (1 added, 0 removed, 1 modified)")
+    #expect(populated.detailSubtitleCountText == "15 (0 added, 1 removed, 1 modified)")
+    #expect(zeroChanges.detailFolderCountText == "4 (0 added, 0 removed)")
+    #expect(zeroChanges.detailVideoCountText == "12 (0 added, 0 removed, 0 modified)")
+    #expect(zeroChanges.detailChangeGroups.isEmpty)
+    #expect(legacyNil.detailFolderCountText == "4")
+    #expect(legacyNil.detailVideoCountText == "12")
+    #expect(legacyNil.detailSubtitleCountText == "15")
+    #expect(legacyNil.detailChangeGroups.isEmpty)
+
+    let enGroups = populated.detailChangeGroups
+    #expect(enGroups.map(\.title) == ["Folder Changes", "Video Changes", "Subtitle Changes"])
+    #expect(enGroups[0].rows.map(\.label) == ["Added Folder Location #1", "Removed Folder Location #1"])
+    #expect(enGroups[0].rows[0].value == "http://nas.local/dav/动漫/Season 2")
+    #expect(enGroups[1].rows.map(\.label) == ["Added Video Location #1", "Modified Video Location #1"])
+    #expect(enGroups[2].rows.map(\.label) == ["Removed Subtitle Location #1", "Modified Subtitle Location #1"])
+    #expect(zeroChanges.removeConfirmationMessage == "Indexing “Show” will stop and move to Incomplete. This index will not take effect.")
+    #expect(populated.removeConfirmationMessage == "Adding “Show” will stop and move to Incomplete. This folder will not be added.")
+    #expect(zeroChanges.deleteConfirmationMessage == "Only this task record will be deleted. Your library will not be affected.")
+
+    AppLocalization.apply(.simplifiedChinese)
+    #expect(populated.detailFolderCountText == "4（新增 1，移除 1）")
+    #expect(populated.detailVideoCountText == "12（新增 1，移除 0，修改 1）")
+    #expect(populated.detailChangeGroups.map(\.title) == ["文件夹变更", "视频变更", "字幕变更"])
+    #expect(populated.detailChangeGroups[0].rows.map(\.label) == ["新增文件夹位置 #1", "移除文件夹位置 #1"])
+    #expect(zeroChanges.removeConfirmationMessage == "索引“Show”将停止并移入未完成，本次索引不会生效。")
+    #expect(populated.removeConfirmationMessage == "添加“Show”将停止并移入未完成，本次添加不会生效。")
+    #expect(zeroChanges.deleteConfirmationMessage == "仅删除此条任务记录，媒体库内容不受影响。")
+
+    AppLocalization.apply(.traditionalChinese)
+    #expect(populated.detailFolderCountText == "4（新增 1，移除 1）")
+    #expect(populated.detailVideoCountText == "12（新增 1，移除 0，修改 1）")
+    #expect(populated.detailChangeGroups.map(\.title) == ["資料夾變更", "影片變更", "字幕變更"])
+    #expect(populated.detailChangeGroups[1].rows.map(\.label) == ["新增影片位置 #1", "修改影片位置 #1"])
+    #expect(zeroChanges.removeConfirmationMessage == "索引「Show」將停止並移入未完成，本次索引不會生效。")
+    #expect(populated.removeConfirmationMessage == "加入「Show」將停止並移入未完成，本次加入不會生效。")
+    #expect(zeroChanges.deleteConfirmationMessage == "僅刪除此筆任務記錄，媒體庫內容不受影響。")
 }
 

@@ -1082,17 +1082,13 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
         let port = endpoint.port
         let nativeSession: OpaquePointer?
         if let nativeBackend = backend as? NativeCSMBBackend {
-            do {
-                nativeSession = try nativeBackend.connectSession(
-                    host: endpoint.host,
-                    port: endpoint.port,
-                    share: share,
-                    username: endpoint.config.username,
-                    password: endpoint.config.password
-                )
-            } catch SMBError.directoryNotFound {
-                return []
-            }
+            nativeSession = try nativeBackend.connectSession(
+                host: endpoint.host,
+                port: endpoint.port,
+                share: share,
+                username: endpoint.config.username,
+                password: endpoint.config.password
+            )
         } else {
             nativeSession = nil
         }

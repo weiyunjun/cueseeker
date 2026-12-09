@@ -346,7 +346,6 @@
 "settings.category.appearance" = "Appearance";
 "settings.category.search" = "Search";
 "settings.category.decode" = "Decode";
-"settings.category.maintenance" = "Maintenance";
 "settings.category.developer" = "Developer";
 "settings.category.about" = "About";
 
@@ -364,46 +363,26 @@
 "settings.about.repository.link" = "GitHub Repository";
 
 /* File page */
-"file.breadcrumb.home" = "Home";
 "file.status.indexed" = "Indexed %@";
-"file.status.indexed_all" = "Indexed All Folders";
 "file.status.indexing" = "Indexing %@";
-"file.status.indexing_all" = "Indexing All Folders";
 "file.status.failed" = "Index Failed: %@";
 "file.status.removing" = "Removing %@";
 "file.status.removed" = "Removed %@";
 "file.status.removal_failed" = "Removal Failed: %@";
-"file.status.last_indexed" = "Last Indexed: %@";
-"file.status.last_indexed_never" = "Last Indexed: -";
 "file.status.last_updated" = "Last Updated: %@";
 "file.status.last_updated_never" = "Last Updated: -";
-"file.description" = "A subtitle file is paired with the video that shares its file name. Videos and subtitles in the same folder form one group, named after that folder; subfolders are not included.";
 "file.empty_folder_items" = "No indexed items in this folder.";
-"file.direct_content_suffix" = " (Direct Content)";
 "file.card.raw_cue_count.one" = "1 raw cue";
 "file.card.raw_cue_count.other" = "%d raw cues";
 "file.card.valid_cue_count.one" = "1 valid cue";
 "file.card.valid_cue_count.other" = "%d valid cues";
 
 /* Settings: Library */
-"settings.library.description" = "Manage subtitle folders used for indexing and search.";
 "settings.library.add_folder" = "Add Folder";
 "settings.library.index_now" = "Index All";
 "settings.library.choose_folder" = "Choose Folder";
 "settings.library.remove_folder_title" = "Remove Folder";
 "settings.library.remove_folder_message" = "Remove “%@” from CueSeeker? Original files will not be deleted.";
-"settings.library.database_path" = "Database: %@";
-"settings.library.removed" = "Removed %@";
-"settings.library.indexed" = "Indexed %@";
-"settings.library.indexed_folders" = "Indexed %d folder(s)";
-"settings.library.index_failed" = "Failed to index %@";
-"settings.library.files_failed" = "%1$d file(s) failed. First: %2$@";
-"settings.library.scanned" = "%d scanned";
-"settings.library.indexed_files" = "%d indexed files";
-"settings.library.entries" = "%d entries";
-"settings.library.unchanged" = "%d unchanged";
-"settings.library.missing_videos" = "%d missing videos";
-"settings.library.unreadable" = "%d unreadable";
 
 /* Settings: Play */
 "settings.play.auto_pause" = "Auto Pause After Current Cue Finishes";
@@ -507,22 +486,6 @@
 "settings.decode.software" = "Software";
 "settings.decode.accessibility" = "Decoder %@";
 
-/* Settings: Maintenance */
-"settings.maintenance.description" = "Review local database storage and reclaim unused space.";
-"settings.maintenance.database_size" = "Database Size";
-"settings.maintenance.used_estimate" = "Used Estimate";
-"settings.maintenance.reclaimable" = "Reclaimable Space";
-"settings.maintenance.wal_size" = "WAL Size";
-"settings.maintenance.shm_size" = "SHM Size";
-"settings.maintenance.compaction_recommended" = "Compaction recommended";
-"settings.maintenance.within_threshold" = "Database storage is within the maintenance threshold";
-"settings.maintenance.stats_unavailable" = "Storage stats unavailable";
-"settings.maintenance.refresh" = "Refresh";
-"settings.maintenance.compact" = "Compact Database";
-"settings.maintenance.compact_title" = "Compact Database?";
-"settings.maintenance.compact_confirm" = "Compact";
-"settings.maintenance.compact_message" = "CueSeeker will reclaim unused SQLite space. Search and indexing are paused while compaction runs.";
-
 /* Settings: Developer */
 "settings.developer.description" = "Configure local diagnostics used during development.";
 "settings.developer.fts_diagnostics" = "FTS Vocabulary Diagnostics";
@@ -600,35 +563,39 @@
 "task.title.index" = "Index All";
 "task.title.index_folder" = "Index: ";
 "task.title.add_folder" = "Add Folder: ";
-"task.title.remove" = "Remove: ";
-"task.error.cancelled" = "Cancelled by user.";
-"task.error.interrupted" = "Interrupted before the task finished.";
-"task.error.indexing.library_scan_incomplete" = "Couldn’t finish scanning “%2$@”. Index was not updated: %1$@";
-"task.error.indexing.video_matching_incomplete" = "Couldn’t finish matching videos in “%2$@”. Index was not updated: %1$@";
-"task.error.scan.volume_disconnected" = "Storage volume is not connected or has been disconnected: %@";
-"task.error.scan.disk_io_error" = "Disk read/write error: %@";
+"task.title.remove" = "Remove Folder: ";
+"task.error.cancelled" = "Manually cancelled by user.";
+"task.error.interrupted" = "Interrupted because CueSeeker quit.";
+"task.error.indexing.no_valid_pairs" = "No valid video and subtitle pairs found.";
+"task.error.scan.folder_not_found" = "Folder does not exist.";
+"task.error.scan.permission_denied" = "No permission to read this folder.";
+"task.error.scan.volume_disconnected" = "The disk containing this folder is not connected.";
+"task.error.scan.disk_io_error" = "A disk error occurred while reading files.";
 "task.error.remote.invalid_address" = "Invalid %@ folder address.";
 "task.error.remote.invalid_port" = "Invalid %@ port.";
 "task.error.remote.authentication_failed" = "%@ authentication failed. Check username and password.";
 "task.error.remote.directory_not_found" = "%@ folder was not found.";
 "task.error.remote.not_a_directory" = "The specified %@ address is not a folder.";
 "task.error.remote.target_already_exists" = "An item with the same name already exists on %@.";
+"task.error.remote.network_error" = "Couldn’t connect to %@ server.";
 "task.error.webdav.http_error" = "WebDAV server returned HTTP %@.";
 "task.error.webdav.invalid_response" = "Invalid response from WebDAV server.";
 "task.error.nfs.authentication_failed" = "NFS access denied. Check NAS NFS permissions for this device.";
+"task.error.folder_removal_failed" = "Couldn’t remove folder.";
+"task.error.database_unavailable" = "Couldn’t access the local database.";
 "task.confirm.remove.title" = "Remove Task";
-"task.confirm.remove.message" = "Exporting “%@” will stop and move to Incomplete. Any exported cards will be discarded.";
+"task.confirm.remove.message" = "Exporting “%@” will stop and move to Incomplete.";
 "task.confirm.delete.title" = "Delete Record";
-"task.confirm.delete.message" = "The record for “%@” will be deleted. The exported file is not deleted.";
+"task.confirm.delete.message" = "Only the task record for “%@” will be deleted. Exported files will not be deleted.";
 "task.empty.current" = "No tasks running or waiting.";
 "task.empty.completed" = "No completed tasks yet.";
 "task.empty.incomplete" = "No incomplete tasks.";
 "task.name.index" = "Index";
 "task.name.add_folder" = "Add Folder";
 "task.name.remove_folder" = "Remove Folder";
-"task.confirm.remove.index" = "Indexing will stop and move to Incomplete. Already-indexed folders will keep their data.";
-"task.confirm.remove.add_folder" = "Adding “%@” will stop and move to Incomplete. The folder will not be added, and any indexed data will be removed.";
-"task.confirm.delete.other" = "Only this record will be deleted. Changes made by the task will not be undone.";
+"task.confirm.remove.index" = "Indexing “%@” will stop and move to Incomplete. This index will not take effect.";
+"task.confirm.remove.add_folder" = "Adding “%@” will stop and move to Incomplete. This folder will not be added.";
+"task.confirm.delete.other" = "Only this task record will be deleted. Your library will not be affected.";
 "task.menu.remove" = "Remove Task";
 "task.menu.delete" = "Delete Record";
 "toast.task_status_changed" = "Task status has changed";
@@ -637,7 +604,6 @@
 "index.stage.subtitles" = "Indexing subtitles";
 "index.stage.video_info" = "Reading video info";
 "index.stage.covers" = "Generating covers";
-"index.result_count" = "%d subtitles indexed";
 
 /* File page tabs and in-App rename */
 "file.section.index" = "Index";
@@ -758,6 +724,19 @@
 "task_detail.started" = "Started";
 "task_detail.completed" = "Completed";
 "task_detail.ended" = "Ended";
+"task_detail.folder_count.with_changes" = "%1$d (%2$d added, %3$d removed)";
+"task_detail.media_count.with_changes" = "%1$d (%2$d added, %3$d removed, %4$d modified)";
+"task_detail.section.folder_changes" = "Folder Changes";
+"task_detail.section.video_changes" = "Video Changes";
+"task_detail.section.subtitle_changes" = "Subtitle Changes";
+"task_detail.change.added_folder" = "Added Folder Location #%d";
+"task_detail.change.removed_folder" = "Removed Folder Location #%d";
+"task_detail.change.added_video" = "Added Video Location #%d";
+"task_detail.change.removed_video" = "Removed Video Location #%d";
+"task_detail.change.modified_video" = "Modified Video Location #%d";
+"task_detail.change.added_subtitle" = "Added Subtitle Location #%d";
+"task_detail.change.removed_subtitle" = "Removed Subtitle Location #%d";
+"task_detail.change.modified_subtitle" = "Modified Subtitle Location #%d";
 
 /* WebDAV Folder Support */
 "file.all_folders" = "All Folders";
@@ -856,7 +835,6 @@
 "tooltip.player.auto_switch_gap.increase" = "Increase Auto Switch Gap (%d ms)";
 "tooltip.player.auto_switch_gap.increase.disabled" = "Already at maximum gap (%d ms).";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "All subtitle settings are already at default values.";
-"tooltip.disabled.settings.maintenance.actions" = "Unavailable while folder removal or database compaction is running.";
 "tooltip.disabled.edit_cover.save" = "Choose an image first.";
 
 /* No-folder onboarding and File empty state */

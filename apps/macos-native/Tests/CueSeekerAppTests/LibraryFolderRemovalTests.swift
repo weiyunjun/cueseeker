@@ -318,8 +318,8 @@ func failedLibraryFolderRemovalPreservesFolderAndPresentationState() async throw
     #expect(app.tasks.current.isEmpty)
     #expect(app.tasks.incomplete.map(\.kind) == [.removeFolder])
     #expect(
-        app.tasks.incomplete.first?.displayErrorMessage?
-            .contains("Failed to remove folder index") == true
+        app.tasks.incomplete.first?.displayErrorMessage
+            == L("task.error.folder_removal_failed")
     )
 }
 
@@ -434,12 +434,13 @@ func unchangedFolderIndexPreservesLoadedSearchState() async throws {
     app.indexAllFolders()
     await app.tasks.waitUntilIdle()
 
-    guard case let .completedAll(_, result) = app.indexing.indexingStatus else {
+    guard case let .completed(completedFolder, result) = app.indexing.indexingStatus else {
         Issue.record(
             "Expected completed unchanged Index, got \(app.indexing.indexingStatus)"
         )
         return
     }
+    #expect(completedFolder.mediaPath == root.mediaPath)
     #expect(!result.hasIndexedContentChanges)
     #expect(app.search.indexedCueDataRevision == revisionBefore)
     #expect(app.search.searchResultCueIDs == cueIDsBefore)
@@ -656,6 +657,9 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     let session = try #require(app.library.renameSession)
     session.newName = "BanG Dream! Ave Mujica"
     app.library.dialogs.confirmRename(session)
+    for _ in 0..<200 where app.library.dialogs.isSubmittingRename {
+        try await Task.sleep(nanoseconds: 10_000_000)
+    }
     await app.tasks.waitUntilIdle()
 
     // 1. File Level 3 route and loaded objects updated in place

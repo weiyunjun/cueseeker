@@ -952,44 +952,6 @@ func settingsLanguageMenuMatchesPopupWidthAndHeight() {
 }
 
 @MainActor
-@Test
-func compactDatabaseConfirmationUsesUnifiedConfirmationSessionAndBlocksTermination() throws {
-    let tempRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("CueSeekerCompactConfirmationTests-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tempRoot) }
-
-    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
-        let app = AppCoordinator(
-            userDefaults: userDefaults,
-            databaseURL: tempRoot.appendingPathComponent("index.sqlite")
-        )
-        #expect(!app.isBlockingConfirmationPresented)
-        #expect(app.settings.confirmation.session == nil)
-
-        app.requestCompactDatabaseConfirmation()
-
-        #expect(app.isBlockingConfirmationPresented)
-        guard let session = app.settings.confirmation.session else {
-            Issue.record("Expected Settings compact database confirmation session")
-            return
-        }
-        #expect(session.title == L("settings.maintenance.compact_title"))
-        #expect(session.message == L("settings.maintenance.compact_message"))
-        #expect(session.actions.count == 2)
-        #expect(session.actions[0].style == .neutral)
-        #expect(session.actions[0].isDefault)
-        #expect(session.actions[0].isCancel)
-        #expect(session.actions[1].style == .destructive)
-        #expect(session.actions[1].title == L("settings.maintenance.compact_confirm"))
-
-        session.actions[0].action()
-        #expect(app.settings.confirmation.session == nil)
-        #expect(!app.isBlockingConfirmationPresented)
-    }
-}
-
-@MainActor
 private func withTemporaryPlaybackSettingsUserDefaults(_ body: (UserDefaults) -> Void) {
     _ = NSApplication.shared
     let suiteName = "CueSeekerPlaybackSettingsTests-\(UUID().uuidString)"

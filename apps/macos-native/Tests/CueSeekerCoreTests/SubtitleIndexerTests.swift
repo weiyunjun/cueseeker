@@ -233,11 +233,18 @@ func skipsSubtitleFileWhenMatchingVideoIsMissing() throws {
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
 
-    let result = try indexer.index(folder: fixture.root, into: database)
+    // With zero valid pairs in the root, indexing throws noValidPairs and writes nothing.
+    #expect(throws: SubtitleIndexingError.noValidPairs(path: fixture.root.standardizedMediaURL.mediaPath)) {
+        _ = try indexer.index(folder: fixture.root, into: database)
+    }
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("indexed", limit: 10).results.isEmpty)
 
-    #expect(result.scannedSubtitleFiles == 1)
-    #expect(result.indexedSubtitleFiles == 0)
-    #expect(result.indexedSubtitleEntries == 0)
+    // With at least one valid pair alongside, the missing-video subtitle is skipped cleanly.
+    _ = try fixture.writeSubtitle(name: "Valid.srt", contents: validSRT(text: "Keep valid pair"))
+    _ = try fixture.writeVideo(name: "Valid.mkv")
+    let result = try indexer.index(folder: fixture.root, into: database)
+    #expect(result.scannedSubtitleFiles == 2)
+    #expect(result.indexedSubtitleFiles == 1)
     #expect(result.skippedMissingVideo == 1)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("indexed", limit: 10).results.isEmpty)
 }
@@ -259,6 +266,8 @@ func reindexingFolderRemovesStaleSubtitleEntries() throws {
         """
     )
     try fixture.writeVideo(name: "Episode.mp4")
+    _ = try fixture.writeSubtitle(name: "Keep.srt", contents: validSRT(text: "Retained sibling"))
+    _ = try fixture.writeVideo(name: "Keep.mp4")
 
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
@@ -270,10 +279,10 @@ func reindexingFolderRemovesStaleSubtitleEntries() throws {
 
     let result = try indexer.index(folder: fixture.root, into: database)
 
-    #expect(result.scannedSubtitleFiles == 0)
+    #expect(result.scannedSubtitleFiles == 1)
     #expect(result.indexedSubtitleFiles == 0)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Old", limit: 10).results.isEmpty)
-    #expect(try database.subtitleFiles().isEmpty)
+    #expect(try database.subtitleFiles().map { URL(fileURLWithPath: $0.subtitlePath).lastPathComponent } == ["Keep.srt"])
 }
 
 @Test
@@ -1804,16 +1813,23 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
     Dialogue: 0,0:00:04.00,0:00:06.00,Default,,0,0,0,,Unreferenced Cue.
     """
     let subtitleFile = try fixture.writeSubtitle(
-        name: "Lifecycle.ass",
+        name: "Target/Lifecycle.ass",
         contents: contents
     )
-    let videoFile = try fixture.writeVideo(name: "Lifecycle.mkv")
+    let videoFile = try fixture.writeVideo(name: "Target/Lifecycle.mkv")
+    // Keep one valid sibling folder so the root retains >= 1 valid pair while Target transitions.
+    _ = try fixture.writeSubtitle(name: "Anchor/Anchor.srt", contents: validSRT(text: "Anchor cue"))
+    _ = try fixture.writeVideo(name: "Anchor/Anchor.mkv")
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
     let initialResult = try indexer.index(folder: fixture.root, into: database)
-    #expect(initialResult.indexedSubtitleFiles == 1)
+    #expect(initialResult.indexedSubtitleFiles == 2)
     #expect(initialResult.skippedMissingVideo == 0)
-    let indexedMetadata = try #require(try database.subtitleFiles().first)
+    let indexedMetadata = try #require(
+        try database.subtitleFiles().first {
+            URL(fileURLWithPath: $0.subtitlePath).lastPathComponent == "Lifecycle.ass"
+        }
+    )
     let indexedSubtitleFile = URL(fileURLWithPath: indexedMetadata.subtitlePath)
     let indexedVideoFile = URL(
         fileURLWithPath: try #require(indexedMetadata.videoPath)
@@ -1837,7 +1853,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
         positionMilliseconds: 1_500,
         duration: 120
     )
-    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).count == 1)
+    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).count == 2)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).count == 1)
     let destination = try excerptDatabase.createExcerptList(
         name: "Destination",
@@ -1855,10 +1871,10 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
         URL(fileURLWithPath: videoUnavailable.subtitlePath).resolvingSymlinksInPath()
             == subtitleFile.resolvingSymlinksInPath()
     )
-    #expect(try database.subtitleFiles().isEmpty)
+    #expect(try database.subtitleFiles().map { URL(fileURLWithPath: $0.subtitlePath).lastPathComponent } == ["Anchor.srt"])
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Persisted", limit: 10).results.isEmpty)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Unreferenced", limit: 10).results.isEmpty)
-    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).isEmpty)
+    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).count == 1)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).isEmpty)
     // Both the video and the unpaired subtitle left the current scan result.
     #expect(
@@ -1867,10 +1883,10 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
             databaseURL: fixture.databaseURL
         ) == 0
     )
-    #expect(try sqliteRowCount(in: "subtitle_files", databaseURL: fixture.databaseURL) == 0)
-    #expect(try sqliteRowCount(in: "subtitle_cue_groups", databaseURL: fixture.databaseURL) == 0)
-    #expect(try sqliteRowCount(in: "subtitle_cue_lines", databaseURL: fixture.databaseURL) == 0)
-    #expect(try sqliteRowCount(in: "library_folders", databaseURL: fixture.databaseURL) == 0)
+    #expect(try sqliteRowCount(in: "subtitle_files", databaseURL: fixture.databaseURL) == 1)
+    #expect(try sqliteRowCount(in: "subtitle_cue_groups", databaseURL: fixture.databaseURL) == 1)
+    #expect(try sqliteRowCount(in: "subtitle_cue_lines", databaseURL: fixture.databaseURL) == 1)
+    #expect(try sqliteRowCount(in: "library_folders", databaseURL: fixture.databaseURL) == 1)
     #expect(try sqliteRowCount(in: "cue_tombstones", databaseURL: fixture.databaseURL) == 1)
 
     // Deleting the remaining subtitle transitions the detached tombstone to .subtitleMissing.
@@ -1882,7 +1898,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
     )
 
     // Restoring only the subtitle (still no video) transitions the tombstone back to .videoMissing.
-    _ = try fixture.writeSubtitle(name: "Lifecycle.ass", contents: contents)
+    _ = try fixture.writeSubtitle(name: "Target/Lifecycle.ass", contents: contents)
     _ = try indexer.index(folder: fixture.root, into: database)
     #expect(
         try excerptDatabase.excerpt(id: saved.id)?.unavailableReason
@@ -1891,7 +1907,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
 
     // Restoring the video re-establishes the pairing, restores the cue with its original CueID,
     // and removes the Tombstone.
-    _ = try fixture.writeVideo(name: "Lifecycle.mkv")
+    _ = try fixture.writeVideo(name: "Target/Lifecycle.mkv")
     _ = try indexer.index(folder: fixture.root, into: database)
     #expect(try excerptDatabase.excerpt(id: saved.id)?.isValid == true)
     #expect(try excerptDatabase.cueID(forExcerptID: saved.id) == originalCueID)
@@ -1944,7 +1960,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
 
     // When the subtitle returns at the same path and pairs with a video, its cues are
     // reconciled against the Tombstone snapshot and recover their original CueID.
-    _ = try fixture.writeSubtitle(name: "Lifecycle.ass", contents: contents)
+    _ = try fixture.writeSubtitle(name: "Target/Lifecycle.ass", contents: contents)
     _ = try indexer.index(folder: fixture.root, into: database)
 
     let returned = try #require(try excerptDatabase.excerpt(id: saved.id))
@@ -1979,6 +1995,8 @@ func missingCueRemainsThePriorityWhenVideoLaterDisappears()
         """
     )
     let videoURL = try fixture.writeVideo(name: "Priority.mkv")
+    _ = try fixture.writeSubtitle(name: "Anchor.srt", contents: validSRT(text: "Anchor cue"))
+    _ = try fixture.writeVideo(name: "Anchor.mkv")
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
     _ = try indexer.index(folder: fixture.root, into: database)
@@ -1987,7 +2005,9 @@ func missingCueRemainsThePriorityWhenVideoLaterDisappears()
     )
     let indexedSubtitleURL = URL(
         fileURLWithPath: try #require(
-            try database.subtitleFiles().first?.subtitlePath
+            try database.subtitleFiles().first {
+                URL(fileURLWithPath: $0.subtitlePath).lastPathComponent == "Priority.srt"
+            }?.subtitlePath
         )
     )
     let cueLineRecords = try playback.cueLineRecords(
@@ -2059,11 +2079,13 @@ func reindexingClearedSRTOrHeaderOnlyASSRemovesSubtitleWithoutFailure() throws {
         contents: validASS(text: "ASS cue before clearing.")
     )
     _ = try fixture.writeVideo(name: "Episode2.mkv")
+    _ = try fixture.writeSubtitle(name: "Keep.srt", contents: validSRT(text: "Remaining valid pair"))
+    _ = try fixture.writeVideo(name: "Keep.mkv")
 
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
     _ = try indexer.index(folder: fixture.root, into: database)
-    #expect(try database.subtitleFiles().count == 2)
+    #expect(try database.subtitleFiles().count == 3)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("before clearing", limit: 10).results.count == 2)
 
     // Clear Episode1.srt to UTF-8 BOM only (like blank.srt) and Episode2.ass to headers only.
@@ -2086,7 +2108,7 @@ func reindexingClearedSRTOrHeaderOnlyASSRemovesSubtitleWithoutFailure() throws {
     #expect(result.indexedSubtitleFiles == 0)
     #expect(result.skippedUnreadableSubtitle == 0)
     #expect(result.failedFiles.isEmpty)
-    #expect(try database.subtitleFiles().isEmpty)
+    #expect(try database.subtitleFiles().map { URL(fileURLWithPath: $0.subtitlePath).lastPathComponent } == ["Keep.srt"])
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("before clearing", limit: 10).results.isEmpty)
 }
 
@@ -2386,6 +2408,8 @@ func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVi
 
     _ = try fixture.writeSubtitle(name: "Normal.srt", contents: validSRT(text: "Normal video cue"))
     let normalVideo = try fixture.writeVideo(name: "Normal.mkv", data: Data([0x1A, 0x45, 0xDF, 0xA3]))
+    _ = try fixture.writeSubtitle(name: "Keep.srt", contents: validSRT(text: "Keep video cue"))
+    _ = try fixture.writeVideo(name: "Keep.mkv", data: Data([0x1A, 0x45, 0xDF, 0xA3]))
 
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let probeCounterLock = NSLock()
@@ -2409,27 +2433,27 @@ func zeroByteAndUnreadableVideosAreRejectedAndEvictedWithoutReopeningUnchangedVi
     )
 
     let first = try indexer.index(folder: fixture.root, into: database)
-    #expect(first.indexedSubtitleFiles == 1)
+    #expect(first.indexedSubtitleFiles == 2)
     #expect(first.skippedMissingVideo == 1)
-    #expect(probeCalls == ["Normal.mkv"])
+    #expect(Set(probeCalls) == Set(["Normal.mkv", "Keep.mkv"]))
 
     let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
-    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 1, videoCount: 1, subtitleCount: 1))
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 1, videoCount: 2, subtitleCount: 2))
 
     // Second run on unchanged video must NOT invoke videoPlayabilityProbe again.
     probeCalls.removeAll()
     let second = try indexer.index(folder: fixture.root, into: database)
-    #expect(second.skippedUnchangedSubtitleFiles == 1)
+    #expect(second.skippedUnchangedSubtitleFiles == 2)
     #expect(probeCalls.isEmpty)
 
-    // Making the already-indexed unchanged video unreadable (chmod 000) evicts it.
+    // Making one already-indexed unchanged video unreadable (chmod 000) evicts it while keeping the sibling.
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: normalVideo.path)
     defer {
         try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: normalVideo.path)
     }
     let third = try indexer.index(folder: fixture.root, into: database)
     #expect(third.skippedMissingVideo == 2)
-    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 0, videoCount: 0, subtitleCount: 0))
+    #expect(try libraryDB.indexedMediaCounts(under: [fixture.root]) == IndexedMediaCounts(folderCount: 1, videoCount: 1, subtitleCount: 1))
 }
 
 @Test
@@ -2521,7 +2545,7 @@ func multiRootAtomicIndexRollsBackAllRootsWhenSecondRootVolumeIsDisconnected() t
 }
 
 @Test
-func publishLibraryIndicesSettlesEmptyAndEmptiedRootsInSingleTransaction() throws {
+func emptyAndEmptiedRootsThrowNoValidPairsWithoutMutatingExistingDatabaseState() throws {
     let fixture = try IndexingFixture()
     defer { fixture.cleanUp() }
 
@@ -2529,19 +2553,19 @@ func publishLibraryIndicesSettlesEmptyAndEmptiedRootsInSingleTransaction() throw
     let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
     let indexer = SubtitleIndexer()
 
-    // 1. Indexing a brand-new empty folder writes neither search_paths nor library_root_folders.
+    // 1. Indexing a brand-new empty folder throws noValidPairs and writes nothing to SQLite.
     let emptyRoot = fixture.root.appendingPathComponent("NeverIndexedEmpty", isDirectory: true)
     try FileManager.default.createDirectory(at: emptyRoot, withIntermediateDirectories: true)
-    let emptyResult = try indexer.index(folder: emptyRoot, into: database)
-    #expect(emptyResult.libraryIDs.isEmpty)
+    #expect(throws: SubtitleIndexingError.noValidPairs(path: emptyRoot.standardizedMediaURL.mediaPath)) {
+        _ = try indexer.index(folder: emptyRoot, into: database)
+    }
     #expect(try database.libraryPathRecords().isEmpty)
     #expect(try database.rootFolderVolumeIdentity(for: emptyRoot) == nil)
 
-    // 2. Indexing a populated root then emptying it cleans library_root_folders, search_paths,
-    //    and leftover library_video_rows in the same publish transaction while preserving tombstones.
+    // 2. Indexing a populated root then emptying it throws noValidPairs and preserves all prior DB rows.
     let populatedRoot = fixture.root.appendingPathComponent("Populated", isDirectory: true)
     try FileManager.default.createDirectory(at: populatedRoot, withIntermediateDirectories: true)
-    let srt = try fixture.writeSubtitle(name: "Populated/Ep1.srt", contents: validSRT(text: "Will be evicted"))
+    let srt = try fixture.writeSubtitle(name: "Populated/Ep1.srt", contents: validSRT(text: "Must stay intact"))
     let video = try fixture.writeVideo(name: "Populated/Ep1.mkv")
     let initial = try indexer.index(folder: populatedRoot, into: database)
     let libraryID = try #require(initial.libraryID)
@@ -2550,17 +2574,92 @@ func publishLibraryIndicesSettlesEmptyAndEmptiedRootsInSingleTransaction() throw
 
     try FileManager.default.removeItem(at: srt)
     try FileManager.default.removeItem(at: video)
-    let evicted = try indexer.index(folder: populatedRoot, into: database)
-    #expect(evicted.libraryIDs.isEmpty)
-    #expect(try database.libraryPathRecords().isEmpty)
-    #expect(try database.rootFolderVolumeIdentity(for: populatedRoot) == nil)
-    #expect(try libraryDB.libraryPresentation(under: [populatedRoot]).isEmpty)
-    let tombstoneStatement = try database.database.prepare("SELECT COUNT(*) FROM video_tombstones;")
-    #expect(try tombstoneStatement.step() && tombstoneStatement.intColumn(0) == 1)
+    #expect(throws: SubtitleIndexingError.noValidPairs(path: populatedRoot.standardizedMediaURL.mediaPath)) {
+        _ = try indexer.index(folder: populatedRoot, into: database)
+    }
+    #expect(try database.libraryPathRecords().map(\.rootURL.mediaPath) == [populatedRoot.standardizedMediaURL.mediaPath])
+    #expect(try database.subtitleFiles().count == 1)
+    #expect(try libraryDB.libraryPresentation(under: [populatedRoot]).count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Must stay intact", limit: 10).results.count == 1)
 }
 
 @Test
-func subtitleIndexingIncompleteErrorDescriptionsMatchRefinedEnglishCopy() {
+func publishLibraryIndicesComputesExactTransactionalChangeDetailsAndNaturalOrder() throws {
+    let fixture = try IndexingFixture()
+    defer { fixture.cleanUp() }
+
+    let root = fixture.root.appendingPathComponent("Show", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let rootSub = try fixture.writeSubtitle(name: "Show/Root01.srt", contents: validSRT(text: "Root episode"))
+    let rootVid = try fixture.writeVideo(name: "Show/Root01.mkv", data: Data([0x01, 0x02, 0x03]))
+    let s1Sub = try fixture.writeSubtitle(name: "Show/Season 1/EP01.srt", contents: validSRT(text: "Season 1 episode 1"))
+    let s1Vid = try fixture.writeVideo(name: "Show/Season 1/EP01.mkv", data: Data([0x04, 0x05, 0x06]))
+    _ = try fixture.writeSubtitle(name: "Show/Season 1/EP02.srt", contents: validSRT(text: "Season 1 episode 2"))
+    let s1Vid2 = try fixture.writeVideo(name: "Show/Season 1/EP02.mkv", data: Data([0x07, 0x08, 0x09]))
+    let oldSub = try fixture.writeSubtitle(name: "Show/Season 10/EP01.srt", contents: validSRT(text: "Season 10 removed"))
+    let oldVid = try fixture.writeVideo(name: "Show/Season 10/EP01.mkv", data: Data([0x0A, 0x0B, 0x0C]))
+
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+    let indexer = SubtitleIndexer()
+
+    // 1. Initial index: all folders/videos/subtitles are added, naturally ordered.
+    let initial = try indexer.index(folder: root, into: database)
+    let rootPath = root.standardizedMediaURL.mediaPath
+    let s1Path = root.appendingPathComponent("Season 1").standardizedMediaURL.mediaPath
+    let s10Path = root.appendingPathComponent("Season 10").standardizedMediaURL.mediaPath
+    #expect(initial.mediaCounts == IndexedMediaCounts(folderCount: 3, videoCount: 4, subtitleCount: 4))
+    // Natural MediaSorting order compares folder display names: "Season 1" < "Season 10" < "Show".
+    #expect(initial.changeDetails.addedFolders == [s1Path, s10Path, rootPath])
+    #expect(initial.changeDetails.removedFolders.isEmpty)
+    #expect(initial.changeDetails.addedVideos.count == 4)
+    #expect(initial.changeDetails.removedVideos.isEmpty)
+    #expect(initial.changeDetails.modifiedVideos.isEmpty)
+    #expect(initial.changeDetails.addedSubtitles.count == 4)
+    #expect(initial.changeDetails.removedSubtitles.isEmpty)
+    #expect(initial.changeDetails.modifiedSubtitles.isEmpty)
+
+    // 2. Unchanged re-index (even after changing watch state): zero changes.
+    let libraryDB = try LibraryDatabase(path: fixture.databaseURL)
+    try libraryDB.setLibraryWatchState(videoFile: s1Vid, duration: 100, state: .finished)
+    let unchanged = try indexer.index(folder: root, into: database)
+    #expect(unchanged.changeDetails == TaskIndexChangeDetails())
+    #expect(unchanged.changeDetails.isEmpty)
+
+    // 3. Combined delta:
+    // - Remove Root01 & Season 10 (removes both folders and their video+subtitle)
+    // - Add Season 2/EP01 (adds folder + video + subtitle)
+    // - Modify ONLY Season 1/EP01.srt (video unchanged -> must NOT mark EP01.mkv modified)
+    // - Replace ONLY Season 1/EP02.mkv (subtitle unchanged -> must NOT mark EP02.srt modified)
+    try FileManager.default.removeItem(at: rootSub)
+    try FileManager.default.removeItem(at: rootVid)
+    try FileManager.default.removeItem(at: oldSub)
+    try FileManager.default.removeItem(at: oldVid)
+    let s2Sub = try fixture.writeSubtitle(name: "Show/Season 2/EP01.srt", contents: validSRT(text: "Season 2 added"))
+    let s2Vid = try fixture.writeVideo(name: "Show/Season 2/EP01.mkv", data: Data([0x10, 0x11, 0x12]))
+    try validSRT(text: "Season 1 episode 1 UPDATED text").write(to: s1Sub, atomically: true, encoding: .utf8)
+    try Data([0x07, 0x08, 0x09, 0x0A, 0x0B]).write(to: s1Vid2)
+
+    let delta = try indexer.index(folder: root, into: database)
+    let s2Path = root.appendingPathComponent("Season 2").standardizedMediaURL.mediaPath
+    #expect(delta.mediaCounts == IndexedMediaCounts(folderCount: 2, videoCount: 3, subtitleCount: 3))
+    #expect(delta.changeDetails.addedFolders == [s2Path])
+    #expect(delta.changeDetails.removedFolders == [s10Path, rootPath])
+    #expect(delta.changeDetails.addedVideos == [s2Vid.standardizedMediaURL.mediaPath])
+    #expect(delta.changeDetails.removedVideos == [
+        oldVid.standardizedMediaURL.mediaPath,
+        rootVid.standardizedMediaURL.mediaPath
+    ])
+    #expect(delta.changeDetails.modifiedVideos == [s1Vid2.standardizedMediaURL.mediaPath])
+    #expect(delta.changeDetails.addedSubtitles == [s2Sub.standardizedMediaURL.mediaPath])
+    #expect(delta.changeDetails.removedSubtitles == [
+        oldSub.standardizedMediaURL.mediaPath,
+        rootSub.standardizedMediaURL.mediaPath
+    ])
+    #expect(delta.changeDetails.modifiedSubtitles == [s1Sub.standardizedMediaURL.mediaPath])
+}
+
+@Test
+func subtitleIndexingIncompleteErrorDescriptionsAreUnwrappedSingleSentences() {
     let scanError = SubtitleIndexingError.incomplete(
         path: "/Media/Show",
         stage: .libraryScan,
@@ -2568,7 +2667,7 @@ func subtitleIndexingIncompleteErrorDescriptionsMatchRefinedEnglishCopy() {
     )
     #expect(
         scanError.errorDescription
-            == "Couldn’t finish scanning “/Media/Show”. Index was not updated: \(SubtitleIndexingError.Cause.webdav(.httpError(statusCode: 404)).errorDescription)"
+            == SubtitleIndexingError.Cause.webdav(.httpError(statusCode: 404)).errorDescription
     )
 
     let matchError = SubtitleIndexingError.incomplete(
@@ -2578,6 +2677,10 @@ func subtitleIndexingIncompleteErrorDescriptionsMatchRefinedEnglishCopy() {
     )
     #expect(
         matchError.errorDescription
-            == "Couldn’t finish matching videos in “/Media/Show”. Index was not updated: \(SubtitleIndexingError.Cause.webdav(.authenticationFailed).errorDescription)"
+            == SubtitleIndexingError.Cause.webdav(.authenticationFailed).errorDescription
+    )
+    #expect(
+        SubtitleIndexingError.noValidPairs(path: "/Media/Show").errorDescription
+            == "No valid video and subtitle pairs found."
     )
 }

@@ -1099,14 +1099,32 @@ struct WebDAVSupportTests {
             }
         }
 
-        // 2. Root 404 returns empty list (non-blocking).
+        // 2. Root 404 throws directoryNotFound and non-collection root throws notADirectory.
         let missingRootClient = makeClient { request in
             (
                 Data(),
                 HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
             )
         }
-        #expect(try missingRootClient.scanDirectoryTree(rootURL: rootURL).isEmpty)
+        #expect(throws: WebDAVError.directoryNotFound) {
+            _ = try missingRootClient.scanDirectoryTree(rootURL: rootURL)
+        }
+
+        let fileRootClient = makeClient { request in
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response><D:href>/dav/Media</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>42</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            </D:multistatus>
+            """
+            return (
+                Data(xml.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: "HTTP/1.1", headerFields: nil)!
+            )
+        }
+        #expect(throws: WebDAVError.notADirectory) {
+            _ = try fileRootClient.scanDirectoryTree(rootURL: rootURL)
+        }
 
         // 3. Root succeeds, child subdir returns 403 -> skipped, sibling subdir still scanned.
         let childForbiddenClient = makeClient { request in

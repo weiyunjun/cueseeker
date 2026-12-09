@@ -468,7 +468,7 @@ struct SMBSupportTests {
     }
 
     @Test
-    func smbScanTreatsMissingRootAsEmptyAndKeepsRootAuthBlocking() throws {
+    func smbScanThrowsDirectoryNotFoundForMissingRootAndKeepsRootAuthBlocking() throws {
         let missingRootURL = URL.fromMediaPath("smb://nas.local/Media/DoesNotExist")
         let backend = InMemorySMBBackend()
         backend.addShare(host: "nas.local", share: "Media")
@@ -486,7 +486,9 @@ struct SMBSupportTests {
         SMBConfigurationStore.shared.save(config)
         defer { SMBConfigurationStore.shared.remove(url: missingRootURL) }
 
-        #expect(try smbClient.scanDirectoryTree(rootURL: missingRootURL).isEmpty)
+        #expect(throws: SMBError.directoryNotFound) {
+            _ = try smbClient.scanDirectoryTree(rootURL: missingRootURL)
+        }
 
         // Wrong credentials at root must still throw blocking authenticationFailed.
         SMBConfigurationStore.shared.save(
@@ -503,10 +505,13 @@ struct SMBSupportTests {
             try smbClient.scanDirectoryTree(rootURL: missingRootURL)
         }
 
-        // Error narrowing classification: root auth blocks, child auth skips, network always blocks.
+        // Error narrowing classification: root auth/missing/notADirectory block, child errors skip, network always blocks.
         #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.authenticationFailed, isRoot: true))
         #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.authenticationFailed, isRoot: false))
-        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.directoryNotFound, isRoot: true))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.directoryNotFound, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.directoryNotFound, isRoot: false))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.notADirectory, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(SMBError.notADirectory, isRoot: false))
         #expect(!RemoteMediaRouter.isBlockingSingleFileError(SMBError.authenticationFailed))
         #expect(RemoteMediaRouter.isBlockingSingleFileError(SMBError.networkError("dropped")))
     }

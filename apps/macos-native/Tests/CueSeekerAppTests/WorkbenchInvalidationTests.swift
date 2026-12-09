@@ -465,7 +465,7 @@ struct WorkbenchInvalidationTests {
             app.navigateWorkbench(to: .library)
             app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
-                folders: [rootURL],
+                folder: rootURL,
                 auxiliaryFailures: [],
                 refreshedAuxiliaryData: true,
                 status: .completed(rootURL, SubtitleIndexingResult())
@@ -498,7 +498,7 @@ struct WorkbenchInvalidationTests {
             app.navigateWorkbench(to: .fileFiles(rootPath: rootURL.mediaPath, folderPath: folderPath))
             app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
-                folders: [rootURL],
+                folder: rootURL,
                 auxiliaryFailures: [],
                 refreshedAuxiliaryData: true,
                 status: .completed(rootURL, SubtitleIndexingResult())

@@ -4,7 +4,6 @@ import CueSeekerCore
 
 enum DatabaseOperationNotice: Equatable {
     case indexed(folderName: String)
-    case indexedAll
     case removed(folderName: String)
     case indexFailed(folderName: String)
     case removalFailed(folderName: String)
@@ -28,9 +27,6 @@ final class IndexingStore: ObservableObject {
             case .completed(let folder, _):
                 recordLastUpdatedDate(Date())
                 operationNotice = .indexed(folderName: Self.displayName(for: folder))
-            case .completedAll:
-                recordLastUpdatedDate(Date())
-                operationNotice = .indexedAll
             case .failed(let folder, _):
                 operationNotice = .indexFailed(folderName: Self.displayName(for: folder))
             default:
@@ -218,21 +214,14 @@ enum FileStatusResolver {
             return .inProgress(L("file.status.removing", IndexingStore.displayName(for: folder)))
         }
 
-        switch indexingStatus {
-        case .indexing(let folder):
+        if case .indexing(let folder) = indexingStatus {
             return .inProgress(L("file.status.indexing", IndexingStore.displayName(for: folder)))
-        case .indexingAll:
-            return .inProgress(L("file.status.indexing_all"))
-        default:
-            break
         }
 
         if let notice = operationNotice {
             switch notice {
             case .indexed(let folderName):
                 return .completed(L("file.status.indexed", folderName))
-            case .indexedAll:
-                return .completed(L("file.status.indexed_all"))
             case .removed(let folderName):
                 return .completed(L("file.status.removed", folderName))
             case .indexFailed(let folderName):

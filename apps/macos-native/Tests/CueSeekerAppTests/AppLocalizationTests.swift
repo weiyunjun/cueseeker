@@ -444,7 +444,6 @@ struct AppLocalizationTests {
             "tooltip.player.auto_switch_gap.decrease.disabled",
             "tooltip.player.auto_switch_gap.increase.disabled",
             "tooltip.disabled.settings.subtitle.restore_defaults",
-            "tooltip.disabled.settings.maintenance.actions",
             "tooltip.disabled.edit_cover.save",
         ]
         for key in explanatoryKeys {

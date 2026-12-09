@@ -117,6 +117,7 @@ extension View {
 struct WorkbenchLazyTextItem: Equatable {
     let id: AnyHashable
     let lines: [String]
+    var joinsLinesWithTab: Bool = false
 }
 
 @MainActor

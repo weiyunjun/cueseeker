@@ -17,6 +17,60 @@ public enum TaskRecordKind: String, Sendable {
     case removeFolder = "remove_folder"
 }
 
+/// Per-task media change snapshot persisted for completed `Index` and `Add Folder` tasks.
+public struct TaskIndexChangeDetails: Codable, Equatable, Sendable {
+    public var addedFolders: [String]
+    public var removedFolders: [String]
+    public var addedVideos: [String]
+    public var removedVideos: [String]
+    public var modifiedVideos: [String]
+    public var addedSubtitles: [String]
+    public var removedSubtitles: [String]
+    public var modifiedSubtitles: [String]
+
+    public init(
+        addedFolders: [String] = [],
+        removedFolders: [String] = [],
+        addedVideos: [String] = [],
+        removedVideos: [String] = [],
+        modifiedVideos: [String] = [],
+        addedSubtitles: [String] = [],
+        removedSubtitles: [String] = [],
+        modifiedSubtitles: [String] = []
+    ) {
+        self.addedFolders = addedFolders
+        self.removedFolders = removedFolders
+        self.addedVideos = addedVideos
+        self.removedVideos = removedVideos
+        self.modifiedVideos = modifiedVideos
+        self.addedSubtitles = addedSubtitles
+        self.removedSubtitles = removedSubtitles
+        self.modifiedSubtitles = modifiedSubtitles
+    }
+
+    public var hasFolderChanges: Bool {
+        !addedFolders.isEmpty || !removedFolders.isEmpty
+    }
+
+    public var hasVideoChanges: Bool {
+        !addedVideos.isEmpty || !removedVideos.isEmpty || !modifiedVideos.isEmpty
+    }
+
+    public var hasSubtitleChanges: Bool {
+        !addedSubtitles.isEmpty || !removedSubtitles.isEmpty || !modifiedSubtitles.isEmpty
+    }
+
+    public var totalChangeRowCount: Int {
+        addedFolders.count + removedFolders.count
+            + addedVideos.count + removedVideos.count + modifiedVideos.count
+            + addedSubtitles.count + removedSubtitles.count + modifiedSubtitles.count
+    }
+
+    public var isEmpty: Bool {
+        totalChangeRowCount == 0
+    }
+}
+
 public struct TaskRecord: Identifiable, Equatable, Sendable {
     public let id: Int64
     public let kind: TaskRecordKind
@@ -38,6 +92,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
     /// export.
     public let oldPaths: [String]
     public let isUnread: Bool
+    public let changeDetails: TaskIndexChangeDetails?
 
     public init(
         id: Int64,
@@ -54,7 +109,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         startedAt: Date? = nil,
         stateChangedAt: Date,
         oldPaths: [String] = [],
-        isUnread: Bool = false
+        isUnread: Bool = false,
+        changeDetails: TaskIndexChangeDetails? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -71,6 +127,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         self.stateChangedAt = stateChangedAt
         self.oldPaths = oldPaths
         self.isUnread = isUnread
+        self.changeDetails = changeDetails
     }
 
     public var ankiSucceededCount: Int {
@@ -87,7 +144,12 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         return max(0, min(failedCount, max(0, itemCount)))
     }
 
-    public func withMediaCounts(folderCount: Int = 0, videoCount: Int, itemCount: Int) -> TaskRecord {
+    public func withMediaCounts(
+        folderCount: Int = 0,
+        videoCount: Int,
+        itemCount: Int,
+        changeDetails: TaskIndexChangeDetails? = nil
+    ) -> TaskRecord {
         TaskRecord(
             id: id,
             kind: kind,
@@ -103,7 +165,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            isUnread: isUnread
+            isUnread: isUnread,
+            changeDetails: changeDetails ?? self.changeDetails
         )
     }
 
@@ -123,7 +186,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            isUnread: isUnread
+            isUnread: isUnread,
+            changeDetails: changeDetails
         )
     }
 
@@ -143,7 +207,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            isUnread: isUnread
+            isUnread: isUnread,
+            changeDetails: changeDetails
         )
     }
 
@@ -169,7 +234,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: state == .running ? (startedAt ?? changedAt) : startedAt,
             stateChangedAt: changedAt,
             oldPaths: oldPaths ?? self.oldPaths,
-            isUnread: isUnread ?? self.isUnread
+            isUnread: isUnread ?? self.isUnread,
+            changeDetails: changeDetails
         )
     }
 
@@ -189,7 +255,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            isUnread: isUnread
+            isUnread: isUnread,
+            changeDetails: changeDetails
         )
     }
 }
@@ -221,7 +288,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                failed_count,
                is_unread,
                video_count,
-               folder_count
+               folder_count,
+               change_details
         FROM task_records
         """
 
@@ -350,14 +418,36 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.run()
     }
 
-    public func updateMediaCounts(id: Int64, folderCount: Int = 0, videoCount: Int, itemCount: Int) throws {
+    public func updateMediaCounts(
+        id: Int64,
+        folderCount: Int = 0,
+        videoCount: Int,
+        itemCount: Int,
+        changeDetails: TaskIndexChangeDetails? = nil
+    ) throws {
+        let encodedDetails: String? = try changeDetails.map { details in
+            let data = try JSONEncoder().encode(details)
+            return String(decoding: data, as: UTF8.self)
+        }
         let statement = try database.prepare(
-            "UPDATE task_records SET folder_count = ?, video_count = ?, item_count = ? WHERE id = ?;"
+            """
+            UPDATE task_records
+            SET folder_count = ?,
+                video_count = ?,
+                item_count = ?,
+                change_details = CASE
+                    WHEN ? = 1 THEN ?
+                    ELSE change_details
+                END
+            WHERE id = ?;
+            """
         )
         try statement.bind(folderCount, at: 1)
         try statement.bind(videoCount, at: 2)
         try statement.bind(itemCount, at: 3)
-        try statement.bind(id, at: 4)
+        try statement.bind(changeDetails != nil ? 1 : 0, at: 4)
+        try statement.bind(encodedDetails, at: 5)
+        try statement.bind(id, at: 6)
         try statement.run()
     }
 
@@ -429,6 +519,11 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             return nil
         }
 
+        let changeDetails = statement.nullableStringColumn(15).flatMap { raw -> TaskIndexChangeDetails? in
+            guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return nil }
+            return try? JSONDecoder().decode(TaskIndexChangeDetails.self, from: data)
+        }
+
         return TaskRecord(
             id: statement.int64Column(0),
             kind: kind,
@@ -444,7 +539,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             startedAt: statement.nullableStringColumn(10).flatMap(date(from:)),
             stateChangedAt: date(from: statement.stringColumn(8)) ?? createdAt,
             oldPaths: paths(from: statement.nullableStringColumn(9)),
-            isUnread: statement.intColumn(12) != 0
+            isUnread: statement.intColumn(12) != 0,
+            changeDetails: changeDetails
         )
     }
 

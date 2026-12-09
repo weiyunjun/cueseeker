@@ -529,7 +529,139 @@ private struct TaskCardTitleView: View {
     }
 }
 
+struct TaskDetailChangeRow: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let value: String
+}
+
+struct TaskDetailChangeGroup: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let rows: [TaskDetailChangeRow]
+}
+
+extension TaskRecord {
+    var detailFolderCountText: String {
+        guard let details = changeDetails else {
+            return "\(folderCount)"
+        }
+        return L(
+            "task_detail.folder_count.with_changes",
+            folderCount,
+            details.addedFolders.count,
+            details.removedFolders.count
+        )
+    }
+
+    var detailVideoCountText: String {
+        guard let details = changeDetails else {
+            return "\(videoCount)"
+        }
+        return L(
+            "task_detail.media_count.with_changes",
+            videoCount,
+            details.addedVideos.count,
+            details.removedVideos.count,
+            details.modifiedVideos.count
+        )
+    }
+
+    var detailSubtitleCountText: String {
+        guard let details = changeDetails else {
+            return "\(itemCount)"
+        }
+        return L(
+            "task_detail.media_count.with_changes",
+            itemCount,
+            details.addedSubtitles.count,
+            details.removedSubtitles.count,
+            details.modifiedSubtitles.count
+        )
+    }
+
+    var detailChangeGroups: [TaskDetailChangeGroup] {
+        guard state == .completed,
+              kind == .index || kind == .addFolder,
+              let details = changeDetails
+        else {
+            return []
+        }
+
+        func makeRows(
+            prefix: String,
+            segments: [(key: String, segmentID: String, paths: [String])]
+        ) -> [TaskDetailChangeRow] {
+            var rows: [TaskDetailChangeRow] = []
+            for segment in segments {
+                for (index, path) in segment.paths.enumerated() {
+                    rows.append(
+                        TaskDetailChangeRow(
+                            id: "\(prefix)-\(segment.segmentID)-\(index)",
+                            label: L(segment.key, index + 1),
+                            value: RemoteAddressParser.decodedDisplayAddress(path)
+                        )
+                    )
+                }
+            }
+            return rows
+        }
+
+        var groups: [TaskDetailChangeGroup] = []
+        if details.hasFolderChanges {
+            groups.append(
+                TaskDetailChangeGroup(
+                    id: "folders",
+                    title: L("task_detail.section.folder_changes"),
+                    rows: makeRows(
+                        prefix: "folder",
+                        segments: [
+                            ("task_detail.change.added_folder", "added", details.addedFolders),
+                            ("task_detail.change.removed_folder", "removed", details.removedFolders)
+                        ]
+                    )
+                )
+            )
+        }
+        if details.hasVideoChanges {
+            groups.append(
+                TaskDetailChangeGroup(
+                    id: "videos",
+                    title: L("task_detail.section.video_changes"),
+                    rows: makeRows(
+                        prefix: "video",
+                        segments: [
+                            ("task_detail.change.added_video", "added", details.addedVideos),
+                            ("task_detail.change.removed_video", "removed", details.removedVideos),
+                            ("task_detail.change.modified_video", "modified", details.modifiedVideos)
+                        ]
+                    )
+                )
+            )
+        }
+        if details.hasSubtitleChanges {
+            groups.append(
+                TaskDetailChangeGroup(
+                    id: "subtitles",
+                    title: L("task_detail.section.subtitle_changes"),
+                    rows: makeRows(
+                        prefix: "subtitle",
+                        segments: [
+                            ("task_detail.change.added_subtitle", "added", details.addedSubtitles),
+                            ("task_detail.change.removed_subtitle", "removed", details.removedSubtitles),
+                            ("task_detail.change.modified_subtitle", "modified", details.modifiedSubtitles)
+                        ]
+                    )
+                )
+            )
+        }
+        return groups
+    }
+}
+
 struct TaskDetailDialog: View {
+    private static let lazyChangeRowThreshold = 12
+
     let record: TaskRecord
     let progress: TaskProgressModel?
     let onClose: () -> Void
@@ -537,17 +669,146 @@ struct TaskDetailDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchDetailDialogContainer(
-            dialogTitle: L("task_detail.title"),
-            icon: record.icon,
-            headerTitle: record.typeTitle,
-            onClose: onClose
-        ) {
-            businessGroups
-            taskStatusGroup
+        let changeGroups = record.detailChangeGroups
+        let totalChangeRows = changeGroups.reduce(0) { $0 + $1.rows.count }
+
+        Group {
+            if totalChangeRows > Self.lazyChangeRowThreshold {
+                lazyChangeDetailDialog(changeGroups: changeGroups)
+            } else {
+                WorkbenchDetailDialogContainer(
+                    dialogTitle: L("task_detail.title"),
+                    icon: record.icon,
+                    headerTitle: record.typeTitle,
+                    onClose: onClose
+                ) {
+                    businessGroups
+                    taskStatusGroup
+                    ForEach(changeGroups) { group in
+                        SettingsGroup(title: group.title) {
+                            ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 {
+                                    SettingsRowDivider()
+                                }
+                                FileDetailRow(
+                                    label: row.label,
+                                    value: row.value,
+                                    singleLineLabel: true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
+        }
+    }
+
+    private func lazyChangeDetailDialog(changeGroups: [TaskDetailChangeGroup]) -> some View {
+        let indexInfoTitle = L("task_detail.section.index_info")
+        let indexInfoRows: [(id: String, label: String, value: String)] = [
+            ("index-info-0", L("task_detail.path"), Self.decodedPathOrDash(record.oldPaths.first)),
+            ("index-info-1", L("file_detail.folder_count"), record.detailFolderCountText),
+            ("index-info-2", L("file_detail.video_count"), record.detailVideoCountText),
+            ("index-info-3", L("file_detail.subtitle_count"), record.detailSubtitleCountText)
+        ]
+        let statusTitle = L("task_detail.section.task_status")
+        let statusRows: [(id: String, label: String, value: String)] = [
+            ("task-status-0", L("task_detail.status"), record.statusDetailText),
+            ("task-status-1", L("task_detail.created"), MediaDetailFormatter.dateText(record.createdAt)),
+            ("task-status-2", L("task_detail.started"), MediaDetailFormatter.dateText(record.startedAt)),
+            ("task-status-3", L("task_detail.completed"), MediaDetailFormatter.dateText(record.stateChangedAt))
+        ]
+
+        var lazyItems: [WorkbenchLazyTextItem] = []
+        lazyItems.reserveCapacity(12 + changeGroups.reduce(0) { $0 + 1 + $1.rows.count })
+        lazyItems.append(WorkbenchLazyTextItem(id: "detail-header", lines: [record.typeTitle]))
+        lazyItems.append(WorkbenchLazyTextItem(id: "index-info-title", lines: [indexInfoTitle]))
+        for row in indexInfoRows {
+            lazyItems.append(WorkbenchLazyTextItem(id: row.id, lines: [row.label, row.value], joinsLinesWithTab: true))
+        }
+        lazyItems.append(WorkbenchLazyTextItem(id: "task-status-title", lines: [statusTitle]))
+        for row in statusRows {
+            lazyItems.append(WorkbenchLazyTextItem(id: row.id, lines: [row.label, row.value], joinsLinesWithTab: true))
+        }
+        for group in changeGroups {
+            lazyItems.append(WorkbenchLazyTextItem(id: "change-title-\(group.id)", lines: [group.title]))
+            for row in group.rows {
+                lazyItems.append(WorkbenchLazyTextItem(id: row.id, lines: [row.label, row.value], joinsLinesWithTab: true))
+            }
+        }
+
+        return WorkbenchDialogContainer(
+            title: L("task_detail.title"),
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .fixedHeight(
+                WorkbenchControlMetrics.redesignDialogMaxHeight,
+                wrapsInDefaultScrollView: false
+            ),
+            closesOnEscape: true,
+            onClose: onClose
+        ) {
+            WorkbenchScrollView(lazyTextItems: lazyItems) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    WorkbenchDetailHeaderRow(icon: record.icon, title: record.typeTitle)
+                        .workbenchLazyItemID("detail-header")
+                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
+
+                    SettingsGroup(title: indexInfoTitle, titleLazyItemID: "index-info-title") {
+                        ForEach(Array(indexInfoRows.enumerated()), id: \.element.id) { index, row in
+                            if index > 0 {
+                                SettingsRowDivider()
+                            }
+                            FileDetailRow(label: row.label, value: row.value)
+                                .workbenchLazyItemID(row.id)
+                        }
+                    }
+                    .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
+
+                    SettingsGroup(title: statusTitle, titleLazyItemID: "task-status-title") {
+                        ForEach(Array(statusRows.enumerated()), id: \.element.id) { index, row in
+                            if index > 0 {
+                                SettingsRowDivider()
+                            }
+                            FileDetailRow(label: row.label, value: row.value)
+                                .workbenchLazyItemID(row.id)
+                        }
+                    }
+
+                    ForEach(changeGroups) { group in
+                        WorkbenchSelectableText(
+                            group.title,
+                            fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                            weight: .semibold,
+                            color: WorkbenchRedesignColors.textPrimary,
+                            lineLimit: nil,
+                            alignment: .leading
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
+                        .padding(.top, WorkbenchControlMetrics.redesignSpacing4)
+                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing2)
+                        .workbenchLazyItemID("change-title-\(group.id)")
+
+                        ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                            TaskChangeCardSegmentRow(
+                                label: row.label,
+                                value: row.value,
+                                isFirst: index == 0,
+                                isLast: index == group.rows.count - 1
+                            )
+                            .workbenchLazyItemID(row.id)
+                        }
+                    }
+                }
+                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
         }
     }
 
@@ -603,7 +864,7 @@ struct TaskDetailDialog: View {
                 SettingsGroup(title: L("task_detail.section.index_info")) {
                     FileDetailRow(
                         label: L("file_detail.folder_count"),
-                        value: record.state == .completed ? "\(record.folderCount)" : "-"
+                        value: record.state == .completed ? record.detailFolderCountText : "-"
                     )
                     completedIndexMediaCountRows(includeFolderCount: false)
                 }
@@ -617,7 +878,7 @@ struct TaskDetailDialog: View {
                 }
             }
         case .addFolder:
-            SettingsGroup(title: L("task_detail.section.folder_info")) {
+            SettingsGroup(title: L("task_detail.section.index_info")) {
                 FileDetailRow(
                     label: L("task_detail.path"),
                     value: Self.decodedPathOrDash(record.oldPaths.first)
@@ -641,18 +902,18 @@ struct TaskDetailDialog: View {
                 SettingsRowDivider()
                 FileDetailRow(
                     label: L("file_detail.folder_count"),
-                    value: "\(record.folderCount)"
+                    value: record.detailFolderCountText
                 )
             }
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.video_count"),
-                value: "\(record.videoCount)"
+                value: record.detailVideoCountText
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.subtitle_count"),
-                value: "\(record.itemCount)"
+                value: record.detailSubtitleCountText
             )
         }
     }
@@ -707,6 +968,168 @@ struct TaskDetailDialog: View {
                 )
             }
         }
+    }
+}
+
+private struct TaskChangeCardSegmentRow: View {
+    let label: String
+    let value: String
+    let isFirst: Bool
+    let isLast: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !isFirst {
+                SettingsRowDivider()
+            }
+            FileDetailRow(label: label, value: value, singleLineLabel: true)
+        }
+        .frame(maxWidth: .infinity)
+        .background(
+            TaskChangeCardFillShape(
+                radius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                roundTop: isFirst,
+                roundBottom: isLast
+            )
+            .fill(WorkbenchRedesignColors.tableBg)
+        )
+        .overlay(
+            TaskChangeCardBorderShape(
+                radius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth,
+                isFirst: isFirst,
+                isLast: isLast
+            )
+            .stroke(
+                WorkbenchRedesignColors.borderControl,
+                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+            )
+            .allowsHitTesting(false)
+        )
+    }
+}
+
+private struct TaskChangeCardFillShape: Shape {
+    let radius: CGFloat
+    let roundTop: Bool
+    let roundBottom: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let topR = roundTop ? min(radius, rect.width / 2, rect.height / 2) : 0
+        let botR = roundBottom ? min(radius, rect.width / 2, rect.height / 2) : 0
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + topR, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - topR, y: rect.minY))
+        if topR > 0 {
+            path.addArc(
+                center: CGPoint(x: rect.maxX - topR, y: rect.minY + topR),
+                radius: topR,
+                startAngle: .degrees(-90),
+                endAngle: .degrees(0),
+                clockwise: false
+            )
+        }
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - botR))
+        if botR > 0 {
+            path.addArc(
+                center: CGPoint(x: rect.maxX - botR, y: rect.maxY - botR),
+                radius: botR,
+                startAngle: .degrees(0),
+                endAngle: .degrees(90),
+                clockwise: false
+            )
+        }
+        path.addLine(to: CGPoint(x: rect.minX + botR, y: rect.maxY))
+        if botR > 0 {
+            path.addArc(
+                center: CGPoint(x: rect.minX + botR, y: rect.maxY - botR),
+                radius: botR,
+                startAngle: .degrees(90),
+                endAngle: .degrees(180),
+                clockwise: false
+            )
+        }
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + topR))
+        if topR > 0 {
+            path.addArc(
+                center: CGPoint(x: rect.minX + topR, y: rect.minY + topR),
+                radius: topR,
+                startAngle: .degrees(180),
+                endAngle: .degrees(270),
+                clockwise: false
+            )
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct TaskChangeCardBorderShape: Shape {
+    let radius: CGFloat
+    let lineWidth: CGFloat
+    let isFirst: Bool
+    let isLast: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let half = lineWidth / 2
+        let minX = rect.minX + half
+        let maxX = rect.maxX - half
+        let topY = rect.minY + (isFirst ? half : 0)
+        let botY = rect.maxY - (isLast ? half : 0)
+        let r = max(0, min(radius - half, (maxX - minX) / 2, (botY - topY) / 2))
+
+        var path = Path()
+        if isFirst && isLast {
+            path.addRoundedRect(
+                in: CGRect(x: minX, y: topY, width: max(0, maxX - minX), height: max(0, botY - topY)),
+                cornerSize: CGSize(width: r, height: r),
+                style: .continuous
+            )
+        } else if isFirst {
+            path.move(to: CGPoint(x: minX, y: botY))
+            path.addLine(to: CGPoint(x: minX, y: topY + r))
+            path.addArc(
+                center: CGPoint(x: minX + r, y: topY + r),
+                radius: r,
+                startAngle: .degrees(180),
+                endAngle: .degrees(270),
+                clockwise: false
+            )
+            path.addLine(to: CGPoint(x: maxX - r, y: topY))
+            path.addArc(
+                center: CGPoint(x: maxX - r, y: topY + r),
+                radius: r,
+                startAngle: .degrees(-90),
+                endAngle: .degrees(0),
+                clockwise: false
+            )
+            path.addLine(to: CGPoint(x: maxX, y: botY))
+        } else if isLast {
+            path.move(to: CGPoint(x: minX, y: topY))
+            path.addLine(to: CGPoint(x: minX, y: botY - r))
+            path.addArc(
+                center: CGPoint(x: minX + r, y: botY - r),
+                radius: r,
+                startAngle: .degrees(180),
+                endAngle: .degrees(90),
+                clockwise: true
+            )
+            path.addLine(to: CGPoint(x: maxX - r, y: botY))
+            path.addArc(
+                center: CGPoint(x: maxX - r, y: botY - r),
+                radius: r,
+                startAngle: .degrees(90),
+                endAngle: .degrees(0),
+                clockwise: true
+            )
+            path.addLine(to: CGPoint(x: maxX, y: topY))
+        } else {
+            path.move(to: CGPoint(x: minX, y: topY))
+            path.addLine(to: CGPoint(x: minX, y: botY))
+            path.move(to: CGPoint(x: maxX, y: topY))
+            path.addLine(to: CGPoint(x: maxX, y: botY))
+        }
+        return path
     }
 }
 

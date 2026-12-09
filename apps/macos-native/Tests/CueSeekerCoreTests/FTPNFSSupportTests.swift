@@ -798,7 +798,7 @@ struct FTPNFSSupportTests {
 
     @Test
     func ftpAndNfsErrorNarrowingDistinguishesRootAuthMissingRootAndChildAccessDenial() throws {
-        // FTP: missing root returns empty; root auth failure throws blocking error.
+        // FTP: missing root throws directoryNotFound; root auth failure throws blocking error.
         let ftpMissingRoot = URL.fromMediaPath("ftp://nas.local:2121/Media/Missing")
         let ftpBackend = InMemoryFTPBackend()
         ftpBackend.addRoot(host: "nas.local")
@@ -815,7 +815,9 @@ struct FTPNFSSupportTests {
             )
         )
         defer { FTPConfigurationStore.shared.remove(url: ftpMissingRoot) }
-        #expect(try ftpClient.scanDirectoryTree(rootURL: ftpMissingRoot).isEmpty)
+        #expect(throws: FTPError.directoryNotFound) {
+            _ = try ftpClient.scanDirectoryTree(rootURL: ftpMissingRoot)
+        }
 
         FTPConfigurationStore.shared.save(
             FTPRootConfig(
@@ -831,17 +833,26 @@ struct FTPNFSSupportTests {
             try ftpClient.scanDirectoryTree(rootURL: ftpMissingRoot)
         }
 
-        // NFS: missing root returns empty; root access denial blocks while child access denial skips.
+        // NFS: missing root throws directoryNotFound; root access denial blocks while child access denial skips.
         let nfsMissingRoot = URL.fromMediaPath("nfs://192.168.1.100/volume1/video/Missing")
         let nfsBackend = InMemoryNFSBackend()
         nfsBackend.addExport(host: "192.168.1.100", exportPath: "volume1/video")
         let nfsClient = NFSClient(customBackend: nfsBackend)
-        #expect(try nfsClient.scanDirectoryTree(rootURL: nfsMissingRoot).isEmpty)
+        #expect(throws: NFSError.directoryNotFound) {
+            _ = try nfsClient.scanDirectoryTree(rootURL: nfsMissingRoot)
+        }
 
         #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.authenticationFailed, isRoot: true))
-        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.directoryNotFound, isRoot: true))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.directoryNotFound, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.directoryNotFound, isRoot: false))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.notADirectory, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(FTPError.notADirectory, isRoot: false))
         #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.authenticationFailed, isRoot: true))
         #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.authenticationFailed, isRoot: false))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.directoryNotFound, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.directoryNotFound, isRoot: false))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.notADirectory, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.notADirectory, isRoot: false))
         #expect(!RemoteMediaRouter.isBlockingSingleFileError(NFSError.authenticationFailed))
         #expect(RemoteMediaRouter.isBlockingSingleFileError(FTPError.networkError("timeout")))
         #expect(RemoteMediaRouter.isBlockingSingleFileError(NFSError.networkError("stale")))

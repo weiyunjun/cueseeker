@@ -1849,9 +1849,8 @@ public struct RemoteMediaRouter: Sendable {
              FTPError.directoryNotFound,
              FTPError.notADirectory,
              NFSError.directoryNotFound,
-             NFSError.notADirectory:
-            return true
-        case WebDAVError.httpError(statusCode: 403),
+             NFSError.notADirectory,
+             WebDAVError.httpError(statusCode: 403),
              SMBError.authenticationFailed,
              NFSError.authenticationFailed:
             return !isRoot

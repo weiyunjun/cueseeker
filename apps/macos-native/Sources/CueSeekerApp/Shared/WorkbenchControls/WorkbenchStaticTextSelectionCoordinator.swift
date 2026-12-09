@@ -1600,8 +1600,27 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         refHeight - scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized.maxY
     }
 
-    private static func lazySortKey(scrollView: NSScrollView, itemIndex: Int, lineIndex: Int, refHeight: CGFloat) -> FlowSortKey {
-        FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex), innerMinX: 0)
+    private static func lazySortKey(
+        scrollView: NSScrollView,
+        itemIndex: Int,
+        lineIndex: Int,
+        joinsLinesWithTab: Bool = false,
+        refHeight: CGFloat
+    ) -> FlowSortKey {
+        if joinsLinesWithTab {
+            return FlowSortKey(
+                containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight),
+                containerSubRank: 1,
+                innerMinY: CGFloat(itemIndex * lazyItemStride),
+                innerMinX: CGFloat(lineIndex * 10)
+            )
+        }
+        return FlowSortKey(
+            containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight),
+            containerSubRank: 1,
+            innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex),
+            innerMinX: 0
+        )
     }
 
     private static func scrollBoundarySortKey(scrollView: NSScrollView, isLeading: Bool, refHeight: CGFloat) -> FlowSortKey {
@@ -1649,16 +1668,24 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     ) -> (scrollView: NSScrollView?, metrics: FlowNodeMetrics) {
         if let scrollView = view.enclosingScrollView, let docView = scrollView.documentView {
             if let itemID = view.lazyItemID,
-               let itemIndex = WorkbenchScrollViewBridge.bridge(for: scrollView)?.lazyItemIndex(for: itemID)
+               let bridge = WorkbenchScrollViewBridge.bridge(for: scrollView),
+               let itemIndex = bridge.lazyItemIndex(for: itemID)
             {
-                let key = lazySortKey(scrollView: scrollView, itemIndex: itemIndex, lineIndex: view.lazyLineIndex, refHeight: refHeight)
+                let joinsWithTab = bridge.lazyTextItems?[itemIndex].joinsLinesWithTab == true
+                let key = lazySortKey(
+                    scrollView: scrollView,
+                    itemIndex: itemIndex,
+                    lineIndex: view.lazyLineIndex,
+                    joinsLinesWithTab: joinsWithTab,
+                    refHeight: refHeight
+                )
                 return (
                     scrollView,
                     FlowNodeMetrics(
                         containerID: ObjectIdentifier(scrollView),
                         sortKey: key,
-                        innerMaxY: key.innerMinY,
-                        innerMaxX: 0,
+                        innerMaxY: joinsWithTab ? key.innerMinY + 1 : key.innerMinY,
+                        innerMaxX: joinsWithTab ? key.innerMinX + 1 : 0,
                         isVisible: isVisible
                     )
                 )
@@ -1741,9 +1768,17 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         if let node = snapshotNodes?[viewID] { return node.sortKey }
         if let itemID = view.lazyItemID,
            let sv = view.enclosingScrollView,
-           let idx = WorkbenchScrollViewBridge.bridge(for: sv)?.lazyItemIndex(for: itemID)
+           let bridge = WorkbenchScrollViewBridge.bridge(for: sv),
+           let idx = bridge.lazyItemIndex(for: itemID)
         {
-            return Self.lazySortKey(scrollView: sv, itemIndex: idx, lineIndex: view.lazyLineIndex, refHeight: refHeight)
+            let joinsWithTab = bridge.lazyTextItems?[idx].joinsLinesWithTab == true
+            return Self.lazySortKey(
+                scrollView: sv,
+                itemIndex: idx,
+                lineIndex: view.lazyLineIndex,
+                joinsLinesWithTab: joinsWithTab,
+                refHeight: refHeight
+            )
         }
         if let state, abs(state.canonicalSortKeyRefHeight - refHeight) < 0.5, let cached = state.canonicalSortKeys[viewID] {
             return cached
@@ -1775,7 +1810,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                   let idx = bridge.lazyItemIndex(for: itemID),
                   (0 ..< items[idx].lines.count).contains(lineIndex)
             else { return nil }
-            let key = Self.lazySortKey(scrollView: sv, itemIndex: idx, lineIndex: lineIndex, refHeight: refHeight)
+            let key = Self.lazySortKey(
+                scrollView: sv,
+                itemIndex: idx,
+                lineIndex: lineIndex,
+                joinsLinesWithTab: items[idx].joinsLinesWithTab,
+                refHeight: refHeight
+            )
             let len = (items[idx].lines[lineIndex] as NSString).length
             return FlowPosition(key: key, offset: min(max(0, cursor.utf16Offset), len))
         case .scrollBoundary(let svBox, let isLeading):
@@ -2199,12 +2240,31 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 for (lineIndex, line) in item.lines.enumerated() {
                     let utf16Len = (line as NSString).length
                     guard utf16Len > 0 else { continue }
-                    let key = FlowSortKey(containerTopY: sv.visualTopY, containerSubRank: 1, innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex), innerMinX: 0)
+                    let key = item.joinsLinesWithTab
+                        ? FlowSortKey(
+                            containerTopY: sv.visualTopY,
+                            containerSubRank: 1,
+                            innerMinY: CGFloat(itemIndex * lazyItemStride),
+                            innerMinX: CGFloat(lineIndex * 10)
+                        )
+                        : FlowSortKey(
+                            containerTopY: sv.visualTopY,
+                            containerSubRank: 1,
+                            innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex),
+                            innerMinX: 0
+                        )
                     guard let range = intersectSelectionRange(textLengthUTF16: utf16Len, key: key, low: low, high: high),
                           let text = WorkbenchSelectableTextNSView.extractSelectedText(from: line, fullCopyText: nil, range: range),
                           !text.isEmpty
                     else { continue }
-                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text, false))
+                    let metrics = FlowNodeMetrics(
+                        containerID: ObjectIdentifier(sv.scrollView),
+                        sortKey: key,
+                        innerMaxY: item.joinsLinesWithTab ? key.innerMinY + 1 : key.innerMinY,
+                        innerMaxX: item.joinsLinesWithTab ? key.innerMinX + 1 : 0,
+                        isVisible: false
+                    )
+                    pieces.append((metrics, text, false))
                     if stopAfterFirst { return pieces }
                 }
             }
