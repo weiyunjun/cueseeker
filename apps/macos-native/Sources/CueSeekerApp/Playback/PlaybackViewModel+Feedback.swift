@@ -128,16 +128,6 @@ extension PlaybackViewModel {
         )
     }
 
-    func showAutoPauseFeedback() {
-        showFeedback(
-            PlaybackFeedback(
-                icon: .pause,
-                iconWeight: .fill,
-                text: L("playback.hud.auto_pause")
-            )
-        )
-    }
-
     func showSubtitleMarkdownLinkCopyFeedback(copied: Bool) {
         showFeedback(
             PlaybackFeedback(

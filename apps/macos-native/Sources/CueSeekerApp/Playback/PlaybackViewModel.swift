@@ -54,7 +54,7 @@ public final class PlaybackViewModel: ObservableObject {
 
     struct SeekFeedbackRound: Equatable {
         let isForward: Bool
-        let originSeconds: Int
+        let accumulatedSeconds: Int
     }
 
     enum SeekRelativePlan: Equatable {
@@ -62,13 +62,11 @@ public final class PlaybackViewModel: ObservableObject {
             targetTime: Double,
             targetSeconds: Int,
             durationSeconds: Int,
-            isForward: Bool,
-            deltaSeconds: Int,
             nextRound: SeekFeedbackRound
         )
         case boundary(
+            targetTime: Double?,
             isEnd: Bool,
-            boundarySeconds: Int,
             durationSeconds: Int
         )
     }
@@ -443,6 +441,7 @@ public final class PlaybackViewModel: ObservableObject {
         cancelLoadingFeedback()
         clearSubtitlePresentationHold()
         onSeekInteractionBegan()
+        activeSeekFeedbackRound = nil
         timelineScrubbingWasPlaying = isPlaying
         clearProtectedSeekTarget()
 
@@ -622,67 +621,38 @@ public final class PlaybackViewModel: ObservableObject {
         let safeDuration = duration.isFinite ? max(0, duration) : 0
         let clampedBase = safeDuration > 0 ? min(safeBase, safeDuration) : 0
         let durationSeconds = PlaybackChromeMetrics.displayedSeconds(for: safeDuration)
-        let currentSeconds = PlaybackChromeMetrics.displayedSeconds(for: clampedBase)
-        let currentMilliseconds = max(0, (clampedBase * 1_000).rounded(.down))
-        let durationMilliseconds = max(0, (safeDuration * 1_000).rounded(.down))
+        let currentMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: clampedBase)
+        let durationMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: safeDuration)
         let isForward = deltaSeconds >= 0
 
         if !isForward && currentMilliseconds <= 0 {
-            return .boundary(
-                isEnd: false,
-                boundarySeconds: 0,
-                durationSeconds: durationSeconds
-            )
+            return .boundary(targetTime: nil, isEnd: false, durationSeconds: durationSeconds)
         }
         if isForward && currentMilliseconds >= durationMilliseconds {
-            return .boundary(
-                isEnd: true,
-                boundarySeconds: durationSeconds,
-                durationSeconds: durationSeconds
-            )
+            return .boundary(targetTime: nil, isEnd: true, durationSeconds: durationSeconds)
         }
 
         let targetTime = min(max(clampedBase + deltaSeconds, 0), safeDuration)
-        let targetSeconds = PlaybackChromeMetrics.displayedSeconds(for: targetTime)
-        if isForward {
-            let nextRound: SeekFeedbackRound
-            if let activeRound,
-               activeRound.isForward,
-               targetSeconds >= activeRound.originSeconds,
-               targetTime > clampedBase {
-                nextRound = activeRound
-            } else {
-                nextRound = SeekFeedbackRound(isForward: true, originSeconds: currentSeconds)
-            }
-            let actualDelta = max(1, targetSeconds - nextRound.originSeconds)
-            return .seek(
-                targetTime: targetTime,
-                targetSeconds: targetSeconds,
-                durationSeconds: durationSeconds,
-                isForward: true,
-                deltaSeconds: actualDelta,
-                nextRound: nextRound
-            )
-        } else {
-            let nextRound: SeekFeedbackRound
-            if let activeRound,
-               !activeRound.isForward,
-               targetSeconds <= activeRound.originSeconds,
-               targetTime < clampedBase {
-                nextRound = activeRound
-            } else {
-                nextRound = SeekFeedbackRound(isForward: false, originSeconds: currentSeconds)
-            }
-            let actualDelta = max(1, nextRound.originSeconds - targetSeconds)
-            return .seek(
-                targetTime: targetTime,
-                targetSeconds: targetSeconds,
-                durationSeconds: durationSeconds,
-                isForward: false,
-                deltaSeconds: actualDelta,
-                nextRound: nextRound
-            )
+        let targetMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: targetTime)
+        if !isForward && targetMilliseconds <= 0 {
+            return .boundary(targetTime: 0, isEnd: false, durationSeconds: durationSeconds)
         }
+        if isForward && targetMilliseconds >= durationMilliseconds {
+            return .boundary(targetTime: safeDuration, isEnd: true, durationSeconds: durationSeconds)
+        }
+
+        let targetSeconds = PlaybackChromeMetrics.displayedSeconds(for: targetTime)
+        let stepSeconds = max(1, Int(abs(deltaSeconds).rounded()))
+        let priorSeconds = activeRound?.isForward == isForward ? (activeRound?.accumulatedSeconds ?? 0) : 0
+        return .seek(
+            targetTime: targetTime,
+            targetSeconds: targetSeconds,
+            durationSeconds: durationSeconds,
+            nextRound: SeekFeedbackRound(
+                isForward: isForward,
+                accumulatedSeconds: priorSeconds + stepSeconds
+            )
+        )
     }
 
     public func seekRelative(by seconds: Double) {
@@ -696,48 +666,52 @@ public final class PlaybackViewModel: ObservableObject {
             activeRound: activeSeekFeedbackRound
         )
 
+        let icon: AppIcon
+        let text: String
+        let displayedSeconds: Int
+        let durationSeconds: Int
+        let nextRound: SeekFeedbackRound?
+
         switch plan {
-        case let .seek(targetTime, targetSeconds, durationSeconds, isForward, deltaSeconds, nextRound):
+        case let .seek(targetTime, targetSeconds, totalDurationSeconds, round):
             performSeek(to: targetTime, resetsAccumulatedFeedback: false)
-            let targetText = MediaDetailFormatter.formattedPlaybackTime(
-                seconds: targetSeconds,
-                videoDurationSeconds: durationSeconds
-            )
-            let durationText = MediaDetailFormatter.formattedPlaybackTime(
-                seconds: durationSeconds,
-                videoDurationSeconds: durationSeconds
-            )
-            showFeedback(
-                PlaybackFeedback(
-                    icon: isForward ? .caretRight : .caretLeft,
-                    text: isForward
-                        ? L("playback.hud.seek_forward", deltaSeconds)
-                        : L("playback.hud.seek_backward", deltaSeconds),
-                    secondaryText: "\(targetText)/\(durationText)"
-                ),
-                durationMilliseconds: 1_000,
-                seekRound: nextRound
-            )
-        case let .boundary(isEnd, boundarySeconds, durationSeconds):
-            let boundaryText = MediaDetailFormatter.formattedPlaybackTime(
-                seconds: boundarySeconds,
-                videoDurationSeconds: durationSeconds
-            )
-            let durationText = MediaDetailFormatter.formattedPlaybackTime(
-                seconds: durationSeconds,
-                videoDurationSeconds: durationSeconds
-            )
-            showFeedback(
-                PlaybackFeedback(
-                    icon: isEnd ? .caretRight : .caretLeft,
-                    text: isEnd
-                        ? L("playback.hud.end_of_video")
-                        : L("playback.hud.start_of_video"),
-                    secondaryText: "\(boundaryText)/\(durationText)"
-                ),
-                durationMilliseconds: 1_000
-            )
+            icon = round.isForward ? .caretRight : .caretLeft
+            text = round.isForward
+                ? L("playback.hud.seek_forward", round.accumulatedSeconds)
+                : L("playback.hud.seek_backward", round.accumulatedSeconds)
+            displayedSeconds = targetSeconds
+            durationSeconds = totalDurationSeconds
+            nextRound = round
+        case let .boundary(targetTime, isEnd, totalDurationSeconds):
+            if let targetTime {
+                performSeek(to: targetTime, resetsAccumulatedFeedback: true)
+            }
+            icon = isEnd ? .caretRight : .caretLeft
+            text = isEnd
+                ? L("playback.hud.end_of_video")
+                : L("playback.hud.start_of_video")
+            displayedSeconds = isEnd ? totalDurationSeconds : 0
+            durationSeconds = totalDurationSeconds
+            nextRound = nil
         }
+
+        let currentText = MediaDetailFormatter.formattedPlaybackTime(
+            seconds: displayedSeconds,
+            videoDurationSeconds: durationSeconds
+        )
+        let durationText = MediaDetailFormatter.formattedPlaybackTime(
+            seconds: durationSeconds,
+            videoDurationSeconds: durationSeconds
+        )
+        showFeedback(
+            PlaybackFeedback(
+                icon: icon,
+                text: text,
+                secondaryText: "\(currentText)/\(durationText)"
+            ),
+            durationMilliseconds: 1_000,
+            seekRound: nextRound
+        )
     }
 
     public func setVolume(_ value: Double, showsFeedback: Bool = true) {

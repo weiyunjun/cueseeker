@@ -282,7 +282,6 @@
 "playback.hud.export_failed" = "Export Failed";
 "playback.hud.collage_no_cue_selected" = "Select at Least One Cue";
 "playback.hud.no_subtitle" = "No Subtitle";
-"playback.hud.auto_pause" = "Auto Pause";
 "playback.hud.excerpt_removed" = "Cue Removed";
 "playback.hud.previous_cue" = "Previous Cue";
 "playback.hud.previous_cue.multiple" = "Previous Cue ×%d";

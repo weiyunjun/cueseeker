@@ -109,8 +109,7 @@ func appCoordinatorMarksSearchCueAutoPauseAsPaused() async throws {
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.icon == .pause)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
     }
 }
 
@@ -1758,6 +1757,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
             startMilliseconds: results[1].startMilliseconds,
             endMilliseconds: results[1].endMilliseconds
         ))
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: lastSearchBoundary.endMilliseconds
         )
@@ -1765,12 +1765,12 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
 
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
 
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
-        // 2. Single-cue Deep Link (1/1): Auto Pause fires, Auto Switch stays silent; manual Next still shows edge HUD.
+        // 2. Single-cue Deep Link (1/1): Auto Pause fires silently, Auto Switch stays silent; manual Next still shows edge HUD.
         let deepLinkSource = app.makeCueDeepLinkPlaybackPlaylistSource(result: results[0])
         app.openSearchResult(results[0], playlistSourceOverride: deepLinkSource)
         app.playback.cancelPendingPlaybackOpenTask()
@@ -1781,6 +1781,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
             startMilliseconds: results[0].startMilliseconds,
             endMilliseconds: results[0].endMilliseconds
         ))
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: deepLinkBoundary.endMilliseconds
         )
@@ -1788,13 +1789,13 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
 
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
 
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
-        // 3. Stale current cue with remaining valid item (-/1) still auto-switches to 1/1;
-        //    once all items leave library (-/0), Auto Switch stays silent while manual Next shows No Available Results.
+        // 3. Stale current cue with remaining valid item (-/1) still auto-switches to 1/1 without Auto Pause HUD flicker;
+        //    once all items leave library (-/0), Auto Switch stays silent while manual Next shows No Available Cues.
         app.openSearchResult(
             results[0],
             playbackSearchPromotion: PlaybackSearchPromotion(
@@ -1822,9 +1823,11 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/1")
 
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: staleCurrentBoundary.endMilliseconds
         )
+        #expect(app.playback.playbackViewModel?.feedback == nil)
         for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
             await Task.yield()
         }
@@ -1832,6 +1835,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.search.selectedSearchResult?.entryID == results[1].entryID)
         #expect(!app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Next Cue")
 
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
@@ -1849,6 +1853,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/0")
 
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: emptyQueueBoundary.endMilliseconds
         )
@@ -1856,7 +1861,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
 
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
 
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
@@ -1935,16 +1940,17 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
             startMilliseconds: excerpts[1].startMilliseconds,
             endMilliseconds: excerpts[1].endMilliseconds
         ))
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: excerptLastBoundary.endMilliseconds
         )
         await Task.yield()
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
-        // Excerpt all items removed (-/0) Auto Switch stays silent while manual Next shows No Available Excerpts.
+        // Excerpt all items removed (-/0) Auto Switch stays silent while manual Next shows No Available Cues.
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
         let excerptEmptyBoundary = try #require(app.playback.configureCueAutoStopBoundary(
@@ -1962,12 +1968,13 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         app.reconcilePlaybackAfterIndexedContentChange()
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/0")
 
+        app.playback.playbackViewModel?.clearFeedback()
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: excerptEmptyBoundary.endMilliseconds
         )
         await Task.yield()
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        #expect(app.playback.playbackViewModel?.feedback == nil)
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Cues")
     }

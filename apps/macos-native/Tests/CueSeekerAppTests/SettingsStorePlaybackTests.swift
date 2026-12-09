@@ -99,22 +99,96 @@ func settingsStorePersistsAutoPlayNextVideoAcrossLaunches() {
 
 @MainActor
 @Test
-func playbackRelativeSeekCapsDeltaAtEdgesAndInterceptsBoundaries() {
+func playbackRelativeSeekAccumulatesStepSecondsAndTransitionsToEdgeBoundaries() {
+    // 1. Mid-video same-direction presses accumulate step seconds directly (5 -> 10 -> 15),
+    //    ignoring natural playback drift between presses; reversing immediately resets to 5.
+    let mid1 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 10.0,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: nil
+    )
+    guard case let .seek(mt1, ms1, md1, mRound1) = mid1 else {
+        Issue.record("Expected mid-video seek step 1")
+        return
+    }
+    #expect(mt1 == 15.0)
+    #expect(ms1 == 15)
+    #expect(md1 == 323)
+    #expect(mRound1 == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5))
+
+    let mid2 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 15.8,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: mRound1
+    )
+    guard case let .seek(mt2, ms2, _, mRound2) = mid2 else {
+        Issue.record("Expected mid-video seek step 2")
+        return
+    }
+    #expect(mt2 == 20.8)
+    #expect(ms2 == 20)
+    #expect(mRound2 == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 10))
+
+    let mid3 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 21.6,
+        duration: 323.0,
+        deltaSeconds: 5.0,
+        activeRound: mRound2
+    )
+    guard case let .seek(mt3, ms3, _, mRound3) = mid3 else {
+        Issue.record("Expected mid-video seek step 3")
+        return
+    }
+    #expect(mt3 == 26.6)
+    #expect(ms3 == 26)
+    #expect(mRound3 == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 15))
+
+    let midReverse = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 26.6,
+        duration: 323.0,
+        deltaSeconds: -5.0,
+        activeRound: mRound3
+    )
+    guard case let .seek(mr1, mrs1, _, mRevRound1) = midReverse else {
+        Issue.record("Expected mid-video reverse seek")
+        return
+    }
+    #expect(mr1 == 21.6)
+    #expect(mrs1 == 21)
+    #expect(mRevRound1 == PlaybackViewModel.SeekFeedbackRound(isForward: false, accumulatedSeconds: 5))
+
+    let midReverse2 = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 22.3,
+        duration: 323.0,
+        deltaSeconds: -5.0,
+        activeRound: mRevRound1
+    )
+    guard case let .seek(mr2, mrs2, _, mRevRound2) = midReverse2 else {
+        Issue.record("Expected second reverse seek")
+        return
+    }
+    #expect(mr2 == 17.3)
+    #expect(mrs2 == 17)
+    #expect(mRevRound2 == PlaybackViewModel.SeekFeedbackRound(isForward: false, accumulatedSeconds: 10))
+
+    // 2. Chaining into video end: interior step accumulates, hitting end seeks to duration
+    //    with boundary HUD (non-nil targetTime), and pressing again at end skips seeking (nil targetTime).
     let step1 = PlaybackViewModel.resolveRelativeSeek(
         baseTime: 315.0,
         duration: 323.0,
         deltaSeconds: 5.0,
         activeRound: nil
     )
-    guard case let .seek(t1, s1, d1, f1, delta1, round1) = step1 else {
+    guard case let .seek(t1, s1, d1, round1) = step1 else {
         Issue.record("Expected seek step 1")
         return
     }
     #expect(t1 == 320.0)
     #expect(s1 == 320)
     #expect(d1 == 323)
-    #expect(f1)
-    #expect(delta1 == 5)
+    #expect(round1 == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5))
 
     let step2 = PlaybackViewModel.resolveRelativeSeek(
         baseTime: t1,
@@ -122,140 +196,203 @@ func playbackRelativeSeekCapsDeltaAtEdgesAndInterceptsBoundaries() {
         deltaSeconds: 5.0,
         activeRound: round1
     )
-    guard case let .seek(t2, s2, d2, f2, delta2, round2) = step2 else {
-        Issue.record("Expected seek step 2")
-        return
-    }
-    #expect(t2 == 323.0)
-    #expect(s2 == 323)
-    #expect(d2 == 323)
-    #expect(f2)
-    #expect(delta2 == 8)
+    #expect(step2 == .boundary(targetTime: 323.0, isEnd: true, durationSeconds: 323))
 
     let step3 = PlaybackViewModel.resolveRelativeSeek(
-        baseTime: t2,
+        baseTime: 323.0,
         duration: 323.0,
         deltaSeconds: 5.0,
-        activeRound: round2
+        activeRound: nil
     )
-    #expect(step3 == .boundary(isEnd: true, boundarySeconds: 323, durationSeconds: 323))
+    #expect(step3 == .boundary(targetTime: nil, isEnd: true, durationSeconds: 323))
 
-    // Reversing direction from the end starts a fresh rewind round from 323.
+    // Exactly one step from end (including fractional IEEE-754 duration) also jumps to end with end boundary immediately.
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 318.0,
+            duration: 323.0,
+            deltaSeconds: 5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: 323.0, isEnd: true, durationSeconds: 323)
+    )
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 0.347,
+            duration: 5.347,
+            deltaSeconds: 5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: 5.347, isEnd: true, durationSeconds: 5)
+    )
+
+    // Reversing from the end starts a fresh rewind round of 5s.
     let reverse = PlaybackViewModel.resolveRelativeSeek(
         baseTime: 323.0,
         duration: 323.0,
         deltaSeconds: -5.0,
-        activeRound: round2
+        activeRound: nil
     )
-    guard case let .seek(tRev, sRev, _, fRev, deltaRev, _) = reverse else {
+    guard case let .seek(tRev, sRev, _, revRound) = reverse else {
         Issue.record("Expected reverse seek")
         return
     }
     #expect(tRev == 318.0)
     #expect(sRev == 318)
-    #expect(!fRev)
-    #expect(deltaRev == 5)
+    #expect(revRound == PlaybackViewModel.SeekFeedbackRound(isForward: false, accumulatedSeconds: 5))
 
-    // Near start clamps to 0 with actual delta 3, then intercepts at 0.
-    let nearStart = PlaybackViewModel.resolveRelativeSeek(
-        baseTime: 3.4,
-        duration: 323.0,
-        deltaSeconds: -5.0,
-        activeRound: nil
-    )
-    guard case let .seek(tStart, sStart, _, fStart, deltaStart, roundStart) = nearStart else {
-        Issue.record("Expected seek to start")
-        return
-    }
-    #expect(tStart == 0.0)
-    #expect(sStart == 0)
-    #expect(!fStart)
-    #expect(deltaStart == 3)
-
-    let atStart = PlaybackViewModel.resolveRelativeSeek(
-        baseTime: tStart,
-        duration: 323.0,
-        deltaSeconds: -5.0,
-        activeRound: roundStart
-    )
-    #expect(atStart == .boundary(isEnd: false, boundarySeconds: 0, durationSeconds: 323))
-
-    // Sub-second start (< 1s): still seeks to 0 with minimum delta 1, then intercepts at 0.
-    let subSecondStart = PlaybackViewModel.resolveRelativeSeek(
-        baseTime: 0.4,
-        duration: 120.8,
-        deltaSeconds: -5.0,
-        activeRound: nil
-    )
-    guard case let .seek(tSubStart, sSubStart, _, fSubStart, deltaSubStart, roundSubStart) = subSecondStart else {
-        Issue.record("Expected sub-second start seek to 0")
-        return
-    }
-    #expect(tSubStart == 0.0)
-    #expect(sSubStart == 0)
-    #expect(!fSubStart)
-    #expect(deltaSubStart == 1)
+    // 3. Near start (within or exactly 1 step) seeks to 0 with start boundary immediately, then skips at 0.
     #expect(
         PlaybackViewModel.resolveRelativeSeek(
-            baseTime: tSubStart,
+            baseTime: 3.4,
+            duration: 323.0,
+            deltaSeconds: -5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: 0.0, isEnd: false, durationSeconds: 323)
+    )
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 5.0,
+            duration: 323.0,
+            deltaSeconds: -5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: 0.0, isEnd: false, durationSeconds: 323)
+    )
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 0.0,
+            duration: 323.0,
+            deltaSeconds: -5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: nil, isEnd: false, durationSeconds: 323)
+    )
+
+    // 4. Sub-second start (< 1s) and fractional end (< 1s remaining) still seek to endpoint with boundary HUD, then skip.
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 0.4,
             duration: 120.8,
             deltaSeconds: -5.0,
-            activeRound: roundSubStart
-        ) == .boundary(isEnd: false, boundarySeconds: 0, durationSeconds: 120)
+            activeRound: nil
+        ) == .boundary(targetTime: 0.0, isEnd: false, durationSeconds: 120)
     )
-
-    // Sub-second fractional end (120.2 / 120.8): still seeks to 120.8 with minimum delta 1, then intercepts.
-    let subSecondEnd = PlaybackViewModel.resolveRelativeSeek(
-        baseTime: 120.2,
-        duration: 120.8,
-        deltaSeconds: 5.0,
-        activeRound: nil
-    )
-    guard case let .seek(tSubEnd, sSubEnd, _, fSubEnd, deltaSubEnd, roundSubEnd) = subSecondEnd else {
-        Issue.record("Expected sub-second end seek to 120.8")
-        return
-    }
-    #expect(tSubEnd == 120.8)
-    #expect(sSubEnd == 120)
-    #expect(fSubEnd)
-    #expect(deltaSubEnd == 1)
     #expect(
         PlaybackViewModel.resolveRelativeSeek(
-            baseTime: tSubEnd,
+            baseTime: 0.0,
+            duration: 120.8,
+            deltaSeconds: -5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: nil, isEnd: false, durationSeconds: 120)
+    )
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 120.2,
             duration: 120.8,
             deltaSeconds: 5.0,
-            activeRound: roundSubEnd
-        ) == .boundary(isEnd: true, boundarySeconds: 120, durationSeconds: 120)
+            activeRound: nil
+        ) == .boundary(targetTime: 120.8, isEnd: true, durationSeconds: 120)
+    )
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: 120.8,
+            duration: 120.8,
+            deltaSeconds: 5.0,
+            activeRound: nil
+        ) == .boundary(targetTime: nil, isEnd: true, durationSeconds: 120)
     )
 
-    // Same-direction chain entering the final < 1s tail keeps activeRound cumulative delta instead of resetting to 1.
+    // 5. Same-direction chain entering the final < 1s tail stays .seek while strictly interior,
+    //    then transitions to .boundary with non-nil targetTime on the press that lands on the edge.
     let back1 = PlaybackViewModel.resolveRelativeSeek(baseTime: 5.4, duration: 120.8, deltaSeconds: -5.0, activeRound: nil)
-    guard case let .seek(tb1, _, _, _, db1, rb1) = back1 else {
+    guard case let .seek(tb1, _, _, rb1) = back1 else {
         Issue.record("Expected back1")
         return
     }
-    #expect(db1 == 5)
-    let back2 = PlaybackViewModel.resolveRelativeSeek(baseTime: tb1, duration: 120.8, deltaSeconds: -5.0, activeRound: rb1)
-    guard case let .seek(tb2, _, _, _, db2, _) = back2 else {
-        Issue.record("Expected back2")
-        return
-    }
-    #expect(tb2 == 0.0)
-    #expect(db2 == 5)
+    #expect(abs(tb1 - 0.4) < 0.0001)
+    #expect(rb1 == PlaybackViewModel.SeekFeedbackRound(isForward: false, accumulatedSeconds: 5))
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(baseTime: tb1, duration: 120.8, deltaSeconds: -5.0, activeRound: rb1)
+            == .boundary(targetTime: 0.0, isEnd: false, durationSeconds: 120)
+    )
 
     let fwd1 = PlaybackViewModel.resolveRelativeSeek(baseTime: 115.2, duration: 120.8, deltaSeconds: 5.0, activeRound: nil)
-    guard case let .seek(tf1, _, _, _, df1, rf1) = fwd1 else {
+    guard case let .seek(tf1, _, _, rf1) = fwd1 else {
         Issue.record("Expected fwd1")
         return
     }
-    #expect(df1 == 5)
-    let fwd2 = PlaybackViewModel.resolveRelativeSeek(baseTime: tf1, duration: 120.8, deltaSeconds: 5.0, activeRound: rf1)
-    guard case let .seek(tf2, _, _, _, df2, _) = fwd2 else {
-        Issue.record("Expected fwd2")
-        return
+    #expect(abs(tf1 - 120.2) < 0.0001)
+    #expect(rf1 == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5))
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(baseTime: tf1, duration: 120.8, deltaSeconds: 5.0, activeRound: rf1)
+            == .boundary(targetTime: 120.8, isEnd: true, durationSeconds: 120)
+    )
+}
+
+@MainActor
+@Test
+func playbackViewModelSeekRelativePerformsSeekOnEdgeLandingAndResetsAccumulation() {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.english)
+
+    var seekInteractionCount = 0
+    let viewModel = PlaybackViewModel(
+        player: PlaybackPlayer(),
+        initialVolume: 0,
+        onSeekInteractionBegan: { seekInteractionCount += 1 }
+    )
+    viewModel.duration = 120.0
+
+    @MainActor func setPlaybackTime(_ seconds: Double) {
+        viewModel.preparePresentationTransition(to: seconds)
+        viewModel.bindPendingPresentation(to: 1)
+        viewModel.cancelPendingPresentation()
     }
-    #expect(tf2 == 120.8)
-    #expect(df2 == 5)
+
+    // 1. Rewinding from 2.4s lands at 0, performs seek, shows start boundary HUD, and clears round.
+    setPlaybackTime(2.4)
+    viewModel.seekRelative(by: -5.0)
+    #expect(seekInteractionCount == 1)
+    #expect(viewModel.currentTime == 0.0)
+    #expect(viewModel.feedback?.text == "Already at Start of Video")
+    #expect(viewModel.feedback?.secondaryText == "00:00/02:00")
+    #expect(viewModel.activeSeekFeedbackRound == nil)
+
+    // Already at 0 -> skips performSeek while keeping start boundary HUD.
+    viewModel.seekRelative(by: -5.0)
+    #expect(seekInteractionCount == 1)
+    #expect(viewModel.currentTime == 0.0)
+    #expect(viewModel.feedback?.text == "Already at Start of Video")
+    #expect(viewModel.activeSeekFeedbackRound == nil)
+
+    // 2. Chaining forward into end: 112 -> 117 shows Forward 5 s, 117 -> 120 seeks to 120 with end boundary HUD and clears round.
+    setPlaybackTime(112.0)
+    viewModel.seekRelative(by: 5.0)
+    #expect(seekInteractionCount == 2)
+    #expect(viewModel.currentTime == 117.0)
+    #expect(viewModel.feedback?.text == "Forward 5 s")
+    #expect(viewModel.feedback?.secondaryText == "01:57/02:00")
+    #expect(viewModel.activeSeekFeedbackRound == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5))
+
+    viewModel.seekRelative(by: 5.0)
+    #expect(seekInteractionCount == 3)
+    #expect(viewModel.currentTime == 120.0)
+    #expect(viewModel.feedback?.text == "Already at End of Video")
+    #expect(viewModel.feedback?.secondaryText == "02:00/02:00")
+    #expect(viewModel.activeSeekFeedbackRound == nil)
+
+    // Already at end -> skips performSeek while keeping end boundary HUD.
+    viewModel.seekRelative(by: 5.0)
+    #expect(seekInteractionCount == 3)
+    #expect(viewModel.currentTime == 120.0)
+    #expect(viewModel.feedback?.text == "Already at End of Video")
+    #expect(viewModel.activeSeekFeedbackRound == nil)
+
+    // 3. Hour-long video formats boundary secondary text with HH:MM:SS.
+    viewModel.duration = 4_800.0
+    setPlaybackTime(2.0)
+    viewModel.seekRelative(by: -5.0)
+    #expect(seekInteractionCount == 4)
+    #expect(viewModel.currentTime == 0.0)
+    #expect(viewModel.feedback?.text == "Already at Start of Video")
+    #expect(viewModel.feedback?.secondaryText == "00:00:00/01:20:00")
 }
 
 @MainActor

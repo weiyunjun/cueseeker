@@ -329,6 +329,9 @@ struct AppLocalizationTests {
         #expect(zhHant["playback.hud.next_video.multiple"] == "下一部影片 ×%d")
 
         for entries in [en, zhHans, zhHant] {
+            #expect(entries["playback.auto_pause"] != nil)
+            #expect(entries["settings.play.auto_pause"] != nil)
+            #expect(entries["playback.hud.auto_pause"] == nil)
             #expect(entries["playback.hud.enter_fullscreen"] == nil)
             #expect(entries["playback.hud.exit_fullscreen"] == nil)
             #expect(entries["playback.hud.previous_library_video"] == nil)

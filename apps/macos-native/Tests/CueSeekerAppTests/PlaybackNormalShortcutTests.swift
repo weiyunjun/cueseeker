@@ -91,12 +91,7 @@ func screenshotCopiedUsesToastRequestWithCameraIconAndLightDuration() {
 
 @MainActor
 @Test
-func autoPauseFeedbackAndReplayCurrentCueCopyMatchRequirements() {
-    let viewModel = PlaybackViewModel(player: PlaybackPlayer())
-
-    viewModel.showAutoPauseFeedback()
-    #expect(viewModel.feedback?.icon == .pause)
-    #expect(viewModel.feedback?.text == "Auto Pause")
+func replayCurrentCueCopyMatchesRequirements() {
     #expect(PlaybackShortcutAction.repeatCue.title == "Replay Current Cue")
 }
 

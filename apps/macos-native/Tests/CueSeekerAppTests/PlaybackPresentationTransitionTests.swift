@@ -416,7 +416,7 @@ func playbackHoldFreezeKeepsPausedFirstFrameSuspendsFeedbackAndHandlesEndEvents(
     viewModel.showFeedback(
         PlaybackFeedback(icon: .caretRight, text: "Forward 5s", secondaryText: "00:17/02:00"),
         durationMilliseconds: 80,
-        seekRound: PlaybackViewModel.SeekFeedbackRound(isForward: true, originSeconds: 12)
+        seekRound: PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5)
     )
     try? await Task.sleep(nanoseconds: 140 * 1_000_000)
     await Task.yield()

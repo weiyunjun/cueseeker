@@ -594,7 +594,6 @@ extension PlaybackStore {
         cueAutoPauseState = .reached
         playbackStatus = .paused
         holdCurrentCueSubtitlePresentation(matchingEndMilliseconds: endMilliseconds)
-        playbackViewModel?.showAutoPauseFeedback()
 
         guard settings?.autoSwitchToNextCuesInPlaylistEnabled == true,
               coordinator?.canGoNext == true

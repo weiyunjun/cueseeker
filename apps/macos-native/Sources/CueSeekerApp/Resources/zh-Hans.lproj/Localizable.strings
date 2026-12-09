@@ -282,7 +282,6 @@
 "playback.hud.export_failed" = "导出失败";
 "playback.hud.collage_no_cue_selected" = "请至少选择一条台词";
 "playback.hud.no_subtitle" = "无字幕";
-"playback.hud.auto_pause" = "自动暂停";
 "playback.hud.excerpt_removed" = "已移除台词";
 "playback.hud.previous_cue" = "上一条台词";
 "playback.hud.previous_cue.multiple" = "上一条台词 ×%d";

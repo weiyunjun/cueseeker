@@ -74,10 +74,10 @@ struct PlaybackPageView: View {
             // Anchored to the window under the top bar, above the Playback
             // Overlay and the Command Panel, and never hidden with the
             // Player UI. Playback Feedback sits in the same top-leading
-            // column so it lands 12pt below any active error banner.
+            // column so it lands 4pt below any active error banner.
             VStack(
                 alignment: .leading,
-                spacing: WorkbenchControlMetrics.redesignSpacing3
+                spacing: WorkbenchControlMetrics.redesignSpacing1
             ) {
                 if !playback.errorMessages.isEmpty {
                     PlaybackErrorBanner(messages: playback.errorMessages)
@@ -91,7 +91,7 @@ struct PlaybackPageView: View {
             .padding(
                 .top,
                 WorkbenchControlMetrics.redesignAppTopbarHeight
-                    + WorkbenchControlMetrics.redesignSpacing3
+                    + WorkbenchControlMetrics.redesignSpacing1
             )
             .frame(
                 maxWidth: .infinity,
