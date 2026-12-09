@@ -94,7 +94,7 @@
 - Font Size：`--font-size-library-time-badge`
 - Text Color：`--color-library-time-badge-text`
 - States
-  - Time：`MM:SS/MM:SS`（达 1 小时为 `HH:MM:SS`；未知总时长时仅显示已播放时间）
+  - Time：按秒向下取整，随视频总时长统一为 `MM:SS/MM:SS` 或全程补零 `HH:MM:SS/HH:MM:SS`（小时位规则同 `C-12.2`；未知总时长时仅显示已播放时间）
   - Count
   - Hidden
 
@@ -1204,6 +1204,7 @@
    - Presence：Optional
 2. Display Title
 3. Time Range
+   - 格式：`MM:SS.SSS - MM:SS.SSS` 或全程补零 `HH:MM:SS.SSS - HH:MM:SS.SSS`（固定 3 位补零毫秒；起止两侧是否带 `2+` 位小时位由所属视频总时长按秒向下取整是否达 `1` 小时统一决定，同 `C-12.2`；视频总时长未知时以该条台词自身结束时间达 `1` 小时兜底）
 
 ##### Sizes
 

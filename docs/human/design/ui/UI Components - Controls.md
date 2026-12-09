@@ -830,8 +830,8 @@
 - Workbench `File` 一级根目录卡片菜单：Reveal in Finder、View in Library（仅根目录自身直属含已配对入库视频时显示）、Get Info；Menu Divider；Index Folder、Rename Folder；Menu Divider；Remove Folder（Destructive）
 - Workbench `File` 二级子文件夹卡片菜单：Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Folder
 - Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Files
-- Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range
-- Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text、Copy Time Range；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
+- Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text
+- Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
 - Copy Cue Group Text 只在显示 Cue Group 时出现
 
 ##### Player Subtitle Menu

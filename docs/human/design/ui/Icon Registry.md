@@ -104,7 +104,7 @@
 | `power` | Regular | 退出应用 | Command Panel Root / Quit CueSeeker |
 | `images-square` | Regular | 截图组 | 预留，暂无使用位置 |
 | `trash` | Regular | 删除 | Excerpt List 卡片与 Cover Summary 菜单 / Delete Excerpt List；Task Card / Delete Action |
-| `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
+| `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
 | `clipboard` | Regular | 粘贴 | Command Panel Root / Paste Current Cue |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
 | `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |

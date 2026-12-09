@@ -536,7 +536,7 @@
 - Cover Summary 宽度跟随页面可用宽度变化，并在 Split Form 与 Backdrop Form 之间切换。
 - Cover Summary 内容：
   - Supporting Content 第 1 行为当前单层文件夹（不含子文件夹）视频与已配对入库有效字幕真实总数（`1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles` 各自按是否为 `1` 独立区分单复数，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中打开父目录并高亮选中该文件夹，Hover 显示同色下划线与 Grab 指针）。
-  - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（达 1 小时为 `HH:MM:SS`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
+  - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（按秒向下取整，目标视频总时长达 `1` 小时时两侧全程补零为 `HH:MM:SS / HH:MM:SS`，同 `C-08.3 Cover Badge`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
   - Action Row：`Resume` / `Play`、`Reveal in Finder`（图标 `folder`，在 Finder 中打开父目录并高亮选中本地文件夹，远程路径拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
 
 #### Spacing
@@ -656,7 +656,7 @@
   - Mapping：本地文件夹为 `folder`，WebDAV 文件夹为 `folder-webdav`，SMB 文件夹为 `folder-smb`，FTP 文件夹为 `folder-ftp`，NFS 文件夹为 `folder-nfs`，视频为 `video`，字幕为 `subtitles`
 - Text Column：
   - Line 1：Title（`--font-size-body` / `--font-weight-control` / `--color-text-primary`）
-  - Line 2：Subtitle（`--font-size-caption` / Regular / `--color-text-muted`）：文件夹卡片展示路径（WebDAV、SMB、FTP 与 NFS 路径解码为可读字符展示）；视频文件行依次展示 `<简化分辨率>  <HDR 标准>  <视频编码>  <时长>  <文件大小>`（分辨率归为 `8K`、`4K`、`2K`、`1080P`、`720P`、`576P`、`480P`、`360P`、`240P`、`144P` 十档，HDR 标准仅对 HDR 视频按 `Dolby Vision` / `杜比视界` / `杜比視界` > `HDR10+` > `HDR10` > `HLG` 优先级展示单一最高项，编码采用 `HEVC`、`AVC` 等简写，时长为 `MM:SS` / `HH:MM:SS`；`File Info` 保持原始像素宽高与完整编码写法不变）；字幕文件行依次展示 `<原始台词数>  <有效台词数>  <文件大小>`；文件行相邻项以 2 个英文空格分隔，未就绪或缺失项直接省略
+  - Line 2：Subtitle（`--font-size-caption` / Regular / `--color-text-muted`）：文件夹卡片展示路径（WebDAV、SMB、FTP 与 NFS 路径解码为可读字符展示）；视频文件行依次展示 `<简化分辨率>  <HDR 标准>  <视频编码>  <时长>  <文件大小>`（分辨率归为 `8K`、`4K`、`2K`、`1080P`、`720P`、`576P`、`480P`、`360P`、`240P`、`144P` 十档，HDR 标准仅对 HDR 视频按 `Dolby Vision` / `杜比视界` / `杜比視界` > `HDR10+` > `HDR10` > `HLG` 优先级展示单一最高项，编码采用 `HEVC`、`AVC` 等简写，时长为按秒向下取整的 `MM:SS` / `HH:MM:SS`；`File Info` 保持原始像素宽高、完整编码写法与毫秒级时长）；字幕文件行依次展示 `<原始台词数>  <有效台词数>  <文件大小>`；文件行相邻项以 2 个英文空格分隔，未就绪或缺失项直接省略
   - Line Gap：`--spacing-1`
   - Wrapping：所有文本完整展示，字符折行，不截断
 - Trailing Actions：
@@ -868,10 +868,10 @@
   - Mode：Weighted
   - Weight：`6`
   - Minimum Width：`240pt`
-- Time Range
+- Time Range（格式同 `C-13.1` `Time Range`）
   - Mode：Weighted
   - Weight：`2`
-  - Minimum Width：`140pt`
+  - Minimum Width：`220pt`
 - Date Added
   - Presence：Excerpt
   - Mode：Weighted
@@ -1121,7 +1121,7 @@
   - 数据对象仅在所属白色卡片内部沿垂直方向（一维）上下拖拽排序；拖拽中数据对象本体呈半透明（`--opacity-anki-export-dragging: 0.5`）跟随移动，越过相邻项时实时换位。
 - 导出排版（所见即所得）：卡片正面与背面内容严格按 Front、Back 区域内自上而下的视觉顺序渲染；未放入卡片的不导出。
 - File Name 与 Location 为左 Label（宽度 `--width-form-label`）、右输入框的双列水平布局；Location 为单行 Text Field，两项下方均预留 1 行 Validation Message（左边缘与输入框内文本左对齐）；文件夹按钮在 Location 输入框右侧（间距 `--spacing-2`），字形墨迹右缘与内容右缘对齐。
-- 默认：Front 放置 `Audio`，Back 放置 `Cue Text`；Location 为上次选择的文件夹。卡片布局与 Location 重新启动后保留，Search 与 Excerpt 共用；File Name 每次打开时重新生成。
+- 默认：Front 放置 `Audio`，Back 放置 `Cue Text`；Location 为上次选择的文件夹。卡片布局与 Location 重新启动后保留，Search 与 Excerpt 共用；File Name 每次打开时按本地时间重新生成为 `CueSeeker - yyyy-MM-dd HH-mm-ss.apkg`。
 
 #### Spacing
 
@@ -1236,7 +1236,7 @@
       - `File Info`：与 Header 一起固定在顶部不随下方滚动的配对文件下拉触发器（撑满内容宽，圆角 `--radius-settings-group`，边框 `--border-width-control`，内边距纵向 `--spacing-3`、横向 `--spacing-4`；Default 背景 `--color-table-bg`、边框 `--color-border-control`，Hover / Open 背景 `--color-bg-hover`、边框 `--color-border-control-hover`，Pressed 背景 `--color-bg-pressed`、边框 `--color-border-control-hover`），内部依次为文件大图标、文件名（最多 2 行，超出省略）与右侧 `caret-down`（`--size-card-chevron`，`--color-text-secondary`）。点击在正下方（间距 `--spacing-1`）弹出等宽下拉菜单，按「视频在上、配对字幕在下（按 Data 中的字幕顺序）」列出全部配对文件（包含当前文件；菜单项复用 `Action Menu Item`，无勾选标记，左侧 `18px` `video` / `subtitles` 图标对齐首行，右侧完整文件名多行自然折行、上下内边距 `--padding-settings-row-y`）；选择后切换详情并使下方滚动区回到顶部，弹窗打开期间配对列表与各文件详情保持冻结快照不变
    2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束，单行与多行折行上下留白一致）
       - Folder（Root Folder / Subfolder）：`Folder Info`（Location、Folder Count、Video Count、Subtitle Count；根目录按与 `Library` 一级总览一致的口径汇总其路径范围内直接含入库配对视频的全部媒体文件夹去重数及全部入库视频与字幕总数，非根目录扁平文件夹按单层口径统计且含入库配对视频时 `Folder Count` 为 `1`；从 `Library` 一/二级打开时同样按该文件夹是否为 `File` 一级已添加根目录区分口径）、`Index Info`（Added、Updated）
-      - Video File：`Video`（Resolution `W × H`、Frame Rate、Codec、Bit Depth、Pixel Format、HDR、Color Primaries、Transfer Function、Mastering Display、MaxCLL、MaxFALL、Duration；其中 HDR 至 MaxFALL 共 6 项仅在 HDR 视频中按实际有效项展示，HDR 行支持多标准组合与已知杜比视界 Profile 标注）、`Audio #N`（无有效音轨时不显示此分组；Codec、Channels、Sample Rate、Bit Depth、Language、Track Name，仅展示有效项）、`Associated Subtitles`、`Details`（File Size、Bitrate、Format 按内部实际容器格式展示且同容器家族保持原后缀对应名称、Location、Modified）
+      - Video File：`Video`（Resolution `W × H`、Frame Rate、Codec、Bit Depth、Pixel Format、HDR、Color Primaries、Transfer Function、Mastering Display、MaxCLL、MaxFALL、Duration `MM:SS.SSS` / `HH:MM:SS.SSS`［四舍五入至最近 1 毫秒，缺失显示 `-`］；其中 HDR 至 MaxFALL 共 6 项仅在 HDR 视频中按实际有效项展示，HDR 行支持多标准组合与已知杜比视界 Profile 标注）、`Audio #N`（无有效音轨时不显示此分组；Codec、Channels、Sample Rate、Bit Depth、Language、Track Name，仅展示有效项）、`Associated Subtitles`、`Details`（File Size、Bitrate、Format 按内部实际容器格式展示且同容器家族保持原后缀对应名称、Location、Modified）
       - Subtitle File：`Subtitle Specifications`（Encoding、Raw Cues、Valid Cues）、`Associated Video`、`Details`（File Size、Format、Location、Modified）
 
 #### Sizes

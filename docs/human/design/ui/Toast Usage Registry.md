@@ -48,16 +48,6 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 复制单行时间范围
-- 英文：Time Range Copied
-- 简体中文：已复制时间范围
-- 繁体中文：已拷貝時間範圍
-- 图标：copy
-- 持续时间：1.5秒
-- Scenario ID：table.row.copy_time_range
-- 出现位置：App Center
-- 动画：Default
-
 ### 复制选中行 Deep Links（按实际复制有效条数区分单复数）
 - 英文（`1` 条 / 多条）：Deep Link Copied / Deep Links Copied
 - 简体中文（`1` 条 / 多条）：已复制 Deep Link / 已复制 Deep Links
