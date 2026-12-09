@@ -351,6 +351,8 @@ struct AppLocalizationTests {
             #expect(entries["playback.hud.last_excerpt"] == nil)
             #expect(entries["playback.hud.no_available_excerpts"] == nil)
             #expect(entries["row_menu.open_subtitle_folder"] == nil)
+            #expect(entries["row_menu.copy_time_range"] == nil)
+            #expect(entries["toast.table.time_range_copied"] == nil)
             #expect(entries["library.video_subtitle_count"] == nil)
             #expect(entries["library.episode_count.one"] == nil)
             #expect(entries["library.episode_count.other"] == nil)

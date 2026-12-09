@@ -8,7 +8,7 @@ public final class CueContentDatabase: @unchecked Sendable {
         let videoPath: String
         let videoName: String
         let displayTitle: String
-        let timeRange: String
+        let videoDuration: Double?
         let lineCount: Int
     }
 
@@ -52,7 +52,11 @@ public final class CueContentDatabase: @unchecked Sendable {
                 videoPath: candidate.videoPath,
                 videoName: candidate.videoName,
                 displayTitle: candidate.displayTitle,
-                timeRange: candidate.timeRange,
+                timeRange: SubtitleCueTimeRangeDisplay.text(
+                    startMilliseconds: cueRecord.line.startMilliseconds,
+                    endMilliseconds: cueRecord.line.endMilliseconds,
+                    videoDuration: candidate.videoDuration
+                ),
                 startMilliseconds: cueRecord.line.startMilliseconds,
                 endMilliseconds: cueRecord.line.endMilliseconds,
                 durationMilliseconds: cueRecord.line.durationMilliseconds,
@@ -132,7 +136,7 @@ public final class CueContentDatabase: @unchecked Sendable {
             let statement = try database.prepare(
                 """
                 SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
-                       sor.display_title, g.time_range, g.line_count
+                       sor.display_title, vf.duration, g.line_count
                 FROM subtitle_cue_groups g
                 JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
                 JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
@@ -150,7 +154,7 @@ public final class CueContentDatabase: @unchecked Sendable {
                     videoPath: statement.stringColumn(4),
                     videoName: statement.stringColumn(5),
                     displayTitle: statement.stringColumn(6),
-                    timeRange: statement.stringColumn(7),
+                    videoDuration: statement.nullableDoubleColumn(7),
                     lineCount: statement.intColumn(8)
                 )
             }

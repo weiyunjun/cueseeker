@@ -129,7 +129,7 @@ enum SchemaWorkbenchSearchDefaults {
             id: "time",
             title: L("table.column.time_range"),
             kind: .text,
-            width: .weighted(weight: 2, min: 140)
+            width: .weighted(weight: 2, min: 220)
         ),
         ]
     }
@@ -158,7 +158,7 @@ enum SchemaWorkbenchSearchDefaults {
             id: "time",
             title: L("table.column.time_range"),
             kind: .text,
-            width: .weighted(weight: 2, min: 140)
+            width: .weighted(weight: 2, min: 220)
         ),
         WorkbenchTableColumn(
             id: "dateAdded",

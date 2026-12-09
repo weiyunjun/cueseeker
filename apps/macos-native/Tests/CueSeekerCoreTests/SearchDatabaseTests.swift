@@ -97,9 +97,9 @@ func allCuesVisiblePageReturnsDefaultOrder() throws {
     #expect(page.totalCount == 3)
     #expect(page.results.map(\.content) == ["first cue", "second cue", "third file cue"])
     #expect(page.results.map(\.timeRange) == [
-        "00:01 - 00:01",
-        "00:02 - 00:02",
-        "00:03 - 00:03",
+        "00:01.000 - 00:01.500",
+        "00:02.000 - 00:02.500",
+        "00:03.000 - 00:03.500",
     ])
     #expect(Dictionary(uniqueKeysWithValues: page.fileSummaries.map {
         ($0.subtitlePath, $0.matchCount)
@@ -2863,5 +2863,155 @@ func sqliteStatementBindAndSearchDatabaseHandleEmbeddedNulAndControlCharacters()
 
     let empty = try searchDB.searchPage("\0\u{0007}\u{FEFF}", limit: 10, cursor: .start)
     #expect(empty.results.isEmpty)
+}
+
+@Test
+func subtitleCueTimeRangeDisplayFormatsMillisecondsAndAlignsHoursToVideoDuration() {
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 918_120,
+            endMilliseconds: 921_450,
+            videoDuration: 1_452.8
+        ) == "15:18.120 - 15:21.450"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 918_120,
+            endMilliseconds: 921_450,
+            videoDuration: 3_599.9
+        ) == "15:18.120 - 15:21.450"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 918_120,
+            endMilliseconds: 921_450,
+            videoDuration: 3_600.0
+        ) == "00:15:18.120 - 00:15:21.450"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 3_598_050,
+            endMilliseconds: 3_602_400,
+            videoDuration: 5_400.0
+        ) == "00:59:58.050 - 01:00:02.400"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 918_120,
+            endMilliseconds: 921_450,
+            videoDuration: 360_000.0
+        ) == "000:15:18.120 - 000:15:21.450"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 918_120,
+            endMilliseconds: 921_450,
+            videoDuration: nil
+        ) == "15:18.120 - 15:21.450"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 3_598_050,
+            endMilliseconds: 3_602_400,
+            videoDuration: nil
+        ) == "00:59:58.050 - 01:00:02.400"
+    )
+    #expect(
+        SubtitleCueTimeRangeDisplay.text(
+            startMilliseconds: 0,
+            endMilliseconds: 5,
+            videoDuration: nil
+        ) == "00:00.000 - 00:00.005"
+    )
+}
+
+@Test
+func searchAndCueContentDatabasesComputeMillisecondTimeRangesFromVideoDurationIgnoringCachedColumn() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let shortVideo = URL(fileURLWithPath: "/Media/Short.mkv")
+    let shortSubtitle = URL(fileURLWithPath: "/Media/Short.srt")
+    let longVideo = URL(fileURLWithPath: "/Media/Long.mkv")
+    let longSubtitle = URL(fileURLWithPath: "/Media/Long.srt")
+
+    try indexing.replaceEntries(
+        subtitleFile: shortSubtitle,
+        videoFile: shortVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:15:18,120",
+                endTimecode: "00:15:21,450",
+                startMilliseconds: 918_120,
+                endMilliseconds: 921_450,
+                text: "shared token short"
+            ),
+        ]
+    )
+    try indexing.replaceEntries(
+        subtitleFile: longSubtitle,
+        videoFile: longVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:15:18,120",
+                endTimecode: "00:15:21,450",
+                startMilliseconds: 918_120,
+                endMilliseconds: 921_450,
+                text: "shared token long"
+            ),
+        ]
+    )
+
+    // Simulate a pre-existing Schema 72 database with legacy second-level cached time_range values.
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        UPDATE video_files SET duration = 1452.8 WHERE path = '\(shortVideo.path)';
+        UPDATE video_files SET duration = 5400.0 WHERE path = '\(longVideo.path)';
+        UPDATE subtitle_cue_groups SET time_range = '15:18 - 15:21';
+        """
+    )
+
+    let searchDB = try SearchDatabase(path: databaseURL)
+    let searchPage = try searchDB.searchPage("shared token", limit: 10, cursor: .start)
+    let byVideoPath = Dictionary(
+        uniqueKeysWithValues: searchPage.results.map { ($0.videoPath, $0) }
+    )
+    #expect(byVideoPath[shortVideo.path]?.timeRange == "15:18.120 - 15:21.450")
+    #expect(byVideoPath[longVideo.path]?.timeRange == "00:15:18.120 - 00:15:21.450")
+
+    let allCues = try searchDB.allCuesVisiblePage(limit: 10, cursor: .start)
+    let allByPath = Dictionary(
+        uniqueKeysWithValues: allCues.results.map { ($0.videoPath, $0.timeRange) }
+    )
+    #expect(allByPath[shortVideo.path] == "15:18.120 - 15:21.450")
+    #expect(allByPath[longVideo.path] == "00:15:18.120 - 00:15:21.450")
+
+    let indexWindow = SubtitleSearchResultIDIndexWindow(
+        cueIDs: searchPage.cueIDs,
+        offset: 0,
+        totalCount: searchPage.totalCount,
+        fileSummaries: searchPage.fileSummaries,
+        countSnapshot: searchPage.countSnapshot,
+        appliedCursor: .start,
+        nextCursor: nil
+    )
+    let indexedPage = try #require(try searchDB.searchIndexedVisiblePage(from: indexWindow))
+    let indexedByPath = Dictionary(
+        uniqueKeysWithValues: indexedPage.results.map { ($0.videoPath, $0.timeRange) }
+    )
+    #expect(indexedByPath[shortVideo.path] == "15:18.120 - 15:21.450")
+    #expect(indexedByPath[longVideo.path] == "00:15:18.120 - 00:15:21.450")
+
+    let cueContents = try CueContentDatabase(path: databaseURL).cueContents(forCueIDs: searchPage.cueIDs)
+    let contentByPath = Dictionary(
+        uniqueKeysWithValues: cueContents.map { ($0.videoPath, $0.timeRange) }
+    )
+    #expect(contentByPath[shortVideo.path] == "15:18.120 - 15:21.450")
+    #expect(contentByPath[longVideo.path] == "00:15:18.120 - 00:15:21.450")
 }
 

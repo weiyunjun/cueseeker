@@ -27,14 +27,15 @@ struct PlaybackCueResult: Equatable {
         self.metadata = metadata
     }
 
-    init(cue: SubtitleFocusCue, displayTitle: String) {
+    init(cue: SubtitleFocusCue, displayTitle: String, videoDuration: Double? = nil) {
         let metadata: PlaybackCueMetadata? = displayTitle.isEmpty
             ? nil
             : PlaybackCueMetadata(
                 displayTitle: displayTitle,
-                timeRange: PlaybackCueInformationText.timeRange(
+                timeRange: SubtitleCueTimeRangeDisplay.text(
                     startMilliseconds: cue.startMilliseconds,
-                    endMilliseconds: cue.endMilliseconds
+                    endMilliseconds: cue.endMilliseconds,
+                    videoDuration: videoDuration
                 )
             )
         self.init(
@@ -67,27 +68,6 @@ struct PlaybackCueMetadata: Equatable {
         ordinal == nil
             && displayTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && timeRange.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
-enum PlaybackCueInformationText {
-    static func timeRange(
-        startMilliseconds: Int,
-        endMilliseconds: Int
-    ) -> String {
-        "\(timestamp(milliseconds: startMilliseconds)) - "
-            + timestamp(milliseconds: endMilliseconds)
-    }
-
-    private static func timestamp(milliseconds: Int) -> String {
-        let totalSeconds = max(0, milliseconds) / 1_000
-        let hours = totalSeconds / 3_600
-        let minutes = (totalSeconds % 3_600) / 60
-        let seconds = totalSeconds % 60
-        if hours > 0 {
-            return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
-        }
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 }
 

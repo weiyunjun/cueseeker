@@ -49,4 +49,46 @@ func libraryCoverProgressPresentationZeroPadsMinutesAndHoursConsistently() {
     )
     #expect(unknownDuration.timeBadgeText == "00:00")
     #expect(unknownDuration.coverSummaryProgress(episodeNumber: 1).labelText == "EP01  00:00")
+
+    let hourVideoUnwatched = LibraryCoverProgressPresentation(
+        positionMilliseconds: 0,
+        duration: 5_400.0
+    )
+    #expect(hourVideoUnwatched.timeBadgeText == "00:00:00/01:30:00")
+    #expect(
+        hourVideoUnwatched.coverSummaryProgress(episodeNumber: 1).labelText
+            == "EP01  00:00:00 / 01:30:00"
+    )
+
+    let hourVideoSubHourProgress = LibraryCoverProgressPresentation(
+        positionMilliseconds: 920_900,
+        duration: 5_400.9
+    )
+    #expect(hourVideoSubHourProgress.timeBadgeText == "00:15:20/01:30:00")
+    #expect(
+        hourVideoSubHourProgress.coverSummaryProgress(episodeNumber: 1).labelText
+            == "EP01  00:15:20 / 01:30:00"
+    )
+
+    let subHourBoundary = LibraryCoverProgressPresentation(
+        positionMilliseconds: 330_900,
+        duration: 3_599.9
+    )
+    #expect(subHourBoundary.timeBadgeText == "05:30/59:59")
+
+    let hundredHourVideo = LibraryCoverProgressPresentation(
+        positionMilliseconds: 920_000,
+        duration: 360_000.0
+    )
+    #expect(hundredHourVideo.timeBadgeText == "000:15:20/100:00:00")
+
+    let unknownDurationHourProgress = LibraryCoverProgressPresentation(
+        positionMilliseconds: 3_930_800,
+        duration: nil
+    )
+    #expect(unknownDurationHourProgress.timeBadgeText == "01:05:30")
+    #expect(
+        unknownDurationHourProgress.coverSummaryProgress(episodeNumber: 2).labelText
+            == "EP02  01:05:30"
+    )
 }

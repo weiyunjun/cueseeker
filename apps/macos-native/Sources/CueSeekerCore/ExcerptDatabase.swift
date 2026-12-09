@@ -55,7 +55,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
                ),
                sf.id,
                COALESCE(l.duration_ms, t.duration_ms, 0),
-               COALESCE(l.character_width, t.character_width, 0)
+               COALESCE(l.character_width, t.character_width, 0),
+               vf.duration
         FROM excerpts s
         LEFT JOIN subtitle_cue_lines l ON l.id = s.cue_id
         LEFT JOIN cue_tombstones t ON t.cue_id = s.cue_id
@@ -746,7 +747,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                         videoPath: row.videoPath,
                         videoName: row.videoName,
                         displayTitle: resolved.cueContentDisplayTitle,
-                        timeRange: row.cueGroupTimeRange ?? "",
+                        timeRange: resolved.excerpt.timeRange,
                         startMilliseconds: row.startMilliseconds,
                         endMilliseconds: row.endMilliseconds,
                         durationMilliseconds: row.durationMilliseconds,
@@ -818,7 +819,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
         let cueDisplayOrder: Int?
         let languageMask: Int
         let cueGroupLineCount: Int?
-        let cueGroupTimeRange: String?
+        let videoDuration: Double?
         let subtitleFileID: Int64?
         let subtitlePath: String
         let subtitleFormat: SubtitleFormat
@@ -844,7 +845,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             cueDisplayOrder = statement.nullableIntColumn(5)
             languageMask = statement.intColumn(6)
             cueGroupLineCount = statement.nullableIntColumn(7)
-            cueGroupTimeRange = statement.nullableStringColumn(8)
+            videoDuration = statement.nullableDoubleColumn(8)
             subtitleFileID = statement.nullableInt64Column(9)
             subtitlePath = statement.stringColumn(10)
             subtitleFormat = SubtitleFormat(rawValue: statement.stringColumn(11)) ?? .srt
@@ -881,7 +882,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             """
             SELECT s.id, s.cue_id, s.created_at,
                    l.cue_group_id, l.event_index, l.display_order, COALESCE(l.language_mask, 0),
-                   g.line_count, g.time_range,
+                   g.line_count, vf.duration,
                    sf.id, COALESCE(sf.subtitle_path, t.subtitle_path, ''), COALESCE(sf.format, t.source_format, 'srt'),
                    COALESCE(vf.path, t.video_path, ''), COALESCE(vf.video_name, t.display_title, ''),
                    COALESCE(t.display_title, vf.video_name, ''), COALESCE(t.cue_group_content, t.content, ''),
@@ -1005,7 +1006,11 @@ public final class ExcerptDatabase: @unchecked Sendable {
             videoPath: row.videoPath,
             videoName: row.videoName,
             displayTitle: sorDisplayTitle ?? row.fallbackDisplayTitle,
-            timeRange: "",
+            timeRange: SubtitleCueTimeRangeDisplay.text(
+                startMilliseconds: row.startMilliseconds,
+                endMilliseconds: row.endMilliseconds,
+                videoDuration: row.videoDuration
+            ),
             startMilliseconds: row.startMilliseconds,
             endMilliseconds: row.endMilliseconds,
             durationMilliseconds: row.durationMilliseconds,
@@ -1315,6 +1320,9 @@ public final class ExcerptDatabase: @unchecked Sendable {
         } else {
             nil
         }
+        let startMilliseconds = statement.intColumn(5)
+        let endMilliseconds = statement.intColumn(6)
+        let videoDuration = statement.nullableDoubleColumn(19)
         return Excerpt(
             id: statement.int64Column(0),
             subtitleFileID: statement.nullableInt64Column(16),
@@ -1323,9 +1331,13 @@ public final class ExcerptDatabase: @unchecked Sendable {
             videoPath: statement.stringColumn(3),
             videoName: statement.stringColumn(4),
             displayTitle: statement.stringColumn(15),
-            timeRange: "",
-            startMilliseconds: statement.intColumn(5),
-            endMilliseconds: statement.intColumn(6),
+            timeRange: SubtitleCueTimeRangeDisplay.text(
+                startMilliseconds: startMilliseconds,
+                endMilliseconds: endMilliseconds,
+                videoDuration: videoDuration
+            ),
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: endMilliseconds,
             durationMilliseconds: statement.intColumn(17),
             characterWidth: statement.intColumn(18),
             cueEventIndex: statement.nullableIntColumn(7),

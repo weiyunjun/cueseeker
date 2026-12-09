@@ -179,41 +179,35 @@ struct LibraryCoverProgressPresentation: Equatable {
     }
 
     var timeBadgeText: String {
-        guard let duration, duration.isFinite, duration > 0 else {
-            return Self.formatTime(milliseconds: positionMilliseconds)
-        }
-
-        let current = Self.formatTime(milliseconds: positionMilliseconds)
-        return "\(current)/\(Self.formatTime(seconds: duration))"
+        formattedTimeText(separator: "/")
     }
 
     func coverSummaryProgress(episodeNumber: Int) -> CoverSummaryProgress {
         let episodeLabel = String(format: "EP%02d", episodeNumber)
-        let current = Self.formatTime(milliseconds: positionMilliseconds)
-        let timeText: String
-        let fraction: Double
-        if let duration, duration.isFinite, duration > 0 {
-            timeText = "\(current) / \(Self.formatTime(seconds: duration))"
-            let durationMilliseconds = duration * 1_000
-            fraction = durationMilliseconds > 0
-                ? min(1, max(0, Double(max(0, positionMilliseconds)) / durationMilliseconds))
-                : 0
-        } else {
-            timeText = current
-            fraction = 0
-        }
         return CoverSummaryProgress(
-            labelText: "\(episodeLabel)  \(timeText)",
-            fraction: fraction
+            labelText: "\(episodeLabel)  \(formattedTimeText(separator: " / "))",
+            fraction: progressFraction ?? 0
         )
     }
 
-    private static func formatTime(milliseconds: Int) -> String {
-        formatTime(seconds: Double(max(0, milliseconds)) / 1_000)
-    }
-
-    private static func formatTime(seconds: Double) -> String {
-        MediaDetailFormatter.formattedDuration(seconds: seconds, roundingRule: .down)
+    private func formattedTimeText(separator: String) -> String {
+        let currentSeconds = max(0, positionMilliseconds) / 1_000
+        guard let duration, duration.isFinite, duration > 0 else {
+            return MediaDetailFormatter.formattedPlaybackTime(
+                seconds: currentSeconds,
+                videoDurationSeconds: currentSeconds
+            )
+        }
+        let durationSeconds = MediaDetailFormatter.playbackDisplayedSeconds(for: duration)
+        let current = MediaDetailFormatter.formattedPlaybackTime(
+            seconds: currentSeconds,
+            videoDurationSeconds: durationSeconds
+        )
+        let total = MediaDetailFormatter.formattedPlaybackTime(
+            seconds: durationSeconds,
+            videoDurationSeconds: durationSeconds
+        )
+        return "\(current)\(separator)\(total)"
     }
 }
 

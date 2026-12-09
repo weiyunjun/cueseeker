@@ -1910,8 +1910,8 @@ func excerptResidentSnapshotHandlesEmptyMultiLineGroupsChangeNoticesLanguageMask
     #expect(contentByCueID[middleLine.id]?.primaryGroupIndex == 1)
     #expect(contentByCueID[bottomLine.id]?.cueGroupLines == expectedGroupLines)
     #expect(contentByCueID[bottomLine.id]?.primaryGroupIndex == 2)
-    #expect(contentByCueID[middleLine.id]?.timeRange == "00:01 - 00:03")
-    #expect(excerptByCueID[middleLine.id]?.timeRange == "00:01 - 00:03")
+    #expect(contentByCueID[middleLine.id]?.timeRange == "00:01.000 - 00:03.500")
+    #expect(excerptByCueID[middleLine.id]?.timeRange == "00:01.000 - 00:03.500")
     #expect(contentByCueID[middleLine.id]?.durationMilliseconds == 2_500)
     #expect(contentByCueID[middleLine.id]?.languages == [.japanese])
 
@@ -2236,4 +2236,91 @@ func excerptResidentSnapshotPreservesTombstoneReasonsAndDisplayTitleFallbacks() 
     #expect(snapshot.facetSnapshot.watchStateFacets[cueMissingIndex] == .unwatched)
     #expect(snapshot.facetSnapshot.languageFacets[cueMissingIndex] == [.unknown])
     #expect(snapshot.facetSnapshot.distribution.totalCount == 6)
+}
+
+@Test
+func excerptDatabaseFormatsMillisecondTimeRangesByVideoDurationAndFallbackForUnavailableRows() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+    let list = try excerptDB.createExcerptList(name: "Time Ranges")
+
+    let longVideo = URL(fileURLWithPath: "/Media/Movie.mkv")
+    let longSubtitle = URL(fileURLWithPath: "/Media/Movie.srt")
+    try indexing.replaceEntries(
+        subtitleFile: longSubtitle,
+        videoFile: longVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:15:18,120",
+                endTimecode: "00:15:21,450",
+                startMilliseconds: 918_120,
+                endMilliseconds: 921_450,
+                text: "Early movie cue"
+            ),
+        ]
+    )
+
+    let playbackDB = try PlaybackSubtitleDatabase(path: databaseURL)
+    let longCue = try #require(try playbackDB.cueLineRecords(forSubtitleFile: longSubtitle).first)
+    let validExcerpt = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(longCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 100)
+    )
+
+    let missingHourCueID: Int64 = 990_001
+    let missingShortCueID: Int64 = 990_002
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        UPDATE video_files SET duration = 5400.0 WHERE path = '\(longVideo.path)';
+        UPDATE subtitle_cue_groups SET time_range = '15:18 - 15:21';
+        INSERT INTO cue_tombstones(
+            cue_id, subtitle_file_id, source_format, source_style, source_identity_remainder,
+            start_time, end_time, start_ms, end_ms, duration_ms, character_width,
+            content, cue_group_content, display_title, subtitle_path, video_path,
+            unavailable_reason, tombstoned_at, updated_at
+        ) VALUES
+        (
+            \(missingHourCueID), 999991, 'srt', NULL, '',
+            '00:59:58,050', '01:00:02,400', 3598050, 3602400, 4350, 10,
+            'Hour missing', 'Hour missing',
+            'Removed Movie', '/Media/Removed.srt', '/Media/Removed.mkv',
+            'video_missing', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z'
+        ),
+        (
+            \(missingShortCueID), 999992, 'srt', NULL, '',
+            '00:15:18,120', '00:15:21,450', 918120, 921450, 3330, 10,
+            'Short missing', 'Short missing',
+            'Removed Short', '/Media/RemovedShort.srt', '/Media/RemovedShort.mkv',
+            'video_missing', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z'
+        );
+        INSERT INTO excerpts(list_id, cue_id, created_at) VALUES
+            (\(list.id), \(missingHourCueID), '2026-12-10T00:00:01Z'),
+            (\(list.id), \(missingShortCueID), '2026-12-10T00:00:02Z');
+        """
+    )
+
+    let directExcerpt = try #require(try excerptDB.excerpt(id: validExcerpt.id))
+    #expect(directExcerpt.timeRange == "00:15:18.120 - 00:15:21.450")
+
+    let allExcerpts = try excerptDB.excerpts(listID: list.id)
+    let directByContent = Dictionary(uniqueKeysWithValues: allExcerpts.map { ($0.content, $0.timeRange) })
+    #expect(directByContent["Early movie cue"] == "00:15:18.120 - 00:15:21.450")
+    #expect(directByContent["Hour missing"] == "00:59:58.050 - 01:00:02.400")
+    #expect(directByContent["Short missing"] == "15:18.120 - 15:21.450")
+
+    let snapshot = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    let snapByContent = Dictionary(
+        uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.content, $0.timeRange) }
+    )
+    #expect(snapByContent["Early movie cue"] == "00:15:18.120 - 00:15:21.450")
+    #expect(snapByContent["Hour missing"] == "00:59:58.050 - 01:00:02.400")
+    #expect(snapByContent["Short missing"] == "15:18.120 - 15:21.450")
+    #expect(snapshot.cueContents.first?.timeRange == "00:15:18.120 - 00:15:21.450")
 }

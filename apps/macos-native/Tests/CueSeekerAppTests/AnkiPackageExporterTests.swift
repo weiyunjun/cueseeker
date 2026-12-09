@@ -231,7 +231,8 @@ func ankiExportSessionNamesThePackageAndChecksTheNameLocationAndSides() throws {
         onOptionsChange: { reportedOptions.append($0) }
     )
 
-    #expect(session.fileName.hasPrefix("CueSeeker-"))
+    #expect(session.fileName.hasPrefix("CueSeeker - "))
+    #expect(session.fileName.hasSuffix(".apkg"))
     #expect(session.locationPath == tempExports.path)
     #expect(session.destinationURL.lastPathComponent == session.fileName)
 
@@ -709,4 +710,26 @@ func ankiPackageExporterSkipsFailedCardsContinuesRemainingCardsAndFailsTaskWhenA
         )
     }
     #expect(!FileManager.default.fileExists(atPath: singleFailedApkgURL.path))
+}
+
+@Test
+func ankiDefaultFileNameUsesSecondPrecisionTimestampWithoutDotsBeforeExtension() throws {
+    let timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3_600))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let exportedAt = try #require(calendar.date(from: DateComponents(
+        year: 2026,
+        month: 12,
+        day: 10,
+        hour: 4,
+        minute: 18,
+        second: 54
+    )))
+
+    let fileName = AnkiPackageExporter.defaultFileName(
+        exportedAt: exportedAt,
+        timeZone: timeZone
+    )
+    #expect(fileName == "CueSeeker - 2026-12-10 04-18-54.apkg")
+    #expect(LibraryRenameNameValidator.validate(fileName, currentName: "") == nil)
 }

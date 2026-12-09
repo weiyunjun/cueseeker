@@ -163,8 +163,10 @@ struct FileDetailDialogTests {
         #expect(MediaDetailFormatter.frameRateText(29.97) == "29.97 fps")
         #expect(MediaDetailFormatter.frameRateText(24.0) == "24 fps")
 
-        #expect(MediaDetailFormatter.durationText(1422) == "23:42")
-        #expect(MediaDetailFormatter.durationText(3661) == "01:01:01")
+        #expect(MediaDetailFormatter.durationText(1422) == "23:42.000")
+        #expect(MediaDetailFormatter.durationText(1452.8) == "24:12.800")
+        #expect(MediaDetailFormatter.durationText(3661) == "01:01:01.000")
+        #expect(MediaDetailFormatter.durationText(6125.32) == "01:42:05.320")
 
         #expect(MediaDetailFormatter.bitrateText(fileSize: 831_660_000, duration: 1422) == "4.68 Mbps")
         #expect(MediaDetailFormatter.bitrateText(fileSize: 500_000, duration: 5.0) == "800 kbps")

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CueSeekerCore
 
@@ -208,4 +209,55 @@ private func collageCue(
 private func nextCollageTestValue(_ seed: inout UInt64) -> UInt64 {
     seed = seed &* 6_364_136_223_846_793_005 &+ 1
     return seed
+}
+
+@Test
+func subtitleCollageDefaultFileNameUsesTimestampAndSanitizesDisplayTitle() throws {
+    let timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3_600))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let exportedAt = try #require(calendar.date(from: DateComponents(
+        year: 2026,
+        month: 12,
+        day: 10,
+        hour: 4,
+        minute: 18,
+        second: 54
+    )))
+
+    #expect(
+        SubtitleCollageSelectionPlan.defaultCollageFileName(
+            displayTitle: "Ave Mujica - 01",
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "Ave Mujica - 01 - 2026-12-10 04-18-54.png"
+    )
+    #expect(
+        SubtitleCollageSelectionPlan.defaultCollageFileName(
+            displayTitle: "Episode 1/2: Part\u{0000}A\nLine\t2\u{007F}",
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "Episode 1-2- Part-A-Line-2- - 2026-12-10 04-18-54.png"
+    )
+    #expect(
+        SubtitleCollageSelectionPlan.defaultCollageFileName(
+            displayTitle: "  .. .Hidden Title  ",
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "Hidden Title - 2026-12-10 04-18-54.png"
+    )
+    #expect(
+        SubtitleCollageSelectionPlan.defaultCollageFileName(
+            displayTitle: "  ...  ",
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "CueSeeker - 2026-12-10 04-18-54.png"
+    )
+    #expect(
+        SubtitleCollageSelectionPlan.defaultCollageFileName(
+            displayTitle: " \n\t ",
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "CueSeeker - 2026-12-10 04-18-54.png"
+    )
 }

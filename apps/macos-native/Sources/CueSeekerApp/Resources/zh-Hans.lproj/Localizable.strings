@@ -106,7 +106,6 @@
 "row_menu.copy_cue_text" = "复制台词文本";
 "row_menu.copy_deep_link" = "复制 Deep Link";
 "row_menu.copy_cue_group_text" = "复制台词组文本";
-"row_menu.copy_time_range" = "复制时间范围";
 "row_menu.move_to" = "移动到";
 "row_menu.duplicate_to" = "复制到";
 "row_menu.remove_excerpt" = "移除台词";
@@ -229,7 +228,6 @@
 "toast.table.cue_text_copied" = "已复制台词文本";
 "toast.table.deep_link_copied" = "已复制 Deep Link";
 "toast.table.cue_group_text_copied" = "已复制台词组文本";
-"toast.table.time_range_copied" = "已复制时间范围";
 "toast.table.deep_links_copied" = "已复制 Deep Links";
 "toast.table.table_copied" = "已复制表格";
 "toast.cue_not_in_library" = "台词不在媒体库中";

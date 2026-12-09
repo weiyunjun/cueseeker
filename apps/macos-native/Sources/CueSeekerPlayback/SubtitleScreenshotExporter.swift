@@ -571,11 +571,13 @@ public enum SubtitleScreenshotExporter {
 
     public static func defaultCollageFileName(
         displayTitle: String,
-        plan: SubtitleCollageSelectionPlan
+        exportedAt: Date = Date(),
+        timeZone: TimeZone = .current
     ) -> String {
         SubtitleCollageSelectionPlan.defaultCollageFileName(
             displayTitle: displayTitle,
-            plan: plan
+            exportedAt: exportedAt,
+            timeZone: timeZone
         )
     }
 

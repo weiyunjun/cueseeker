@@ -742,11 +742,22 @@ func testMediaDetailFormatterUnifiedZeroPaddedDurations() {
     #expect(MediaDetailFormatter.formattedDuration(seconds: Double.nan) == "00:00")
 
     #expect(MediaDetailFormatter.shortDurationText(185.0) == "03:05")
+    #expect(MediaDetailFormatter.shortDurationText(1_452.8) == "24:12")
+    #expect(MediaDetailFormatter.shortDurationText(3_599.9) == "59:59")
+    #expect(MediaDetailFormatter.shortDurationText(3_600.0) == "01:00:00")
     #expect(MediaDetailFormatter.shortDurationText(3930.0) == "01:05:30")
+    #expect(MediaDetailFormatter.shortDurationText(6_125.9) == "01:42:05")
     #expect(MediaDetailFormatter.shortDurationText(0.0) == nil)
     #expect(MediaDetailFormatter.shortDurationText(nil) == nil)
-    #expect(MediaDetailFormatter.durationText(185.0) == "03:05")
+
+    #expect(MediaDetailFormatter.durationText(185.0) == "03:05.000")
+    #expect(MediaDetailFormatter.durationText(1_452.8) == "24:12.800")
+    #expect(MediaDetailFormatter.durationText(1_452.007) == "24:12.007")
+    #expect(MediaDetailFormatter.durationText(3_599.9996) == "01:00:00.000")
+    #expect(MediaDetailFormatter.durationText(6_125.32) == "01:42:05.320")
+    #expect(MediaDetailFormatter.durationText(360_000.123) == "100:00:00.123")
     #expect(MediaDetailFormatter.durationText(nil) == "-")
+    #expect(MediaDetailFormatter.durationText(0.0) == "-")
 }
 
 @Test

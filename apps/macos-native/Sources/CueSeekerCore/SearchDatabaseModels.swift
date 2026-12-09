@@ -209,9 +209,17 @@ public struct SubtitleSearchResult: Equatable, Sendable {
 }
 
 public enum SubtitleCueTimeRangeDisplay {
-    public static func text(startMilliseconds: Int, endMilliseconds: Int) -> String {
-        let sTotal = max(0, startMilliseconds) / 1_000
-        let eTotal = max(startMilliseconds, max(0, endMilliseconds)) / 1_000
+    public static func text(
+        startMilliseconds: Int,
+        endMilliseconds: Int,
+        videoDuration: Double? = nil
+    ) -> String {
+        let safeStart = max(0, startMilliseconds)
+        let safeEnd = max(safeStart, endMilliseconds)
+        let sTotal = safeStart / 1_000
+        let sMillis = safeStart % 1_000
+        let eTotal = safeEnd / 1_000
+        let eMillis = safeEnd % 1_000
         let sHours = sTotal / 3_600
         let eHours = eTotal / 3_600
         let sMinutes = (sTotal % 3_600) / 60
@@ -219,10 +227,16 @@ public enum SubtitleCueTimeRangeDisplay {
         let eMinutes = (eTotal % 3_600) / 60
         let eSeconds = eTotal % 60
 
-        if sHours == 0, eHours == 0 {
-            return "\(twoDigits(sMinutes)):\(twoDigits(sSeconds)) - \(twoDigits(eMinutes)):\(twoDigits(eSeconds))"
+        let durationSeconds = videoDuration.map(MediaDetailFormatter.playbackDisplayedSeconds(for:)) ?? 0
+        if durationSeconds < 3_600, safeEnd < 3_600_000 {
+            return "\(twoDigits(sMinutes)):\(twoDigits(sSeconds)).\(threeDigits(sMillis)) - \(twoDigits(eMinutes)):\(twoDigits(eSeconds)).\(threeDigits(eMillis))"
         }
-        return "\(twoDigits(sHours)):\(twoDigits(sMinutes)):\(twoDigits(sSeconds)) - \(twoDigits(eHours)):\(twoDigits(eMinutes)):\(twoDigits(eSeconds))"
+        let maxHours = max(durationSeconds / 3_600, eHours)
+        if maxHours < 100 {
+            return "\(twoDigits(sHours)):\(twoDigits(sMinutes)):\(twoDigits(sSeconds)).\(threeDigits(sMillis)) - \(twoDigits(eHours)):\(twoDigits(eMinutes)):\(twoDigits(eSeconds)).\(threeDigits(eMillis))"
+        }
+        let hourWidth = String(maxHours).count
+        return "\(paddedDigits(sHours, width: hourWidth)):\(twoDigits(sMinutes)):\(twoDigits(sSeconds)).\(threeDigits(sMillis)) - \(paddedDigits(eHours, width: hourWidth)):\(twoDigits(eMinutes)):\(twoDigits(eSeconds)).\(threeDigits(eMillis))"
     }
 
     @inline(__always)
@@ -233,8 +247,26 @@ public enum SubtitleCueTimeRangeDisplay {
         return String(value)
     }
 
+    @inline(__always)
+    private static func threeDigits(_ value: Int) -> String {
+        if value >= 0 && value < 1_000 {
+            return threeDigitStrings[value]
+        }
+        return String(value)
+    }
+
+    private static func paddedDigits(_ value: Int, width: Int) -> String {
+        let text = String(value)
+        let padding = width - text.count
+        return padding > 0 ? String(repeating: "0", count: padding) + text : text
+    }
+
     private static let twoDigitStrings: [String] = (0..<100).map {
         $0 < 10 ? "0\($0)" : "\($0)"
+    }
+
+    private static let threeDigitStrings: [String] = (0..<1_000).map {
+        $0 < 10 ? "00\($0)" : ($0 < 100 ? "0\($0)" : "\($0)")
     }
 }
 

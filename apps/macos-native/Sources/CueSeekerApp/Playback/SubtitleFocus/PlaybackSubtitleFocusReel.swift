@@ -41,6 +41,7 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
             cues: [SubtitleFocusCue],
             totalCount: Int,
             displayTitle: String,
+            videoDuration: Double? = nil,
             datasetID: String,
             contentGeneration: UInt64
         )
@@ -155,6 +156,7 @@ private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
                 let cues,
                 let totalCount,
                 let displayTitle,
+                let videoDuration,
                 let datasetID,
                 let contentGeneration
             ):
@@ -169,6 +171,7 @@ private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
                     cues: cues,
                     totalCount: totalCount,
                     displayTitle: displayTitle,
+                    videoDuration: videoDuration,
                     datasetID: datasetID,
                     generation: contentGeneration
                 )

@@ -247,6 +247,7 @@ struct PlaybackOverlay: View {
                     cues: cues,
                     totalCount: snapshot.totalCount,
                     displayTitle: currentDisplayTitle,
+                    videoDuration: currentVideoDuration,
                     datasetID: PlaybackOverlayModule.current.rawValue,
                     contentGeneration: UInt64(
                         max(0, session.token.sessionGeneration)
@@ -276,6 +277,7 @@ struct PlaybackOverlay: View {
                 cues: session.completeCueBatch?.cues ?? snapshot.cues,
                 totalCount: snapshot.totalCount,
                 displayTitle: currentDisplayTitle,
+                videoDuration: currentVideoDuration,
                 datasetID: PlaybackOverlayModule.collage.rawValue,
                 contentGeneration: UInt64(
                     max(0, session.token.sessionGeneration)
@@ -294,6 +296,16 @@ struct PlaybackOverlay: View {
             ?? URL.fromMediaPath(session.openSnapshot.source.videoPath)
                 .deletingPathExtension()
                 .lastPathComponent
+    }
+
+    private var currentVideoDuration: Double? {
+        [
+            session.openSnapshot.videoDuration,
+            session.openSnapshot.videoPresentation?.playbackDuration,
+            session.openSnapshot.videoPresentation?.duration,
+        ]
+        .compactMap { $0 }
+        .first { $0.isFinite && $0 > 0 }
     }
 
 }

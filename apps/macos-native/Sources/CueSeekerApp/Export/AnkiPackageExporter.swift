@@ -446,11 +446,11 @@ enum AnkiPackageExporter {
         return nil
     }
 
-    static func defaultFileName(exportedAt: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH.mm"
-        return "CueSeeker-\(formatter.string(from: exportedAt)).apkg"
+    static func defaultFileName(
+        exportedAt: Date = Date(),
+        timeZone: TimeZone = .current
+    ) -> String {
+        "CueSeeker - \(MediaDetailFormatter.exportTimestampText(exportedAt, timeZone: timeZone)).apkg"
     }
 
     /// The item's default audio track when the file has it, otherwise the

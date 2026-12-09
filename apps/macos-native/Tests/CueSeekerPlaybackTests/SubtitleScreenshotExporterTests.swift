@@ -5,34 +5,24 @@ import CueSeekerCore
 @testable import CueSeekerPlayback
 
 @Test
-func subtitleScreenshotCollageFilenameUsesTimelineBoundsAndCount() throws {
-    let plan = try SubtitleCollageSelectionPlan(selectedCues: [
-        SubtitleFocusCue(
-            id: 1,
-            cueGroupID: 1,
-            ordinal: 0,
-            eventIndex: 0,
-            displayOrder: 0,
-            startMilliseconds: 9_000,
-            endMilliseconds: 10_000,
-            content: "First"
-        ),
-        SubtitleFocusCue(
-            id: 2,
-            cueGroupID: 2,
-            ordinal: 1,
-            eventIndex: 1,
-            displayOrder: 1,
-            startMilliseconds: 5_000,
-            endMilliseconds: 12_000,
-            content: "Second"
-        ),
-    ])
+func subtitleScreenshotCollageFilenameUsesDisplayTitleAndExportTimestamp() throws {
+    let timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3_600))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let exportedAt = try #require(calendar.date(from: DateComponents(
+        year: 2026,
+        month: 12,
+        day: 10,
+        hour: 4,
+        minute: 18,
+        second: 54
+    )))
     #expect(
         SubtitleScreenshotExporter.defaultCollageFileName(
             displayTitle: "Show - 01",
-            plan: plan
-        ) == "Show - 01-00.05-00.12-2.png"
+            exportedAt: exportedAt,
+            timeZone: timeZone
+        ) == "Show - 01 - 2026-12-10 04-18-54.png"
     )
 }
 

@@ -27,15 +27,15 @@ struct SubtitleTableVirtualRowTests {
             cuesMinimumWidth: SubtitleTableMetrics.cuesColumnMinimumWidth
         )
 
-        #expect(searchMinimumWidth == 610)
-        #expect(excerptMinimumWidth == 730)
-        #expect(allOptionalColumnsMinimumWidth == 850)
+        #expect(searchMinimumWidth == 690)
+        #expect(excerptMinimumWidth == 810)
+        #expect(allOptionalColumnsMinimumWidth == 930)
     }
 
     @Test
     func subtitleTableColumnLayoutRedistributesWidthAfterMinimumConstraints() {
         let layout = SubtitleTableColumnLayout.resolve(
-            contentWidth: 736,
+            contentWidth: 816,
             height: 64,
             showsDisplayTitleColumn: true,
             showsTimeColumn: true,
@@ -47,11 +47,11 @@ struct SubtitleTableVirtualRowTests {
         #expect(layout.indexRect.width == 50)
         #expect(layout.nameRect.width == 182)
         #expect(layout.cuesRect.width == 364)
-        #expect(layout.timeRect?.width == 140)
+        #expect(layout.timeRect?.width == 220)
         #expect(layout.cuesRect.minX == layout.indexRect.maxX)
         #expect(layout.nameRect.minX == layout.cuesRect.maxX)
         #expect(layout.timeRect?.minX == layout.nameRect.maxX)
-        #expect(layout.contentWidth == 736)
+        #expect(layout.contentWidth == 816)
     }
 
     @Test
@@ -70,9 +70,9 @@ struct SubtitleTableVirtualRowTests {
         #expect(layout.indexRect.width == 50)
         #expect(layout.nameRect.width == 180)
         #expect(layout.cuesRect.width == 240)
-        #expect(layout.timeRect?.width == 140)
+        #expect(layout.timeRect?.width == 220)
         #expect(layout.dateAddedRect?.width == 120)
-        #expect(layout.contentWidth == 730)
+        #expect(layout.contentWidth == 810)
     }
 
     @Test
@@ -142,7 +142,7 @@ struct SubtitleTableVirtualRowTests {
     @Test
     func subtitleTableColumnLayoutMeasurementKeyIncludesEveryVisibleColumnWidth() {
         let oldLayout = SubtitleTableColumnLayout.resolve(
-            contentWidth: 1_160,
+            contentWidth: 1_700,
             height: 64,
             showsDateAddedColumn: true,
             showsDisplayTitleColumn: true,
@@ -152,7 +152,7 @@ struct SubtitleTableVirtualRowTests {
             columnOrder: ["display", "cues", "language", "time", "dateAdded"]
         )
         let newLayout = SubtitleTableColumnLayout.resolve(
-            contentWidth: 1_360,
+            contentWidth: 1_850,
             height: 64,
             showsDateAddedColumn: true,
             showsDisplayTitleColumn: true,
@@ -164,11 +164,11 @@ struct SubtitleTableVirtualRowTests {
 
         #expect(oldLayout.rowMeasurementLayoutKey.columnWidths == [
             "selection": 5_000,
-            "dateAdded": 14_800,
-            "display": 22_200,
-            "time": 14_800,
-            "cues": 44_400,
-            "language": 14_800,
+            "dateAdded": 22_000,
+            "display": 33_000,
+            "time": 22_000,
+            "cues": 66_000,
+            "language": 22_000,
         ])
         #expect(newLayout.rowMeasurementLayoutKey != oldLayout.rowMeasurementLayoutKey)
         #expect(newLayout.nameRect.width > oldLayout.nameRect.width)

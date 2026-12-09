@@ -459,8 +459,6 @@ func tableSandboxSearchRow(for result: SubtitleSearchResult) -> SubtitleTableRow
         primaryCueID: result.entryID,
         subtitlePath: result.subtitlePath,
         displayTitle: displayTitle,
-        startTime: tableSandboxCueTimeText(milliseconds: result.startMilliseconds),
-        endTime: tableSandboxCueTimeText(milliseconds: result.endMilliseconds),
         timeRange: result.timeRange,
         primaryCueText: result.content,
         cueGroupTexts: result.cueGroupLines,
@@ -480,8 +478,6 @@ private func tableSandboxExcerptRow(
         subtitlePath: cueContent.subtitlePath,
         dateAdded: tableSandboxExcerptDateAddedDisplayText(for: relation.createdAt),
         displayTitle: cueContent.displayTitle,
-        startTime: tableSandboxCueTimeText(milliseconds: cueContent.startMilliseconds),
-        endTime: tableSandboxCueTimeText(milliseconds: cueContent.endMilliseconds),
         timeRange: cueContent.timeRange,
         primaryCueText: cueContent.content,
         cueGroupTexts: cueContent.cueGroupLines,
@@ -502,8 +498,6 @@ private func tableSandboxUnavailableExcerptRow(
         subtitlePath: excerpt.subtitlePath,
         dateAdded: tableSandboxExcerptDateAddedDisplayText(for: relation.createdAt),
         displayTitle: excerpt.displayTitle,
-        startTime: tableSandboxCueTimeText(milliseconds: excerpt.startMilliseconds),
-        endTime: tableSandboxCueTimeText(milliseconds: excerpt.endMilliseconds),
         timeRange: excerpt.timeRange,
         primaryCueText: excerpt.content,
         cueGroupTexts: cueGroupTexts.isEmpty ? [excerpt.content] : cueGroupTexts,
@@ -616,16 +610,4 @@ func tableSandboxExcerptDateOnlyDisplayText(
         formatter: SharedExcerptDateFormatters.dateOnly,
         timeZone: timeZone
     )
-}
-
-func tableSandboxCueTimeText(milliseconds: Int) -> String {
-    let totalSeconds = max(0, milliseconds) / 1_000
-    let hours = totalSeconds / 3_600
-    let minutes = (totalSeconds % 3_600) / 60
-    let seconds = totalSeconds % 60
-
-    if hours > 0 {
-        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
-    }
-    return String(format: "%02d:%02d", minutes, seconds)
 }

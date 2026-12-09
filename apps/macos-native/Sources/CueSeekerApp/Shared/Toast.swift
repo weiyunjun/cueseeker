@@ -125,10 +125,6 @@ enum TableToastRequest {
         copy("table.row.copy_cue_group_text", L("toast.table.cue_group_text_copied"))
     }
 
-    static var copyTimeRange: ToastRequest {
-        copy("table.row.copy_time_range", L("toast.table.time_range_copied"))
-    }
-
     static func copyDeepLinks(count: Int) -> ToastRequest {
         copy(
             "table.selection.copy_deep_links",

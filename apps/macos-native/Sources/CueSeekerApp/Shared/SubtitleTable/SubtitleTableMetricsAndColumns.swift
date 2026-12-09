@@ -8,7 +8,7 @@ enum SubtitleTableMetrics {
     static let indexColumnWidth: CGFloat = 50
     static let cuesColumnMinimumWidth: CGFloat = 240
     static let dateAddedColumnMinimumWidth: CGFloat = 120
-    static let timeColumnMinimumWidth: CGFloat = 140
+    static let timeColumnMinimumWidth: CGFloat = 220
     static let displayTitleColumnMinimumWidth: CGFloat = 180
     static let languageColumnMinimumWidth: CGFloat = 120
     static let dateAddedColumnWeight: CGFloat = 2

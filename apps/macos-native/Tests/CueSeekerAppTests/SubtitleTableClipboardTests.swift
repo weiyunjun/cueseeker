@@ -14,15 +14,13 @@ func subtitleTableClipboardCopiesHeadersAndPreservesMultilineCueCell() {
         SubtitleTableRow(
             id: 1,
             displayTitle: "Episode 01",
-            startTime: "00:01",
-            endTime: "00:02",
+            timeRange: "00:01.000 - 00:02.000",
             cues: "line one\nline two"
         ),
         SubtitleTableRow(
             id: 2,
             displayTitle: "Episode 02",
-            startTime: "00:04",
-            endTime: "00:06",
+            timeRange: "00:04.000 - 00:06.000",
             cues: "single line"
         ),
     ]
@@ -30,8 +28,8 @@ func subtitleTableClipboardCopiesHeadersAndPreservesMultilineCueCell() {
     let text = SubtitleTableClipboard.tsv(rows: rows, columns: columns)
     let expected = [
         "Display Title\tTime Range\tCues",
-        "Episode 01\t00:01 - 00:02\t\"line one\nline two\"",
-        "Episode 02\t00:04 - 00:06\tsingle line",
+        "Episode 01\t00:01.000 - 00:02.000\t\"line one\nline two\"",
+        "Episode 02\t00:04.000 - 00:06.000\tsingle line",
     ].joined(separator: "\n")
 
     #expect(text == expected)
@@ -45,16 +43,14 @@ func subtitleTableClipboardCopiesCrossHourTimeRangeWithFullFormat() {
     let row = SubtitleTableRow(
         id: 1,
         displayTitle: "Episode 01",
-        startTime: "15:18",
-        endTime: "01:16:32",
-        timeRange: "00:15:18 - 01:16:32",
+        timeRange: "00:15:18.120 - 01:16:32.450",
         cues: "cue"
     )
 
     let text = SubtitleTableClipboard.tsv(rows: [row], columns: columns)
     let expected = [
         "Time Range",
-        "00:15:18 - 01:16:32",
+        "00:15:18.120 - 01:16:32.450",
     ].joined(separator: "\n")
 
     #expect(text == expected)
@@ -281,15 +277,13 @@ func subtitleTableTextCopyTrimsEachRowToSelectedColumnSpanForPartialCrossRowSele
         SubtitleTableRow(
             id: 1,
             displayTitle: "Episode 01",
-            startTime: "00:01",
-            endTime: "00:02",
+            timeRange: "00:01.000 - 00:02.000",
             cues: "first cue"
         ),
         SubtitleTableRow(
             id: 2,
             displayTitle: "Episode 02",
-            startTime: "00:03",
-            endTime: "00:04",
+            timeRange: "00:03.000 - 00:04.000",
             cues: "second cue"
         ),
     ]
@@ -315,12 +309,12 @@ func subtitleTableTextCopyTrimsEachRowToSelectedColumnSpanForPartialCrossRowSele
 
     #expect(
         builder.representations.tabularText
-            == "st cue\t00:01 - 00:02\nEpisode"
+            == "st cue\t00:01.000 - 00:02.000\nEpisode"
     )
-    #expect(builder.representations.plainText == "st cue\t00:01 - 00:02\nEpisode")
+    #expect(builder.representations.plainText == "st cue\t00:01.000 - 00:02.000\nEpisode")
     #expect(
         builder.representations.html
-            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">st cue</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">00:01 - 00:02</td></tr><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">Episode</td></tr></table></body></html>"
+            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">st cue</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">00:01.000 - 00:02.000</td></tr><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">Episode</td></tr></table></body></html>"
     )
 }
 
@@ -335,8 +329,7 @@ func subtitleTableTextCopyOutputsCleanPlainTextForSingleCellAndHeaderAndTrimsSam
     let row = SubtitleTableRow(
         id: 1,
         displayTitle: "Episode 01",
-        startTime: "00:01",
-        endTime: "00:02",
+        timeRange: "00:01.000 - 00:02.000",
         primaryCueText: primary,
         cueGroupTexts: [primary, "Extra subtitle"],
         primaryGroupIndex: 0
@@ -387,7 +380,7 @@ func subtitleTableTextCopyOutputsCleanPlainTextForSingleCellAndHeaderAndTrimsSam
     // Same row spanning trailing two columns: no leading tab for unselected Cues column.
     var twoColSelection = SubtitleTableTextSelectionState()
     twoColSelection.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 0))
-    twoColSelection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 2, utf16Offset: 13))
+    twoColSelection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 2, utf16Offset: 21))
     var twoColBuilder = SubtitleTableTextCopyBuilder(
         request: SubtitleTableTextCopyRequest(
             selection: twoColSelection,
@@ -397,8 +390,8 @@ func subtitleTableTextCopyOutputsCleanPlainTextForSingleCellAndHeaderAndTrimsSam
         )
     )
     twoColBuilder.append(rows: [row], startingAt: 0)
-    #expect(twoColBuilder.representations.plainText == "Episode 01\t00:01 - 00:02")
-    #expect(twoColBuilder.representations.tabularText == "Episode 01\t00:01 - 00:02")
+    #expect(twoColBuilder.representations.plainText == "Episode 01\t00:01.000 - 00:02.000")
+    #expect(twoColBuilder.representations.tabularText == "Episode 01\t00:01.000 - 00:02.000")
     #expect((twoColBuilder.representations.html?.components(separatedBy: "<td").count ?? 0) - 1 == 2)
 }
 
@@ -645,4 +638,49 @@ func subtitleTableHeaderIndexCheckboxRectCentersSquareHitArea() {
     #expect(checkboxRect.midX == layout.indexRect.midX)
     #expect(checkboxRect.midY == layout.indexRect.midY)
     #expect(layout.indexRect.contains(checkboxRect))
+}
+
+@Test
+func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() {
+    let searchSingle = SubtitleTableRowActionMenuModel(style: .search, showsCueGroup: false)
+    #expect(searchSingle.actions == [
+        .play,
+        .openSubtitleFolder,
+        .saveToExcerpt,
+        .copyCueText,
+        .copyDeepLink,
+    ])
+
+    let searchGroup = SubtitleTableRowActionMenuModel(style: .search, showsCueGroup: true)
+    #expect(searchGroup.actions == [
+        .play,
+        .openSubtitleFolder,
+        .saveToExcerpt,
+        .copyCueText,
+        .copyDeepLink,
+        .copyCueGroupText,
+    ])
+
+    let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, showsCueGroup: false)
+    #expect(excerptSingle.actions == [
+        .play,
+        .openSubtitleFolder,
+        .copyCueText,
+        .copyDeepLink,
+        .moveToList,
+        .duplicateToList,
+        .removeExcerpt,
+    ])
+
+    let excerptGroup = SubtitleTableRowActionMenuModel(style: .excerpt, showsCueGroup: true)
+    #expect(excerptGroup.actions == [
+        .play,
+        .openSubtitleFolder,
+        .copyCueText,
+        .copyDeepLink,
+        .copyCueGroupText,
+        .moveToList,
+        .duplicateToList,
+        .removeExcerpt,
+    ])
 }

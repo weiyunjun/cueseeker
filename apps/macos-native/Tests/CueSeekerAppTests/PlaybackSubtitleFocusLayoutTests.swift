@@ -99,10 +99,22 @@ struct PlaybackSubtitleFocusLayoutTests {
         let metadata = try #require(adapter.metadata(at: 0))
         #expect(metadata == PlaybackCueMetadata(
             displayTitle: "Ave Mujica - 01",
-            timeRange: "21:33 - 21:40"
+            timeRange: "21:33.000 - 21:40.000"
         ))
         #expect(metadata.ordinal == nil)
         #expect(metadata.ordinalText.isEmpty)
+
+        adapter.update(
+            cues: [cue],
+            totalCount: 1,
+            displayTitle: "Ave Mujica - 01",
+            videoDuration: 5_400.0,
+            generation: 1
+        )
+        #expect(adapter.metadata(at: 0) == PlaybackCueMetadata(
+            displayTitle: "Ave Mujica - 01",
+            timeRange: "00:21:33.000 - 00:21:40.000"
+        ))
 
         let extentWithTitle = try #require(adapter.extent(
             at: 0,

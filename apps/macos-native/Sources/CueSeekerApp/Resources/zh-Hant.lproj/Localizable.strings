@@ -106,7 +106,6 @@
 "row_menu.copy_cue_text" = "拷貝台詞文字";
 "row_menu.copy_deep_link" = "拷貝 Deep Link";
 "row_menu.copy_cue_group_text" = "拷貝台詞組文字";
-"row_menu.copy_time_range" = "拷貝時間範圍";
 "row_menu.move_to" = "移動至";
 "row_menu.duplicate_to" = "複製至";
 "row_menu.remove_excerpt" = "移除台詞";
@@ -229,7 +228,6 @@
 "toast.table.cue_text_copied" = "已拷貝台詞文字";
 "toast.table.deep_link_copied" = "已拷貝 Deep Link";
 "toast.table.cue_group_text_copied" = "已拷貝台詞組文字";
-"toast.table.time_range_copied" = "已拷貝時間範圍";
 "toast.table.deep_links_copied" = "已拷貝 Deep Links";
 "toast.table.table_copied" = "已拷貝表格";
 "toast.cue_not_in_library" = "台詞不在媒體庫中";

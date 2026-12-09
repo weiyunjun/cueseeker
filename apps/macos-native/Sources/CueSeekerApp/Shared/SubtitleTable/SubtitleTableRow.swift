@@ -86,8 +86,6 @@ struct SubtitleTableRow: Identifiable, Equatable {
     let subtitlePath: String
     let dateAdded: String
     let displayTitle: String
-    let startTime: String
-    let endTime: String
     let timeRange: String
     /// Exact source text for the Cue that owns the row and all default actions.
     let primaryCueText: String
@@ -158,9 +156,7 @@ struct SubtitleTableRow: Identifiable, Equatable {
         subtitlePath: String = "",
         dateAdded: String = "",
         displayTitle: String,
-        startTime: String = "",
-        endTime: String = "",
-        timeRange: String? = nil,
+        timeRange: String = "",
         primaryCueText: String,
         cueGroupTexts: [String],
         primaryGroupIndex: Int?,
@@ -173,13 +169,7 @@ struct SubtitleTableRow: Identifiable, Equatable {
         self.subtitlePath = subtitlePath
         self.dateAdded = dateAdded
         self.displayTitle = displayTitle
-        self.startTime = startTime
-        self.endTime = endTime
-        self.timeRange = timeRange ?? (
-            startTime.isEmpty
-                ? endTime
-                : (endTime.isEmpty ? startTime : "\(startTime) - \(endTime)")
-        )
+        self.timeRange = timeRange
         let candidateCueGroupTexts = cueGroupTexts.isEmpty ? [primaryCueText] : cueGroupTexts
         let resolvedPrimaryGroupIndex = primaryGroupIndex.flatMap { index in
             candidateCueGroupTexts.indices.contains(index) ? index : nil
@@ -202,9 +192,7 @@ struct SubtitleTableRow: Identifiable, Equatable {
         subtitlePath: String = "",
         dateAdded: String = "",
         displayTitle: String,
-        startTime: String = "",
-        endTime: String = "",
-        timeRange: String? = nil,
+        timeRange: String = "",
         cues: String,
         tags: [WorkbenchTag] = []
     ) {
@@ -214,8 +202,6 @@ struct SubtitleTableRow: Identifiable, Equatable {
             subtitlePath: subtitlePath,
             dateAdded: dateAdded,
             displayTitle: displayTitle,
-            startTime: startTime,
-            endTime: endTime,
             timeRange: timeRange,
             primaryCueText: cues,
             cueGroupTexts: [cues],

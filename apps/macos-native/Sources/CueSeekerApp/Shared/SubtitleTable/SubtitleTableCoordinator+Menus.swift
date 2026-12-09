@@ -261,8 +261,6 @@ extension SubtitleTableView.Coordinator {
             copyDeepLink(target: target)
         case .copyCueGroupText:
             copyCueGroup(target: target)
-        case .copyTimeRange:
-            copyCellText(target: target, columnID: "time")
         case .saveToExcerpt, .moveToList, .duplicateToList:
             break
         case .removeExcerpt:
@@ -307,15 +305,6 @@ extension SubtitleTableView.Coordinator {
         pasteboard.clearContents()
         pasteboard.setString(target.cueGroupCopyText, forType: .string)
         actions.onToast?(TableToastRequest.copyCueGroupText)
-    }
-
-    private func copyCellText(target: SubtitleTableRow, columnID: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text(for: columnID, model: target), forType: .string)
-        if columnID == "time" {
-            actions.onToast?(TableToastRequest.copyTimeRange)
-        }
     }
 
     private func canOpenSubtitleFile(target: SubtitleTableRow) -> Bool {

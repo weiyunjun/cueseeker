@@ -5,7 +5,6 @@ enum SubtitleTableRowAction: Hashable, Sendable {
     case copyCueText
     case copyDeepLink
     case copyCueGroupText
-    case copyTimeRange
     case moveToList
     case duplicateToList
     case removeExcerpt
@@ -24,8 +23,6 @@ enum SubtitleTableRowAction: Hashable, Sendable {
             return L("row_menu.copy_deep_link")
         case .copyCueGroupText:
             return L("row_menu.copy_cue_group_text")
-        case .copyTimeRange:
-            return L("row_menu.copy_time_range")
         case .moveToList:
             return L("row_menu.move_to")
         case .duplicateToList:
@@ -43,7 +40,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
             return .folder
         case .saveToExcerpt:
             return .arrowRight
-        case .copyCueText, .copyCueGroupText, .copyTimeRange:
+        case .copyCueText, .copyCueGroupText:
             return .copy
         case .copyDeepLink:
             return .linkSimple
@@ -102,7 +99,6 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
         if showsCueGroup {
             elements.append(.action(.copyCueGroupText))
         }
-        elements.append(.action(.copyTimeRange))
         if style == .excerpt {
             elements.append(.divider)
             elements.append(.action(.moveToList))

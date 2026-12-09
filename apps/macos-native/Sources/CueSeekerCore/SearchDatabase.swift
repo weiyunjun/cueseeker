@@ -211,7 +211,7 @@ public final class SearchDatabase: @unchecked Sendable {
         let statement = try database.prepare(
             """
             SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
-                   g.start_ms, g.end_ms, g.time_range, g.search_content, g.line_count,
+                   g.start_ms, g.end_ms, vf.duration, g.search_content, g.line_count,
                    sor.subtitle_file_name, sor.display_title, sor.folder_order, sor.file_order,
                    \(SubtitleCueLineRecord.standardColumnsSQL),
                    (
@@ -334,7 +334,7 @@ public final class SearchDatabase: @unchecked Sendable {
             videoName: statement.stringColumn(5),
             startMilliseconds: statement.intColumn(6),
             endMilliseconds: statement.intColumn(7),
-            timeRange: statement.stringColumn(8),
+            videoDuration: statement.nullableDoubleColumn(8),
             searchContent: statement.stringColumn(9),
             lineCount: statement.intColumn(10),
             order: SearchResultOrder(
@@ -1151,7 +1151,7 @@ public final class SearchDatabase: @unchecked Sendable {
         let videoName: String
         let startMilliseconds: Int
         let endMilliseconds: Int
-        let timeRange: String
+        let videoDuration: Double?
         let searchContent: String
         let lineCount: Int
         let order: SearchResultOrder
@@ -1165,6 +1165,7 @@ public final class SearchDatabase: @unchecked Sendable {
         let subtitleFormat: SubtitleFormat
         let videoPath: String
         let videoName: String
+        let videoDuration: Double?
         let order: SearchResultOrder
         let watchState: LibraryWatchState
         let folderPath: String
@@ -1344,6 +1345,11 @@ public final class SearchDatabase: @unchecked Sendable {
                         videoPath: fileMetadata.videoPath,
                         videoName: fileMetadata.videoName,
                         displayTitle: fileMetadata.order.displayTitle,
+                        timeRange: SubtitleCueTimeRangeDisplay.text(
+                            startMilliseconds: record.startMilliseconds,
+                            endMilliseconds: record.endMilliseconds,
+                            videoDuration: fileMetadata.videoDuration
+                        ),
                         startMilliseconds: record.startMilliseconds,
                         endMilliseconds: record.endMilliseconds,
                         durationMilliseconds: record.durationMilliseconds,
@@ -1378,6 +1384,11 @@ public final class SearchDatabase: @unchecked Sendable {
                 videoPath: candidate.videoPath,
                 videoName: candidate.videoName,
                 displayTitle: candidate.order.displayTitle,
+                timeRange: SubtitleCueTimeRangeDisplay.text(
+                    startMilliseconds: cue.line.startMilliseconds,
+                    endMilliseconds: cue.line.endMilliseconds,
+                    videoDuration: candidate.videoDuration
+                ),
                 startMilliseconds: cue.line.startMilliseconds,
                 endMilliseconds: cue.line.endMilliseconds,
                 durationMilliseconds: cue.line.durationMilliseconds,
@@ -1516,7 +1527,7 @@ public final class SearchDatabase: @unchecked Sendable {
 
     private static let searchCandidateColumnsSQL = """
         SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
-               g.start_ms, g.end_ms, g.time_range, g.search_content, g.line_count,
+               g.start_ms, g.end_ms, vf.duration, g.search_content, g.line_count,
                sor.subtitle_file_name, sor.display_title, sor.folder_order, sor.file_order,
                COALESCE(ws.state, '\(LibraryWatchState.unwatched.rawValue)')
         """
@@ -1563,7 +1574,8 @@ public final class SearchDatabase: @unchecked Sendable {
                    sor.file_order,
                    COALESCE(ws.state, '\(LibraryWatchState.unwatched.rawValue)'),
                    sor.folder_path,
-                   sor.folder_title
+                   sor.folder_title,
+                   vf.duration
             FROM subtitle_search_order_rows sor
             JOIN subtitle_files sf ON sf.id = sor.subtitle_file_id
             JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
@@ -1605,12 +1617,14 @@ public final class SearchDatabase: @unchecked Sendable {
                 forPath: folderPath,
                 storedTitle: statement.stringColumn(11)
             )
+            let videoDuration = statement.nullableDoubleColumn(12)
             let metadata = SearchFileMetadata(
                 subtitleFileID: fileID,
                 subtitlePath: subtitlePathValue,
                 subtitleFormat: subtitleFormat,
                 videoPath: videoPath,
                 videoName: videoName,
+                videoDuration: videoDuration,
                 order: resultOrder,
                 watchState: watchState,
                 folderPath: folderPath,

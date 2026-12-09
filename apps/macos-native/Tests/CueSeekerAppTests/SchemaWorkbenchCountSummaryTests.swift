@@ -222,7 +222,7 @@ func schemaWorkbenchTablesUseDocumentedColumnWeightsAndMinimums() {
         .fixed(50),
         .weighted(weight: 6, min: 240),
         .weighted(weight: 3, min: 180),
-        .weighted(weight: 2, min: 140),
+        .weighted(weight: 2, min: 220),
     ])
     #expect(SchemaWorkbenchSearchDefaults.excerptColumns.map(\.id) == [
         "rowNumber", "cues", "display", "time", "dateAdded",
@@ -231,7 +231,7 @@ func schemaWorkbenchTablesUseDocumentedColumnWeightsAndMinimums() {
         .fixed(50),
         .weighted(weight: 6, min: 240),
         .weighted(weight: 3, min: 180),
-        .weighted(weight: 2, min: 140),
+        .weighted(weight: 2, min: 220),
         .weighted(weight: 2, min: 120),
     ])
 }

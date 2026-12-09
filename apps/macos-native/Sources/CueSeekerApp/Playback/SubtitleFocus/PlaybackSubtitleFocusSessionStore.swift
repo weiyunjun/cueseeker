@@ -7,6 +7,7 @@ struct PlaybackSubtitleFocusOpenSnapshot: Equatable, Sendable {
     let source: SubtitleFocusSourceIdentity
     let timestampMilliseconds: Int
     let wasPlaying: Bool
+    let videoDuration: Double?
     let videoPresentation: CompleteLibraryVideoPresentation?
     let subtitleRenderSource: PlaybackSubtitleSource?
 
@@ -14,12 +15,14 @@ struct PlaybackSubtitleFocusOpenSnapshot: Equatable, Sendable {
         source: SubtitleFocusSourceIdentity,
         timestampMilliseconds: Int,
         wasPlaying: Bool,
+        videoDuration: Double? = nil,
         videoPresentation: CompleteLibraryVideoPresentation? = nil,
         subtitleRenderSource: PlaybackSubtitleSource? = nil
     ) {
         self.source = source
         self.timestampMilliseconds = max(0, timestampMilliseconds)
         self.wasPlaying = wasPlaying
+        self.videoDuration = videoDuration
         self.videoPresentation = videoPresentation
         self.subtitleRenderSource = subtitleRenderSource
     }

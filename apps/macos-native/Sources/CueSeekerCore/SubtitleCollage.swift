@@ -85,23 +85,15 @@ public struct SubtitleCollageSelectionPlan: Equatable, Sendable {
 
     public static func defaultCollageFileName(
         displayTitle: String,
-        plan: SubtitleCollageSelectionPlan
+        exportedAt: Date = Date(),
+        timeZone: TimeZone = .current
     ) -> String {
-        let selectedCues = plan.selectedCues
-        guard let first = selectedCues.first else {
-            return "CueSeeker-Collage-0.png"
-        }
-
-        return defaultCollageFileName(
-            displayTitle: displayTitle,
-            startMilliseconds: selectedCues
-                .map(\.startMilliseconds)
-                .min() ?? first.startMilliseconds,
-            endMilliseconds: selectedCues
-                .map(\.endMilliseconds)
-                .max() ?? first.endMilliseconds,
-            cueCount: plan.selectedCueCount
+        let prefix = sanitizedFileNamePrefix(displayTitle)
+        let timestamp = MediaDetailFormatter.exportTimestampText(
+            exportedAt,
+            timeZone: timeZone
         )
+        return "\(prefix) - \(timestamp).png"
     }
 
     @discardableResult
@@ -352,26 +344,22 @@ private extension SubtitleCollageSelectionPlan {
         return lhs.id < rhs.id
     }
 
-    static func timeString(milliseconds: Int) -> String {
-        let totalSeconds = max(0, milliseconds) / 1_000
-        let hours = totalSeconds / 3_600
-        let minutes = (totalSeconds % 3_600) / 60
-        let seconds = totalSeconds % 60
-
-        if hours > 0 {
-            return String(format: "%02d.%02d.%02d", hours, minutes, seconds)
+    static func sanitizedFileNamePrefix(_ rawTitle: String) -> String {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return "CueSeeker"
         }
-        return String(format: "%02d.%02d", minutes, seconds)
-    }
-
-    static func defaultCollageFileName(
-        displayTitle: String,
-        startMilliseconds: Int,
-        endMilliseconds: Int,
-        cueCount: Int
-    ) -> String {
-        let start = timeString(milliseconds: startMilliseconds)
-        let end = timeString(milliseconds: endMilliseconds)
-        return "\(displayTitle)-\(start)-\(end)-\(cueCount).png"
+        var sanitized = ""
+        sanitized.reserveCapacity(trimmed.count)
+        for scalar in trimmed.unicodeScalars {
+            if scalar == "/" || scalar == ":" || CharacterSet.controlCharacters.contains(scalar) {
+                sanitized.append("-")
+            } else {
+                sanitized.unicodeScalars.append(scalar)
+            }
+        }
+        let resolved = String(sanitized.drop(while: { $0 == "." || $0.isWhitespace }))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return resolved.isEmpty ? "CueSeeker" : resolved
     }
 }
