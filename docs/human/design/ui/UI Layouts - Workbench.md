@@ -617,7 +617,7 @@
 - Episode File Group（单集文件分组）：视频与字幕按单集 `Display Title` 合一展示为单张圆角卡片容器（视频在上，下方配对字幕按 Data 中的字幕顺序排列；背景 `--color-table-bg`、边框 `--color-border-control`、宽度 `--border-width-control`、圆角 `--radius-settings-group`、内边距 `0`，占满内容区宽度并裁剪圆角）。卡片顶部为标题栏（最小高度 `--height-control`，水平内边距 `--spacing-4`，背景 `--color-file-group-header-bg`），左对齐展示 `Display Title`（14px Medium `--color-text-muted`）；标题栏底部及下方各文件行之间均以与卡片容器等宽的 `--color-border-divider`（宽度 `--border-width-control`）分隔。
 - 二、三级空状态与失效态均在顶部固定栏下方的剩余区域居中展示 Empty State：Level 2 无内容时展示图标 `folder`；Level 3 子文件夹内容被清空或 Level 2 / Level 3 路径已不在索引中（`This page no longer exists.`）时展示图标 `folder-question`。异步加载期间展示居中 `Spinner`。
 - 移除根目录前弹出 Confirmation Dialog。
-- 存在 Index、Add Folder、Remove Folder、Rename Folder 或 Rename Files 任务期间，以及数据库压缩进行中时，顶部操作按钮（`Add Folder`、`Index All`）及卡片菜单中的主动变更项（`Index Folder`、`Rename Folder`、`Rename Files`、`Remove Folder`）为 Disabled，被动查看、定位与播放项保持可用。
+- 存在 Index、Add Folder 或 Remove Folder 任务期间，以及数据库压缩进行中时，顶部操作按钮（`Add Folder`、`Index All`）及卡片菜单中的主动变更项（`Index Folder`、`Rename Folder`、`Rename Files`、`Remove Folder`）为 Disabled，被动查看、定位与播放项保持可用。
 
 #### Spacing
 
@@ -1013,7 +1013,7 @@
 - Info Region 复用 `L-06.8` 的 `Settings` 风格分组卡片（小标题 `--font-size-body`、字重 `600`、左右内边距 `--spacing-4`，行内右侧属性值多行自然折行）：
   - `Rename Folder` 的 `Folder Info` 4 行数据口径与 `L-06.8 Folder Info` 一致（远程路径解码展示；根目录汇总其路径范围内含入库配对视频的全部媒体文件夹去重数，非根目录扁平文件夹沿用单层口径且含在库视频时显示 `1`）；
   - `Rename Files` 的 `File Info` 5 行依次展示公共名 `Current Name`、按「当前视频排第 1、其余配对字幕按 Data 既定字幕顺序」保留的带前导 `.` 后缀并以 `, ` 连接的 `Extensions`、解码后的父文件夹路径 `Folder Path`、视频数 `Video Count`（现行逻辑为 `1`）及配对字幕数 `Subtitle Count`。
-- `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 校验失败时以红色（`--color-danger-text`）报错文案覆盖提示并显示红框，不自动转移焦点；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
+- `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 在弹窗内直接执行（不展示按钮 `Spinner`、不闪现控件禁用态、不计入 `Tasks` 且不弹 Toast），成功时直接关闭弹窗，前置格式校验、冲突拦截或执行/写库失败时停留在弹窗内以红色（`--color-danger-text`）报错文案覆盖提示并显示红框（切换应用语言时实时更新文案），不自动转移焦点；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
 
 #### Spacing
 
@@ -1076,7 +1076,7 @@
 
 - Step 1 - Default
 - Step 1 - Validation Error
-- Step 1 - Connecting（全部输入框与 `Connect` 按钮为 Disabled，`Connect` 按钮内左侧展示 `Spinner`）
+- Step 1 - Connecting（全部输入框与主按钮为 Disabled，主按钮内左侧展示 `Spinner` 且文案切换为 `Connecting`；`Cancel`、右上角关闭按钮与 `Esc` 保持可随时取消关闭）
 - Step 2 - Loaded（未选中子文件夹时底部主按钮显示 `Add Current Folder`，点击添加当前目录自身；选中 1 个或多个子文件夹时分别显示 `Add 1 Folder` / `Add N Folders`，点击按从上到下顺序依次入队添加；当未选中任何文件夹，且处于 `SMB Folder` 主机顶层共享文件夹列表、`NFS Folder` 主机顶层导出目录列表、当前目录自身已添加、或当前层级下所有子文件夹均已添加时，主按钮为 Disabled）
 - Step 2 - Loading Subfolder（列表区居中展示 `Spinner`，`Add` 为 Disabled）
 - Step 2 - Load Failed / Empty（列表区居中展示 `Empty State`：无可用项为图标 `folder`，子目录加载失败为图标 `folder-question` 且 `Add` 为 Disabled）
@@ -1316,7 +1316,6 @@
 #### Icon Mapping
 
 - 导出为 Anki：`anki-star`（实心）
-- 修改文件夹或文件名称：`pencil-simple`
 - Index：`arrow-clockwise`
 - Add Folder：`folder-plus`
 - Remove Folder：`folder-minus`
@@ -1372,11 +1371,9 @@
    1. Title：`Task Info`
    2. Close Button
 2. Content
-   1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Rename Folder`、`Rename Files`、`Index All`、`Index`、`Add Folder`、`Remove Folder`）
+   1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Index All`、`Index`、`Add Folder`、`Remove Folder`）
    2. Property Groups：Settings 风格卡片组，上方为业务信息分组（数量均为纯阿拉伯数字），最下方固定为 `Task Status` 分组
       - Export to Anki：`Export Info`（File Name、Location、Card Count，以及 In Progress / Completed / Incomplete 状态下展示 Succeeded、Failed；Incomplete 状态下 Succeeded 固定为 0、Failed 固定为总数量）
-      - Rename Folder：`Rename Info`（Original Path、New Path）
-      - Rename Files：`Rename Info`（Location、File Count）、`Original File Names`（`#1`、`#2`... 完整文件名含扩展名）、`New File Names`（`#1`、`#2`... 完整文件名含扩展名）
       - Index：单文件夹为 `Index Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count）；Index All 为常驻 `Index Info`（Completed 展示当前全部锁定目标去重汇总在库的 Folder Count、Video Count、Subtitle Count，与 `Library` 一级总览口径一致；Queued / In Progress / Incomplete 仅展示 `Folder Count: -`）、`Target Folders`（仅已进入执行锁定目标且目标根目录数 > 0 时展示，`#1`、`#2`... 完整文件夹路径）
       - Add Folder：`Folder Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count；因无有效配对未入库时均为 `0`）
       - Remove Folder：`Folder Info`（Location）

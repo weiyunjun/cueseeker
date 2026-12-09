@@ -32,7 +32,7 @@
 | 输入框场景 | 字符上限 | 说明 |
 | --- | --- | --- |
 | 全部 5 处搜索框（工作台 `Search`、`Command Panel`、`Excerpt` 表内、`Library` 一级、`Excerpt` 一级） | `512` | 键入、粘贴、划词搜索及 Deep Link 统一静默截断 |
-| 文件/文件夹重命名新名称、Anki 导出文件名 | `200` | 原有非法字符与空值校验不变 |
+| 文件/文件夹重命名新名称、Anki 导出文件名 | `200` | 校验非空、不以 `.` 开头、不含 `/` 或 `:`（重命名另校验名称已改变） |
 | Anki 导出路径、远程目录地址（WebDAV / SMB / FTP / NFS） | `1024` | 原有路径/地址合法性校验不变 |
 | 远程目录用户名、远程目录密码 | `256` | — |
 | 远程目录端口（SMB / FTP） | `5` | 原有 `1–65535` 数值校验不变 |
@@ -819,7 +819,7 @@
 ##### Context Menu
 
 - Item：Menu Item / Action Menu Item、Destructive Menu Item、Submenu Trigger
-- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引、移除或重命名任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in File`、`View in Library`、`Go to Excerpt List`）均保持可用
+- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引或移除任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in File`、`View in Library`、`Go to Excerpt List`）均保持可用
 - Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - `Command Panel -> Recent -> Videos` 与 `Playback Overlay -> Playlist` 视频卡片菜单：Play / Resume、Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
