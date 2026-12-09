@@ -1032,6 +1032,7 @@ protocol RemoteBridgeMappableError: Error {
     static var directoryNotFound: Self { get }
     static var notADirectory: Self { get }
     static var targetAlreadyExists: Self { get }
+    static var invalidFileName: Self { get }
     static func networkError(_ message: String) -> Self
     static var defaultConnectionErrorMessage: String { get }
 }
@@ -1065,6 +1066,8 @@ enum RemoteCBridge {
             return .notADirectory
         case CSMB_ERR_EXISTS:
             return .targetAlreadyExists
+        case CSMB_ERR_INVALID_NAME:
+            return .invalidFileName
         default:
             return .networkError(message)
         }

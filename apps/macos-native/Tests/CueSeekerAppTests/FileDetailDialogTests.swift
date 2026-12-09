@@ -617,17 +617,17 @@ struct FileDetailDialogTests {
         #expect(filesSession.hintMessage == "The video and subtitle files will be renamed.")
 
         #expect(!filesSession.validate())
-        #expect(filesSession.validationError == .unchanged)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .unchanged)
         #expect(filesSession.validationMessage == "The name is unchanged.")
 
         // No-op assignment keeps the active error.
         let unchangedValue = filesSession.newName
         filesSession.newName = unchangedValue
-        #expect(filesSession.validationError == .unchanged)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .unchanged)
 
         // Switching language re-localizes the stored error without clearing or re-validating.
         AppLocalization.apply(.simplifiedChinese)
-        #expect(filesSession.validationError == .unchanged)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .unchanged)
         #expect(filesSession.validationMessage == "名称未改变。")
         #expect(filesSession.hintMessage == "视频和字幕文件会被重命名。")
 
@@ -638,13 +638,13 @@ struct FileDetailDialogTests {
 
         // Next submit validates the edited value; invalid characters re-localize across languages.
         #expect(!filesSession.validate())
-        #expect(filesSession.validationError == .empty)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .empty)
         #expect(filesSession.validationMessage == "请输入名称。")
 
         filesSession.newName = ".hidden"
         #expect(filesSession.validationError == nil)
         #expect(!filesSession.validate())
-        #expect(filesSession.validationError == .startsWithPeriod)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .startsWithPeriod)
         AppLocalization.apply(.english)
         #expect(filesSession.validationMessage == "The name can’t start with a period.")
         AppLocalization.apply(.simplifiedChinese)
@@ -655,7 +655,7 @@ struct FileDetailDialogTests {
         filesSession.newName = "bad/name"
         #expect(filesSession.validationError == nil)
         #expect(!filesSession.validate())
-        #expect(filesSession.validationError == .invalidCharacters)
+        #expect(filesSession.validationError as? LibraryRenameNameError == .invalidCharacters)
         AppLocalization.apply(.english)
         #expect(filesSession.validationMessage == "The name contains invalid characters.")
         AppLocalization.apply(.simplifiedChinese)
@@ -705,17 +705,34 @@ struct FileDetailDialogTests {
         )
         app.indexing.appendFolder(root)
 
+        func waitForRenameIdle() async {
+            for _ in 0..<1_000 where app.library.dialogs.isSubmittingRename {
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+
         // 1. Existing sibling conflict keeps dialog open, shows localized error, and writes no task/toast.
         let folderA = IndexedContentFolder(id: 1, relativePath: "Season 1", folderPath: subA.path)
         app.library.dialogs.requestFolderRename(folderA)
         let conflictSession = try #require(app.library.renameSession)
         conflictSession.newName = "Season 2"
         app.library.dialogs.confirmRename(conflictSession)
-        await app.library.dialogs.renameTask?.value
+
+        // While rename is in flight, duplicate submit, close, accessibility Esc, and compaction are silently blocked.
+        #expect(app.library.dialogs.isSubmittingRename)
+        #expect(!app.canCompactDatabase)
+        app.library.dialogs.closeRenameDialog()
+        #expect(app.library.renameSession?.id == conflictSession.id)
+        #expect(!app.closeTopmostDialogFromAccessibility())
+        #expect(app.library.renameSession?.id == conflictSession.id)
+        app.library.dialogs.confirmRename(conflictSession)
+
+        await waitForRenameIdle()
 
         #expect(app.library.renameSession?.id == conflictSession.id)
-        #expect(!conflictSession.isSubmitting)
-        #expect(conflictSession.validationError == .destinationExists(name: "Season 2"))
+        #expect(!app.library.dialogs.isSubmittingRename)
+        #expect(app.canCompactDatabase)
+        #expect(conflictSession.validationError as? LibraryRenameConflict == .destinationExists(name: "Season 2"))
         #expect(conflictSession.validationMessage == "“Season 2” already exists in this folder.")
         AppLocalization.apply(.simplifiedChinese)
         #expect(conflictSession.validationMessage == "文件夹中已存在“Season 2”。")
@@ -731,46 +748,37 @@ struct FileDetailDialogTests {
         #expect(conflictSession.validationError == nil)
         #expect(conflictSession.validationMessage == nil)
 
-        // 2. While submitting, compaction is blocked and close/Esc/accessibility dismissal are blocked.
-        conflictSession.beginSubmitting()
-        #expect(!app.canCompactDatabase)
-        app.library.dialogs.closeRenameDialog()
-        #expect(app.library.renameSession?.id == conflictSession.id)
-        #expect(!app.closeTopmostDialogFromAccessibility())
-        #expect(app.library.renameSession?.id == conflictSession.id)
-        conflictSession.finishSubmittingSuccessfully()
-        #expect(app.canCompactDatabase)
-
-        // 3. Valid rename succeeds in place, closes dialog, updates disk/DB, and creates no tasks or toasts.
+        // 2. Valid rename succeeds in place, closes dialog, updates disk/DB, and creates no tasks or toasts.
         app.library.dialogs.confirmRename(conflictSession)
-        await app.library.dialogs.renameTask?.value
+        await waitForRenameIdle()
 
         #expect(app.library.renameSession == nil)
+        #expect(!app.library.dialogs.isSubmittingRename)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Season 3 ").path))
         #expect(!FileManager.default.fileExists(atPath: subA.path))
         #expect(app.tasks.current.isEmpty && app.tasks.completed.isEmpty && app.tasks.incomplete.isEmpty)
         #expect(app.tasks.unreadTaskCount == 0)
         #expect(app.toast.visibleItems.isEmpty)
 
-        // 4. Missing source on disk surfaces filesChangedSinceIndex error without adding tasks or toasts.
+        // 3. Missing source on disk surfaces filesChangedSinceIndex error without adding tasks or toasts.
         try FileManager.default.removeItem(at: subB)
         let folderB = IndexedContentFolder(id: 2, relativePath: "Season 2", folderPath: subB.path)
         app.library.dialogs.requestFolderRename(folderB)
         let missingSession = try #require(app.library.renameSession)
         missingSession.newName = "Season 2 Renamed"
         app.library.dialogs.confirmRename(missingSession)
-        await app.library.dialogs.renameTask?.value
+        await waitForRenameIdle()
 
         AppLocalization.apply(.english)
         #expect(app.library.renameSession?.id == missingSession.id)
-        #expect(!missingSession.isSubmitting)
-        #expect(missingSession.validationError == .filesChangedSinceIndex)
+        #expect(!app.library.dialogs.isSubmittingRename)
+        #expect(missingSession.validationError as? LibraryRenameConflict == .filesChangedSinceIndex)
         #expect(missingSession.validationMessage == "Files changed since the last index. Index again first.")
         #expect(app.tasks.incomplete.isEmpty)
         #expect(app.toast.visibleItems.isEmpty)
 
-        // 5. Execution error localization sanity check (no paths, no "Files were restored", all 3 languages).
-        missingSession.finishSubmitting(withError: LibraryRenameError.renameFailed(path: "/Secret/Path"))
+        // 4. Execution error localization sanity check (no paths, no "Files were restored", all 3 languages).
+        missingSession.validationError = LibraryRenameError.renameFailed
         AppLocalization.apply(.english)
         #expect(missingSession.validationMessage == "Rename failed.")
         AppLocalization.apply(.simplifiedChinese)
@@ -778,7 +786,7 @@ struct FileDetailDialogTests {
         AppLocalization.apply(.traditionalChinese)
         #expect(missingSession.validationMessage == "重新命名失敗。")
 
-        missingSession.finishSubmitting(withError: LibraryRenameError.databaseUpdateFailed("sqlite busy"))
+        missingSession.validationError = LibraryRenameError.databaseUpdateFailed
         AppLocalization.apply(.english)
         #expect(missingSession.validationMessage == "Couldn’t update the database.")
         AppLocalization.apply(.simplifiedChinese)
@@ -786,7 +794,7 @@ struct FileDetailDialogTests {
         AppLocalization.apply(.traditionalChinese)
         #expect(missingSession.validationMessage == "無法更新資料庫。")
 
-        missingSession.finishSubmitting(withError: LibraryRenameError.invalidCharacters)
+        missingSession.validationError = LibraryRenameError.invalidCharacters
         AppLocalization.apply(.english)
         #expect(missingSession.validationMessage == "The name contains invalid characters.")
         AppLocalization.apply(.simplifiedChinese)
@@ -794,15 +802,12 @@ struct FileDetailDialogTests {
         AppLocalization.apply(.traditionalChinese)
         #expect(missingSession.validationMessage == "名稱包含無效字元。")
 
-        // 6. Spinner copy keys in all three languages.
+        // 5. Remote connect spinner copy key in all three languages.
         AppLocalization.apply(.english)
-        #expect(L("rename.renaming") == "Renaming")
         #expect(L("remote.connecting") == "Connecting")
         AppLocalization.apply(.simplifiedChinese)
-        #expect(L("rename.renaming") == "重命名中")
         #expect(L("remote.connecting") == "连接中")
         AppLocalization.apply(.traditionalChinese)
-        #expect(L("rename.renaming") == "重新命名中")
         #expect(L("remote.connecting") == "連線中")
     }
 

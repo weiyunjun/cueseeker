@@ -658,7 +658,6 @@
 "rename.hint.folder" = "文件夹本身会被重命名。";
 "rename.hint.files" = "视频和字幕文件会被重命名。";
 "rename.confirm" = "重命名";
-"rename.renaming" = "重命名中";
 "rename.validation.empty" = "请输入名称。";
 "rename.validation.unchanged" = "名称未改变。";
 "rename.validation.starts_with_period" = "名称不能以 . 开头。";

@@ -666,14 +666,13 @@ struct WebDAVSupportTests {
 
         let renamer = LibraryRenamer(database: indexingDatabase, webdavClient: webdavClient)
         let initialVideoPath = "http://192.168.1.173:5244/115/云下载/Show/EP01.mkv"
-        let initialSubtitlePath = "http://192.168.1.173:5244/115/云下载/Show/EP01.srt"
 
         // 1. Test rollback when second file MOVE fails (403 Forbidden)
         failSecondMove.withValue { $0 = true }
         let failingPlan = try renamer.checkConflicts(
             .fileGroup(videoPath: initialVideoPath, newBaseName: "EP09")
         )
-        #expect(throws: LibraryRenameError.renameFailed(path: initialSubtitlePath)) {
+        #expect(throws: LibraryRenameError.renameFailed) {
             try renamer.perform(failingPlan)
         }
         // Video must have been rolled back on WebDAV server

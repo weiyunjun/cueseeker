@@ -115,7 +115,7 @@ final class LibraryDialogCenter: ObservableObject {
     weak var coordinator: AppCoordinator?
     weak var libraryStore: LibraryStore?
     var remoteRouter = RemoteMediaRouter()
-    var renameTask: Task<Void, Never>?
+    private(set) var isSubmittingRename = false
 
     func requestFolderRename(_ folder: IndexedContentFolder) {
         let folderInfo = libraryStore?.folderDetailInfo(forSubfolderPath: folder.folderPath)
@@ -137,46 +137,33 @@ final class LibraryDialogCenter: ObservableObject {
     /// Validates the typed name, then performs the conflict check, disk/remote
     /// rename, and database update asynchronously in place inside the dialog.
     func confirmRename(_ session: LibraryRenameSession) {
-        guard renameSession?.id == session.id, !session.isSubmitting else {
+        guard renameSession?.id == session.id, !isSubmittingRename else {
             return
         }
         guard session.validate() else {
             return
         }
         guard let coordinator, let database = coordinator.indexingDatabase else {
-            session.finishSubmitting(withError: LibraryTaskFailure.databaseNotInitialized)
+            session.validationError = LibraryTaskFailure.databaseNotInitialized
             return
         }
         guard !coordinator.tasks.hasLibraryTask,
               !coordinator.indexing.databaseMaintenanceStatus.isCompacting
         else {
-            session.finishSubmitting(
-                withError: LibraryRenameError.databaseUpdateFailed(
-                    "Another library operation or compaction is running."
-                )
-            )
+            session.validationError = LibraryRenameError.databaseUpdateFailed
             return
         }
 
         let request = session.request
         let remoteRouter = self.remoteRouter
-        objectWillChange.send()
-        session.beginSubmitting()
+        isSubmittingRename = true
         let startedAt = Date()
-        renameTask = Task { [weak self, weak session, weak coordinator] in
+        Task { [weak self, weak session, weak coordinator] in
+            defer {
+                self?.isSubmittingRename = false
+            }
             do {
-                let renamer = LibraryRenamer(
-                    database: database,
-                    webdavClient: remoteRouter.webdavClient,
-                    webdavConfigurationStore: remoteRouter.webdavConfigurationStore,
-                    webdavSubtitleCache: remoteRouter.subtitleCache,
-                    smbClient: remoteRouter.smbClient,
-                    smbConfigurationStore: remoteRouter.smbConfigurationStore,
-                    ftpClient: remoteRouter.ftpClient,
-                    ftpConfigurationStore: remoteRouter.ftpConfigurationStore,
-                    nfsClient: remoteRouter.nfsClient,
-                    nfsConfigurationStore: remoteRouter.nfsConfigurationStore
-                )
+                let renamer = LibraryRenamer(database: database, remoteRouter: remoteRouter)
                 let plan = try await Task.detached(priority: .userInitiated) {
                     let plan = try renamer.checkConflicts(request)
                     try renamer.perform(plan)
@@ -192,8 +179,7 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename completed",
                     details: "steps=\(plan.steps.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
                 )
-                session.finishSubmittingSuccessfully()
-                self.renameTask = nil
+                self.isSubmittingRename = false
                 self.renameSession = nil
             } catch {
                 guard let self, let session, self.renameSession?.id == session.id else {
@@ -205,15 +191,13 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename failed",
                     details: "elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(String(describing: error))\""
                 )
-                objectWillChange.send()
-                session.finishSubmitting(withError: error)
-                self.renameTask = nil
+                session.validationError = error
             }
         }
     }
 
     func closeRenameDialog() {
-        guard renameSession?.isSubmitting != true else {
+        guard !isSubmittingRename else {
             return
         }
         renameSession = nil

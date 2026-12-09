@@ -658,7 +658,6 @@
 "rename.hint.folder" = "資料夾本身會被重新命名。";
 "rename.hint.files" = "影片與字幕檔案會被重新命名。";
 "rename.confirm" = "重新命名";
-"rename.renaming" = "重新命名中";
 "rename.validation.empty" = "請輸入名稱。";
 "rename.validation.unchanged" = "名稱未變更。";
 "rename.validation.starts_with_period" = "名稱不能以 . 開頭。";

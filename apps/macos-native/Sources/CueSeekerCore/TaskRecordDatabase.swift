@@ -35,9 +35,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
     /// When the task entered the state it is in. The history tabs show it.
     public let stateChangedAt: Date
     /// The folders an Index, Add Folder or Remove Folder works on; empty for an
-    /// export. `newPaths` stays on the schema for compatibility with v72 rows.
+    /// export.
     public let oldPaths: [String]
-    public let newPaths: [String]
     public let isUnread: Bool
 
     public init(
@@ -55,7 +54,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         startedAt: Date? = nil,
         stateChangedAt: Date,
         oldPaths: [String] = [],
-        newPaths: [String] = [],
         isUnread: Bool = false
     ) {
         self.id = id
@@ -72,7 +70,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         self.startedAt = startedAt
         self.stateChangedAt = stateChangedAt
         self.oldPaths = oldPaths
-        self.newPaths = newPaths
         self.isUnread = isUnread
     }
 
@@ -106,7 +103,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths,
             isUnread: isUnread
         )
     }
@@ -127,7 +123,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths,
             isUnread: isUnread
         )
     }
@@ -148,7 +143,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths,
             isUnread: isUnread
         )
     }
@@ -175,7 +169,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: state == .running ? (startedAt ?? changedAt) : startedAt,
             stateChangedAt: changedAt,
             oldPaths: oldPaths ?? self.oldPaths,
-            newPaths: newPaths,
             isUnread: isUnread ?? self.isUnread
         )
     }
@@ -196,7 +189,6 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths,
             isUnread: isUnread
         )
     }
@@ -225,7 +217,6 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                created_at,
                state_changed_at,
                old_paths,
-               new_paths,
                started_at,
                failed_count,
                is_unread,
@@ -271,7 +262,6 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         folderCount: Int = 0,
         videoCount: Int = 0,
         oldPaths: [String] = [],
-        newPaths: [String] = [],
         createdAt: Date = Date()
     ) throws -> TaskRecord {
         let timestamp = Self.timestamp(from: createdAt)
@@ -280,9 +270,9 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             INSERT INTO task_records(
                 kind, file_name, folder_path, item_count, folder_count, video_count,
                 state, error_message, created_at, state_changed_at,
-                old_paths, new_paths
+                old_paths
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?);
             """
         )
         try statement.bind(kind.rawValue, at: 1)
@@ -295,7 +285,6 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.bind(timestamp, at: 8)
         try statement.bind(timestamp, at: 9)
         try statement.bind(oldPaths.isEmpty ? nil : oldPaths.joined(separator: "\n"), at: 10)
-        try statement.bind(newPaths.isEmpty ? nil : newPaths.joined(separator: "\n"), at: 11)
         try statement.run()
 
         return TaskRecord(
@@ -310,8 +299,7 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             errorMessage: nil,
             createdAt: createdAt,
             stateChangedAt: createdAt,
-            oldPaths: oldPaths,
-            newPaths: newPaths
+            oldPaths: oldPaths
         )
     }
 
@@ -447,17 +435,16 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             fileName: statement.stringColumn(2),
             folderPath: statement.stringColumn(3),
             itemCount: statement.intColumn(4),
-            folderCount: statement.intColumn(15),
-            videoCount: statement.intColumn(14),
-            failedCount: statement.intColumn(12),
+            folderCount: statement.intColumn(14),
+            videoCount: statement.intColumn(13),
+            failedCount: statement.intColumn(11),
             state: state,
             errorMessage: statement.nullableStringColumn(6),
             createdAt: createdAt,
-            startedAt: statement.nullableStringColumn(11).flatMap(date(from:)),
+            startedAt: statement.nullableStringColumn(10).flatMap(date(from:)),
             stateChangedAt: date(from: statement.stringColumn(8)) ?? createdAt,
             oldPaths: paths(from: statement.nullableStringColumn(9)),
-            newPaths: paths(from: statement.nullableStringColumn(10)),
-            isUnread: statement.intColumn(13) != 0
+            isUnread: statement.intColumn(12) != 0
         )
     }
 

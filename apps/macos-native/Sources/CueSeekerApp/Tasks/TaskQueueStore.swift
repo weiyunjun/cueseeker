@@ -572,8 +572,7 @@ final class TaskQueueStore: ObservableObject {
                     fileName: IndexingStore.displayName(for: normalized),
                     folderPath: "",
                     itemCount: 0,
-                    oldPaths: [normalized.mediaPath],
-                    newPaths: []
+                    oldPaths: [normalized.mediaPath]
                 )
                 current.append(
                     TaskQueueEntry(
@@ -618,7 +617,6 @@ final class TaskQueueStore: ObservableObject {
         fileName: String = "",
         itemCount: Int,
         oldPaths: [String],
-        newPaths: [String] = [],
         work: TaskWork
     ) -> Bool {
         guard let database, !hasLibraryTask else {
@@ -631,8 +629,7 @@ final class TaskQueueStore: ObservableObject {
                 fileName: fileName,
                 folderPath: "",
                 itemCount: itemCount,
-                oldPaths: oldPaths,
-                newPaths: newPaths
+                oldPaths: oldPaths
             )
             current.append(
                 TaskQueueEntry(

@@ -1,69 +1,6 @@
 import SwiftUI
 import CueSeekerCore
 
-enum LibraryRenameDialogError: Equatable {
-    case empty
-    case unchanged
-    case startsWithPeriod
-    case invalidCharacters
-    case filesChangedSinceIndex
-    case destinationExists(name: String)
-    case renameFailed
-    case databaseUpdateFailed
-
-    init(_ error: LibraryRenameNameError) {
-        switch error {
-        case .empty:
-            self = .empty
-        case .unchanged:
-            self = .unchanged
-        case .startsWithPeriod:
-            self = .startsWithPeriod
-        case .invalidCharacters:
-            self = .invalidCharacters
-        }
-    }
-
-    init(_ error: Error) {
-        switch error {
-        case LibraryRenameConflict.filesChangedSinceIndex:
-            self = .filesChangedSinceIndex
-        case LibraryRenameConflict.destinationExists(let name):
-            self = .destinationExists(name: name)
-        case LibraryRenameError.invalidCharacters:
-            self = .invalidCharacters
-        case LibraryRenameError.databaseUpdateFailed,
-             LibraryTaskFailure.databaseNotInitialized:
-            self = .databaseUpdateFailed
-        case LibraryRenameError.renameFailed:
-            self = .renameFailed
-        default:
-            self = .renameFailed
-        }
-    }
-
-    var localizedMessage: String {
-        switch self {
-        case .empty:
-            L("rename.validation.empty")
-        case .unchanged:
-            L("rename.validation.unchanged")
-        case .startsWithPeriod:
-            L("rename.validation.starts_with_period")
-        case .invalidCharacters:
-            L("rename.validation.invalid_characters")
-        case .filesChangedSinceIndex:
-            L("rename.error.files_changed")
-        case .destinationExists(let name):
-            L("rename.error.exists", name)
-        case .renameFailed:
-            L("rename.error.rename_failed")
-        case .databaseUpdateFailed:
-            L("rename.error.database_failed")
-        }
-    }
-}
-
 /// One open rename dialog: what is being renamed, the name typed so far, and
 /// what the dialog has said about it. Presented like the other dialog
 /// sessions: the page writes it, the window presents it.
@@ -101,8 +38,7 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
             }
         }
     }
-    @Published private(set) var validationError: LibraryRenameDialogError?
-    @Published private(set) var isSubmitting = false
+    @Published var validationError: Error?
 
     init(folder: IndexedContentFolder, folderInfo: FileDetailFolderInfo? = nil) {
         target = .folder(folder)
@@ -180,7 +116,29 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
     }
 
     var validationMessage: String? {
-        validationError?.localizedMessage
+        guard let validationError else {
+            return nil
+        }
+        switch validationError {
+        case LibraryRenameNameError.empty:
+            return L("rename.validation.empty")
+        case LibraryRenameNameError.unchanged:
+            return L("rename.validation.unchanged")
+        case LibraryRenameNameError.startsWithPeriod:
+            return L("rename.validation.starts_with_period")
+        case LibraryRenameNameError.invalidCharacters,
+             LibraryRenameError.invalidCharacters:
+            return L("rename.validation.invalid_characters")
+        case LibraryRenameConflict.filesChangedSinceIndex:
+            return L("rename.error.files_changed")
+        case LibraryRenameConflict.destinationExists(let name):
+            return L("rename.error.exists", name)
+        case LibraryRenameError.databaseUpdateFailed,
+             LibraryTaskFailure.databaseNotInitialized:
+            return L("rename.error.database_failed")
+        default:
+            return L("rename.error.rename_failed")
+        }
     }
 
     /// The current target name validated against `newName`: the folder's name,
@@ -212,25 +170,11 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
     @discardableResult
     func validate() -> Bool {
         if let error = LibraryRenameNameValidator.validate(newName, currentName: currentName) {
-            validationError = LibraryRenameDialogError(error)
+            validationError = error
             return false
         }
         validationError = nil
         return true
-    }
-
-    func beginSubmitting() {
-        validationError = nil
-        isSubmitting = true
-    }
-
-    func finishSubmitting(withError error: Error) {
-        isSubmitting = false
-        validationError = LibraryRenameDialogError(error)
-    }
-
-    func finishSubmittingSuccessfully() {
-        isSubmitting = false
     }
 }
 
@@ -251,7 +195,6 @@ struct LibraryRenameDialog: View {
             width: WorkbenchControlMetrics.redesignDialogWidthLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
             layoutMode: .scrollFitContent(),
-            isCloseEnabled: !session.isSubmitting,
             onClose: onClose
         ) {
             infoSection
@@ -269,7 +212,6 @@ struct LibraryRenameDialog: View {
                     maxCharacterCount: 200,
                     accessibilityNodeID: AccessibilityNodeID.renameNewName
                 )
-                .disabled(session.isSubmitting)
                 .accessibilityIdentifier("rename-new-name")
 
                 actions
@@ -318,16 +260,13 @@ struct LibraryRenameDialog: View {
                 accessibilityNodeID: "rename.cancel",
                 action: onClose
             )
-            .disabled(session.isSubmitting)
             .keyboardShortcut(.cancelAction)
 
             WorkbenchPrimaryButton(
-                title: session.isSubmitting ? L("rename.renaming") : L("rename.confirm"),
-                showsSpinner: session.isSubmitting,
+                title: L("rename.confirm"),
                 accessibilityNodeID: "rename.confirm",
                 action: onConfirm
             )
-            .disabled(session.isSubmitting)
             .accessibilityIdentifier("rename-confirm")
         }
     }

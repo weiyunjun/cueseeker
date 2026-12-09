@@ -10,7 +10,7 @@ public enum LibraryRenameRequest: Equatable, Sendable {
     case fileGroup(videoPath: String, newBaseName: String)
 }
 
-public enum LibraryRenameNameError: Equatable, Sendable {
+public enum LibraryRenameNameError: Error, Equatable, Sendable {
     case empty
     case unchanged
     case startsWithPeriod
@@ -156,8 +156,8 @@ public enum LibraryRenameConflict: Error, Equatable, Sendable {
 /// renamed back.
 public enum LibraryRenameError: Error, Equatable, Sendable {
     case invalidCharacters
-    case renameFailed(path: String)
-    case databaseUpdateFailed(String)
+    case renameFailed
+    case databaseUpdateFailed
 }
 
 public struct LibraryRenameStep: Equatable, Sendable {
@@ -195,6 +195,14 @@ public struct LibraryRenamePlan: Equatable, Sendable {
 public struct LibraryRenamer: Sendable {
     private let database: IndexingDatabase
     private let remoteRouter: RemoteMediaRouter
+
+    public init(
+        database: IndexingDatabase,
+        remoteRouter: RemoteMediaRouter
+    ) {
+        self.database = database
+        self.remoteRouter = remoteRouter
+    }
 
     public init(
         database: IndexingDatabase,
@@ -571,10 +579,10 @@ public struct LibraryRenamer: Sendable {
                     }
                 } catch {
                     restore(completed, isDirectory: isDirectoryRename)
-                    if Self.isInvalidFileNameError(error, destinationPath: step.newPath) {
+                    if Self.isInvalidFileNameError(error) {
                         throw LibraryRenameError.invalidCharacters
                     }
-                    throw LibraryRenameError.renameFailed(path: step.oldPath)
+                    throw LibraryRenameError.renameFailed
                 }
             }
             completed.append(step)
@@ -585,7 +593,7 @@ public struct LibraryRenamer: Sendable {
             movedSubtitles = try database.applyRename(plan)
         } catch {
             restore(completed, isDirectory: isDirectoryRename)
-            throw LibraryRenameError.databaseUpdateFailed(String(describing: error))
+            throw LibraryRenameError.databaseUpdateFailed
         }
 
         for subtitleMove in movedSubtitles where subtitleMove.oldPath.isRemoteMediaPath {
@@ -620,93 +628,23 @@ public struct LibraryRenamer: Sendable {
         }
     }
 
-    private static let smbDisallowedCharacters = Set("\\*?\"<>|".unicodeScalars)
-
-    static func isInvalidFileNameError(_ error: Error, destinationPath: String) -> Bool {
-        if hasInvalidFileNameCocoaOrPOSIXError(error as NSError, depth: 0) {
-            return true
-        }
-        if let remoteMessage = remoteProtocolErrorMessage(from: error) {
-            if matchesInvalidFileNameMessage(remoteMessage) {
-                return true
-            }
-            if destinationPath.isSMBPath,
-               !isConnectionTransportErrorMessage(remoteMessage),
-               hasSMBDisallowedFileName(lastPathComponent(of: destinationPath)) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func hasInvalidFileNameCocoaOrPOSIXError(_ nsError: NSError, depth: Int) -> Bool {
-        guard depth < 5 else { return false }
-        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteInvalidFileNameError {
-            return true
-        }
-        if nsError.domain == NSPOSIXErrorDomain
-            && (nsError.code == Int(EINVAL) || nsError.code == Int(EILSEQ)) {
-            return true
-        }
-        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
-            return hasInvalidFileNameCocoaOrPOSIXError(underlying, depth: depth + 1)
-        }
-        return false
-    }
-
-    private static func remoteProtocolErrorMessage(from error: Error) -> String? {
+    static func isInvalidFileNameError(_ error: Error) -> Bool {
         switch error {
-        case SMBError.networkError(let message),
-             WebDAVError.networkError(let message),
-             FTPError.networkError(let message),
-             NFSError.networkError(let message):
-            return message
+        case SMBError.invalidFileName,
+             NFSError.invalidFileName,
+             FTPError.invalidFileName:
+            return true
         default:
-            return nil
+            break
         }
-    }
-
-    private static func matchesInvalidFileNameMessage(_ message: String) -> Bool {
-        let lower = message.lowercased()
-        let markers = [
-            "status_object_name_invalid",
-            "status_object_path_syntax_bad",
-            "status_illegal_character",
-            "einval",
-            "eilseq",
-            "invalid argument",
-            "illegal byte sequence",
-            "invalid file name",
-            "invalid filename",
-            "invalid character",
-            "nfs3err_inval",
-            "nfs4err_inval",
-            "nfs4err_badname",
-            "nfs4err_badchar",
-        ]
-        return markers.contains { lower.contains($0) }
-    }
-
-    private static func isConnectionTransportErrorMessage(_ message: String) -> Bool {
-        let lower = message.lowercased()
-        let markers = [
-            "timed out",
-            "timeout",
-            "connection refused",
-            "connection reset",
-            "broken pipe",
-            "not connected",
-            "reconnect failed",
-            "could not resolve",
-        ]
-        return markers.contains { lower.contains($0) }
-    }
-
-    private static func hasSMBDisallowedFileName(_ name: String) -> Bool {
-        guard !name.isEmpty else { return false }
-        if name.hasSuffix(" ") || name.hasSuffix(".") {
+        if (error as? CocoaError)?.code == .fileWriteInvalidFileName {
             return true
         }
-        return name.unicodeScalars.contains { smbDisallowedCharacters.contains($0) }
+        let nsError = error as NSError
+        let posixError = nsError.domain == NSPOSIXErrorDomain
+            ? nsError
+            : (nsError.userInfo[NSUnderlyingErrorKey] as? NSError)
+        return posixError?.domain == NSPOSIXErrorDomain
+            && (posixError?.code == Int(EINVAL) || posixError?.code == Int(EILSEQ))
     }
 }

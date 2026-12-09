@@ -296,7 +296,7 @@ func aDiskFailureMidwayRenamesTheFinishedFilesBack() throws {
     // the video has already been renamed.
     try FileManager.default.createDirectory(at: fixture.show.appendingPathComponent("EP07.zh.srt"), withIntermediateDirectories: false)
 
-    #expect(throws: LibraryRenameError.renameFailed(path: oldSubtitle)) {
+    #expect(throws: LibraryRenameError.renameFailed) {
         try renamer.perform(plan)
     }
     #expect(fixture.exists(oldVideo))
@@ -314,7 +314,7 @@ func aDatabaseFailureRenamesEverythingBack() throws {
     let renamer = LibraryRenamer(database: readOnly)
     let plan = try renamer.checkConflicts(.folder(path: fixture.show.path, newName: "Show Renamed"))
 
-    #expect(throws: LibraryRenameError.self) {
+    #expect(throws: LibraryRenameError.databaseUpdateFailed) {
         try renamer.perform(plan)
     }
     #expect(fixture.exists(fixture.show.path))
@@ -551,50 +551,20 @@ func renameExecutionClassifiesStorageInvalidFileNameErrorsAndRestoresCompletedSt
     )
     let posixEACCES = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
 
-    #expect(LibraryRenamer.isInvalidFileNameError(cocoaInvalid, destinationPath: "/Volumes/ExFAT/a?b"))
-    #expect(LibraryRenamer.isInvalidFileNameError(posixEINVAL, destinationPath: "/Volumes/ExFAT/a?b"))
-    #expect(LibraryRenamer.isInvalidFileNameError(posixEILSEQ, destinationPath: "/Volumes/ExFAT/a?b"))
-    #expect(LibraryRenamer.isInvalidFileNameError(wrappedEINVAL, destinationPath: "/Volumes/ExFAT/a?b"))
-    #expect(!LibraryRenamer.isInvalidFileNameError(posixEACCES, destinationPath: "/Volumes/ExFAT/a?b"))
+    #expect(LibraryRenamer.isInvalidFileNameError(cocoaInvalid))
+    #expect(LibraryRenamer.isInvalidFileNameError(posixEINVAL))
+    #expect(LibraryRenamer.isInvalidFileNameError(posixEILSEQ))
+    #expect(LibraryRenamer.isInvalidFileNameError(wrappedEINVAL))
+    #expect(!LibraryRenamer.isInvalidFileNameError(posixEACCES))
 
-    #expect(
-        LibraryRenamer.isInvalidFileNameError(
-            SMBError.networkError("SMB2: rename failed with STATUS_OBJECT_NAME_INVALID"),
-            destinationPath: "smb://nas.local/Media/Show"
-        )
-    )
-    #expect(
-        LibraryRenamer.isInvalidFileNameError(
-            NFSError.networkError("nfs_rename failed: Invalid argument (EINVAL)"),
-            destinationPath: "nfs://nas.local/volume1/Show"
-        )
-    )
-    #expect(
-        LibraryRenamer.isInvalidFileNameError(
-            SMBError.networkError("SMB rename rejected by server"),
-            destinationPath: "smb://nas.local/Media/Show?"
-        )
-    )
-    #expect(
-        LibraryRenamer.isInvalidFileNameError(
-            SMBError.networkError("SMB rename rejected by server"),
-            destinationPath: "smb://nas.local/Media/Show "
-        )
-    )
-    #expect(
-        !LibraryRenamer.isInvalidFileNameError(
-            SMBError.networkError("Connection timed out"),
-            destinationPath: "smb://nas.local/Media/Show?"
-        )
-    )
-    #expect(
-        !LibraryRenamer.isInvalidFileNameError(
-            WebDAVError.httpError(statusCode: 403),
-            destinationPath: "http://nas.local/Media/Show?"
-        )
-    )
+    #expect(LibraryRenamer.isInvalidFileNameError(SMBError.invalidFileName))
+    #expect(LibraryRenamer.isInvalidFileNameError(NFSError.invalidFileName))
+    #expect(LibraryRenamer.isInvalidFileNameError(FTPError.invalidFileName))
+    #expect(!LibraryRenamer.isInvalidFileNameError(SMBError.networkError("Connection timed out")))
+    #expect(!LibraryRenamer.isInvalidFileNameError(SMBError.networkError("SMB2: STATUS_OBJECT_NAME_INVALID")))
+    #expect(!LibraryRenamer.isInvalidFileNameError(WebDAVError.httpError(statusCode: 403)))
 
-    // End-to-end rollback on SMB invalid filename rejection throws .invalidCharacters and restores step 1.
+    // End-to-end rollback on deterministic SMB invalid filename error throws .invalidCharacters and restores step 1.
     final class RejectingSecondSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         var renames: [(old: String, new: String)] = []
 
@@ -610,7 +580,7 @@ func renameExecutionClassifiesStorageInvalidFileNameErrorsAndRestoresCompletedSt
         func rename(host: String, port: Int, share: String, oldRelativePath: String, newRelativePath: String, username: String, password: String) throws {
             renames.append((oldRelativePath, newRelativePath))
             if newRelativePath.hasSuffix(".srt") {
-                throw SMBError.networkError("SMB2: STATUS_OBJECT_NAME_INVALID")
+                throw SMBError.invalidFileName
             }
         }
     }

@@ -9,6 +9,7 @@ public enum FTPError: LocalizedError, Equatable, Sendable {
     case directoryNotFound
     case notADirectory
     case targetAlreadyExists
+    case invalidFileName
     case networkError(String)
 
     public var errorDescription: String? {
@@ -27,6 +28,8 @@ public enum FTPError: LocalizedError, Equatable, Sendable {
             return "The specified FTP address is not a folder."
         case .targetAlreadyExists:
             return "An item with the same name already exists on the FTP server."
+        case .invalidFileName:
+            return "Invalid FTP file or folder name."
         case .networkError(let message):
             return message
         }

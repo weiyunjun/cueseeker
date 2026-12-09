@@ -8,6 +8,7 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
     case directoryNotFound
     case notADirectory
     case targetAlreadyExists
+    case invalidFileName
     case networkError(String)
 
     public var errorDescription: String? {
@@ -24,6 +25,8 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
             return "The specified NFS address is not a folder."
         case .targetAlreadyExists:
             return "An item with the same name already exists on the NFS share."
+        case .invalidFileName:
+            return "Invalid NFS file or folder name."
         case .networkError(let message):
             return message
         }

@@ -347,7 +347,7 @@ extension AppCoordinator {
         case .fileDetail: library.closeFileDetailDialog()
         case .nfs, .ftp, .smb, .webdav: library.dialogs.closeRemoteFolderDialog()
         case .rename:
-            guard library.renameSession?.isSubmitting != true else { return false }
+            guard !library.dialogs.isSubmittingRename else { return false }
             library.dialogs.closeRenameDialog()
         case .excerptListEditor:
             guard excerpt.listEditorSession?.isSaving != true else { return false }

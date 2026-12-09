@@ -11,6 +11,7 @@ public enum SMBError: LocalizedError, Equatable, Sendable {
     case directoryNotFound
     case notADirectory
     case targetAlreadyExists
+    case invalidFileName
     case networkError(String)
 
     public var errorDescription: String? {
@@ -29,6 +30,8 @@ public enum SMBError: LocalizedError, Equatable, Sendable {
             return "The specified SMB address is not a folder."
         case .targetAlreadyExists:
             return "An item with the same name already exists on the SMB share."
+        case .invalidFileName:
+            return "Invalid SMB file or folder name."
         case .networkError(let message):
             return message
         }

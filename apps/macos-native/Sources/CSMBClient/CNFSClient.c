@@ -85,6 +85,9 @@ static csmb_error_code_t cnfs_classify_error(struct nfs_context *nfs, int rc) {
                  strstr(msg, "NFS4ERR_EXIST") != NULL))) {
         return CSMB_ERR_EXISTS;
     }
+    if (err == EINVAL || err == EILSEQ) {
+        return CSMB_ERR_INVALID_NAME;
+    }
     return CSMB_ERR_CONNECTION;
 }
 

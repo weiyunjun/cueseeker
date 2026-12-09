@@ -179,6 +179,13 @@ static csmb_error_code_t csmb_classify_error(struct smb2_context *smb2, int rc) 
         return CSMB_ERR_EXISTS;
     }
 
+    if (nt == SMB2_STATUS_OBJECT_NAME_INVALID ||
+        nt == SMB2_STATUS_OBJECT_PATH_SYNTAX_BAD ||
+        err == EINVAL ||
+        err == EILSEQ) {
+        return CSMB_ERR_INVALID_NAME;
+    }
+
     return CSMB_ERR_CONNECTION;
 }
 
