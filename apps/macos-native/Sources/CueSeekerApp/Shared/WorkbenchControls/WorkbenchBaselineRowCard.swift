@@ -101,6 +101,7 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
         .workbenchCardInteractionSurface(
             tracksDragRegion: onTap != nil,
             focusRingCornerRadius: rowCornerRadius,
+            focusRingStyle: .inner,
             accessibilityNodeID: cardAccessibilityNodeID,
             isAccessibilityEnabled: true,
             onHoverChange: { isHovered = $0 },

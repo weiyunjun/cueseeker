@@ -33,6 +33,7 @@ struct TaskPanel: View {
                 wrapsInDefaultScrollView: false
             ),
             closesOnEscape: confirmation.session == nil && tasks.detailTaskID == nil,
+            reservesScrollFocusRingClearance: false,
             onClose: {
                 activeMenu = nil
                 tasks.closePanel()
@@ -343,7 +344,6 @@ struct TaskPanel: View {
 
     private func emptyTabView(icon: AppEmptyStateIcon, message: String) -> some View {
         WorkbenchEmptyHint(icon: icon, message: message)
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
     }
@@ -352,27 +352,24 @@ struct TaskPanel: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         let rows = content()
-        return ScrollViewReader { scrollProxy in
-            WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
-                LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                    rows
-                }
-                .workbenchAccessibilityFocusRange(
-                    id: "taskPanel.cards",
-                    slots: currentTabSlotIDs,
-                    reveal: { nodeID, forward in
-                        if let cardID = AccessibilityNodeID.taskCardID(from: nodeID) {
-                            scrollProxy.scrollTo(cardID, anchor: forward ? .bottom : .top)
-                        }
-                    }
-                )
-                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+        return WorkbenchScrollView(
+            accessibilityRevealTopInset: 0,
+            accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignDialogInset,
+            lazyTextItems: tabLazyTextItems
+        ) {
+            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                rows
             }
-            .id(tasks.selectedTab)
+            .workbenchAccessibilityFocusRange(
+                id: "taskPanel.cards",
+                source: .slots(currentTabSlotIDs),
+                revealItemID: AccessibilityNodeID.taskCardID(from:)
+            )
+            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .id(tasks.selectedTab)
     }
 }
 

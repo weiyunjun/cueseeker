@@ -10,7 +10,9 @@ struct WorkbenchDialogContainer<
     Content: View,
     Footer: View
 >: View {
-    private static var scrollAntiClipPadding: CGFloat { WorkbenchControlMetrics.redesignSpacing1 }
+    private var scrollAntiClipPadding: CGFloat {
+        reservesScrollFocusRingClearance ? WorkbenchControlMetrics.redesignSpacing1 : 0
+    }
 
     enum LayoutMode {
         case scrollFitContent(
@@ -26,6 +28,7 @@ struct WorkbenchDialogContainer<
     var layoutMode: LayoutMode = .scrollFitContent()
     var isCloseEnabled: Bool = true
     var closesOnEscape: Bool = false
+    var reservesScrollFocusRingClearance: Bool = true
     var externalScrollBridge: WorkbenchScrollViewBridge? = nil
     let onClose: () -> Void
     let content: Content
@@ -51,6 +54,7 @@ struct WorkbenchDialogContainer<
         layoutMode: LayoutMode = .scrollFitContent(),
         isCloseEnabled: Bool = true,
         closesOnEscape: Bool = false,
+        reservesScrollFocusRingClearance: Bool = true,
         externalScrollBridge: WorkbenchScrollViewBridge? = nil,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content,
@@ -64,6 +68,7 @@ struct WorkbenchDialogContainer<
         self.layoutMode = layoutMode
         self.isCloseEnabled = isCloseEnabled
         self.closesOnEscape = closesOnEscape
+        self.reservesScrollFocusRingClearance = reservesScrollFocusRingClearance
         self.externalScrollBridge = externalScrollBridge
         self.onClose = onClose
         self.content = content()
@@ -182,7 +187,7 @@ struct WorkbenchDialogContainer<
     }
 
     private var scrollAdjacentSpacing: CGFloat {
-        max(0, spacing - Self.scrollAntiClipPadding)
+        max(0, spacing - scrollAntiClipPadding)
     }
 
     private var outerBottomPadding: CGFloat {
@@ -252,9 +257,9 @@ struct WorkbenchDialogContainer<
         let baseScroll = WorkbenchScrollView(controller: controller, bridge: bridge) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, Self.scrollAntiClipPadding)
+                .padding(.top, scrollAntiClipPadding)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.bottom, hasFooter ? Self.scrollAntiClipPadding : WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.bottom, hasFooter ? scrollAntiClipPadding : WorkbenchControlMetrics.redesignDialogInset)
         }
         if let contentID {
             baseScroll.id(contentID)

@@ -192,7 +192,7 @@ struct RemoteFolderDialogContainer<
             spacing: WorkbenchControlMetrics.redesignSpacing4,
             onClose: onClose
         ) {
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing5) {
                 connectionFields()
             }
         } footer: {
@@ -231,6 +231,7 @@ struct RemoteFolderDialogContainer<
                 WorkbenchControlMetrics.redesignTaskPanelHeight,
                 wrapsInDefaultScrollView: false
             ),
+            reservesScrollFocusRingClearance: false,
             externalScrollBridge: browserScrollBridge,
             onClose: onClose,
             content: {
@@ -264,16 +265,13 @@ struct RemoteFolderDialogContainer<
                 WorkbenchSpinner()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
         } else if let errorMessage = session.directoryErrorMessage {
             WorkbenchEmptyHint(icon: .folderQuestion, message: errorMessage)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if session.items.isEmpty {
             WorkbenchEmptyHint(icon: .folder, message: L(style.emptyFolderItemsKey))
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let disabledIDs = session.disabledFolderItemIDs
@@ -290,39 +288,37 @@ struct RemoteFolderDialogContainer<
                 ids.append(AccessibilityNodeID.remoteFolderEnter(item.id))
                 return ids
             }
-            ScrollViewReader { scrollProxy in
-                WorkbenchScrollView(lazyTextItems: lazyTextItems, bridge: browserScrollBridge) {
-                    LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                        ForEach(session.items) { item in
-                            WebDAVBrowserCard(
-                                item: item,
-                                folderIcon: style.folderIcon,
-                                isDisabled: item.kind == .folder && disabledIDs.contains(item.id),
-                                isSelected: item.kind == .folder && session.selectedFolderPaths.contains(item.id),
-                                onToggleSelection: {
-                                    session.toggleFolderSelection(item)
-                                },
-                                onOpenFolder: {
-                                    onOpenFolder?(item)
-                                }
-                            )
-                            .id(item.id)
-                            .workbenchLazyItemID(item.id)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                    .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
-                    .workbenchAccessibilityFocusRange(
-                        id: "remote.folder.list",
-                        slots: folderSlots,
-                        reveal: { nodeID, forward in
-                            if let itemID = AccessibilityNodeID.remoteFolderItemID(from: nodeID) {
-                                scrollProxy.scrollTo(itemID, anchor: forward ? .bottom : .top)
+            WorkbenchScrollView(
+                accessibilityRevealTopInset: 0,
+                accessibilityRevealBottomInset: 0,
+                lazyTextItems: lazyTextItems,
+                bridge: browserScrollBridge
+            ) {
+                LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                    ForEach(session.items) { item in
+                        WebDAVBrowserCard(
+                            item: item,
+                            folderIcon: style.folderIcon,
+                            isDisabled: item.kind == .folder && disabledIDs.contains(item.id),
+                            isSelected: item.kind == .folder && session.selectedFolderPaths.contains(item.id),
+                            onToggleSelection: {
+                                session.toggleFolderSelection(item)
+                            },
+                            onOpenFolder: {
+                                onOpenFolder?(item)
                             }
-                        }
-                    )
+                        )
+                        .id(item.id)
+                        .workbenchLazyItemID(item.id)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .workbenchAccessibilityFocusRange(
+                    id: "remote.folder.list",
+                    source: .slots(folderSlots),
+                    revealItemID: AccessibilityNodeID.remoteFolderItemID(from:)
+                )
             }
             .id(session.currentDirectoryURL?.mediaPath ?? style.browserFallbackID)
         }
@@ -448,7 +444,7 @@ struct WebDAVBrowserCard: View {
             style: .continuous
         )
 
-        HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+        HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 WorkbenchCardIcon(icon: icon)
                     .allowsHitTesting(false)
@@ -506,6 +502,7 @@ struct WebDAVBrowserCard: View {
             .workbenchControlAccessibility(
                 nodeID: isCardInteractive ? AccessibilityNodeID.remoteFolderCard(item.id) : nil,
                 cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                focusRingStyle: .inner,
                 onActivate: {
                     guard isCardInteractive else { return false }
                     onToggleSelection()
@@ -541,9 +538,10 @@ struct WebDAVBrowserCard: View {
                     )
                     .allowsHitTesting(false)
                 )
-                .workbenchAccessibilityNode(
-                    id: AccessibilityNodeID.remoteFolderEnter(item.id),
+                .workbenchControlAccessibility(
+                    nodeID: AccessibilityNodeID.remoteFolderEnter(item.id),
                     cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    focusRingStyle: .inner,
                     onActivate: {
                         onOpenFolder()
                         return true

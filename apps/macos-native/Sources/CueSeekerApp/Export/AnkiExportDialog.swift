@@ -18,8 +18,9 @@ private struct AnkiRowDragState: Equatable {
 /// goes. Between the title and the buttons it scrolls when the window is too
 /// short for it.
 struct AnkiExportDialog: View {
+    private static let cardRowSpacing: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     private static let rowStepHeight: CGFloat =
-        WorkbenchControlMetrics.redesignFilterChipHeight + WorkbenchControlMetrics.redesignSpacing2
+        WorkbenchControlMetrics.redesignFilterChipHeight + cardRowSpacing
 
     @ObservedObject var session: AnkiExportSession
     var menuGate: MenuGate? = nil
@@ -163,7 +164,7 @@ struct AnkiExportDialog: View {
     }
 
     /// One side column (Front or Back) with header row (`Front`/`Back` + `+` button)
-    /// and a fixed-height 288px white card box below.
+    /// and a fixed-height 312px white card box below.
     private func cardSideColumn(side: AnkiExportSide) -> some View {
         let items = session.items(for: side)
         let remaining = session.remainingItems(for: side)
@@ -218,7 +219,7 @@ struct AnkiExportDialog: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                    VStack(spacing: Self.cardRowSpacing) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             let isDragging = isDraggingRow(side: side, item: item)
                             AnkiCardBadgeRow(

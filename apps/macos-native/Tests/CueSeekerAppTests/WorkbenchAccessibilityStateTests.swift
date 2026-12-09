@@ -1,4 +1,5 @@
 import AppKit
+import CueSeekerCore
 import Foundation
 import Testing
 @testable import CueSeekerApp
@@ -883,5 +884,95 @@ struct WorkbenchAccessibilityStateTests {
             #expect(commandSearchFocused)
             #expect(commandSearchEvents.last?.focused == true && commandSearchEvents.last?.selectsAll == true)
         }
+    }
+
+    @Test
+    func fileEpisodeGroupScrollIDsAreUniqueForSubtitleOnlyGroupsAndMapRowActionsToTopCard() {
+        let withVideo = IndexedContentObject(
+            id: 10,
+            displayTitle: "Episode 01",
+            videoPath: "/Volumes/Media/Show/ep01.mkv",
+            videoName: "ep01.mkv",
+            subtitles: [
+                IndexedContentSubtitle(id: 101, path: "/Volumes/Media/Show/ep01.ja.srt", name: "ep01.ja.srt"),
+                IndexedContentSubtitle(id: 102, path: "/Volumes/Media/Show/ep01.zh.srt", name: "ep01.zh.srt"),
+            ]
+        )
+        let subtitleOnlyA = IndexedContentObject(
+            id: 11,
+            displayTitle: "Special A",
+            videoPath: "",
+            videoName: "",
+            subtitles: [
+                IndexedContentSubtitle(id: 201, path: "/Volumes/Media/Show/spA.srt", name: "spA.srt"),
+            ]
+        )
+        let subtitleOnlyB = IndexedContentObject(
+            id: 12,
+            displayTitle: "Special B",
+            videoPath: "",
+            videoName: "",
+            subtitles: [
+                IndexedContentSubtitle(id: 202, path: "/Volumes/Media/Show/spB.srt", name: "spB.srt"),
+            ]
+        )
+
+        let idWithVideo = WorkbenchFileView.episodeGroupScrollID(for: withVideo)
+        let idSubA = WorkbenchFileView.episodeGroupScrollID(for: subtitleOnlyA)
+        let idSubB = WorkbenchFileView.episodeGroupScrollID(for: subtitleOnlyB)
+
+        #expect(idWithVideo == "file-episode-group:/Volumes/Media/Show/ep01.mkv")
+        #expect(idSubA != idSubB)
+        #expect(idSubA != idWithVideo)
+        #expect(idSubB != idWithVideo)
+
+        let revealMap = WorkbenchFileView.episodeGroupRevealMap(for: [withVideo, subtitleOnlyA, subtitleOnlyB])
+        let videoRowNode = AccessibilityNodeID.workbenchFileRowMore(withVideo.videoPath)
+        let sub1Node = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[0].path)
+        let sub2Node = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[1].path)
+        let subANode = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyA.subtitles[0].path)
+        let subBNode = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyB.subtitles[0].path)
+
+        #expect(revealMap.slots == [videoRowNode, sub1Node, sub2Node, subANode, subBNode])
+        #expect(revealMap.groupScrollIDByNodeID[videoRowNode] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub1Node] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub2Node] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[subANode] == idSubA)
+        #expect(revealMap.groupScrollIDByNodeID[subBNode] == idSubB)
+    }
+
+    @Test
+    func pendingUnmountedRevealConsumesOnceAndClearsOnFocusChangeOrExit() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        let owner = NSObject()
+        let slots = [
+            AccessibilityNodeID.taskCardAction("history-1"),
+            AccessibilityNodeID.taskCardAction("history-2"),
+        ]
+        var revealed: [(nodeID: String, forward: Bool)] = []
+        coordinator.registerRange(
+            "taskPanel.cards",
+            in: .dialog(.taskPanel),
+            ownerToken: ObjectIdentifier(owner),
+            view: nil,
+            section: 1,
+            source: .slots(slots),
+            reveal: { nodeID, forward in
+                revealed.append((nodeID, forward))
+            }
+        )
+
+        coordinator.setScopedFocus(slots[1], in: .dialog(.taskPanel), forwardRevealHint: false)
+        #expect(revealed.count == 1)
+        #expect(revealed[0].nodeID == slots[1] && revealed[0].forward == false)
+        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[0], in: .dialog(.taskPanel)))
+        #expect(coordinator.consumePendingUnmountedReveal(for: slots[1], in: .dialog(.taskPanel)))
+        // Second call must not re-trigger reveal.
+        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[1], in: .dialog(.taskPanel)))
+
+        // Clearing focus discards any unconsumed pending reveal.
+        coordinator.setScopedFocus(slots[0], in: .dialog(.taskPanel), forwardRevealHint: true)
+        _ = coordinator.clearMainFocus(keepTextInputFocus: true)
+        #expect(!coordinator.consumePendingUnmountedReveal(for: slots[0], in: .dialog(.taskPanel)))
     }
 }

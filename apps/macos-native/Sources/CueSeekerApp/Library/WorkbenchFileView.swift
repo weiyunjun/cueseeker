@@ -117,25 +117,17 @@ struct WorkbenchFileView: View {
     private func fileHeaderSurface<Content: View>(
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
-        let hasSecondaryHeaderRow = !breadcrumbNodes.isEmpty || !indexing.selectedFolders.isEmpty
-
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 statusAndActionRow
-                    .padding(
-                        .bottom,
-                        hasSecondaryHeaderRow
-                            ? WorkbenchControlMetrics.redesignSpacing4
-                            : (WorkbenchControlMetrics.redesignSpacing4 - topFocusClearance)
-                    )
+                    .padding(.bottom, WorkbenchControlMetrics.redesignSpacing5)
 
                 if !breadcrumbNodes.isEmpty {
                     breadcrumbRow
-                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing3 - topFocusClearance)
+                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing5)
                 } else if !indexing.selectedFolders.isEmpty {
                     rootFoldersHeaderRow
-                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing3 - topFocusClearance)
+                        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing5)
                 }
             }
             .workbenchPageInlinePadding()
@@ -150,21 +142,20 @@ struct WorkbenchFileView: View {
     private func fileScrollList<Content: View>(
         id: AnyHashable,
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
-        @ViewBuilder content: @escaping (ScrollViewProxy) -> Content
+        @ViewBuilder content: () -> Content
     ) -> some View {
-        ScrollViewReader { scrollProxy in
-            WorkbenchScrollView(
-                [.vertical],
-                accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
-                lazyTextItems: lazyTextItems,
-                bridge: fileScrollBridge
-            ) {
-                content(scrollProxy)
-                    .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
-                    .workbenchPageInlinePadding()
-                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+        let bodyContent = content()
+        return WorkbenchScrollView(
+            [.vertical],
+            accessibilityRevealTopInset: 0,
+            accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
+            lazyTextItems: lazyTextItems,
+            bridge: fileScrollBridge
+        ) {
+            bodyContent
+                .workbenchPageInlinePadding()
+                .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .id(id)
     }
@@ -174,7 +165,6 @@ struct WorkbenchFileView: View {
     ) -> some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
             .workbenchPageInlinePadding()
             .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
     }
@@ -210,7 +200,7 @@ struct WorkbenchFileView: View {
             fileZeroFolderEmptyStateView
         } else {
             fileHeaderSurface {
-                fileScrollList(id: "root") { _ in
+                fileScrollList(id: "root") {
                     folderRegion
                 }
             }
@@ -373,7 +363,7 @@ struct WorkbenchFileView: View {
             let folderSlots = folders.flatMap {
                 [AccessibilityNodeID.workbenchFileCard($0.mediaPath), AccessibilityNodeID.workbenchFileCardMore($0.mediaPath)]
             }
-            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 ForEach(folders, id: \.self) { folder in
                     let rootPath = folder.mediaPath
                     let title = IndexingStore.displayName(for: folder)
@@ -452,14 +442,14 @@ struct WorkbenchFileView: View {
                 fileScrollList(
                     id: rootPath,
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups)
-                ) { scrollProxy in
+                ) {
                     let isReady = subfolderStatus.isResolved && directObjectStatus.isResolved
                     VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                         if !partition.subfolders.isEmpty {
                             let subfolderSlots = partition.subfolders.flatMap {
                                 [AccessibilityNodeID.workbenchFileCard($0.folderPath), AccessibilityNodeID.workbenchFileCardMore($0.folderPath)]
                             }
-                            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                                 ForEach(partition.subfolders) { folder in
                                     let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
 
@@ -510,8 +500,7 @@ struct WorkbenchFileView: View {
                             folderPath: rootPath,
                             isReady: isReady,
                             hasPrecedingSubfolders: !partition.subfolders.isEmpty,
-                            episodeGroups: partition.directEpisodeGroups,
-                            scrollProxy: scrollProxy
+                            episodeGroups: partition.directEpisodeGroups
                         )
                     }
                 }
@@ -556,7 +545,7 @@ struct WorkbenchFileView: View {
                 fileScrollList(
                     id: "\(rootPath)/\(folderPath)",
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups)
-                ) { scrollProxy in
+                ) {
                     episodeGroupsList(
                         objects: episodeGroups,
                         folderPath: folderPath
@@ -566,8 +555,7 @@ struct WorkbenchFileView: View {
                             folderPath: folderPath,
                             isReady: status.isResolved,
                             hasPrecedingSubfolders: false,
-                            episodeGroups: episodeGroups,
-                            scrollProxy: scrollProxy
+                            episodeGroups: episodeGroups
                         )
                     }
                 }
@@ -584,50 +572,59 @@ struct WorkbenchFileView: View {
         objects: [IndexedContentObject],
         folderPath: String
     ) -> some View {
-        let episodeSlots = objects.flatMap { object -> [String] in
-            var ids = object.videoPath.isEmpty ? [] : [AccessibilityNodeID.workbenchFileRowMore(object.videoPath)]
-            ids.append(contentsOf: object.subtitles.map { AccessibilityNodeID.workbenchFileRowMore($0.path) })
-            return ids
-        }
+        let revealMap = Self.episodeGroupRevealMap(for: objects)
         return LazyVStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             ForEach(objects) { object in
-                let groupScrollID = Self.episodeGroupScrollID(for: object.videoPath)
+                let groupScrollID = Self.episodeGroupScrollID(for: object)
+                let hasVideo = !object.videoPath.isEmpty
+                let firstSubtitle = hasVideo ? nil : object.subtitles.first
+                let remainingSubtitles = Array(
+                    object.subtitles.enumerated().dropFirst(firstSubtitle == nil ? 0 : 1)
+                )
                 VStack(alignment: .leading, spacing: 0) {
-                    WorkbenchSelectableText(
-                        object.displayTitle,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                        weight: WorkbenchControlMetrics.redesignFontWeightControl,
-                        color: WorkbenchRedesignColors.textMuted
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
-                    .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: WorkbenchControlMetrics.redesignHeight,
-                        alignment: .leading
-                    )
-                    .background(WorkbenchRedesignColors.fileGroupHeaderBg)
-
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.borderDivider)
-                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-
-                    if !object.videoPath.isEmpty {
-                        fileGroupRowCard(
-                            for: object,
-                            folderPath: folderPath,
-                            titleLineIndex: 1
+                    VStack(alignment: .leading, spacing: 0) {
+                        WorkbenchSelectableText(
+                            object.displayTitle,
+                            fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                            weight: WorkbenchControlMetrics.redesignFontWeightControl,
+                            color: WorkbenchRedesignColors.textMuted
                         )
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
+                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: WorkbenchControlMetrics.redesignHeight,
+                            alignment: .leading
+                        )
+                        .background(WorkbenchRedesignColors.fileGroupHeaderBg)
 
-                    ForEach(Array(object.subtitles.enumerated()), id: \.element.id) { index, subtitle in
-                        let baseLineIndex = (object.videoPath.isEmpty ? 1 : 3) + index * 2
-                        if !object.videoPath.isEmpty || index > 0 {
-                            Rectangle()
-                                .fill(WorkbenchRedesignColors.borderDivider)
-                                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                        Rectangle()
+                            .fill(WorkbenchRedesignColors.borderDivider)
+                            .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+
+                        if hasVideo {
+                            fileGroupRowCard(
+                                for: object,
+                                folderPath: folderPath,
+                                titleLineIndex: 1
+                            )
+                        } else if let firstSubtitle {
+                            fileGroupRowCard(
+                                for: object,
+                                folderPath: folderPath,
+                                subtitle: firstSubtitle,
+                                titleLineIndex: 1
+                            )
                         }
+                    }
+                    .workbenchAccessibilityRevealContainer()
+
+                    ForEach(remainingSubtitles, id: \.element.id) { index, subtitle in
+                        let baseLineIndex = (hasVideo ? 3 : 1) + index * 2
+                        Rectangle()
+                            .fill(WorkbenchRedesignColors.borderDivider)
+                            .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
 
                         fileGroupRowCard(
                             for: object,
@@ -663,8 +660,8 @@ struct WorkbenchFileView: View {
         .workbenchAccessibilityFocusRange(
             id: "workbench.file.episodes",
             group: 1,
-            source: .slots(episodeSlots),
-            revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
+            source: .slots(revealMap.slots),
+            revealItemID: { revealMap.groupScrollIDByNodeID[$0] }
         )
     }
 
@@ -881,8 +878,32 @@ struct WorkbenchFileView: View {
         .frame(height: WorkbenchControlMetrics.redesignHeight)
     }
 
-    private static func episodeGroupScrollID(for videoPath: String) -> String {
-        "file-episode-group:\(URL.fromMediaPath(videoPath).mediaPath)"
+    static func episodeGroupScrollID(for object: IndexedContentObject) -> String {
+        if !object.videoPath.isEmpty {
+            return "file-episode-group:\(URL.fromMediaPath(object.videoPath).mediaPath)"
+        }
+        return "file-episode-group:id:\(object.id)"
+    }
+
+    static func episodeGroupRevealMap(
+        for objects: [IndexedContentObject]
+    ) -> (slots: [String], groupScrollIDByNodeID: [String: String]) {
+        var slots: [String] = []
+        var groupScrollIDByNodeID: [String: String] = [:]
+        for object in objects {
+            let groupScrollID = episodeGroupScrollID(for: object)
+            if !object.videoPath.isEmpty {
+                let nodeID = AccessibilityNodeID.workbenchFileRowMore(object.videoPath)
+                slots.append(nodeID)
+                groupScrollIDByNodeID[nodeID] = groupScrollID
+            }
+            for subtitle in object.subtitles {
+                let nodeID = AccessibilityNodeID.workbenchFileRowMore(subtitle.path)
+                slots.append(nodeID)
+                groupScrollIDByNodeID[nodeID] = groupScrollID
+            }
+        }
+        return (slots, groupScrollIDByNodeID)
     }
 
     private func fileScrollTargetTaskID(isReady: Bool, episodeCount: Int) -> String {
@@ -893,8 +914,7 @@ struct WorkbenchFileView: View {
         folderPath: String,
         isReady: Bool,
         hasPrecedingSubfolders: Bool,
-        episodeGroups: [IndexedContentObject],
-        scrollProxy: ScrollViewProxy
+        episodeGroups: [IndexedContentObject]
     ) async {
         guard let target = library.pendingFileScrollTarget,
               target.matches(folderPath: folderPath),
@@ -912,9 +932,9 @@ struct WorkbenchFileView: View {
             library.consumePendingFileScrollTarget(requestID: target.requestID)
             return
         }
-        let groupID = Self.episodeGroupScrollID(for: episodeGroups[index].videoPath)
+        let groupID = Self.episodeGroupScrollID(for: episodeGroups[index])
         await Task.yield()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, let scrollProxy = fileScrollBridge.scrollProxy else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {

@@ -187,6 +187,7 @@ struct WorkbenchScrollView<Content: View>: View {
                     .background(alignment: .topLeading) {
                         WorkbenchScrollViewBindingRepresentable(
                             axes: axes, bridge: activeBridge,
+                            scrollProxy: scrollProxy,
                             accessibilityRevealTopInset: accessibilityRevealTopInset,
                             accessibilityRevealBottomInset: accessibilityRevealBottomInset,
                             controller: controller, lazyTextItems: lazyTextItems,
@@ -231,6 +232,7 @@ extension View {
 private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
     let axes: Axis.Set
     let bridge: WorkbenchScrollViewBridge
+    let scrollProxy: ScrollViewProxy
     let accessibilityRevealTopInset: CGFloat
     let accessibilityRevealBottomInset: CGFloat
     let controller: WorkbenchScrollViewController?
@@ -415,6 +417,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private var lastReportedViewportHeight: CGFloat = -1
     private(set) var accessibilityRevealTopInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1
     private(set) var accessibilityRevealBottomInset: CGFloat = WorkbenchControlMetrics.redesignSpacing1
+    private(set) var scrollProxy: ScrollViewProxy?
     private(set) var lazyTextItems: [WorkbenchLazyTextItem]?
     private var lazyItemIndexByID: [AnyHashable: Int] = [:]
     private(set) var layerContext = InterfaceLayerContext()
@@ -519,6 +522,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         self.axes = config.axes
         self.bindingView = bindingView
+        self.scrollProxy = config.scrollProxy
         self.accessibilityRevealTopInset = max(0, config.accessibilityRevealTopInset)
         self.accessibilityRevealBottomInset = max(0, config.accessibilityRevealBottomInset)
         self.controller = config.controller
@@ -666,7 +670,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
            let documentView = scrollView.documentView
         {
             let viewport = scrollView.documentVisibleRect.height
-            let contentHeight = documentView.frame.height
+            let contentHeight = documentView.bounds.height
             if viewport > 0, contentHeight > 0 {
                 let offset = scrollView.scrollbarVerticalOffset(
                     visibleRect: scrollView.documentVisibleRect,
@@ -697,7 +701,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         let visibleRect = scrollView.documentVisibleRect
         let viewportHeight = visibleRect.height
-        let contentHeight = documentView.frame.height
+        let contentHeight = documentView.bounds.height
         guard viewportHeight > 0, contentHeight > 0 else {
             return
         }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Testing
 @testable import CueSeekerApp
@@ -857,5 +858,163 @@ struct MenuPlacementTests {
             contentHeight: 800,
             viewportHeight: 300
         ) == 320)
+    }
+
+    @Test
+    @MainActor
+    func scrollCoordinateConversionHandlesFlippedUnflippedAndNonZeroBoundsAndFrameOrigins() {
+        func mapDocRectToClipRect(
+            _ rectInDoc: CGRect,
+            docBounds: CGRect,
+            docFrame: CGRect,
+            isDocFlipped: Bool,
+            isClipFlipped: Bool
+        ) -> CGRect {
+            let x = docFrame.minX + (rectInDoc.minX - docBounds.minX)
+            let y: CGFloat
+            if isDocFlipped == isClipFlipped {
+                y = docFrame.minY + (rectInDoc.minY - docBounds.minY)
+            } else {
+                y = docFrame.maxY - (rectInDoc.maxY - docBounds.minY)
+            }
+            return CGRect(x: x, y: y, width: rectInDoc.width, height: rectInDoc.height)
+        }
+
+        func mapClipRectToDocRect(
+            _ rectInClip: CGRect,
+            docBounds: CGRect,
+            docFrame: CGRect,
+            isDocFlipped: Bool,
+            isClipFlipped: Bool
+        ) -> CGRect {
+            let x = docBounds.minX + (rectInClip.minX - docFrame.minX)
+            let y: CGFloat
+            if isDocFlipped == isClipFlipped {
+                y = docBounds.minY + (rectInClip.minY - docFrame.minY)
+            } else {
+                y = docBounds.minY + (docFrame.maxY - rectInClip.maxY)
+            }
+            return CGRect(x: x, y: y, width: rectInClip.width, height: rectInClip.height)
+        }
+
+        let scenarios: [(docBounds: CGRect, docFrame: CGRect, isDocFlipped: Bool, isClipFlipped: Bool)] = [
+            (CGRect(x: 0, y: 0, width: 600, height: 1400), CGRect(x: 0, y: 0, width: 600, height: 1400), true, true),
+            (CGRect(x: -16, y: -240, width: 600, height: 1400), CGRect(x: 12, y: 84, width: 600, height: 1400), true, true),
+            (CGRect(x: 24, y: 120, width: 600, height: 1400), CGRect(x: -8, y: -310, width: 600, height: 1400), true, false),
+            (CGRect(x: -10, y: -180, width: 600, height: 1400), CGRect(x: 30, y: 45, width: 600, height: 1400), false, false),
+            (CGRect(x: 15, y: 64, width: 600, height: 1400), CGRect(x: -20, y: -96, width: 600, height: 1400), false, true),
+        ]
+
+        let viewportSize = CGSize(width: 400, height: 360)
+        for scenario in scenarios {
+            let initialVisible = NSScrollView.documentVisibleRect(
+                forVerticalOffset: 0,
+                visibleRect: CGRect(origin: scenario.docBounds.origin, size: viewportSize),
+                documentBounds: scenario.docBounds,
+                isDocumentFlipped: scenario.isDocFlipped
+            )
+            #expect(NSScrollView.verticalScrollOffset(
+                visibleRect: initialVisible,
+                documentBounds: scenario.docBounds,
+                isDocumentFlipped: scenario.isDocFlipped
+            ) == 0)
+
+            for requestedOffset: CGFloat in [-40, 0, 185, 620, 1040, 1500] {
+                let expectedOffset = min(max(0, requestedOffset), scenario.docBounds.height - viewportSize.height)
+                let targetDocRect = NSScrollView.documentVisibleRect(
+                    forVerticalOffset: requestedOffset,
+                    visibleRect: initialVisible,
+                    documentBounds: scenario.docBounds,
+                    isDocumentFlipped: scenario.isDocFlipped
+                )
+                let clipRect = mapDocRectToClipRect(
+                    targetDocRect,
+                    docBounds: scenario.docBounds,
+                    docFrame: scenario.docFrame,
+                    isDocFlipped: scenario.isDocFlipped,
+                    isClipFlipped: scenario.isClipFlipped
+                )
+                let roundTrippedDocRect = mapClipRectToDocRect(
+                    clipRect,
+                    docBounds: scenario.docBounds,
+                    docFrame: scenario.docFrame,
+                    isDocFlipped: scenario.isDocFlipped,
+                    isClipFlipped: scenario.isClipFlipped
+                )
+                #expect(roundTrippedDocRect == targetDocRect)
+                #expect(NSScrollView.verticalScrollOffset(
+                    visibleRect: roundTrippedDocRect,
+                    documentBounds: scenario.docBounds,
+                    isDocumentFlipped: scenario.isDocFlipped
+                ) == expectedOffset)
+            }
+
+            // Round-trip accessibility reveal with non-zero bounds origin and bottom inset settles in one step.
+            let rowRectInDoc: CGRect = scenario.isDocFlipped
+                ? CGRect(x: scenario.docBounds.minX, y: scenario.docBounds.minY + 520, width: 600, height: 84)
+                : CGRect(x: scenario.docBounds.minX, y: scenario.docBounds.maxY - 604, width: 600, height: 84)
+            let range = WorkbenchScrollViewController.topDownVerticalRange(
+                rectInDocument: rowRectInDoc,
+                documentBounds: scenario.docBounds,
+                isDocumentFlipped: scenario.isDocFlipped
+            )
+            #expect(range?.minY == 520)
+            #expect(range?.maxY == 604)
+
+            let revealAlignment = WorkbenchScrollViewController.ScrollAlignment.minimal(
+                topPadding: 0,
+                bottomPadding: WorkbenchControlMetrics.redesignDialogInset
+            )
+            let targetOffset = WorkbenchScrollViewController.verticalOffset(
+                rowMinY: range!.minY,
+                rowMaxY: range!.maxY,
+                alignment: revealAlignment,
+                currentOffset: 0,
+                contentHeight: scenario.docBounds.height,
+                viewportHeight: viewportSize.height
+            )
+            #expect(targetOffset == 268)
+
+            let revealedDocRect = NSScrollView.documentVisibleRect(
+                forVerticalOffset: targetOffset!,
+                visibleRect: initialVisible,
+                documentBounds: scenario.docBounds,
+                isDocumentFlipped: scenario.isDocFlipped
+            )
+            let settledOffset = NSScrollView.verticalScrollOffset(
+                visibleRect: revealedDocRect,
+                documentBounds: scenario.docBounds,
+                isDocumentFlipped: scenario.isDocFlipped
+            )
+            #expect(settledOffset == 268)
+            #expect(WorkbenchScrollViewController.verticalOffset(
+                rowMinY: range!.minY,
+                rowMaxY: range!.maxY,
+                alignment: revealAlignment,
+                currentOffset: settledOffset,
+                contentHeight: scenario.docBounds.height,
+                viewportHeight: viewportSize.height
+            ) == nil)
+
+            // Horizontal offset clamps and ignores non-zero frame origin.
+            let horizRect = NSScrollView.documentVisibleRect(
+                forHorizontalOffset: 140,
+                visibleRect: initialVisible,
+                documentBounds: scenario.docBounds
+            )
+            #expect(NSScrollView.horizontalScrollOffset(
+                visibleRect: horizRect,
+                documentBounds: scenario.docBounds
+            ) == 140)
+            let clampedHorizRect = NSScrollView.documentVisibleRect(
+                forHorizontalOffset: 500,
+                visibleRect: initialVisible,
+                documentBounds: scenario.docBounds
+            )
+            #expect(NSScrollView.horizontalScrollOffset(
+                visibleRect: clampedHorizRect,
+                documentBounds: scenario.docBounds
+            ) == 200)
+        }
     }
 }

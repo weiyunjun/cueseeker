@@ -2572,10 +2572,37 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
                 }
                 let focused = coord.isScopedNodeFocused(id, in: scope)
                 self.onVisualFocusChange(focused)
-                if focused { self.revealAccessibilityInEnclosingScrollView() }
+                if focused { _ = self.revealIfPendingAfterMount() }
             }
         } else {
             unregisterAccessibility()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        _ = revealIfPendingAfterMount()
+        if window != nil, bounds.width > 0, bounds.height > 0 {
+            revealBox?.notifyAnchorDidLayout()
+        }
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        _ = revealIfPendingAfterMount()
+    }
+
+    @discardableResult
+    private func revealIfPendingAfterMount() -> Bool {
+        guard let coord = accessibilityCoordinator,
+              let scope = accessibilityScope,
+              let id = accessibilityNodeID,
+              !id.isEmpty
+        else {
+            return false
+        }
+        return coord.revealIfPendingAfterMount(for: id, in: scope, targetView: self) {
+            revealAccessibilityInEnclosingScrollView()
         }
     }
 
@@ -2716,6 +2743,7 @@ private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var accessibilityCoordinator
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
+    @Environment(\.workbenchAccessibilityRevealContainer) private var enclosingRevealContainer
     @StateObject private var hoverSession = PointerHoverSession()
     @State private var revealBox = AccessibilityRevealContainerBox()
     @State private var isProbeFocused = false
@@ -2727,7 +2755,7 @@ private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
             hoverSession.action = onHoverChange
         }()
         content
-            .environment(\.workbenchAccessibilityRevealContainer, revealBox)
+            .environment(\.workbenchAccessibilityRevealContainer, enclosingRevealContainer ?? revealBox)
             .background(
                 WorkbenchCardInteractionProbe(
                     hoverSession: hoverSession,

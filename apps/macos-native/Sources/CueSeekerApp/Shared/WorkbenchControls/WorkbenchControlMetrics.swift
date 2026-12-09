@@ -525,8 +525,8 @@ enum WorkbenchControlMetrics {
     // ==========================================
     // Export to Anki Tokens
     // ==========================================
-    /// --height-anki-export-card-box: 288px
-    static let redesignAnkiExportCardBoxHeight: CGFloat = 288
+    /// --height-anki-export-card-box: 312px
+    static let redesignAnkiExportCardBoxHeight: CGFloat = 312
     /// --size-anki-export-add-button: 24px
     static let redesignAnkiExportAddButtonSize: CGFloat = 24
     /// --size-anki-export-add-icon: 16px

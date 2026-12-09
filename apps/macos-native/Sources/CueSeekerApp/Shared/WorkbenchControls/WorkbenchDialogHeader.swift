@@ -199,9 +199,7 @@ struct WorkbenchDetailRow<Trailing: View>: View {
 
             trailing
         }
-        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
-        .padding(.vertical, WorkbenchControlMetrics.redesignSettingsRowVerticalPadding)
-        .frame(minHeight: WorkbenchControlMetrics.redesignSettingsRowMinHeight)
+        .padding(WorkbenchControlMetrics.redesignSpacing4)
     }
 }
 

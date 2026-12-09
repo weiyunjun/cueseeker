@@ -843,6 +843,63 @@ extension TableScrollbarOverlayView {
 }
 
 extension NSScrollView {
+    static func verticalScrollOffset(
+        visibleRect: CGRect,
+        documentBounds: CGRect,
+        isDocumentFlipped: Bool
+    ) -> CGFloat {
+        if isDocumentFlipped {
+            return visibleRect.minY - documentBounds.minY
+        }
+        return documentBounds.maxY - visibleRect.maxY
+    }
+
+    static func horizontalScrollOffset(
+        visibleRect: CGRect,
+        documentBounds: CGRect
+    ) -> CGFloat {
+        visibleRect.minX - documentBounds.minX
+    }
+
+    static func documentVisibleRect(
+        forVerticalOffset offset: CGFloat,
+        visibleRect: CGRect,
+        documentBounds: CGRect,
+        isDocumentFlipped: Bool
+    ) -> CGRect {
+        let viewportHeight = visibleRect.height
+        let maximumOffset = max(0, documentBounds.height - viewportHeight)
+        let clampedOffset = min(max(0, offset), maximumOffset)
+        let targetMinY: CGFloat = isDocumentFlipped
+            ? documentBounds.minY + clampedOffset
+            : max(
+                documentBounds.minY,
+                documentBounds.maxY - viewportHeight - clampedOffset
+            )
+        return CGRect(
+            x: visibleRect.minX,
+            y: targetMinY,
+            width: visibleRect.width,
+            height: viewportHeight
+        )
+    }
+
+    static func documentVisibleRect(
+        forHorizontalOffset offset: CGFloat,
+        visibleRect: CGRect,
+        documentBounds: CGRect
+    ) -> CGRect {
+        let viewportWidth = visibleRect.width
+        let maximumOffset = max(0, documentBounds.width - viewportWidth)
+        let clampedOffset = min(max(0, offset), maximumOffset)
+        return CGRect(
+            x: documentBounds.minX + clampedOffset,
+            y: visibleRect.minY,
+            width: viewportWidth,
+            height: visibleRect.height
+        )
+    }
+
     @MainActor
     func scrollbarVerticalOffset() -> CGFloat {
         guard let documentView else {
@@ -859,10 +916,11 @@ extension NSScrollView {
         visibleRect: CGRect,
         documentView: NSView
     ) -> CGFloat {
-        if documentView.isFlipped {
-            return visibleRect.minY - documentView.frame.minY
-        }
-        return documentView.frame.maxY - visibleRect.maxY
+        Self.verticalScrollOffset(
+            visibleRect: visibleRect,
+            documentBounds: documentView.bounds,
+            isDocumentFlipped: documentView.isFlipped
+        )
     }
 
     @MainActor
@@ -870,16 +928,14 @@ extension NSScrollView {
         guard let documentView else {
             return
         }
-        let viewportHeight = documentVisibleRect.height
-        let maximumOffset = max(0, documentView.frame.height - viewportHeight)
-        let clampedOffset = min(max(0, offset), maximumOffset)
+        let targetDocumentRect = Self.documentVisibleRect(
+            forVerticalOffset: offset,
+            visibleRect: documentVisibleRect,
+            documentBounds: documentView.bounds,
+            isDocumentFlipped: documentView.isFlipped
+        )
         var origin = contentView.bounds.origin
-        origin.y = documentView.isFlipped
-            ? documentView.frame.minY + clampedOffset
-            : max(
-                documentView.frame.minY,
-                documentView.frame.maxY - viewportHeight - clampedOffset
-            )
+        origin.y = contentView.convert(targetDocumentRect, from: documentView).minY
         contentView.scroll(to: origin)
         reflectScrolledClipView(contentView)
     }
@@ -892,23 +948,27 @@ extension NSScrollView {
             return nil
         }
         let visibleRect = documentVisibleRect
-        let contentSize = documentView.frame.size
+        let documentBounds = documentView.bounds
         return TableScrollbarPresentation(
             vertical: axes.contains(.vertical)
                 ? Self.scrollbarAxisPresentation(
                     viewportLength: visibleRect.height,
-                    contentLength: contentSize.height,
-                    offset: scrollbarVerticalOffset(
+                    contentLength: documentBounds.height,
+                    offset: Self.verticalScrollOffset(
                         visibleRect: visibleRect,
-                        documentView: documentView
+                        documentBounds: documentBounds,
+                        isDocumentFlipped: documentView.isFlipped
                     )
                 )
                 : nil,
             horizontal: axes.contains(.horizontal)
                 ? Self.scrollbarAxisPresentation(
                     viewportLength: visibleRect.width,
-                    contentLength: contentSize.width,
-                    offset: visibleRect.minX - documentView.frame.minX
+                    contentLength: documentBounds.width,
+                    offset: Self.horizontalScrollOffset(
+                        visibleRect: visibleRect,
+                        documentBounds: documentBounds
+                    )
                 )
                 : nil
         )
@@ -923,27 +983,29 @@ extension NSScrollView {
             return false
         }
         let visibleRect = documentVisibleRect
-        var origin = contentView.bounds.origin
+        let documentBounds = documentView.bounds
         switch event.axis {
         case .vertical:
             let maximumOffset = max(
                 0,
-                documentView.frame.height - visibleRect.height
+                documentBounds.height - visibleRect.height
             )
-            let offset = maximumOffset * event.positionFraction
-            origin.y = documentView.isFlipped
-                ? documentView.frame.minY + offset
-                : documentView.frame.maxY - visibleRect.height - offset
+            setScrollbarVerticalOffset(maximumOffset * event.positionFraction)
         case .horizontal:
             let maximumOffset = max(
                 0,
-                documentView.frame.width - visibleRect.width
+                documentBounds.width - visibleRect.width
             )
-            origin.x = documentView.frame.minX
-                + maximumOffset * event.positionFraction
+            let targetDocumentRect = Self.documentVisibleRect(
+                forHorizontalOffset: maximumOffset * event.positionFraction,
+                visibleRect: visibleRect,
+                documentBounds: documentBounds
+            )
+            var origin = contentView.bounds.origin
+            origin.x = contentView.convert(targetDocumentRect, from: documentView).minX
+            contentView.scroll(to: origin)
+            reflectScrolledClipView(contentView)
         }
-        contentView.scroll(to: origin)
-        reflectScrolledClipView(contentView)
         return true
     }
 
