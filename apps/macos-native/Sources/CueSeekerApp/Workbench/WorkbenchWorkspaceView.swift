@@ -596,14 +596,14 @@ extension AppCoordinator {
                 in: library.testRecentWatchingItems, timestamp: \.updatedAt,
                 windowSize: windowSize, surface: .workbench,
                 isWorkbenchDockedSidebarVisible: sidebarVisible,
-                topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
+                topChromeHeight: WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
             ) { LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision) }
         case .recent(.excerpts):
             return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
                 in: excerpt.recentListSummaries, timestamp: \.list.recentPlayedAt,
                 windowSize: windowSize, surface: .workbench,
                 isWorkbenchDockedSidebarVisible: sidebarVisible,
-                topChromeHeight: WorkbenchLibraryMetrics.pageTopPadding
+                topChromeHeight: WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
             ) { LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath) }
         case .libraryRoot:
             return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(

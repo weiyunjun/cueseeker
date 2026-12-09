@@ -116,9 +116,7 @@ private struct PlaybackLibraryEpisodeList: View {
                     PlaybackMediaScrollPositionBridge(
                         selection: selection,
                         restoresScrollOffset: true,
-                        horizontalPadding: PlaybackSubtitleFocusMetrics.contentInset,
-                        topPadding: WorkbenchControlMetrics.redesignSpacing5,
-                        bottomPadding: WorkbenchControlMetrics.redesignSpacing5
+                        horizontalPadding: PlaybackSubtitleFocusMetrics.contentInset
                     )
                     .frame(width: 0, height: 0)
                 }

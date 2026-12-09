@@ -239,34 +239,6 @@ struct WorkbenchOverviewActionBarLayout: Layout {
     }
 }
 
-struct WorkbenchOptionalViewportReader<Content: View>: View {
-    let isActive: Bool
-    @ViewBuilder let content: (CGSize) -> Content
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @State private var measuredSize: CGSize = .zero
-
-    private var resolvedSize: CGSize {
-        guard isActive else { return .zero }
-        if measuredSize.width > 0, measuredSize.height > 0 { return measuredSize }
-        guard let window = interfaceLayers?.window else { return .zero }
-        let s = window.contentView?.bounds.size ?? window.frame.size
-        return CGSize(width: max(0, s.width - (isWorkbenchSidebarVisible ? AppShellLayout.sidebarWidth : 0)), height: max(0, s.height - AppShellLayout.topBarHeight))
-    }
-
-    var body: some View {
-        content(resolvedSize).background {
-            if isActive {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { if measuredSize != proxy.size { measuredSize = proxy.size } }
-                        .onChange(of: proxy.size) { if measuredSize != $0 { measuredSize = $0 } }
-                }
-            }
-        }
-    }
-}
-
 struct LibraryOverviewLayout<Content: View>: View {
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let searchPlaceholder: String

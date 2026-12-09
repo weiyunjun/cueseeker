@@ -11,22 +11,16 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     @ObservedObject var selection: PlaybackMediaSelectionStore
     let restoresScrollOffset: Bool
     let horizontalPadding: CGFloat
-    let topPadding: CGFloat
-    let bottomPadding: CGFloat
     private let scrollRequest: PlaybackMediaSelectionScrollRequest?
 
     init(
         selection: PlaybackMediaSelectionStore,
         restoresScrollOffset: Bool = true,
-        horizontalPadding: CGFloat = 0,
-        topPadding: CGFloat = 0,
-        bottomPadding: CGFloat = 0
+        horizontalPadding: CGFloat = 0
     ) {
         self.selection = selection
         self.restoresScrollOffset = restoresScrollOffset
         self.horizontalPadding = horizontalPadding
-        self.topPadding = topPadding
-        self.bottomPadding = bottomPadding
         self.scrollRequest = selection.scrollRequest
     }
 
@@ -38,9 +32,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         Coordinator(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
-            horizontalPadding: horizontalPadding,
-            topPadding: topPadding,
-            bottomPadding: bottomPadding
+            horizontalPadding: horizontalPadding
         )
     }
 
@@ -57,9 +49,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         context.coordinator.update(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
-            horizontalPadding: horizontalPadding,
-            topPadding: topPadding,
-            bottomPadding: bottomPadding
+            horizontalPadding: horizontalPadding
         )
         context.coordinator.attach(toEnclosingScrollViewOf: nsView)
     }
@@ -77,8 +67,6 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         private weak var observedDocumentView: NSView?
         private weak var selection: PlaybackMediaSelectionStore?
         private var horizontalPadding: CGFloat
-        private var topPadding: CGFloat
-        private var bottomPadding: CGFloat
         private var lastHandledRequestSequence: UInt64 = 0
         private var clampedRestorationWorkItem: DispatchWorkItem?
         private var pendingSelectionScrollWorkItem: DispatchWorkItem?
@@ -89,14 +77,10 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         init(
             selection: PlaybackMediaSelectionStore,
             restoresInitialOffset: Bool,
-            horizontalPadding: CGFloat,
-            topPadding: CGFloat,
-            bottomPadding: CGFloat
+            horizontalPadding: CGFloat
         ) {
             self.selection = selection
             self.horizontalPadding = horizontalPadding
-            self.topPadding = topPadding
-            self.bottomPadding = bottomPadding
             suppressesInitialRestoration = !restoresInitialOffset
             didRestore = suppressesInitialRestoration
             super.init()
@@ -112,9 +96,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         func update(
             selection: PlaybackMediaSelectionStore,
             restoresInitialOffset: Bool,
-            horizontalPadding: CGFloat,
-            topPadding: CGFloat,
-            bottomPadding: CGFloat
+            horizontalPadding: CGFloat
         ) {
             if self.selection !== selection {
                 self.selection?.clearScrollRequestObserver(id: ObjectIdentifier(self))
@@ -122,8 +104,6 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                 bindScrollRequestObserver(to: selection)
             }
             self.horizontalPadding = horizontalPadding
-            self.topPadding = topPadding
-            self.bottomPadding = bottomPadding
             if !restoresInitialOffset, !suppressesInitialRestoration {
                 suppressesInitialRestoration = true
                 clampedRestorationWorkItem?.cancel()
@@ -236,19 +216,21 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             let contentHeight = documentView.frame.height
             guard viewportHeight > 0,
                   contentHeight > 0,
+                  WorkbenchScrollViewBridge.bridge(for: scrollView) != nil,
                   let itemFrame = Self.mediaCardFrame(for: request.itemID, in: documentView)
             else {
                 schedulePendingSelectionScrollIfNeeded(for: request.sequence)
                 return
             }
+            let revealInsets = scrollView.workbenchAccessibilityRevealInsets
             let currentOffsetY = scrollView.scrollbarVerticalOffset(visibleRect: visibleRect, documentView: documentView)
             if let targetOffsetY = PlaybackMediaSelectionStore.targetScrollOffsetY(
                 for: itemFrame,
                 isFirstRow: selection.isFirstRowSelection,
                 currentOffsetY: currentOffsetY,
                 viewportHeight: viewportHeight,
-                topPadding: topPadding,
-                bottomPadding: bottomPadding
+                topPadding: revealInsets.top,
+                bottomPadding: revealInsets.bottom
             ) {
                 let clampedTarget = min(max(0, targetOffsetY), max(0, contentHeight - viewportHeight))
                 if abs(currentOffsetY - clampedTarget) > 0.25 {

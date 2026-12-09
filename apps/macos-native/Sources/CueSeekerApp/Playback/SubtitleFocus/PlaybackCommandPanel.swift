@@ -907,9 +907,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     PlaybackMediaScrollPositionBridge(
                                         selection: selection,
                                         restoresScrollOffset: false,
-                                        horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        bottomPadding: PlaybackCommandPanelMetrics.contentInset
+                                        horizontalPadding: PlaybackCommandPanelMetrics.contentInset
                                     )
                                     .frame(width: 0, height: 0)
                                 }

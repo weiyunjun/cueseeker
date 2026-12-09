@@ -128,61 +128,27 @@ struct WorkbenchLibraryView: View {
                 }
             }
         } else if case .failed(let message) = library.completeLibraryStatus {
-            completeLibraryFullPageState { emptyMinHeight in
-                WorkbenchEmptyHint(icon: .videoQuestion, message: message)
-                    .frame(minHeight: emptyMinHeight)
-                    .workbenchPageInlinePadding()
-            }
-        } else if library.completeLibraryFolderSummaries.isEmpty,
-                  indexing.selectedFolders.isEmpty,
+            WorkbenchEmptyHint(icon: .videoQuestion, message: message)
+                .workbenchFullPageEmptyPadding()
+        } else if indexing.selectedFolders.isEmpty,
                   routeState.heldNoFolderSurface != .libraryRoot {
-            completeLibraryFullPageState { emptyMinHeight in
-                WorkbenchEmptyHint(
-                    icon: .folderHint,
-                    message: L("onboarding.no_folder.message"),
-                    actionTitle: L("onboarding.no_folder.go_to_file"),
-                    actionIcon: .folder,
-                    actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
-                    action: {
-                        appState.goToFileFromNoFolderOnboarding()
-                    }
-                )
-                .frame(minHeight: emptyMinHeight)
-                .workbenchPageInlinePadding()
-            }
+            WorkbenchEmptyHint(
+                icon: .folderHint,
+                message: L("onboarding.no_folder.message"),
+                actionTitle: L("onboarding.no_folder.go_to_file"),
+                actionIcon: .folder,
+                actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
+                action: {
+                    appState.goToFileFromNoFolderOnboarding()
+                }
+            )
+            .workbenchFullPageEmptyPadding()
         } else if library.completeLibraryStatus == .completed || indexing.selectedFolders.isEmpty {
-            completeLibraryFullPageState { emptyMinHeight in
-                WorkbenchEmptyHint(icon: .video, message: L("library.empty"))
-                    .frame(minHeight: emptyMinHeight)
-                    .workbenchPageInlinePadding()
-            }
+            WorkbenchEmptyHint(icon: .video, message: L("library.empty"))
+                .workbenchFullPageEmptyPadding()
         } else {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func completeLibraryFullPageState<StateContent: View>(
-        @ViewBuilder content: @escaping (CGFloat) -> StateContent
-    ) -> some View {
-        WorkbenchOptionalViewportReader(isActive: true) { size in
-            let emptyMinHeight = max(
-                0,
-                size.height
-                    - WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-                    - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-            )
-            WorkbenchScrollView {
-                content(emptyMinHeight)
-                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
-                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                    .frame(
-                        minWidth: AppShellLayout.pageContentMinimumWidth,
-                        maxWidth: .infinity,
-                        minHeight: size.height,
-                        alignment: .topLeading
-                    )
-            }
         }
     }
 
@@ -240,7 +206,7 @@ struct WorkbenchLibraryView: View {
 
             if detail.videos.isEmpty {
                 WorkbenchEmptyHint(icon: .video, message: L("library.empty"))
-                    .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                     .workbenchPageInlinePadding()
             } else {
                 let episodeScrollTarget: LibraryGridScrollTarget<String>? = {
@@ -262,7 +228,7 @@ struct WorkbenchLibraryView: View {
                 }()
                 WorkbenchScrollView(
                     accessibilityRevealTopInset: 0,
-                    accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding,
+                    accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
                     bridge: detailScrollBridge
                 ) {
                     CompleteLibraryEpisodeGrid(
@@ -279,7 +245,7 @@ struct WorkbenchLibraryView: View {
                         }
                     )
                     .environment(\.workbenchAccessibilityGroup, 1)
-                    .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                     .frame(
                         minWidth: AppShellLayout.pageContentMinimumWidth,
                         maxWidth: .infinity,
@@ -391,12 +357,6 @@ private extension WorkbenchLibraryView {
 }
 
 enum WorkbenchLibraryMetrics {
-    static let pageTopPadding =
-        WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-    static let pageBottomPadding =
-        WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-    static let sectionSpacing = WorkbenchControlMetrics.redesignSpacing4
-
     static let recentCardGap = WorkbenchControlMetrics.redesignSpacing2
 
     static let coverHoverDuration = WorkbenchControlMetrics.redesignLibraryCoverHoverDuration

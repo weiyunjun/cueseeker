@@ -463,20 +463,18 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         sortMenu: SchemaWorkbenchSortMenuTriggerContext
     ) -> some View {
         if let summaryContent {
-            let pinnedTopPadding = WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-            let scrollableBottomPadding = WorkbenchControlMetrics.redesignSpacing2
             SchemaWorkbenchDetailPageHost(
                 scrollState: pageScrollbar.detailChromeScrollState,
                 pageScrollbar: pageScrollbar,
                 summary: summaryContent
                     .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
-                    .padding(.bottom, scrollableBottomPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignSpacing2)
                     .environment(\.workbenchPageChromeRole, .scrollableSummary)
                     .environment(\.workbenchAccessibilitySection, accessibilitySection)
                     .environment(\.workbenchAccessibilityGroup, 0)
                     .environment(\.workbenchAccessibilityRevealContainer, summaryRevealBox),
                 toolbar: searchToolbar(sortMenu: sortMenu)
-                    .padding(.top, pinnedTopPadding)
+                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
                     .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
                     .background(WorkbenchRedesignColors.bgSurface)
                     .environment(\.workbenchPageChromeRole, .pinnedToolbar)

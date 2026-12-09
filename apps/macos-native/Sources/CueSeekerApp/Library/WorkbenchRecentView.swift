@@ -33,25 +33,47 @@ struct WorkbenchRecentView: View {
         LibraryCardContextMenuHost(
             interfaceID: activeSection.rawValue
         ) { _ in
-            let isEmptySection = !hasNonEmptyActiveCards
-            WorkbenchOptionalViewportReader(isActive: isEmptySection) { viewportSize in
-                let emptyMinHeight = isEmptySection ? max(
-                    0,
-                    viewportSize.height
-                        - WorkbenchLibraryMetrics.pageTopPadding
-                        - WorkbenchLibraryMetrics.pageBottomPadding
-                ) : 0
+            if hasNonEmptyActiveCards {
                 WorkbenchScrollView(
-                    accessibilityRevealTopInset: WorkbenchLibraryMetrics.pageTopPadding,
-                    accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding
+                    accessibilityRevealTopInset: WorkbenchControlMetrics.redesignWorkbenchPageTopPadding,
+                    accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
                 ) {
-                    activeSectionStack(emptyMinHeight: emptyMinHeight)
-                        .frame(
-                            minWidth: AppShellLayout.pageContentMinimumWidth,
-                            maxWidth: .infinity,
-                            minHeight: isEmptySection ? viewportSize.height : nil,
-                            alignment: .topLeading
-                        )
+                    Group {
+                        switch activeSection {
+                        case .videos:
+                            RecentWatchingGrid(
+                                items: library.testRecentWatchingItems,
+                                highlight: highlight,
+                                onOpen: { item in
+                                    Task {
+                                        await appState.openRecentLibraryWatching(item)
+                                    }
+                                }
+                            )
+                        case .excerpts:
+                            ExcerptListCardGrid(
+                                summaries: excerpt.recentListSummaries,
+                                highlight: highlight,
+                                groupsByRecentSection: true
+                            ) { summary in
+                                appState.openExcerptListPlayback(summary)
+                            }
+                        }
+                    }
+                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                    .frame(
+                        minWidth: AppShellLayout.pageContentMinimumWidth,
+                        maxWidth: .infinity,
+                        alignment: .topLeading
+                    )
+                }
+            } else {
+                switch activeSection {
+                case .videos:
+                    recentVideosEmptyContent(status: library.testRecentWatchingStatus)
+                case .excerpts:
+                    recentExcerptsEmptyContent
                 }
             }
         }
@@ -77,48 +99,12 @@ struct WorkbenchRecentView: View {
         }
     }
 
-    private func activeSectionStack(emptyMinHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.sectionSpacing) {
-            switch activeSection {
-            case .videos:
-                recentVideosContent(
-                    status: library.testRecentWatchingStatus,
-                    items: library.testRecentWatchingItems,
-                    emptyMinHeight: emptyMinHeight
-                )
-            case .excerpts:
-                recentExcerptsContent(
-                    excerpt.recentListSummaries,
-                    emptyMinHeight: emptyMinHeight
-                )
-            }
-        }
-        .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
-        .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
-    }
-
     @ViewBuilder
-    private func recentVideosContent(
-        status: LibraryStatus,
-        items: [RecentLibraryWatchingPresentation],
-        emptyMinHeight: CGFloat
-    ) -> some View {
-        if !items.isEmpty {
-            RecentWatchingGrid(
-                items: items,
-                highlight: highlight,
-                onOpen: { item in
-                    Task {
-                        await appState.openRecentLibraryWatching(item)
-                    }
-                }
-            )
-        } else if case .failed(let message) = status {
+    private func recentVideosEmptyContent(status: LibraryStatus) -> some View {
+        if case .failed(let message) = status {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)
-                .frame(minHeight: emptyMinHeight)
-                .workbenchPageInlinePadding()
-        } else if library.testRecentWatchingItems.isEmpty,
-                  indexing.selectedFolders.isEmpty,
+                .workbenchFullPageEmptyPadding()
+        } else if indexing.selectedFolders.isEmpty,
                   routeState.heldNoFolderSurface != .recent(.videos) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
@@ -130,38 +116,24 @@ struct WorkbenchRecentView: View {
                     appState.goToFileFromNoFolderOnboarding()
                 }
             )
-            .frame(minHeight: emptyMinHeight)
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
         } else if status == .completed || indexing.selectedFolders.isEmpty {
             WorkbenchEmptyHint(
                 icon: .video,
                 message: L("library.recent_watching_empty")
             )
-            .frame(minHeight: emptyMinHeight)
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
         } else {
             Color.clear
-                .frame(maxWidth: .infinity, minHeight: emptyMinHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     @ViewBuilder
-    private func recentExcerptsContent(
-        _ summaries: [ExcerptListSummary],
-        emptyMinHeight: CGFloat
-    ) -> some View {
-        if !summaries.isEmpty {
-            ExcerptListCardGrid(
-                summaries: summaries,
-                highlight: highlight,
-                groupsByRecentSection: true
-            ) { summary in
-                appState.openExcerptListPlayback(summary)
-            }
-        } else if excerpt.hasLoadedListOverview,
-                  excerpt.recentListSummaries.isEmpty,
-                  indexing.selectedFolders.isEmpty,
-                  routeState.heldNoFolderSurface != .recent(.excerpts) {
+    private var recentExcerptsEmptyContent: some View {
+        if excerpt.hasLoadedListOverview,
+           indexing.selectedFolders.isEmpty,
+           routeState.heldNoFolderSurface != .recent(.excerpts) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
                 message: L("onboarding.no_folder.message"),
@@ -172,18 +144,16 @@ struct WorkbenchRecentView: View {
                     appState.goToFileFromNoFolderOnboarding()
                 }
             )
-            .frame(minHeight: emptyMinHeight)
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
         } else if excerpt.hasLoadedListOverview {
             WorkbenchEmptyHint(
                 icon: .excerpt,
                 message: L("library.recent_excerpts_empty")
             )
-            .frame(minHeight: emptyMinHeight)
-            .workbenchPageInlinePadding()
+            .workbenchFullPageEmptyPadding()
         } else {
             Color.clear
-                .frame(maxWidth: .infinity, minHeight: emptyMinHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
