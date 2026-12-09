@@ -120,6 +120,16 @@ enum TooltipGeometry {
         renderedWidth > 0 && intrinsicWidth > renderedWidth + 0.5
     }
 
+    static func isTextTruncated(
+        text: String,
+        font: NSFont,
+        renderedWidth: CGFloat
+    ) -> Bool {
+        guard !text.isEmpty else { return false }
+        let intrinsicWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        return isTextTruncated(intrinsicWidth: intrinsicWidth, renderedWidth: renderedWidth)
+    }
+
     /// Inserts zero-width break opportunities only inside long path lines or
     /// oversized non-CJK unspaced tokens so character-level wrapping avoids
     /// overflow and ragged whitespace while leaving normal prose and CJK
@@ -897,35 +907,13 @@ private struct TooltipModifier: ViewModifier {
     }
 }
 
-private struct TextTruncationObserverModifier: ViewModifier {
-    let text: String
-    let font: NSFont
-    let onChange: (Bool) -> Void
-    @State private var renderedWidth: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        let intrinsic = text.isEmpty ? 0 : (text as NSString).size(withAttributes: [.font: font]).width
-        content
-            .background(GeometryReader { proxy in
-                Color.clear
-                    .onAppear { renderedWidth = proxy.size.width; report(intrinsic: intrinsic) }
-                    .onChange(of: proxy.size.width) { renderedWidth = $0; report(intrinsic: intrinsic) }
-            })
-            .onChange(of: intrinsic) { report(intrinsic: $0) }
-    }
-
-    private func report(intrinsic: CGFloat) {
-        onChange(TooltipGeometry.isTextTruncated(intrinsicWidth: intrinsic, renderedWidth: renderedWidth))
-    }
-}
-
 private struct TruncatedTextTooltipModifier: ViewModifier {
     let scenarioID: String
     let surface: TooltipSurface
     let text: String
     let fullText: String?
     let font: NSFont
-    @State private var isTruncated = false
+    @State private var renderedWidth: CGFloat = 0
 
     private var hasSyntheticTruncation: Bool {
         guard let fullText, !fullText.isEmpty else { return false }
@@ -933,8 +921,13 @@ private struct TruncatedTextTooltipModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let isTruncated = TooltipGeometry.isTextTruncated(
+            text: text,
+            font: font,
+            renderedWidth: renderedWidth
+        )
         content
-            .onTextTruncationChange(text: text, font: font) { if isTruncated != $0 { isTruncated = $0 } }
+            .readingRenderedWidth($renderedWidth)
             .workbenchTooltip(
                 scenarioID: scenarioID,
                 surface: surface,
@@ -945,6 +938,24 @@ private struct TruncatedTextTooltipModifier: ViewModifier {
 }
 
 extension View {
+    func readingRenderedWidth(_ width: Binding<CGFloat>) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear {
+                        if width.wrappedValue != proxy.size.width {
+                            width.wrappedValue = proxy.size.width
+                        }
+                    }
+                    .onChange(of: proxy.size.width) { newWidth in
+                        if width.wrappedValue != newWidth {
+                            width.wrappedValue = newWidth
+                        }
+                    }
+            }
+        )
+    }
+
     func workbenchTooltip(
         scenarioID: String,
         surface: TooltipSurface = .main,
@@ -963,20 +974,6 @@ extension View {
                     shortcut: shortcut
                 ),
                 hoverDelay: hoverDelay
-            )
-        )
-    }
-
-    func onTextTruncationChange(
-        text: String,
-        font: NSFont,
-        perform action: @escaping (Bool) -> Void
-    ) -> some View {
-        modifier(
-            TextTruncationObserverModifier(
-                text: text,
-                font: font,
-                onChange: action
             )
         )
     }

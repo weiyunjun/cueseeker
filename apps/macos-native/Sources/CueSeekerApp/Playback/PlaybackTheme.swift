@@ -656,8 +656,8 @@ enum PlaybackChromeMetrics {
     static let cueQueueProgressLeadingPadding: CGFloat = 4
     /// --gap-player-cue-control-bar-row: 6px (top info row to bottom controls row gap)
     static let cueQueueBarRowGap: CGFloat = 6
-    /// --spacing-3: 12px (top info row queue progress to source display gap)
-    static let cueQueueInfoRowGap = WorkbenchControlMetrics.redesignSpacing3
+    /// --spacing-5: 20px (minimum gap between queue progress and right-aligned source display)
+    static let cueQueueInfoRowGap = WorkbenchControlMetrics.redesignSpacing5
     /// --spacing-1: 4px (English "Source:" trailing gap & source icon to text gap)
     static let cueQueueSourceGap = WorkbenchControlMetrics.redesignSpacing1
     /// --spacing-2: 8px (bottom row toggles and gap stepper spacing)

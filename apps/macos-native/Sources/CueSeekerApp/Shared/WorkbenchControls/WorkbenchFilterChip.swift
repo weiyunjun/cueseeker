@@ -11,12 +11,17 @@ struct WorkbenchFilterChip: View {
 
     @State private var isHovered = false
     @State private var isPressed = false
-    @State private var isTitleTruncated = false
+    @State private var titleRenderedWidth: CGFloat = 0
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
+        let isTitleTruncated = TooltipGeometry.isTextTruncated(
+            text: title,
+            font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular),
+            renderedWidth: titleRenderedWidth
+        )
         Button(action: action) {
             label
         }
@@ -40,14 +45,7 @@ struct WorkbenchFilterChip: View {
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .onTextTruncationChange(
-                    text: title,
-                    font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular)
-                ) { truncated in
-                    if isTitleTruncated != truncated {
-                        isTitleTruncated = truncated
-                    }
-                }
+                .readingRenderedWidth($titleRenderedWidth)
 
             countView
         }

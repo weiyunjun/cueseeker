@@ -1,4 +1,6 @@
+import AppKit
 import Combine
+import CoreText
 import CueSeekerCore
 import Foundation
 import Testing
@@ -461,6 +463,55 @@ struct AppLocalizationTests {
             #expect(zhHans[key]?.hasSuffix("。") == false, "Action label \(key) should not end with '。'")
             #expect(zhHant[key]?.hasSuffix("。") == false, "Action label \(key) should not end with '。'")
         }
+    }
+
+    @MainActor
+    @Test
+    func cueQueueSourceLabelPreservesFullWidthColonAdvanceForChineseLocales() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["playback.cue_queue.source_label"] == "Source:")
+        #expect(zhHans["playback.cue_queue.source_label"] == "来源：")
+        #expect(zhHant["playback.cue_queue.source_label"] == "來源：")
+
+        func typographicWidth(_ string: String, font: NSFont) -> CGFloat {
+            let attributed = NSAttributedString(string: string, attributes: [.font: font])
+            let line = CTLineCreateWithAttributedString(attributed)
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
+
+        let fontSize = PlaybackChromeMetrics.cueQueueSourceFontSize
+        let cases: [(localeID: String, expectedFontName: String, prefix: String, label: String)] = [
+            ("zh-Hans", "PingFangSC-Medium", "来源", "来源："),
+            ("zh-Hant", "PingFangTC-Medium", "來源", "來源："),
+        ]
+
+        for entry in cases {
+            let font = PlaybackCueQueueControlBar.sourceLabelNSFont(
+                for: Locale(identifier: entry.localeID)
+            )
+            #expect(font.fontName == entry.expectedFontName)
+
+            let features = font.fontDescriptor.object(forKey: .featureSettings)
+                as? [[NSFontDescriptor.FeatureKey: Any]]
+            let hasMonospacedSpacing = features?.contains { feature in
+                (feature[.typeIdentifier] as? Int) == kTextSpacingType
+                    && (feature[.selectorIdentifier] as? Int) == kMonospacedTextSelector
+            } ?? false
+            #expect(hasMonospacedSpacing)
+
+            let prefixWidth = typographicWidth(entry.prefix, font: font)
+            let labelWidth = typographicWidth(entry.label, font: font)
+            let colonAdvance = labelWidth - prefixWidth
+            #expect(colonAdvance >= fontSize * 0.9)
+        }
+
+        let englishFont = PlaybackCueQueueControlBar.sourceLabelNSFont(for: Locale(identifier: "en"))
+        #expect(englishFont.pointSize == fontSize)
+        #expect(englishFont.fontName != "PingFangSC-Medium")
+        #expect(englishFont.fontName != "PingFangTC-Medium")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

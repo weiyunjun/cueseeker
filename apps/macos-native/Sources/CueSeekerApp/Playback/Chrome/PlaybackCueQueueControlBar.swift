@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 /// Cue queue playback control bar positioned above the left side of the player
@@ -16,7 +17,7 @@ struct PlaybackCueQueueControlBar: View {
         let isAutoSwitchEnabled = settings.autoSwitchToNextCuesInPlaylistEnabled
 
         PlaybackCueQueueRowsLayout(spacing: PlaybackChromeMetrics.cueQueueBarRowGap) {
-            HStack(alignment: .center, spacing: PlaybackChromeMetrics.cueQueueInfoRowGap) {
+            HStack(alignment: .center, spacing: 0) {
                 (
                     Text(verbatim: progress.numerator)
                         .foregroundColor(PlaybackTheme.textPrimary)
@@ -35,7 +36,10 @@ struct PlaybackCueQueueControlBar: View {
                 .fixedSize(horizontal: true, vertical: false)
 
                 if let source {
+                    Spacer(minLength: PlaybackChromeMetrics.cueQueueInfoRowGap)
                     sourceRow(for: source)
+                } else {
+                    Spacer(minLength: 0)
                 }
             }
             .padding(.leading, PlaybackChromeMetrics.cueQueueProgressLeadingPadding)
@@ -111,7 +115,32 @@ struct PlaybackCueQueueControlBar: View {
         .environment(\.workbenchAccessibilitySection, 1)
     }
 
+    static func sourceLabelNSFont(for locale: Locale = AppLocalization.locale) -> NSFont {
+        let size = PlaybackChromeMetrics.cueQueueSourceFontSize
+        let identifier = locale.identifier.replacingOccurrences(of: "_", with: "-")
+        let fontName: String?
+        if identifier.hasPrefix("zh-Hant") {
+            fontName = "PingFangTC-Medium"
+        } else if identifier.hasPrefix("zh-Hans") {
+            fontName = "PingFangSC-Medium"
+        } else {
+            fontName = nil
+        }
+        guard let fontName, let baseFont = NSFont(name: fontName, size: size) else {
+            return .systemFont(ofSize: size, weight: .medium)
+        }
+        let descriptor = baseFont.fontDescriptor.addingAttributes([
+            .featureSettings: [[
+                NSFontDescriptor.FeatureKey.typeIdentifier: kTextSpacingType,
+                NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedTextSelector,
+            ]]
+        ])
+        return NSFont(descriptor: descriptor, size: size) ?? baseFont
+    }
+
+    @ViewBuilder
     private func sourceRow(for source: PlaybackCueQueueSource) -> some View {
+        let locale = AppLocalization.locale
         let sourceLabel = L("playback.cue_queue.source_label")
         // Full-width CJK colon already carries optical trailing whitespace;
         // ASCII "Source:" adds --spacing-1 (4px) before the category icon.
@@ -119,8 +148,9 @@ struct PlaybackCueQueueControlBar: View {
             ? 0
             : PlaybackChromeMetrics.cueQueueSourceGap
 
-        return HStack(spacing: 0) {
-            Text(sourceLabel)
+        let row = HStack(spacing: 0) {
+            Text(verbatim: sourceLabel)
+                .font(Font(Self.sourceLabelNSFont(for: locale)))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, labelTrailingGap)
@@ -132,6 +162,12 @@ struct PlaybackCueQueueControlBar: View {
             .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
 
             Text(verbatim: source.displayText)
+                .font(
+                    .system(
+                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                        weight: .medium
+                    )
+                )
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .workbenchTruncatedTextTooltip(
@@ -143,14 +179,14 @@ struct PlaybackCueQueueControlBar: View {
                     )
                 )
         }
-        .font(
-            .system(
-                size: PlaybackChromeMetrics.cueQueueSourceFontSize,
-                weight: .medium
-            )
-        )
         .foregroundStyle(PlaybackTheme.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.locale, locale)
+
+        if #available(macOS 14.0, *) {
+            row.typesettingLanguage(.explicit(locale.language))
+        } else {
+            row
+        }
     }
 }
 

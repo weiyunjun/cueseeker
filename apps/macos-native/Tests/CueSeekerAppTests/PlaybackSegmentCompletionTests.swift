@@ -1973,6 +1973,42 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
     }
 }
 
+@Test
+func truncatedTextTooltipPureDerivationTracksShortLongAndWidthTransitions() {
+    let font = NSFont.systemFont(
+        ofSize: PlaybackChromeMetrics.cueQueueSourceFontSize,
+        weight: .medium
+    )
+    let shortText = "abc"
+    let mediumText = "Medium Excerpt List"
+    let longText = "A Very Long Cue Queue Source Query That Exceeds Available Control Bar Width"
+
+    let shortIntrinsic = (shortText as NSString).size(withAttributes: [.font: font]).width
+    let mediumIntrinsic = (mediumText as NSString).size(withAttributes: [.font: font]).width
+    let cappedWidth: CGFloat = 140
+
+    // Short text fits at its natural width.
+    #expect(!TooltipGeometry.isTextTruncated(text: shortText, font: font, renderedWidth: shortIntrinsic))
+
+    // Switching from short text to long text stays truncated both before and after
+    // rendered width expands to the capped container width.
+    #expect(TooltipGeometry.isTextTruncated(text: longText, font: font, renderedWidth: shortIntrinsic))
+    #expect(TooltipGeometry.isTextTruncated(text: longText, font: font, renderedWidth: cappedWidth))
+
+    // Switching back to short text clears truncation immediately at either width.
+    #expect(!TooltipGeometry.isTextTruncated(text: shortText, font: font, renderedWidth: cappedWidth))
+    #expect(!TooltipGeometry.isTextTruncated(text: shortText, font: font, renderedWidth: shortIntrinsic))
+
+    // Same text updates purely as available width shrinks or grows.
+    #expect(!TooltipGeometry.isTextTruncated(text: mediumText, font: font, renderedWidth: mediumIntrinsic + 10))
+    #expect(TooltipGeometry.isTextTruncated(text: mediumText, font: font, renderedWidth: mediumIntrinsic - 10))
+    #expect(!TooltipGeometry.isTextTruncated(text: mediumText, font: font, renderedWidth: mediumIntrinsic))
+
+    // Empty text or unmeasured zero width never reports truncation.
+    #expect(!TooltipGeometry.isTextTruncated(text: "", font: font, renderedWidth: cappedWidth))
+    #expect(!TooltipGeometry.isTextTruncated(text: longText, font: font, renderedWidth: 0))
+}
+
 @MainActor
 @Test
 func cueQueueSourceSnapshotLocksSearchExcerptAndDeepLinkAndMatchesLayoutTokens() async throws {
@@ -1983,7 +2019,7 @@ func cueQueueSourceSnapshotLocksSearchExcerptAndDeepLinkAndMatchesLayoutTokens()
     #expect(PlaybackChromeMetrics.cueQueueProgressLeadingPadding == 4)
     #expect(PlaybackChromeMetrics.cueQueueProgressFontSize == 18)
     #expect(PlaybackChromeMetrics.cueQueueBarRowGap == 6)
-    #expect(PlaybackChromeMetrics.cueQueueInfoRowGap == 12)
+    #expect(PlaybackChromeMetrics.cueQueueInfoRowGap == 20)
     #expect(PlaybackChromeMetrics.cueQueueBarItemGap == 8)
     #expect(PlaybackChromeMetrics.cueQueueToggleIconSize == 16)
     #expect(PlaybackChromeMetrics.cueQueueStepperButtonSize == 22)
