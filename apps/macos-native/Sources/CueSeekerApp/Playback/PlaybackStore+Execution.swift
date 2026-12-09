@@ -1749,7 +1749,7 @@ extension PlaybackStore {
     ) -> [LibraryCoverImageKey] {
         let windowSize = coordinator?.resolvedMainWindowSize
             ?? LibraryMediaCardGridLayout.defaultPrewarmWindowSize
-        let topChromeHeight = WorkbenchControlMetrics.redesignSpacing3 * 2
+        let topChromeHeight = WorkbenchControlMetrics.redesignSpacing5
         switch page {
         case .root, .searchResults:
             return []

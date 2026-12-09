@@ -89,9 +89,7 @@ final class PlaybackLibrarySessionStore: ObservableObject {
             in: detail.videos,
             windowSize: windowSizeProvider(),
             surface: .playbackOverlay,
-            topChromeHeight: WorkbenchControlMetrics.redesignAppTopbarHeight
-                + WorkbenchControlMetrics.redesignSpacing4
-                + WorkbenchControlMetrics.redesignSpacing3,
+            topChromeHeight: WorkbenchControlMetrics.redesignAppTopbarHeight,
             targetIndex: targetIndex,
             alignsTargetToTop: false
         ) {

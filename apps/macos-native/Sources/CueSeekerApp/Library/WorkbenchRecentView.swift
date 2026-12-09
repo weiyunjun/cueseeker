@@ -15,7 +15,6 @@ struct WorkbenchRecentView: View {
     @StateObject private var highlight = CardHighlightModel(
         keepsCurrentWhenPointerLeaves: false
     )
-    @StateObject private var recentScrollBridge = WorkbenchScrollViewBridge()
 
     private var activeSection: WorkbenchRecentSection {
         presentedSection ?? routeState.selectedRecentSection
@@ -36,26 +35,25 @@ struct WorkbenchRecentView: View {
         ) { _ in
             let isEmptySection = !hasNonEmptyActiveCards
             WorkbenchOptionalViewportReader(isActive: isEmptySection) { viewportSize in
-                let scrollViewportHeight = isEmptySection ? max(
-                    0,
-                    viewportSize.height - WorkbenchLibraryMetrics.pageTopPadding
-                ) : 0
                 let emptyMinHeight = isEmptySection ? max(
                     0,
-                    scrollViewportHeight - WorkbenchLibraryMetrics.pageBottomPadding
+                    viewportSize.height
+                        - WorkbenchLibraryMetrics.pageTopPadding
+                        - WorkbenchLibraryMetrics.pageBottomPadding
                 ) : 0
-                WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding, bridge: recentScrollBridge) {
+                WorkbenchScrollView(
+                    accessibilityRevealTopInset: WorkbenchLibraryMetrics.pageTopPadding,
+                    accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding
+                ) {
                     activeSectionStack(emptyMinHeight: emptyMinHeight)
                         .frame(
                             minWidth: AppShellLayout.pageContentMinimumWidth,
                             maxWidth: .infinity,
-                            minHeight: isEmptySection ? scrollViewportHeight : nil,
+                            minHeight: isEmptySection ? viewportSize.height : nil,
                             alignment: .topLeading
                         )
                 }
-                .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
             }
-            .workbenchScrollbarOverlay(recentScrollBridge)
         }
         .background(WorkbenchRedesignColors.bgSurface)
         .cardHighlightFreeze(highlight)
@@ -95,6 +93,7 @@ struct WorkbenchRecentView: View {
                 )
             }
         }
+        .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
         .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
     }
 

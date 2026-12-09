@@ -317,9 +317,7 @@ struct LibraryOverviewLayout<Content: View>: View {
     }
 
     private var layoutBody: some View {
-        let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
-
-        return SchemaWorkbenchSortMenuHost(
+        SchemaWorkbenchSortMenuHost(
             sortOptions: sortOptions,
             selectedSortOptionID: selectedSortOptionID,
             onSelectSortOption: onSelectSortOption
@@ -350,18 +348,20 @@ struct LibraryOverviewLayout<Content: View>: View {
                 }
                 .workbenchPageInlinePadding()
                 .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
-                .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4 - topFocusClearance)
+                .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
                 .background(WorkbenchRedesignColors.bgSurface)
 
                 if let emptySearchMessage {
                     WorkbenchEmptyHint(icon: .searchNoResults, message: emptySearchMessage)
-                        .padding(.top, topFocusClearance)
                         .workbenchPageInlinePadding()
                         .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                 } else {
-                    WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding, bridge: scrollBridge) {
+                    WorkbenchScrollView(
+                        accessibilityRevealTopInset: 0,
+                        accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
+                        bridge: scrollBridge
+                    ) {
                         content
-                            .padding(.top, topFocusClearance)
                             .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                             .frame(
                                 minWidth: AppShellLayout.pageContentMinimumWidth,
@@ -1237,7 +1237,6 @@ final class LibraryGridScrollCoordinator: Equatable {
     func stageScrollTarget(
         requestID: UUID,
         itemIndex: Int,
-        columnCount: Int,
         onConsumed: @escaping @MainActor () -> Void
     ) {
         guard requestID != lastHandledScrollTargetRequestID,
@@ -1245,11 +1244,10 @@ final class LibraryGridScrollCoordinator: Equatable {
         else {
             return
         }
-        let isFirstRow = itemIndex < max(1, columnCount)
         pendingAnchorSample = nil
         anchor = Grid.ScrollAnchor(
             itemIndex: itemIndex,
-            topOffsetInViewport: isFirstRow ? WorkbenchControlMetrics.redesignSpacing1 : 0,
+            topOffsetInViewport: 0,
             clippedTopFraction: 0
         )
         pendingScrollTarget = (requestID, onConsumed)
@@ -1264,13 +1262,6 @@ final class LibraryGridScrollCoordinator: Equatable {
         let resizedFromSteady = steadyPlan.map { abs(plan.totalSize.width - $0.totalSize.width) > 0.05 || plan.columnCount != $0.columnCount } ?? false
         if resizedFromSynced || resizedFromSteady { materializePendingAnchorIfNeeded() }
         steadyPlan = plan
-        if pendingScrollTarget != nil, let currentAnchor = anchor, plan.slots.indices.contains(currentAnchor.itemIndex) {
-            let isFirstRow = plan.columnCount > 0 && currentAnchor.itemIndex < plan.columnCount && plan.slots[currentAnchor.itemIndex].minY <= 0.5
-            let expectedTopOffset: CGFloat = isFirstRow ? WorkbenchControlMetrics.redesignSpacing1 : 0
-            if currentAnchor.topOffsetInViewport != expectedTopOffset {
-                anchor = Grid.ScrollAnchor(itemIndex: currentAnchor.itemIndex, topOffsetInViewport: expectedTopOffset, clippedTopFraction: 0)
-            }
-        }
         if prev != nil { needsPostTransitionBandReport = true }
         if prev?.equal == false || resizedFromSynced { needsScrollSync = true }
         if needsScrollSync || anchor == nil || lastSyncedSteady == nil || needsPostTransitionBandReport { scheduleFallbackSyncIfNeeded() }
@@ -1672,7 +1663,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             scrollCoordinator.stageScrollTarget(
                 requestID: scrollTarget.requestID,
                 itemIndex: targetIndex,
-                columnCount: endpoints.startCols,
                 onConsumed: scrollTarget.onConsumed
             )
         }()
@@ -2742,6 +2732,7 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
 private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
     let tracksDragRegion: Bool
     let focusRingCornerRadius: CGFloat
+    let focusRingStyle: WorkbenchAccessibilityFocusRingStyle
     let accessibilityNodeID: String?
     let isAccessibilityEnabled: Bool
     let onHoverChange: ((Bool) -> Void)?
@@ -2780,7 +2771,10 @@ private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
             )
             .overlay {
                 if isAccActive, isProbeFocused {
-                    WorkbenchAccessibilityFocusRingShape(cornerRadius: focusRingCornerRadius)
+                    WorkbenchAccessibilityFocusRingShape(
+                        cornerRadius: focusRingCornerRadius,
+                        style: focusRingStyle
+                    )
                 }
             }
             .syncPointerHoverSessionLifecycle(
@@ -2804,6 +2798,7 @@ extension View {
     func workbenchCardInteractionSurface(
         tracksDragRegion: Bool,
         focusRingCornerRadius: CGFloat,
+        focusRingStyle: WorkbenchAccessibilityFocusRingStyle = .standard,
         accessibilityNodeID: String?,
         isAccessibilityEnabled: Bool = true,
         onHoverChange: ((Bool) -> Void)?,
@@ -2814,6 +2809,7 @@ extension View {
         modifier(WorkbenchCardInteractionSurfaceModifier(
             tracksDragRegion: tracksDragRegion,
             focusRingCornerRadius: focusRingCornerRadius,
+            focusRingStyle: focusRingStyle,
             accessibilityNodeID: accessibilityNodeID,
             isAccessibilityEnabled: isAccessibilityEnabled,
             onHoverChange: onHoverChange,
@@ -2897,6 +2893,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
             .workbenchCardInteractionSurface(
                 tracksDragRegion: true,
                 focusRingCornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
+                focusRingStyle: .inner,
                 accessibilityNodeID: accessibilityNodeID,
                 isAccessibilityEnabled: isEnabled,
                 onHoverChange: onHoverChange,

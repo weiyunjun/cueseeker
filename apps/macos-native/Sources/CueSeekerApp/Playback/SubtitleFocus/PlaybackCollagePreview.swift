@@ -70,8 +70,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
 final class PlaybackCollagePreviewScrollContainerView: NSView {
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
-    private static let topContentPadding = WorkbenchControlMetrics.redesignSpacing5
-    private static let bottomContentPadding = WorkbenchControlMetrics.redesignSpacing4
+    private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing5
 
     private let scrollView = NSScrollView()
     private let imageDocumentView = PlaybackCollagePreviewImageDocumentView()
@@ -259,25 +258,15 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func layout() {
         super.layout()
         let inset = PlaybackSubtitleFocusMetrics.contentInset
-        let topInset = min(Self.topContentPadding, max(0, bounds.height / 2))
-        let bottomInset = min(
-            Self.bottomContentPadding,
-            max(0, bounds.height - topInset)
-        )
         let contentFrame = CGRect(
             x: bounds.minX + inset,
-            y: bounds.minY + topInset,
+            y: bounds.minY,
             width: max(0, bounds.width - inset * 2),
-            height: max(0, bounds.height - topInset - bottomInset)
+            height: max(0, bounds.height)
         )
         scrollView.frame = contentFrame
         spillView.frame = bounds
-        scrollbarView.frame = CGRect(
-            x: contentFrame.minX,
-            y: bounds.minY,
-            width: contentFrame.width,
-            height: max(0, bounds.height)
-        )
+        scrollbarView.frame = contentFrame
         updateImageLayout()
     }
 
@@ -528,7 +517,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             return nil
         }
         let scale = segmentScale
-        var top: CGFloat = 0
+        var top = imageView.frame.minY
         for (index, segment) in segments.enumerated() {
             let bottom = top + CGFloat(segment.height) * scale
             if point.y < bottom {
@@ -564,8 +553,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let scale = segmentScale
         let pixels = pixelRect(of: index)
         let documentRect = CGRect(
-            x: 0,
-            y: pixels.minY * scale,
+            x: imageView.frame.minX,
+            y: imageView.frame.minY + pixels.minY * scale,
             width: imageView.frame.width,
             height: pixels.height * scale
         )
@@ -745,14 +734,21 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             imageSize = .zero
         }
 
+        let verticalPadding = Self.verticalContentPadding
+        let paddedContentHeight = imageSize.height > 0
+            ? imageSize.height + verticalPadding * 2
+            : 0
         imageDocumentView.frame = CGRect(
             origin: .zero,
             size: CGSize(
                 width: viewportSize.width,
-                height: max(viewportSize.height, imageSize.height)
+                height: max(viewportSize.height, paddedContentHeight)
             )
         )
-        imageView.frame = CGRect(origin: .zero, size: imageSize)
+        imageView.frame = CGRect(
+            origin: CGPoint(x: 0, y: imageSize.height > 0 ? verticalPadding : 0),
+            size: imageSize
+        )
 
         let maximumOffset = max(
             0,
@@ -765,7 +761,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         positionStrips()
 
-        scrollbarView.isPresented = imageSize.height > viewportSize.height + 0.5
+        scrollbarView.isPresented = paddedContentHeight > viewportSize.height + 0.5
         scrollbarView.scrollbarMetricsDidChange()
     }
 

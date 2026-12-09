@@ -374,7 +374,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     func measurement(at ordinal: Int, layout: PlaybackVirtualReelLayout) -> PlaybackVirtualReelItemExtent? {
-        contentAdapter?.extent(at: ordinal, isSelected: ordinal == selectedOrdinal, contentWidth: cueContentWidth(for: layout.contentWidth), viewportHeight: layout.viewportSize.height)
+        contentAdapter?.extent(at: ordinal, isSelected: ordinal == selectedOrdinal, contentWidth: cueContentWidth(for: layout.contentWidth), viewportHeight: layout.usableViewportHeight)
     }
 
     // MARK: - Focus Color Transition State Machine

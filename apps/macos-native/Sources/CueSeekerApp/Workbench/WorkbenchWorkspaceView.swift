@@ -622,7 +622,7 @@ extension AppCoordinator {
             )
             let topChromeHeight = WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
                 + CoverSummaryCardLayout.height(forCardWidth: max(0, gridWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2))
-                + WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
+                + WorkbenchControlMetrics.redesignSpacing4
             let targetIndex: Int? = library.pendingLibraryEpisodeScrollTarget.flatMap { pending in
                 pending.matches(folderPath: detail.folderPath)
                     ? detail.videos.firstIndex { URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath }

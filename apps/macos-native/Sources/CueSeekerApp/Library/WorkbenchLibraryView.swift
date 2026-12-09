@@ -225,9 +225,7 @@ struct WorkbenchLibraryView: View {
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
-
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             folderCoverSummary(
                 folder: folder,
                 detail: detail,
@@ -237,12 +235,11 @@ struct WorkbenchLibraryView: View {
             .environment(\.workbenchAccessibilityGroup, 0)
             .workbenchPageInlinePadding()
             .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
-            .padding(.bottom, WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - topFocusClearance)
+            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
             .background(WorkbenchRedesignColors.bgSurface)
 
             if detail.videos.isEmpty {
                 WorkbenchEmptyHint(icon: .video, message: L("library.empty"))
-                    .padding(.top, topFocusClearance)
                     .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                     .workbenchPageInlinePadding()
             } else {
@@ -263,7 +260,11 @@ struct WorkbenchLibraryView: View {
                         }
                     )
                 }()
-                WorkbenchScrollView(accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding, bridge: detailScrollBridge) {
+                WorkbenchScrollView(
+                    accessibilityRevealTopInset: 0,
+                    accessibilityRevealBottomInset: WorkbenchLibraryMetrics.pageBottomPadding,
+                    bridge: detailScrollBridge
+                ) {
                     CompleteLibraryEpisodeGrid(
                         folderTitle: detail.folderTitle,
                         videos: detail.videos,
@@ -278,7 +279,6 @@ struct WorkbenchLibraryView: View {
                         }
                     )
                     .environment(\.workbenchAccessibilityGroup, 1)
-                    .padding(.top, topFocusClearance)
                     .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                     .frame(
                         minWidth: AppShellLayout.pageContentMinimumWidth,

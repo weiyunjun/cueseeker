@@ -71,7 +71,7 @@ struct PlaybackVirtualReelStepTarget: Equatable {
 
 struct PlaybackVirtualReelLayout: Equatable {
     static let overscanItemCount = 4
-    static let edgeInset: CGFloat = 0
+    static let edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing5
 
     let viewportSize: CGSize
     let totalCount: Int
@@ -124,13 +124,25 @@ struct PlaybackVirtualReelLayout: Equatable {
         loadedOrdinalRange.isEmpty ? 0 : min(loadedOrdinalRange.upperBound - 1, max(loadedOrdinalRange.lowerBound, Int(fractionalOrdinal.rounded())))
     }
 
-    func acceptedTop(forResolvedHeight height: CGFloat) -> CGFloat { max(0, focusAnchorY - max(0, height) / 2) }
+    var resolvedEdgeInset: CGFloat {
+        min(Self.edgeInset, max(0, viewportSize.height / 2))
+    }
+
+    var usableViewportHeight: CGFloat {
+        max(0, viewportSize.height - resolvedEdgeInset * 2)
+    }
+
+    func acceptedTop(forResolvedHeight height: CGFloat) -> CGFloat {
+        max(resolvedEdgeInset, focusAnchorY - max(0, height) / 2)
+    }
 
     func adjacentTravelDistance(from currentHeight: CGFloat, to targetHeight: CGFloat) -> CGFloat {
         acceptedTop(forResolvedHeight: currentHeight) + max(0, currentHeight) + PlaybackSubtitleFocusMetrics.cueGap - acceptedTop(forResolvedHeight: targetHeight)
     }
 
-    func tailTravelDistance(forResolvedHeight height: CGFloat) -> CGFloat { max(0, max(0, height) - viewportSize.height) }
+    func tailTravelDistance(forResolvedHeight height: CGFloat) -> CGFloat {
+        max(0, max(0, height) - usableViewportHeight)
+    }
 
     func lowerCueTop(lowerResolvedHeight: CGFloat, upperResolvedHeight: CGFloat) -> CGFloat {
         let travel = upperOrdinal != lowerOrdinal
@@ -165,12 +177,12 @@ struct PlaybackVirtualReelLayout: Equatable {
         guard viewportSize.height > 0 else {
             return 0
         }
-        let topEdge = Self.edgeInset
-        let bottomEdge = viewportSize.height - Self.edgeInset
+        let topEdge = resolvedEdgeInset
+        let bottomEdge = viewportSize.height - topEdge
 
         if let firstItemTop,
            let lastItemBottom,
-           (lastItemBottom - firstItemTop) + Self.edgeInset * 2 <= viewportSize.height
+           (lastItemBottom - firstItemTop) + topEdge * 2 <= viewportSize.height
         {
             return topEdge - firstItemTop
         }
@@ -301,9 +313,9 @@ struct PlaybackVirtualReelLayout: Equatable {
             return item
         }
 
-        let topEdge = Self.edgeInset
-        let bottomEdge = viewportSize.height - Self.edgeInset
-        let availableClampedHeight = max(0, viewportSize.height - Self.edgeInset * 2)
+        let topEdge = resolvedEdgeInset
+        let bottomEdge = viewportSize.height - topEdge
+        let availableClampedHeight = usableViewportHeight
         let hasFirstEnd = loadedOrdinalRange.lowerBound == 0
 
         // Phase 1: Walk far enough toward dataset ends to compute the exact edge-clamp shift.
@@ -440,8 +452,14 @@ struct PlaybackVirtualReelLayout: Equatable {
         let vh = viewportSize.height
         guard !placements.isEmpty, vh > 0 else { return nil }
         let eps: CGFloat = 0.5, gap = PlaybackSubtitleFocusMetrics.cueGap, forward = direction == .forward
+        let topEdge = resolvedEdgeInset, bottomEdge = vh - topEdge, usableHeight = usableViewportHeight
+        let isAtDatasetBoundary = forward
+            ? (hasLastEnd && currentOrdinal == totalCount - 1)
+            : (loadedOrdinalRange.lowerBound == 0 && currentOrdinal == 0)
         if let current = placements.first(where: { $0.ordinal == currentOrdinal }),
-           forward ? (current.rect.maxY > vh + eps) : (current.rect.minY < -eps)
+           forward
+               ? (current.rect.maxY > (isAtDatasetBoundary ? bottomEdge : vh) + eps)
+               : (current.rect.minY < (isAtDatasetBoundary ? topEdge : 0) - eps)
         {
             if !current.extent.isOversized {
                 return PlaybackVirtualReelStepTarget(ordinal: currentOrdinal, scrollPosition: CGFloat(currentOrdinal), changesFocus: false)
@@ -458,13 +476,13 @@ struct PlaybackVirtualReelLayout: Equatable {
             }
             var edgeY = forward ? (placements.last?.rect.maxY ?? current.rect.maxY) : (placements.first?.rect.minY ?? current.rect.minY)
             var edgeOrdinal = forward ? (placements.last?.ordinal ?? currentOrdinal) : (placements.first?.ordinal ?? currentOrdinal)
-            while forward ? (edgeOrdinal < loadedOrdinalRange.upperBound - 1 && edgeY - vh < rawStep) : (edgeOrdinal > loadedOrdinalRange.lowerBound && -edgeY < rawStep) {
+            while forward ? (edgeOrdinal < loadedOrdinalRange.upperBound - 1 && edgeY - bottomEdge < rawStep) : (edgeOrdinal > loadedOrdinalRange.lowerBound && topEdge - edgeY < rawStep) {
                 edgeOrdinal += forward ? 1 : -1
                 guard let nextExtent = extent(edgeOrdinal) else { break }
                 edgeY += (forward ? 1 : -1) * (gap + nextExtent.resolvedHeight)
             }
             let hitsEnd = forward ? (hasLastEnd && edgeOrdinal == totalCount - 1) : (loadedOrdinalRange.lowerBound == 0 && edgeOrdinal == 0)
-            let step = hitsEnd ? min(rawStep, forward ? max(0, edgeY - vh) : max(0, -edgeY)) : rawStep
+            let step = hitsEnd ? min(rawStep, forward ? max(0, edgeY - bottomEdge) : max(0, topEdge - edgeY)) : rawStep
             if step > eps {
                 let fromPos = effectiveVisualScrollPosition(edgeClampShift: shift, extent: extent)
                 let targetPos = fractionalOrdinal(afterMovingBy: forward ? step : -step, from: fromPos, within: loadedOrdinalRange, extent: extent)
@@ -474,12 +492,12 @@ struct PlaybackVirtualReelLayout: Equatable {
         let targetOrdinal = currentOrdinal + (forward ? 1 : -1)
         guard targetOrdinal >= 0, targetOrdinal < totalCount, loadedOrdinalRange.contains(targetOrdinal), let targetExtent = extent(targetOrdinal) else { return nil }
         if targetExtent.isOversized {
-            let pos = forward ? CGFloat(targetOrdinal) : fractionalOrdinal(afterMovingBy: targetExtent.resolvedHeight - vh, from: CGFloat(targetOrdinal), within: loadedOrdinalRange, extent: extent)
+            let pos = forward ? CGFloat(targetOrdinal) : fractionalOrdinal(afterMovingBy: targetExtent.resolvedHeight - usableHeight, from: CGFloat(targetOrdinal), within: loadedOrdinalRange, extent: extent)
             return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: pos, changesFocus: true)
         }
         if let targetPlacement = placements.first(where: { $0.ordinal == targetOrdinal }),
-           forward ? (targetPlacement.rect.midY <= focusAnchorY + eps && targetPlacement.rect.minY >= -eps)
-                   : (targetPlacement.rect.midY >= focusAnchorY - eps && targetPlacement.rect.maxY <= vh + eps)
+           forward ? (targetPlacement.rect.midY <= focusAnchorY + eps && targetPlacement.rect.minY >= topEdge - eps)
+                   : (targetPlacement.rect.midY >= focusAnchorY - eps && targetPlacement.rect.maxY <= bottomEdge + eps)
         {
             let stationaryPos = ((forward && shift < -eps) || (!forward && shift > eps)) ? CGFloat(targetOrdinal) : fractionalOrdinal
             return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: stationaryPos, changesFocus: true)
@@ -488,8 +506,10 @@ struct PlaybackVirtualReelLayout: Equatable {
     }
 
     private func isPinnedAtDatasetEdge(in placements: [PlaybackVirtualReelItemPlacement], eps: CGFloat = 0.5) -> Bool {
-        placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
-            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
+        let topEdge = resolvedEdgeInset
+        let bottomEdge = viewportSize.height - topEdge
+        return placements.first.map { $0.ordinal == 0 && $0.rect.minY >= topEdge - eps } == true
+            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= bottomEdge + eps } == true)
     }
 
     func shouldStayInPlaceOnSettle(placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) -> Bool {
@@ -502,7 +522,7 @@ struct PlaybackVirtualReelLayout: Equatable {
     func captureResizeAnchor(selectedOrdinal: Int?, placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat, lineBands: (Int) -> [PlaybackVirtualReelLineBand]) -> PlaybackVirtualReelResizeAnchor? {
         guard !placements.isEmpty, viewportSize.height > 0 else { return nil }
         let eps: CGFloat = 0.5
-        if selectedOrdinal == 0, let first = placements.first, first.ordinal == 0, abs(first.rect.minY) <= eps { return .topOrigin }
+        if selectedOrdinal == 0, let first = placements.first, first.ordinal == 0, abs(first.rect.minY - resolvedEdgeInset) <= eps { return .topOrigin }
         if let selectedOrdinal, !isPinnedAtDatasetEdge(in: placements, eps: eps), abs(edgeClampShift) <= eps,
            let focused = placements.first(where: { $0.ordinal == selectedOrdinal }),
            !focused.extent.isOversized, abs(focused.rect.midY - focusAnchorY) <= eps
@@ -538,7 +558,7 @@ struct PlaybackVirtualReelLayout: Equatable {
                     ?? bands.first?.minY ?? PlaybackSubtitleFocusMetrics.cueVerticalPadding
             }
             let desiredItemTop = topOffset - lineTop
-            if ordinal == 0, abs(desiredItemTop) <= 0.5 { return 0 }
+            if ordinal == 0, abs(desiredItemTop - resolvedEdgeInset) <= 0.5 { return 0 }
             return fractionalOrdinal(afterMovingBy: acceptedTop(forResolvedHeight: itemExtent.resolvedHeight) - desiredItemTop, from: CGFloat(ordinal), within: loadedOrdinalRange, extent: extent)
         }
     }
@@ -549,7 +569,7 @@ struct PlaybackVirtualReelLayout: Equatable {
         let maxPos = lastOversized ? CGFloat(totalCount) : CGFloat(max(0, totalCount - 1))
         let coversAll = totalCount > 0 && loadedOrdinalRange == 0..<totalCount && placements.count == totalCount && placements.first?.ordinal == 0 && placements.last?.ordinal == totalCount - 1
         if coversAll, let first = placements.first, let last = placements.last {
-            let totalH = last.rect.maxY - first.rect.minY
+            let totalH = (last.rect.maxY - first.rect.minY) + resolvedEdgeInset * 2
             return PlaybackSubtitleFocusNativeScrollbarMetrics(
                 totalCount: totalCount, fractionalOrdinal: fractionalOrdinal, visibleCueCapacity: capacity,
                 maxFractionalOrdinal: maxPos, overflowsViewport: viewportSize.height > 0 && totalH > viewportSize.height + 0.5,
@@ -568,8 +588,8 @@ struct PlaybackVirtualReelLayout: Equatable {
         guard !placements.isEmpty else {
             return 1
         }
-        let topEdge = Self.edgeInset - 0.5
-        let bottomEdge = viewportSize.height - Self.edgeInset + 0.5
+        let topEdge = resolvedEdgeInset - 0.5
+        let bottomEdge = viewportSize.height - resolvedEdgeInset + 0.5
         let count = placements.reduce(into: 0) { result, placement in
             if placement.rect.minY >= topEdge, placement.rect.maxY <= bottomEdge {
                 result += 1

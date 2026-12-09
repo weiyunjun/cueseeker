@@ -305,7 +305,6 @@ private struct PlaybackCommandPanelRoot: View {
     let onClose: () -> Void
     let onOpenSelectedItem: () -> Void
     let onAccessibilitySelectOption: (Int) -> Void
-    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -324,14 +323,13 @@ private struct PlaybackCommandPanelRoot: View {
             .environment(\.workbenchAccessibilitySection, 0)
             .padding(.top, PlaybackCommandPanelMetrics.contentInset)
             .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-            .padding(
-                .bottom,
-                PlaybackCommandPanelMetrics.contentInset
-                    - WorkbenchControlMetrics.redesignSpacing1
-            )
+            .padding(.bottom, PlaybackCommandPanelMetrics.contentInset)
 
-            WorkbenchScrollView(bridge: scrollBridge) {
-                VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+            WorkbenchScrollView(
+                accessibilityRevealTopInset: 0,
+                accessibilityRevealBottomInset: PlaybackCommandPanelMetrics.contentInset
+            ) {
+                VStack(spacing: 0) {
                     ForEach(
                         Array(presentation.rootOptions.enumerated()),
                         id: \.offset
@@ -434,12 +432,10 @@ private struct PlaybackCommandPanelRoot: View {
                         onAccessibilitySelectOption(ordinal)
                     }
                 )
-                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
+                .padding(.bottom, PlaybackCommandPanelMetrics.contentInset)
                 .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
             }
-            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing3)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchScrollbarOverlay(scrollBridge)
 
             PlaybackCommandPanelFooter(
                 status: nil,
@@ -551,6 +547,7 @@ private struct PlaybackCommandPanelRootRow: View {
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 cornerRadius: PlaybackCommandPanelMetrics.rowRadius,
+                focusRingStyle: .inner,
                 onActivate: {
                     action()
                     return true
@@ -873,7 +870,6 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let onSynchronize: () -> Void
     let onOpenSelectedItem: () -> Void
     @ViewBuilder let grid: (_ highlight: CardHighlightModel) -> Grid
-    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
@@ -902,15 +898,18 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                             .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
                         }
                     } else {
-                        WorkbenchScrollView(bridge: scrollBridge) {
+                        WorkbenchScrollView(
+                            accessibilityRevealTopInset: PlaybackCommandPanelMetrics.contentInset,
+                            accessibilityRevealBottomInset: PlaybackCommandPanelMetrics.contentInset
+                        ) {
                             grid(selection.highlight)
                                 .background(alignment: .topLeading) {
                                     PlaybackMediaScrollPositionBridge(
                                         selection: selection,
                                         restoresScrollOffset: false,
                                         horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: WorkbenchControlMetrics.redesignSpacing1,
-                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing1
+                                        topPadding: PlaybackCommandPanelMetrics.contentInset,
+                                        bottomPadding: PlaybackCommandPanelMetrics.contentInset
                                     )
                                     .frame(width: 0, height: 0)
                                 }
@@ -920,13 +919,11 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                 )
                                 .padding(
                                     .vertical,
-                                    WorkbenchControlMetrics.redesignSpacing1
+                                    PlaybackCommandPanelMetrics.contentInset
                                 )
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
-                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing3)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .workbenchScrollbarOverlay(scrollBridge)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

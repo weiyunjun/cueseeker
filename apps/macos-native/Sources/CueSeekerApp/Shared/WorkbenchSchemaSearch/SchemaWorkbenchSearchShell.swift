@@ -464,10 +464,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     ) -> some View {
         if let summaryContent {
             let pinnedTopPadding = WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-            let scrollableBottomPadding = max(
-                0,
-                WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - pinnedTopPadding
-            )
+            let scrollableBottomPadding = WorkbenchControlMetrics.redesignSpacing2
             SchemaWorkbenchDetailPageHost(
                 scrollState: pageScrollbar.detailChromeScrollState,
                 pageScrollbar: pageScrollbar,

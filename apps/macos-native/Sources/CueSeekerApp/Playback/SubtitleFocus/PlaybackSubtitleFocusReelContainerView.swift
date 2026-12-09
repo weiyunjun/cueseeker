@@ -28,21 +28,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     /// The registry whose gate handles the selected-text menu's events, and
     /// which layer this reel's menu belongs to.
     var interfaceLayers: InterfaceLayerRegistry?
-    var menuOwner: InterfaceLayer = .playbackOverlay {
-        didSet {
-            guard oldValue != menuOwner else { return }
-            needsLayout = true
-        }
-    }
-
-    private static let playbackOverlayTopViewportInset = WorkbenchControlMetrics.redesignSpacing5
-    private static let standardVerticalViewportInset = WorkbenchControlMetrics.redesignSpacing4
-
-    private var topViewportInset: CGFloat {
-        menuOwner == .playbackOverlay
-            ? Self.playbackOverlayTopViewportInset
-            : Self.standardVerticalViewportInset
-    }
+    var menuOwner: InterfaceLayer = .playbackOverlay
 
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     let documentView = PlaybackSubtitleFocusReelDocumentView()
@@ -143,19 +129,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             cancelActiveScrollbarDrag()
         }
         lastViewportSize = nextViewportSize
-        let topInset = min(topViewportInset, max(0, bounds.height / 2))
-        let bottomInset = min(
-            Self.standardVerticalViewportInset,
-            max(0, bounds.height - topInset)
-        )
-        let scrollFrame = CGRect(
-            x: bounds.minX,
-            y: bounds.minY + topInset,
-            width: max(0, bounds.width),
-            height: max(0, bounds.height - topInset - bottomInset)
-        )
-        if scrollView.frame != scrollFrame {
-            scrollView.frame = scrollFrame
+        if scrollView.frame != bounds {
+            scrollView.frame = bounds
             scrollView.tile()
         }
         if scrollbarView.frame != bounds {
@@ -541,7 +516,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             if pendingPlannedKeyboardStep != nil || activeAnimatedTarget != nil {
                 guard abs(origin.pos - CGFloat(ordinal)) > 0.000_001 else { return nil }
             } else if let placement = documentView.placements.first(where: { $0.ordinal == ordinal }),
-                      !(placement.extent.isOversized ? abs(placement.rect.minY) > 0.5 : (placement.rect.minY < -0.5 || placement.rect.maxY > scrollView.contentSize.height + 0.5)) {
+                      !(placement.extent.isOversized
+                          ? abs(placement.rect.minY - documentView.currentReelLayout.resolvedEdgeInset) > 0.5
+                          : (placement.rect.minY < -0.5 || placement.rect.maxY > scrollView.contentSize.height + 0.5)) {
                 return nil
             }
         }

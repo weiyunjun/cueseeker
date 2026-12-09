@@ -811,8 +811,6 @@ enum WorkbenchControlMetrics {
     static let redesignCoverSummaryProgressTrackHeight: CGFloat = 5
     /// --width-cover-summary-progress: 290px
     static let redesignCoverSummaryProgressWidth: CGFloat = 290
-    /// --gap-cover-summary-to-toolbar: 24px
-    static let redesignCoverSummaryToolbarGap: CGFloat = 24
     /// Shared top padding for Workbench details led by Cover Summary.
     static let redesignCoverSummaryDetailTopPadding = redesignSpacing5
     /// Shared inline padding for Workbench pages with an explicit page title.
@@ -836,7 +834,7 @@ enum WorkbenchControlMetrics {
     /// Shared top padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageTopPadding = redesignSpacing5
     /// Shared bottom padding for Workbench pages with an explicit page title.
-    static let redesignWorkbenchPageBottomPadding = redesignSpacing4
+    static let redesignWorkbenchPageBottomPadding = redesignSpacing5
 
     /// Available horizontal width for a media card grid inside a Workbench page
     /// after applying the page's minimum width floor and media card grid inline padding.
@@ -949,7 +947,7 @@ extension View {
             .padding(.trailing, WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding)
     }
 
-    /// Applies standard Workbench full-page empty-state insets (20px top, 16px bottom,
+    /// Applies standard Workbench full-page empty-state insets (20px top, 20px bottom,
     /// and page inline padding) so empty states align across all primary pages.
     func workbenchFullPageEmptyPadding() -> some View {
         padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)

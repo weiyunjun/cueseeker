@@ -1092,8 +1092,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         } else {
             unfocusAllTextInputs(in: scope.windowDomain)
         }
-        if let node {
-            if previous != nextFocus { node.onVisualFocusChange(true) }
+        if let node, previous != nextFocus { node.onVisualFocusChange(true) }
+        if let mediaGridRange = ranges[scope]?.values.first(where: {
+            $0.source.gridDescriptor != nil && $0.source.contains(nodeID)
+        }) {
+            mediaGridRange.reveal(nodeID, forwardRevealHint)
+        } else if let node {
             revealMountedNode(node)
         } else if let parentID = AccessibilityNodeID.workbenchMediaParentCardNodeID(for: nodeID),
                   let parentNode = mountedNodes[scope]?[parentID],
@@ -1554,6 +1558,7 @@ private struct AccessibilityProbeRepresentable: NSViewRepresentable {
 
 enum WorkbenchAccessibilityFocusRingStyle: Equatable {
     case standard
+    case inner
     case playerChrome
     case coverAction
 }
@@ -1576,6 +1581,13 @@ struct WorkbenchAccessibilityFocusRingShape: View {
                 else { RoundedRectangle(cornerRadius: cornerRadius + exp, style: .continuous).stroke(color, lineWidth: lw) }
             }
             .padding(-exp)
+            .allowsHitTesting(false)
+        case .inner:
+            Group {
+                if isCircular { Circle().strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
+                else if isCapsule { Capsule(style: .continuous).strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
+                else { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
+            }
             .allowsHitTesting(false)
         case .coverAction:
             let backingWidth = WorkbenchControlMetrics.redesignControlBorderWidth

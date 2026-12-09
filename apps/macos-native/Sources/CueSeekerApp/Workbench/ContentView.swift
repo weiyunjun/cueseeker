@@ -730,7 +730,7 @@ private struct AppSidebar: View {
         }
         .padding(.top, WorkbenchControlMetrics.redesignSpacing5)
         .padding(.horizontal, WorkbenchControlMetrics.redesignAppSidebarHorizontalPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
+        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.appSidebarBg)
         .overlay(alignment: .trailing) {
