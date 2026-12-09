@@ -591,42 +591,6 @@ struct TaskDetailDialog: View {
                     )
                 }
             }
-        case .renameFolder:
-            SettingsGroup(title: L("task_detail.section.rename_info")) {
-                FileDetailRow(
-                    label: L("task_detail.original_path"),
-                    value: Self.decodedPathOrDash(record.oldPaths.first)
-                )
-                SettingsRowDivider()
-                FileDetailRow(
-                    label: L("task_detail.new_path"),
-                    value: Self.decodedPathOrDash(record.newPaths.first)
-                )
-            }
-        case .renameFiles:
-            SettingsGroup(title: L("task_detail.section.rename_info")) {
-                FileDetailRow(
-                    label: L("task_detail.location"),
-                    value: Self.decodedPathOrDash(record.renameFilesLocation)
-                )
-                SettingsRowDivider()
-                FileDetailRow(
-                    label: L("task_detail.file_count"),
-                    value: "\(record.itemCount)"
-                )
-            }
-
-            SettingsGroup(title: L("task_detail.section.original_file_names")) {
-                WorkbenchDetailIndexedRows(
-                    values: record.oldPaths.map { LibraryRenamer.lastPathComponent(of: $0) }
-                )
-            }
-
-            SettingsGroup(title: L("task_detail.section.new_file_names")) {
-                WorkbenchDetailIndexedRows(
-                    values: record.newPaths.map { LibraryRenamer.lastPathComponent(of: $0) }
-                )
-            }
         case .index:
             if !record.fileName.isEmpty {
                 SettingsGroup(title: L("task_detail.section.index_info")) {

@@ -115,6 +115,7 @@ final class LibraryDialogCenter: ObservableObject {
     weak var coordinator: AppCoordinator?
     weak var libraryStore: LibraryStore?
     var remoteRouter = RemoteMediaRouter()
+    var renameTask: Task<Void, Never>?
 
     func requestFolderRename(_ folder: IndexedContentFolder) {
         let folderInfo = libraryStore?.folderDetailInfo(forSubfolderPath: folder.folderPath)
@@ -133,25 +134,88 @@ final class LibraryDialogCenter: ObservableObject {
         renameSession = session
     }
 
-    /// Queues the rename the dialog holds and closes it. The dialog has
-    /// already applied the name rules; the disk and the database are checked
-    /// by the task itself when it starts.
+    /// Validates the typed name, then performs the conflict check, disk/remote
+    /// rename, and database update asynchronously in place inside the dialog.
     func confirmRename(_ session: LibraryRenameSession) {
-        guard renameSession?.id == session.id else {
+        guard renameSession?.id == session.id, !session.isSubmitting else {
             return
         }
         guard session.validate() else {
             return
         }
-        coordinator?.tasks.enqueueRename(
-            session.request,
-            oldPaths: session.oldPaths,
-            newPaths: session.newPaths
-        )
-        renameSession = nil
+        guard let coordinator, let database = coordinator.indexingDatabase else {
+            session.finishSubmitting(withError: LibraryTaskFailure.databaseNotInitialized)
+            return
+        }
+        guard !coordinator.tasks.hasLibraryTask,
+              !coordinator.indexing.databaseMaintenanceStatus.isCompacting
+        else {
+            session.finishSubmitting(
+                withError: LibraryRenameError.databaseUpdateFailed(
+                    "Another library operation or compaction is running."
+                )
+            )
+            return
+        }
+
+        let request = session.request
+        let remoteRouter = self.remoteRouter
+        objectWillChange.send()
+        session.beginSubmitting()
+        let startedAt = Date()
+        renameTask = Task { [weak self, weak session, weak coordinator] in
+            do {
+                let renamer = LibraryRenamer(
+                    database: database,
+                    webdavClient: remoteRouter.webdavClient,
+                    webdavConfigurationStore: remoteRouter.webdavConfigurationStore,
+                    webdavSubtitleCache: remoteRouter.subtitleCache,
+                    smbClient: remoteRouter.smbClient,
+                    smbConfigurationStore: remoteRouter.smbConfigurationStore,
+                    ftpClient: remoteRouter.ftpClient,
+                    ftpConfigurationStore: remoteRouter.ftpConfigurationStore,
+                    nfsClient: remoteRouter.nfsClient,
+                    nfsConfigurationStore: remoteRouter.nfsConfigurationStore
+                )
+                let plan = try await Task.detached(priority: .userInitiated) {
+                    let plan = try renamer.checkConflicts(request)
+                    try renamer.perform(plan)
+                    return plan
+                }.value
+                guard let self, let session, self.renameSession?.id == session.id else {
+                    return
+                }
+                coordinator?.applyCompletedRename(plan)
+                let elapsedMs = max(0, Date().timeIntervalSince(startedAt) * 1000.0)
+                AppLogger.shared.info(
+                    .library,
+                    "In-dialog rename completed",
+                    details: "steps=\(plan.steps.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
+                )
+                session.finishSubmittingSuccessfully()
+                self.renameTask = nil
+                self.renameSession = nil
+            } catch {
+                guard let self, let session, self.renameSession?.id == session.id else {
+                    return
+                }
+                let elapsedMs = max(0, Date().timeIntervalSince(startedAt) * 1000.0)
+                AppLogger.shared.warn(
+                    .library,
+                    "In-dialog rename failed",
+                    details: "elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(String(describing: error))\""
+                )
+                objectWillChange.send()
+                session.finishSubmitting(withError: error)
+                self.renameTask = nil
+            }
+        }
     }
 
     func closeRenameDialog() {
+        guard renameSession?.isSubmitting != true else {
+            return
+        }
         renameSession = nil
     }
 }

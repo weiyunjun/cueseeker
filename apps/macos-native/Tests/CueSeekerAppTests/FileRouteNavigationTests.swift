@@ -459,13 +459,11 @@ struct FileRouteNavigationTests {
 
         let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
 
-        // 1. TaskRecordKind.isFileStatusTask classification (4 library tasks vs Rename/Export)
+        // 1. TaskRecordKind.isFileStatusTask classification (3 library task kinds vs Anki Export)
         #expect(TaskRecordKind.index.isFileStatusTask == true)
         #expect(TaskRecordKind.addFolder.isFileStatusTask == true)
         #expect(TaskRecordKind.removeFolder.isFileStatusTask == true)
         #expect(TaskRecordKind.ankiExport.isFileStatusTask == false)
-        #expect(TaskRecordKind.renameFolder.isFileStatusTask == false)
-        #expect(TaskRecordKind.renameFiles.isFileStatusTask == false)
 
         // 2. Never indexed state (Last Updated: --) is non-interactive: no task target, no dialog, no toast
         #expect(app.indexing.lastUpdatedDate == nil)

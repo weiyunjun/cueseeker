@@ -29,7 +29,6 @@ enum TaskQueueTab: String, CaseIterable, Identifiable {
 /// export is holding never reach the database.
 enum TaskWork {
     case ankiExport(items: [AnkiExportItem], options: AnkiExportOptions, destinationURL: URL)
-    case rename(LibraryRenameRequest)
     /// Index All, resolving the current library roots when the task starts running.
     case index
     /// Index This Folder, over a single root folder.
@@ -41,9 +40,9 @@ enum TaskWork {
 /// Which tasks have to wait for each other.
 ///
 /// An export reads the media files and writes its own package. Index, Add
-/// Folder, Remove Folder and the renames all take the library's absolute
-/// paths as identity and write the indexing database, so they are one
-/// category and an export is another. The two categories run side by side.
+/// Folder and Remove Folder all take the library's absolute paths as identity
+/// and write the indexing database, so they are one category and an export is
+/// another. The two categories run side by side.
 enum TaskCategory {
     case export
     case library
@@ -146,30 +145,6 @@ struct TaskIndexProgress: Equatable, Sendable {
     }
 }
 
-/// The two stages of a rename task. Each is half of its progress bar.
-enum TaskRenameStage: Equatable {
-    case checkingConflicts
-    case renaming
-
-    var fraction: Double {
-        switch self {
-        case .checkingConflicts:
-            0
-        case .renaming:
-            0.5
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .checkingConflicts:
-            L("rename.stage.checking")
-        case .renaming:
-            L("rename.stage.renaming")
-        }
-    }
-}
-
 /// How far the running task has got.
 ///
 /// Its own object rather than a field on the entry, because progress moves
@@ -180,7 +155,6 @@ enum TaskRenameStage: Equatable {
 final class TaskProgressModel: ObservableObject {
     @Published var exportedCount = 0
     @Published var failedCount = 0
-    @Published fileprivate(set) var renameStage = TaskRenameStage.checkingConflicts
     @Published fileprivate(set) var indexProgress = TaskIndexProgress()
 }
 
@@ -211,15 +185,6 @@ typealias TaskExportRunner = @Sendable (
     _ onItemExported: @escaping @Sendable (AnkiExportResult) -> Void
 ) async throws -> Void
 
-/// Runs one rename: the conflict check, then the renames and the database
-/// update. Reports the stage it enters. The coordinator supplies it, because
-/// the check has to know what is playing and the pages have to be refreshed
-/// afterwards; the queue only orders and records.
-typealias TaskRenameRunner = @Sendable (
-    _ request: LibraryRenameRequest,
-    _ onStage: @escaping @Sendable (TaskRenameStage) -> Void
-) async throws -> Void
-
 struct TaskIndexResult: Equatable, Sendable {
     let folderCount: Int
     let videoCount: Int
@@ -245,33 +210,27 @@ typealias TaskIndexRunner = @Sendable (
 /// on the way, so it has no progress. Supplied by the coordinator.
 typealias TaskRemoveFolderRunner = @Sendable (_ folder: URL) async throws -> Void
 
-/// Why an export was refused when it came to start.
-enum AnkiExportRefusal: Error {
-    case renameRunning
-}
-
 extension TaskRecordKind {
-    /// The four library operations that drive the File page status indicator
-    /// (`Index All`, `Index`, `Add Folder`, `Remove Folder`). Rename and Anki
-    /// Export do not affect the File page status indicator.
+    /// The library operations that drive the File page status indicator
+    /// (`Index All`, `Index`, `Add Folder`, `Remove Folder`). Anki Export does
+    /// not affect the File page status indicator.
     var isFileStatusTask: Bool {
         switch self {
         case .index, .addFolder, .removeFolder:
             true
-        case .ankiExport, .renameFolder, .renameFiles:
+        case .ankiExport:
             false
         }
     }
 
     /// Whether the topbar task entry progress bar shows determinate fill for
     /// this task kind (`Export to Anki`, `Index All`, `Index`, `Add Folder`)
-    /// rather than reciprocating indeterminate motion (`Remove Folder`,
-    /// `Rename Folder`, `Rename Files`).
+    /// rather than reciprocating indeterminate motion (`Remove Folder`).
     var hasDeterminateEntryProgress: Bool {
         switch self {
         case .ankiExport, .index, .addFolder:
             true
-        case .removeFolder, .renameFolder, .renameFiles:
+        case .removeFolder:
             false
         }
     }
@@ -325,19 +284,19 @@ struct TaskQueueEntry: Identifiable {
         switch work {
         case .ankiExport:
             .export
-        case .rename, .index, .indexFolder, .addFolder, .removeFolder:
+        case .index, .indexFolder, .addFolder, .removeFolder:
             .library
         }
     }
 
-    /// A running rename or root-folder removal is one database transaction
-    /// that either completes or rolls back, so there is no point within it at
-    /// which stopping leaves anything consistent.
+    /// A running root-folder removal is one database transaction that either
+    /// completes or rolls back, so there is no point within it at which
+    /// stopping leaves anything consistent.
     var canBeRemovedWhileRunning: Bool {
         switch work {
         case .ankiExport, .index, .indexFolder, .addFolder:
             true
-        case .rename, .removeFolder:
+        case .removeFolder:
             false
         }
     }
@@ -347,9 +306,9 @@ struct TaskQueueEntry: Identifiable {
 ///
 /// One export and one library task can run at once. Exports queue behind each
 /// other: two at once would have two ffmpeg pipelines competing for the same
-/// disk. A library task — Index, Add Folder, Remove Folder or a rename — never
-/// queues: while one exists no other is taken, because one waiting behind
-/// another would act on a root list or on paths that the first has changed.
+/// disk. A library task — Index, Add Folder, or Remove Folder — never queues
+/// behind another independent action, because one waiting behind another would
+/// act on a root list that the first has changed.
 ///
 /// Current is memory-backed and Completed/Incomplete are read once at launch,
 /// because that is the only shape in which the two agree: a queued task holds
@@ -432,8 +391,8 @@ final class TaskQueueStore: ObservableObject {
         !current.isEmpty ? .current : .completed
     }
 
-    /// Whether an Index, Add Folder, Remove Folder or rename exists, which is
-    /// when no other of them can be started.
+    /// Whether an Index, Add Folder, or Remove Folder exists, which is when no
+    /// other of them can be started.
     var hasLibraryTask: Bool { current.contains { $0.category == .library } }
 
     private let database: TaskRecordDatabase?
@@ -442,7 +401,6 @@ final class TaskQueueStore: ObservableObject {
         qos: .utility
     )
     var runExport: TaskExportRunner
-    var runRename: TaskRenameRunner
     var runIndex: TaskIndexRunner
     var runIndexFolder: TaskIndexRunner
     var runAddFolder: TaskIndexRunner
@@ -471,23 +429,19 @@ final class TaskQueueStore: ObservableObject {
     init(
         database: TaskRecordDatabase?,
         runExport: @escaping TaskExportRunner = TaskQueueStore.ankiExportRunner,
-        runRename: @escaping TaskRenameRunner = { _, _ in
-            throw LibraryRenameError.databaseUpdateFailed("The rename runner is not configured.")
-        },
         runIndex: @escaping TaskIndexRunner = { _, _ in
-            throw LibraryRenameError.databaseUpdateFailed("The index runner is not configured.")
+            throw LibraryTaskFailure.databaseNotInitialized
         },
         runIndexFolder: TaskIndexRunner? = nil,
         runAddFolder: @escaping TaskIndexRunner = { _, _ in
-            throw LibraryRenameError.databaseUpdateFailed("The add folder runner is not configured.")
+            throw LibraryTaskFailure.databaseNotInitialized
         },
         runRemoveFolder: @escaping TaskRemoveFolderRunner = { _ in
-            throw LibraryRenameError.databaseUpdateFailed("The remove folder runner is not configured.")
+            throw LibraryTaskFailure.databaseNotInitialized
         }
     ) {
         self.database = database
         self.runExport = runExport
-        self.runRename = runRename
         self.runIndex = runIndex
         self.runIndexFolder = runIndexFolder ?? runIndex
         self.runAddFolder = runAddFolder
@@ -570,35 +524,6 @@ final class TaskQueueStore: ObservableObject {
                 details: "file=\"\(destinationURL.lastPathComponent)\" error=\"\(error.localizedDescription)\""
             )
         }
-    }
-
-    /// Starts a rename. The paths are what the reader saw when they asked;
-    /// the conflict check reads the disk and the database again when the task
-    /// actually starts.
-    @discardableResult
-    func enqueueRename(
-        _ request: LibraryRenameRequest,
-        oldPaths: [String],
-        newPaths: [String]
-    ) -> Bool {
-        let kind: TaskRecordKind
-        let fileName: String
-        switch request {
-        case .folder(_, let newName):
-            kind = .renameFolder
-            fileName = newName
-        case .fileGroup(_, let newBaseName):
-            kind = .renameFiles
-            fileName = newBaseName
-        }
-        return enqueueLibraryTask(
-            kind: kind,
-            fileName: fileName,
-            itemCount: oldPaths.count,
-            oldPaths: oldPaths,
-            newPaths: newPaths,
-            work: .rename(request)
-        )
     }
 
     /// Starts Index All, resolving the current library root representatives when
@@ -909,12 +834,6 @@ final class TaskQueueStore: ObservableObject {
 
         switch startedEntry.work {
         case .ankiExport(let items, let options, let destinationURL):
-            // A rename moving these files would pull them out from under the
-            // export halfway through.
-            guard !runningRenameUses(items) else {
-                refuse(id: startedEntry.id, reason: AnkiExportRefusal.renameRunning)
-                return
-            }
             let progress = startedEntry.progress
             let runExport = runExport
             let progressBox = ExportProgressBox()
@@ -930,17 +849,6 @@ final class TaskQueueStore: ObservableObject {
                 await MainActor.run {
                     progress.exportedCount = finalProgress.succeededCount
                     progress.failedCount = finalProgress.failedCount
-                }
-                return nil
-            }
-        case .rename(let request):
-            let progress = startedEntry.progress
-            let runRename = runRename
-            run(id: startedEntry.id) {
-                try await runRename(request) { stage in
-                    Task { @MainActor in
-                        progress.renameStage = stage
-                    }
                 }
                 return nil
             }
@@ -1020,25 +928,6 @@ final class TaskQueueStore: ObservableObject {
         }
     }
     #endif
-
-    /// Recorded on the next turn rather than here, so a refusal reaches the
-    /// same path a task that failed at once would.
-    private func refuse(id: Int64, reason: Error) {
-        runningTasks[id] = Task { [weak self] in
-            self?.finishRunningTask(id: id, failure: TaskErrorCodec.encoded(for: reason))
-        }
-    }
-
-    private func runningRenameUses(_ items: [AnkiExportItem]) -> Bool {
-        current.contains { entry in
-            guard entry.record.state == .running,
-                  case .rename(let request) = entry.work
-            else {
-                return false
-            }
-            return items.contains { request.involves(videoPath: $0.videoPath) }
-        }
-    }
 
     private func finishRunningTask(id: Int64, failure: String?, mediaCounts: TaskIndexResult? = nil) {
         defer { runningTasks[id] = nil }
@@ -1250,8 +1139,6 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             return .ankiStar
-        case .renameFolder, .renameFiles:
-            return .pencilSimple
         case .index:
             return .arrowClockwise
         case .addFolder:
@@ -1273,7 +1160,7 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             return "\(L("task.status.queued"))  \(Self.cardCountText(itemCount))"
-        case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
+        case .index, .addFolder, .removeFolder:
             return L("task.status.queued")
         }
     }
@@ -1284,10 +1171,8 @@ extension TaskRecord {
         case .ankiExport:
             let displayedCardCount = state == .completed ? ankiSucceededCount : itemCount
             return "\(Self.cardCountText(displayedCardCount))  \(time)"
-        case .renameFolder, .index, .addFolder, .removeFolder:
+        case .index, .addFolder, .removeFolder:
             return time
-        case .renameFiles:
-            return "\(L("task.files_count", itemCount))  \(time)"
         }
     }
 
@@ -1295,10 +1180,6 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             return L("task.title.anki_export")
-        case .renameFolder:
-            return L("task.title.rename_folder")
-        case .renameFiles:
-            return L("task.title.rename_files")
         case .index:
             return fileName.isEmpty ? L("task.title.index") : L("task.title.index_folder")
         case .addFolder:
@@ -1312,16 +1193,6 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             return fileName
-        case .renameFolder:
-            if !fileName.isEmpty {
-                return fileName
-            }
-            return LibraryRenamer.lastPathComponent(of: newPaths.first ?? "")
-        case .renameFiles:
-            if !fileName.isEmpty {
-                return fileName
-            }
-            return (LibraryRenamer.lastPathComponent(of: newPaths.first ?? "") as NSString).deletingPathExtension
         case .index:
             return fileName
         case .addFolder, .removeFolder:
@@ -1336,10 +1207,6 @@ extension TaskRecord {
         switch kind {
         case .ankiExport:
             return L("task.name.anki_export")
-        case .renameFolder:
-            return L("rename.folder")
-        case .renameFiles:
-            return L("rename.files")
         case .index:
             return fileName.isEmpty ? L("task.title.index") : L("task.name.index")
         case .addFolder:
@@ -1362,16 +1229,6 @@ extension TaskRecord {
         }
     }
 
-    var renameFilesLocation: String {
-        if !folderPath.isEmpty {
-            return folderPath
-        }
-        if let firstOldPath = oldPaths.first, !firstOldPath.isEmpty {
-            return LibraryRenamer.parentPath(of: firstOldPath)
-        }
-        return "-"
-    }
-
     var removeConfirmationMessage: String {
         switch kind {
         case .ankiExport:
@@ -1380,7 +1237,7 @@ extension TaskRecord {
             return L("task.confirm.remove.index")
         case .addFolder:
             return L("task.confirm.remove.add_folder", fileName)
-        case .renameFolder, .renameFiles, .removeFolder:
+        case .removeFolder:
             return ""
         }
     }
@@ -1398,8 +1255,6 @@ extension TaskRecord {
             return itemCount == 1
                 ? L("task.progress.exported.one", progress.exportedCount, progress.failedCount)
                 : L("task.progress.exported.other", progress.exportedCount, itemCount, progress.failedCount)
-        case .renameFolder, .renameFiles:
-            return progress.renameStage.label
         case .index, .addFolder:
             return progress.indexProgress.label
         case .removeFolder:
@@ -1413,8 +1268,6 @@ extension TaskRecord {
         case .ankiExport:
             guard itemCount > 0 else { return 0 }
             return min(1, Double(progress.exportedCount + progress.failedCount) / Double(itemCount))
-        case .renameFolder, .renameFiles:
-            return progress.renameStage.fraction
         case .index, .addFolder:
             return progress.indexProgress.fraction
         case .removeFolder:

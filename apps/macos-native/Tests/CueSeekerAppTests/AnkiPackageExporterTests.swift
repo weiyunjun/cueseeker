@@ -243,12 +243,20 @@ func ankiExportSessionNamesThePackageAndChecksTheNameLocationAndSides() throws {
     session.fileName = " "
     #expect(!session.validate())
     #expect(session.validationMessage == L("rename.validation.empty"))
+    session.fileName = ".Deck"
+    #expect(!session.validate())
+    #expect(session.validationMessage == L("rename.validation.starts_with_period"))
     session.fileName = "Deck/1"
     #expect(!session.validate())
-    #expect(session.validationMessage == L("rename.validation.invalid"))
-    session.fileName = "Deck"
-    #expect(session.validate())
-    #expect(session.validationMessage == nil)
+    #expect(session.validationMessage == L("rename.validation.invalid_characters"))
+    session.fileName = "Deck:1"
+    #expect(!session.validate())
+    #expect(session.validationMessage == L("rename.validation.invalid_characters"))
+    for allowedName in ["Deck ", "Deck.", "Deck?*", "CON", "Deck"] {
+        session.fileName = allowedName
+        #expect(session.validate())
+        #expect(session.validationMessage == nil)
+    }
 
     // Location path validation: empty or non-existent folder fails validation
     session.locationPath = "   "

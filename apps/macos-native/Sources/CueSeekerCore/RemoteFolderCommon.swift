@@ -137,7 +137,7 @@ extension URL {
     }
 
     public static func fromMediaPath(_ rawPath: String) -> URL {
-        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = RemoteAddressParser.trimOuterNewlinesAndLeadingWhitespace(rawPath)
         let parsed: URL?
         switch trimmed.remoteMediaProtocol {
         case .smb:
@@ -296,6 +296,19 @@ public enum RemoteAddressParser {
         return value
     }
 
+    /// Removes leading whitespace/newlines and trailing newlines while keeping
+    /// trailing spaces in path components intact.
+    static func trimOuterNewlinesAndLeadingWhitespace(_ value: String) -> String {
+        var slice = value[...]
+        while let first = slice.first, first.isWhitespace || first.isNewline {
+            slice.removeFirst()
+        }
+        while let last = slice.last, last.isNewline {
+            slice.removeLast()
+        }
+        return String(slice)
+    }
+
     public static func parseURL(
         from rawAddress: String,
         scheme: String,
@@ -305,7 +318,7 @@ public enum RemoteAddressParser {
         allowCustomPort: Bool = true
     ) -> URL? {
         let decodedInput = decodedDisplayAddress(rawAddress)
-        let trimmed = decodedInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimOuterNewlinesAndLeadingWhitespace(decodedInput)
         guard !trimmed.isEmpty else {
             return nil
         }
@@ -334,13 +347,17 @@ public enum RemoteAddressParser {
         }
 
         let authority: Substring
-        let rawPathWithQuery: Substring
+        let rawPathSlice: Substring
         if let slashIndex = afterScheme.firstIndex(of: "/") {
             authority = afterScheme[..<slashIndex]
-            rawPathWithQuery = afterScheme[slashIndex...]
+            rawPathSlice = afterScheme[slashIndex...]
         } else {
-            authority = afterScheme
-            rawPathWithQuery = ""
+            var hostOnly = afterScheme
+            while let last = hostOnly.last, last.isWhitespace || last.isNewline {
+                hostOnly.removeLast()
+            }
+            authority = hostOnly
+            rawPathSlice = ""
         }
         guard !authority.isEmpty else { return nil }
 
@@ -417,10 +434,7 @@ public enum RemoteAddressParser {
             effectivePort = defaultPort
         }
 
-        var rawPath = String(rawPathWithQuery)
-        if let queryIndex = rawPath.firstIndex(of: "?") {
-            rawPath = String(rawPath[..<queryIndex])
-        }
+        let rawPath = String(rawPathSlice)
 
         var normalizedPath = decodedDisplayAddress(rawPath)
         if normalizedPath.isEmpty {
@@ -733,8 +747,8 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: Remote
 
     func configuredDisplayName(for url: URL) -> String? {
         guard let config = config(for: url) else { return nil }
-        let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        guard !config.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return config.name
     }
 
     func configuredAddress(for url: URL) -> String? {

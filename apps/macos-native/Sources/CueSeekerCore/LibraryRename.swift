@@ -8,35 +8,18 @@ public enum LibraryRenameRequest: Equatable, Sendable {
     /// Renames the video at `videoPath` together with every subtitle paired
     /// with it, replacing the base name they share with `newBaseName`.
     case fileGroup(videoPath: String, newBaseName: String)
-
-    /// Whether the rename would move the file at `videoPath`.
-    public func involves(videoPath: String) -> Bool {
-        switch self {
-        case .folder(let path, _):
-            return videoPath == path || videoPath.hasPrefix(path + "/")
-        case .fileGroup(let ownVideoPath, _):
-            return videoPath == ownVideoPath
-        }
-    }
 }
 
 public enum LibraryRenameNameError: Equatable, Sendable {
     case empty
     case unchanged
-    case invalid
+    case startsWithPeriod
+    case invalidCharacters
 }
 
-/// The name rules the rename dialog applies before a task is queued.
+/// The name rules shared by Rename and Export to Anki (aligned with macOS).
 public enum LibraryRenameNameValidator {
-    private static let reservedCharacters = Set("\\/:*?\"<>|".unicodeScalars)
-    private static let reservedDeviceNames: Set<String> = {
-        var names: Set<String> = ["CON", "PRN", "AUX", "NUL"]
-        for number in 1...9 {
-            names.insert("COM\(number)")
-            names.insert("LPT\(number)")
-        }
-        return names
-    }()
+    private static let reservedCharacters = Set("/:".unicodeScalars)
 
     public static func validate(
         _ newName: String,
@@ -50,21 +33,13 @@ public enum LibraryRenameNameValidator {
         else {
             return .unchanged
         }
-        guard !newName.hasPrefix("."),
-              !newName.hasSuffix("."),
-              !newName.hasSuffix(" ")
-        else {
-            return .invalid
+        guard !newName.hasPrefix(".") else {
+            return .startsWithPeriod
         }
         guard !newName.unicodeScalars.contains(where: {
             reservedCharacters.contains($0) || $0.value < 0x20 || $0.value == 0x7F
         }) else {
-            return .invalid
-        }
-        let stem = newName.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-            .first.map(String.init) ?? newName
-        guard !reservedDeviceNames.contains(stem.uppercased()) else {
-            return .invalid
+            return .invalidCharacters
         }
         return nil
     }
@@ -180,6 +155,7 @@ public enum LibraryRenameConflict: Error, Equatable, Sendable {
 /// Why the execution stage failed. Whatever had been renamed on disk was
 /// renamed back.
 public enum LibraryRenameError: Error, Equatable, Sendable {
+    case invalidCharacters
     case renameFailed(path: String)
     case databaseUpdateFailed(String)
 }
@@ -459,7 +435,7 @@ public struct LibraryRenamer: Sendable {
 
     public static func lastPathComponent(of path: String) -> String {
         if path.isRemoteMediaPath {
-            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = RemoteAddressParser.trimOuterNewlinesAndLeadingWhitespace(path)
             guard let schemeRange = trimmed.range(of: "://") else {
                 return (path as NSString).lastPathComponent
             }
@@ -481,7 +457,7 @@ public struct LibraryRenamer: Sendable {
 
     public static func parentPath(of path: String) -> String {
         if path.isRemoteMediaPath {
-            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = RemoteAddressParser.trimOuterNewlinesAndLeadingWhitespace(path)
             guard let schemeRange = trimmed.range(of: "://") else {
                 return (path as NSString).deletingLastPathComponent
             }
@@ -595,6 +571,9 @@ public struct LibraryRenamer: Sendable {
                     }
                 } catch {
                     restore(completed, isDirectory: isDirectoryRename)
+                    if Self.isInvalidFileNameError(error, destinationPath: step.newPath) {
+                        throw LibraryRenameError.invalidCharacters
+                    }
                     throw LibraryRenameError.renameFailed(path: step.oldPath)
                 }
             }
@@ -639,5 +618,95 @@ public struct LibraryRenamer: Sendable {
                 try? FileManager.default.moveItem(atPath: step.newPath, toPath: step.oldPath)
             }
         }
+    }
+
+    private static let smbDisallowedCharacters = Set("\\*?\"<>|".unicodeScalars)
+
+    static func isInvalidFileNameError(_ error: Error, destinationPath: String) -> Bool {
+        if hasInvalidFileNameCocoaOrPOSIXError(error as NSError, depth: 0) {
+            return true
+        }
+        if let remoteMessage = remoteProtocolErrorMessage(from: error) {
+            if matchesInvalidFileNameMessage(remoteMessage) {
+                return true
+            }
+            if destinationPath.isSMBPath,
+               !isConnectionTransportErrorMessage(remoteMessage),
+               hasSMBDisallowedFileName(lastPathComponent(of: destinationPath)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func hasInvalidFileNameCocoaOrPOSIXError(_ nsError: NSError, depth: Int) -> Bool {
+        guard depth < 5 else { return false }
+        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteInvalidFileNameError {
+            return true
+        }
+        if nsError.domain == NSPOSIXErrorDomain
+            && (nsError.code == Int(EINVAL) || nsError.code == Int(EILSEQ)) {
+            return true
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return hasInvalidFileNameCocoaOrPOSIXError(underlying, depth: depth + 1)
+        }
+        return false
+    }
+
+    private static func remoteProtocolErrorMessage(from error: Error) -> String? {
+        switch error {
+        case SMBError.networkError(let message),
+             WebDAVError.networkError(let message),
+             FTPError.networkError(let message),
+             NFSError.networkError(let message):
+            return message
+        default:
+            return nil
+        }
+    }
+
+    private static func matchesInvalidFileNameMessage(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        let markers = [
+            "status_object_name_invalid",
+            "status_object_path_syntax_bad",
+            "status_illegal_character",
+            "einval",
+            "eilseq",
+            "invalid argument",
+            "illegal byte sequence",
+            "invalid file name",
+            "invalid filename",
+            "invalid character",
+            "nfs3err_inval",
+            "nfs4err_inval",
+            "nfs4err_badname",
+            "nfs4err_badchar",
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private static func isConnectionTransportErrorMessage(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        let markers = [
+            "timed out",
+            "timeout",
+            "connection refused",
+            "connection reset",
+            "broken pipe",
+            "not connected",
+            "reconnect failed",
+            "could not resolve",
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private static func hasSMBDisallowedFileName(_ name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        if name.hasSuffix(" ") || name.hasSuffix(".") {
+            return true
+        }
+        return name.unicodeScalars.contains { smbDisallowedCharacters.contains($0) }
     }
 }

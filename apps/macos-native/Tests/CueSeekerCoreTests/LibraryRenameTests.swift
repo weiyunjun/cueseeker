@@ -457,14 +457,190 @@ func nameValidatorAppliesTheDialogRules() {
     #expect(LibraryRenameNameValidator.validate("A", currentName: "A") == .unchanged)
     #expect(LibraryRenameNameValidator.validate("e\u{0301}", currentName: "\u{00E9}") == .unchanged)
     #expect(LibraryRenameNameValidator.validate("a", currentName: "A") == nil)
-    #expect(LibraryRenameNameValidator.validate(".hidden", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("name.", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("name ", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("a:b", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("a/b", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("con", currentName: "A") == .invalid)
-    #expect(LibraryRenameNameValidator.validate("COM1.txt", currentName: "A") == .invalid)
+    #expect(LibraryRenameNameValidator.validate(".hidden", currentName: "A") == .startsWithPeriod)
+    #expect(LibraryRenameNameValidator.validate(".", currentName: "A") == .startsWithPeriod)
+    #expect(LibraryRenameNameValidator.validate("..", currentName: "A") == .startsWithPeriod)
+    #expect(LibraryRenameNameValidator.validate("a:b", currentName: "A") == .invalidCharacters)
+    #expect(LibraryRenameNameValidator.validate("a/b", currentName: "A") == .invalidCharacters)
+    #expect(LibraryRenameNameValidator.validate("a\u{0000}b", currentName: "A") == .invalidCharacters)
+    #expect(LibraryRenameNameValidator.validate("a\u{001F}b", currentName: "A") == .invalidCharacters)
+    #expect(LibraryRenameNameValidator.validate("a\u{007F}b", currentName: "A") == .invalidCharacters)
+
+    // macOS-valid names previously rejected by Windows rules are allowed.
+    #expect(LibraryRenameNameValidator.validate("name.", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("name ", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("a\\b", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("a*b?c\"d<e>f|g", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("con", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("COM1.txt", currentName: "A") == nil)
+    #expect(LibraryRenameNameValidator.validate("NUL", currentName: "A") == nil)
     #expect(LibraryRenameNameValidator.validate("Ave.Mujica EP01", currentName: "A") == nil)
+}
+
+@Test
+func localRenameSupportsTrailingSpacePeriodSpecialCharactersAndWindowsReservedNames() throws {
+    let fixture = try RenameFixture()
+    defer { fixture.cleanUp() }
+    try fixture.index()
+    let renamer = LibraryRenamer(database: fixture.database)
+
+    // Rename folder to a name ending with a space.
+    let spacedPlan = try renamer.checkConflicts(.folder(path: fixture.show.path, newName: "Show "))
+    try renamer.perform(spacedPlan)
+    let spacedFolder = fixture.root.appendingPathComponent("Show ").path
+    #expect(fixture.exists(spacedFolder))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path).contains("Show "))
+
+    // Rename folder again to Windows-reserved device name, then special characters & trailing dot.
+    let conPlan = try renamer.checkConflicts(.folder(path: spacedFolder, newName: "CON"))
+    try renamer.perform(conPlan)
+    let conFolder = fixture.root.appendingPathComponent("CON").path
+    #expect(fixture.exists(conFolder))
+
+    let specialName = "What? *\"<>|\\."
+    let specialPlan = try renamer.checkConflicts(.folder(path: conFolder, newName: specialName))
+    try renamer.perform(specialPlan)
+    let specialFolder = fixture.root.appendingPathComponent(specialName).path
+    #expect(fixture.exists(specialFolder))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path).contains(specialName))
+
+    // Rename file group inside that folder to a base name with trailing space and '?'.
+    let oldVideo = try fixture.storedVideoPath("EP01.mkv")
+    let filePlan = try renamer.checkConflicts(.fileGroup(videoPath: oldVideo, newBaseName: "EP01? "))
+    try renamer.perform(filePlan)
+    #expect(fixture.exists(specialFolder + "/EP01? .mkv"))
+    #expect(fixture.exists(specialFolder + "/EP01? .zh.srt"))
+}
+
+@Test
+func remotePathHelpersPreserveTrailingSpacesAndQuestionMarks() {
+    let spacedPaths = [
+        "http://nas.local:8080/Media/Show ",
+        "smb://nas.local/Media/Show ",
+        "ftp://nas.local:2121/Media/Show ",
+        "nfs://nas.local/volume1/Show ",
+    ]
+    for path in spacedPaths {
+        #expect(LibraryRenamer.lastPathComponent(of: path) == "Show ")
+        #expect(LibraryRenamer.replacingLastPathComponent(of: path, with: "Next ") == LibraryRenamer.parentPath(of: path) + "/Next ")
+        #expect(URL.fromMediaPath(path).mediaPath == path)
+    }
+
+    let questionPaths = [
+        "http://nas.local:8080/Media/What?/EP01?.mkv",
+        "smb://nas.local/Media/What?/EP01?.mkv",
+        "ftp://nas.local:2121/Media/What?/EP01?.mkv",
+        "nfs://nas.local/volume1/What?/EP01?.mkv",
+    ]
+    for path in questionPaths {
+        #expect(LibraryRenamer.lastPathComponent(of: path) == "EP01?.mkv")
+        #expect(LibraryRenamer.parentPath(of: path).hasSuffix("/What?"))
+        #expect(URL.fromMediaPath(path).mediaPath == path)
+    }
+}
+
+@Test
+func renameExecutionClassifiesStorageInvalidFileNameErrorsAndRestoresCompletedSteps() throws {
+    let cocoaInvalid = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteInvalidFileNameError)
+    let posixEINVAL = NSError(domain: NSPOSIXErrorDomain, code: Int(EINVAL))
+    let posixEILSEQ = NSError(domain: NSPOSIXErrorDomain, code: Int(EILSEQ))
+    let wrappedEINVAL = NSError(
+        domain: NSCocoaErrorDomain,
+        code: NSFileWriteUnknownError,
+        userInfo: [NSUnderlyingErrorKey: posixEINVAL]
+    )
+    let posixEACCES = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+
+    #expect(LibraryRenamer.isInvalidFileNameError(cocoaInvalid, destinationPath: "/Volumes/ExFAT/a?b"))
+    #expect(LibraryRenamer.isInvalidFileNameError(posixEINVAL, destinationPath: "/Volumes/ExFAT/a?b"))
+    #expect(LibraryRenamer.isInvalidFileNameError(posixEILSEQ, destinationPath: "/Volumes/ExFAT/a?b"))
+    #expect(LibraryRenamer.isInvalidFileNameError(wrappedEINVAL, destinationPath: "/Volumes/ExFAT/a?b"))
+    #expect(!LibraryRenamer.isInvalidFileNameError(posixEACCES, destinationPath: "/Volumes/ExFAT/a?b"))
+
+    #expect(
+        LibraryRenamer.isInvalidFileNameError(
+            SMBError.networkError("SMB2: rename failed with STATUS_OBJECT_NAME_INVALID"),
+            destinationPath: "smb://nas.local/Media/Show"
+        )
+    )
+    #expect(
+        LibraryRenamer.isInvalidFileNameError(
+            NFSError.networkError("nfs_rename failed: Invalid argument (EINVAL)"),
+            destinationPath: "nfs://nas.local/volume1/Show"
+        )
+    )
+    #expect(
+        LibraryRenamer.isInvalidFileNameError(
+            SMBError.networkError("SMB rename rejected by server"),
+            destinationPath: "smb://nas.local/Media/Show?"
+        )
+    )
+    #expect(
+        LibraryRenamer.isInvalidFileNameError(
+            SMBError.networkError("SMB rename rejected by server"),
+            destinationPath: "smb://nas.local/Media/Show "
+        )
+    )
+    #expect(
+        !LibraryRenamer.isInvalidFileNameError(
+            SMBError.networkError("Connection timed out"),
+            destinationPath: "smb://nas.local/Media/Show?"
+        )
+    )
+    #expect(
+        !LibraryRenamer.isInvalidFileNameError(
+            WebDAVError.httpError(statusCode: 403),
+            destinationPath: "http://nas.local/Media/Show?"
+        )
+    )
+
+    // End-to-end rollback on SMB invalid filename rejection throws .invalidCharacters and restores step 1.
+    final class RejectingSecondSMBBackend: SMBBackendProtocol, @unchecked Sendable {
+        var renames: [(old: String, new: String)] = []
+
+        func listShares(host: String, port: Int, username: String, password: String) throws -> [String] { ["Media"] }
+        func listDirectory(host: String, port: Int, share: String, relativePath: String, username: String, password: String) throws -> [SMBDirectoryEntry] { [] }
+        func stat(host: String, port: Int, share: String, relativePath: String, username: String, password: String) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
+            (false, 10, Date())
+        }
+        func readRange(host: String, port: Int, share: String, relativePath: String, offset: UInt64, maxLength: UInt64, username: String, password: String) throws -> (data: Data, totalSize: UInt64) {
+            (Data(), 0)
+        }
+        func streamRange(host: String, port: Int, share: String, relativePath: String, offset: UInt64, maxLength: UInt64, username: String, password: String, writeChunk: (UnsafeRawPointer, Int) -> Bool) throws {}
+        func rename(host: String, port: Int, share: String, oldRelativePath: String, newRelativePath: String, username: String, password: String) throws {
+            renames.append((oldRelativePath, newRelativePath))
+            if newRelativePath.hasSuffix(".srt") {
+                throw SMBError.networkError("SMB2: STATUS_OBJECT_NAME_INVALID")
+            }
+        }
+    }
+
+    let fixture = try RenameFixture()
+    defer { fixture.cleanUp() }
+    let smbBackend = RejectingSecondSMBBackend()
+    let smbClient = SMBClient(customBackend: smbBackend)
+    let renamer = LibraryRenamer(database: fixture.database, smbClient: smbClient)
+    let plan = LibraryRenamePlan(
+        request: .fileGroup(videoPath: "smb://nas.local/Media/Show/EP01.mkv", newBaseName: "EP01?"),
+        steps: [
+            LibraryRenameStep(
+                oldPath: "smb://nas.local/Media/Show/EP01.mkv",
+                newPath: "smb://nas.local/Media/Show/EP01?.mkv"
+            ),
+            LibraryRenameStep(
+                oldPath: "smb://nas.local/Media/Show/EP01.srt",
+                newPath: "smb://nas.local/Media/Show/EP01?.srt"
+            ),
+        ],
+        affectedFolderPaths: ["smb://nas.local/Media/Show"]
+    )
+    #expect(throws: LibraryRenameError.invalidCharacters) {
+        try renamer.perform(plan)
+    }
+    // Step 1 moved forward, step 2 rejected, then step 1 restored back.
+    #expect(smbBackend.renames.count == 3)
+    #expect(smbBackend.renames[2].old == "Show/EP01?.mkv")
+    #expect(smbBackend.renames[2].new == "Show/EP01.mkv")
 }
 
 @Test

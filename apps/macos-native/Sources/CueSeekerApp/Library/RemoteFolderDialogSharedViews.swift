@@ -212,7 +212,7 @@ struct RemoteFolderDialogContainer<
             .keyboardShortcut(.cancelAction)
 
             WorkbenchPrimaryButton(
-                title: L(style.connectTitleKey),
+                title: session.isSubmitting ? L("remote.connecting") : L(style.connectTitleKey),
                 showsSpinner: session.isSubmitting,
                 accessibilityNodeID: "remote.connect",
                 action: submitConnectionIfIdle

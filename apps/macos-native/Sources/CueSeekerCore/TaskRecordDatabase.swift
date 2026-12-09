@@ -12,8 +12,6 @@ public enum TaskRecordState: String, Sendable, CaseIterable {
 /// The work a task performs.
 public enum TaskRecordKind: String, Sendable {
     case ankiExport = "anki_export"
-    case renameFolder = "rename_folder"
-    case renameFiles = "rename_files"
     case index
     case addFolder = "add_folder"
     case removeFolder = "remove_folder"
@@ -36,9 +34,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
     public let startedAt: Date?
     /// When the task entered the state it is in. The history tabs show it.
     public let stateChangedAt: Date
-    /// What a rename task moves, as absolute paths before and after; the
-    /// folders an Index, Add Folder or Remove Folder works on. Empty for an
-    /// export.
+    /// The folders an Index, Add Folder or Remove Folder works on; empty for an
+    /// export. `newPaths` stays on the schema for compatibility with v72 rows.
     public let oldPaths: [String]
     public let newPaths: [String]
     public let isUnread: Bool

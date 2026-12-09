@@ -641,18 +641,169 @@ struct FileDetailDialogTests {
         #expect(filesSession.validationError == .empty)
         #expect(filesSession.validationMessage == "请输入名称。")
 
+        filesSession.newName = ".hidden"
+        #expect(filesSession.validationError == nil)
+        #expect(!filesSession.validate())
+        #expect(filesSession.validationError == .startsWithPeriod)
+        AppLocalization.apply(.english)
+        #expect(filesSession.validationMessage == "The name can’t start with a period.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(filesSession.validationMessage == "名称不能以 . 开头。")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(filesSession.validationMessage == "名稱不能以 . 開頭。")
+
         filesSession.newName = "bad/name"
         #expect(filesSession.validationError == nil)
         #expect(!filesSession.validate())
-        #expect(filesSession.validationError == .invalid)
+        #expect(filesSession.validationError == .invalidCharacters)
+        AppLocalization.apply(.english)
+        #expect(filesSession.validationMessage == "The name contains invalid characters.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(filesSession.validationMessage == "名称包含非法字符。")
         AppLocalization.apply(.traditionalChinese)
-        #expect(filesSession.validationError == .invalid)
-        #expect(filesSession.validationMessage == L("rename.validation.invalid"))
+        #expect(filesSession.validationMessage == "名稱包含無效字元。")
 
-        filesSession.newName = "Episode 02"
-        #expect(filesSession.validationError == nil)
-        #expect(filesSession.validate())
-        #expect(filesSession.validationError == nil)
+        // Windows-only characters and trailing space/period now pass macOS validation.
+        for validName in ["Episode 02 ", "Episode 02.", "Episode? *\"<>|\\", "CON", "Episode 02"] {
+            filesSession.newName = validName
+            #expect(filesSession.validationError == nil)
+            #expect(filesSession.validate())
+            #expect(filesSession.validationError == nil)
+        }
+    }
+
+    @Test
+    func inDialogRenameExecutesDirectlyWithoutTaskRecordsOrToastsAndSurfacesLocalizedErrors() async throws {
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.english)
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerInDialogRenameTests-\(UUID().uuidString)", isDirectory: true)
+        let subA = root.appendingPathComponent("Season 1", isDirectory: true)
+        let subB = root.appendingPathComponent("Season 2", isDirectory: true)
+        let databaseURL = root.appendingPathComponent("index.sqlite")
+        let suiteName = "CueSeekerInDialogRenameTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+        try FileManager.default.createDirectory(at: subA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: subB, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomainAndPlist(forName: suiteName)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+        try Data("v".utf8).write(to: subA.appendingPathComponent("EP01.mkv"))
+        try srt.write(to: subA.appendingPathComponent("EP01.srt"), atomically: true, encoding: .utf8)
+        try Data("v".utf8).write(to: subB.appendingPathComponent("EP02.mkv"))
+        try srt.write(to: subB.appendingPathComponent("EP02.srt"), atomically: true, encoding: .utf8)
+
+        let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+        let indexingDB = try #require(app.indexingDatabase)
+        let indexResult = try SubtitleIndexer().index(folder: root, into: indexingDB)
+        try app.library.libraryDatabase?.refreshPresentationAfterIndexedContentChange(
+            affectedFolderPaths: Set(indexResult.affectedFolderPaths)
+        )
+        app.indexing.appendFolder(root)
+
+        // 1. Existing sibling conflict keeps dialog open, shows localized error, and writes no task/toast.
+        let folderA = IndexedContentFolder(id: 1, relativePath: "Season 1", folderPath: subA.path)
+        app.library.dialogs.requestFolderRename(folderA)
+        let conflictSession = try #require(app.library.renameSession)
+        conflictSession.newName = "Season 2"
+        app.library.dialogs.confirmRename(conflictSession)
+        await app.library.dialogs.renameTask?.value
+
+        #expect(app.library.renameSession?.id == conflictSession.id)
+        #expect(!conflictSession.isSubmitting)
+        #expect(conflictSession.validationError == .destinationExists(name: "Season 2"))
+        #expect(conflictSession.validationMessage == "“Season 2” already exists in this folder.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(conflictSession.validationMessage == "文件夹中已存在“Season 2”。")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(conflictSession.validationMessage == "資料夾中已存在「Season 2」。")
+        AppLocalization.apply(.english)
+        #expect(app.tasks.current.isEmpty && app.tasks.completed.isEmpty && app.tasks.incomplete.isEmpty)
+        #expect(app.tasks.unreadTaskCount == 0)
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // Editing text clears the execution error immediately.
+        conflictSession.newName = "Season 3 "
+        #expect(conflictSession.validationError == nil)
+        #expect(conflictSession.validationMessage == nil)
+
+        // 2. While submitting, compaction is blocked and close/Esc/accessibility dismissal are blocked.
+        conflictSession.beginSubmitting()
+        #expect(!app.canCompactDatabase)
+        app.library.dialogs.closeRenameDialog()
+        #expect(app.library.renameSession?.id == conflictSession.id)
+        #expect(!app.closeTopmostDialogFromAccessibility())
+        #expect(app.library.renameSession?.id == conflictSession.id)
+        conflictSession.finishSubmittingSuccessfully()
+        #expect(app.canCompactDatabase)
+
+        // 3. Valid rename succeeds in place, closes dialog, updates disk/DB, and creates no tasks or toasts.
+        app.library.dialogs.confirmRename(conflictSession)
+        await app.library.dialogs.renameTask?.value
+
+        #expect(app.library.renameSession == nil)
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Season 3 ").path))
+        #expect(!FileManager.default.fileExists(atPath: subA.path))
+        #expect(app.tasks.current.isEmpty && app.tasks.completed.isEmpty && app.tasks.incomplete.isEmpty)
+        #expect(app.tasks.unreadTaskCount == 0)
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 4. Missing source on disk surfaces filesChangedSinceIndex error without adding tasks or toasts.
+        try FileManager.default.removeItem(at: subB)
+        let folderB = IndexedContentFolder(id: 2, relativePath: "Season 2", folderPath: subB.path)
+        app.library.dialogs.requestFolderRename(folderB)
+        let missingSession = try #require(app.library.renameSession)
+        missingSession.newName = "Season 2 Renamed"
+        app.library.dialogs.confirmRename(missingSession)
+        await app.library.dialogs.renameTask?.value
+
+        AppLocalization.apply(.english)
+        #expect(app.library.renameSession?.id == missingSession.id)
+        #expect(!missingSession.isSubmitting)
+        #expect(missingSession.validationError == .filesChangedSinceIndex)
+        #expect(missingSession.validationMessage == "Files changed since the last index. Index again first.")
+        #expect(app.tasks.incomplete.isEmpty)
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 5. Execution error localization sanity check (no paths, no "Files were restored", all 3 languages).
+        missingSession.finishSubmitting(withError: LibraryRenameError.renameFailed(path: "/Secret/Path"))
+        AppLocalization.apply(.english)
+        #expect(missingSession.validationMessage == "Rename failed.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(missingSession.validationMessage == "重命名失败。")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(missingSession.validationMessage == "重新命名失敗。")
+
+        missingSession.finishSubmitting(withError: LibraryRenameError.databaseUpdateFailed("sqlite busy"))
+        AppLocalization.apply(.english)
+        #expect(missingSession.validationMessage == "Couldn’t update the database.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(missingSession.validationMessage == "无法更新数据库。")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(missingSession.validationMessage == "無法更新資料庫。")
+
+        missingSession.finishSubmitting(withError: LibraryRenameError.invalidCharacters)
+        AppLocalization.apply(.english)
+        #expect(missingSession.validationMessage == "The name contains invalid characters.")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(missingSession.validationMessage == "名称包含非法字符。")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(missingSession.validationMessage == "名稱包含無效字元。")
+
+        // 6. Spinner copy keys in all three languages.
+        AppLocalization.apply(.english)
+        #expect(L("rename.renaming") == "Renaming")
+        #expect(L("remote.connecting") == "Connecting")
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(L("rename.renaming") == "重命名中")
+        #expect(L("remote.connecting") == "连接中")
+        AppLocalization.apply(.traditionalChinese)
+        #expect(L("rename.renaming") == "重新命名中")
+        #expect(L("remote.connecting") == "連線中")
     }
 
     @Test

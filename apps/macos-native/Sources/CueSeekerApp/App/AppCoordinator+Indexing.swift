@@ -515,6 +515,7 @@ extension AppCoordinator {
     var canCompactDatabase: Bool {
         hasIndexingDatabase
             && !tasks.hasLibraryTask
+            && library.renameSession?.isSubmitting != true
             && !indexing.folderRemovalStatus.isRemoving
             && !indexing.databaseMaintenanceStatus.isCompacting
             && !search.isSearching
@@ -554,7 +555,7 @@ extension AppCoordinator {
         }
         // Compaction is a developer option and stays out of the queue, so it is
         // the one that stands aside for every library task.
-        guard !tasks.hasLibraryTask else {
+        guard !tasks.hasLibraryTask, library.renameSession?.isSubmitting != true else {
             indexing.databaseMaintenanceStatus = .failed(L("status.indexing_running"))
             return
         }

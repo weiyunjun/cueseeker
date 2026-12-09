@@ -496,9 +496,6 @@ final class AppCoordinator: ObservableObject {
             libraryDatabase: { [weak self] in self?.library.libraryDatabase },
             cueContentDatabase: { [weak self] in self?.cueContentDatabase }
         )
-        tasks.runRename = { [weak indexing] request, onStage in
-            try await IndexingStore.runRename(request, onStage: onStage, store: indexing)
-        }
         configureLibraryTaskRunners()
         workbenchLayout.route.onHeldNoFolderSurfaceInvalidated = { [weak self] in
             self?.applyZeroFolderUnfreezeCleanupIfNeeded()

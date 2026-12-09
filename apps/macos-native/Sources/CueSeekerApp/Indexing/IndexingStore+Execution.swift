@@ -217,45 +217,6 @@ private func performBatchIndex(
 
 @MainActor
 extension IndexingStore {
-    nonisolated static func runRename(
-        _ request: LibraryRenameRequest,
-        onStage: @escaping @Sendable (TaskRenameStage) -> Void,
-        store: IndexingStore?
-    ) async throws {
-        guard let store else {
-            throw CancellationError()
-        }
-        let (database, remoteRouter) = await MainActor.run {
-            (store.indexingDatabase, store.remoteRouter)
-        }
-        guard let database else {
-            throw LibraryTaskFailure.databaseNotInitialized
-        }
-
-        let renamer = LibraryRenamer(
-            database: database,
-            webdavClient: remoteRouter.webdavClient,
-            webdavConfigurationStore: remoteRouter.webdavConfigurationStore,
-            webdavSubtitleCache: remoteRouter.subtitleCache,
-            smbClient: remoteRouter.smbClient,
-            smbConfigurationStore: remoteRouter.smbConfigurationStore,
-            ftpClient: remoteRouter.ftpClient,
-            ftpConfigurationStore: remoteRouter.ftpConfigurationStore,
-            nfsClient: remoteRouter.nfsClient,
-            nfsConfigurationStore: remoteRouter.nfsConfigurationStore
-        )
-        let plan = try await Task.detached(priority: .userInitiated) {
-            try renamer.checkConflicts(request)
-        }.value
-        onStage(.renaming)
-        try await Task.detached(priority: .userInitiated) {
-            try renamer.perform(plan)
-        }.value
-        await MainActor.run {
-            store.coordinator?.applyCompletedRename(plan)
-        }
-    }
-
     /// Indexes all target folders atomically (scanning, subtitle parsing, and
     /// video probing happen outside SQLite write transactions, followed by a
     /// single atomic DB commit) and returns the deduplicated in-library video

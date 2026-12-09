@@ -52,7 +52,7 @@ swift run CueSeeker --cueseeker-debug-e2e
 
 ## 3. Debug Task-Start Delay for Manual Edge-Case Acceptance (`CUESEEKER_DEBUG_TASK_DELAY_SECONDS`)
 
-Compiled exclusively in `DEBUG` builds and omitted from `Release` binaries, setting `CUESEEKER_DEBUG_TASK_DELAY_SECONDS` to a finite positive number of seconds holds every started `TaskQueueStore` task (`Add Folder`, `Index All`, `Index`, `Remove Folder`, `Export to Anki`, `Rename Files`, and `Rename Folder`) in `In Progress` before executing its work so concurrent UI interactions, cancellations, and route-invalidation edge cases can be verified manually:
+Compiled exclusively in `DEBUG` builds and omitted from `Release` binaries, setting `CUESEEKER_DEBUG_TASK_DELAY_SECONDS` to a finite positive number of seconds holds every started `TaskQueueStore` task (`Add Folder`, `Index All`, `Index`, `Remove Folder`, and `Export to Anki`) in `In Progress` before executing its work so concurrent UI interactions, cancellations, and route-invalidation edge cases can be verified manually:
 
 ```bash
 cd apps/macos-native && CUESEEKER_DEBUG_TASK_DELAY_SECONDS=15 swift run CueSeeker

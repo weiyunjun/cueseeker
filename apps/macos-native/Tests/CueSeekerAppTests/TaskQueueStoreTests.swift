@@ -16,10 +16,6 @@ private let neverFinishingExport: TaskExportRunner = { _, _, _, _ in
     try await Task.sleep(nanoseconds: .max)
 }
 
-private let neverFinishingRename: TaskRenameRunner = { _, _ in
-    try await Task.sleep(nanoseconds: .max)
-}
-
 private let neverFinishingIndex: TaskIndexRunner = { _, _ in
     try await Task.sleep(nanoseconds: .max)
     return .zero
@@ -32,7 +28,6 @@ private let neverFinishingRemoveFolder: TaskRemoveFolderRunner = { _ in
 @MainActor
 private func makeTaskQueueStore(
     runExport: @escaping TaskExportRunner = neverFinishingExport,
-    runRename: @escaping TaskRenameRunner = neverFinishingRename,
     runIndex: @escaping TaskIndexRunner = neverFinishingIndex,
     runAddFolder: @escaping TaskIndexRunner = neverFinishingIndex,
     runRemoveFolder: @escaping TaskRemoveFolderRunner = neverFinishingRemoveFolder,
@@ -44,7 +39,6 @@ private func makeTaskQueueStore(
     let store = TaskQueueStore(
         database: database,
         runExport: runExport,
-        runRename: runRename,
         runIndex: runIndex,
         runAddFolder: runAddFolder,
         runRemoveFolder: runRemoveFolder
@@ -54,11 +48,6 @@ private func makeTaskQueueStore(
 }
 
 private let showRootFolder = URL(fileURLWithPath: "/Videos/Show")
-
-private let showFolderRename = LibraryRenameRequest.folder(
-    path: "/Videos/Show",
-    newName: "Show Renamed"
-)
 
 /// Runs the main actor until `condition` holds, so a test can wait on the
 /// queue's own completion instead of guessing at a delay.
@@ -70,24 +59,6 @@ private func waitUntil(
     for _ in 0..<iterations where !condition() {
         await Task.yield()
     }
-}
-
-/// An export of a file the folder rename above would move.
-private func showEpisodeExportItems() -> [AnkiExportItem] {
-    [
-        AnkiExportItem(
-            deckDisplayTitle: "Show",
-            videoPath: "/Videos/Show/EP01.mkv",
-            startMilliseconds: 0,
-            endMilliseconds: 500,
-            text: "line",
-            displayTitle: "Show",
-            timeRange: "",
-            cueGroupOtherTexts: [],
-            cueID: nil,
-            subtitlePath: ""
-        )
-    ]
 }
 
 private func exportItems(_ count: Int) -> [AnkiExportItem] {
@@ -441,86 +412,6 @@ func theQueueKeepsGoingAfterTheRunningTaskIsRemoved() async throws {
     #expect(store.current.first?.record.state == .running)
 }
 
-/// The rename's two stages each reach the panel, and the finished task keeps
-/// the paths it was queued with.
-@MainActor
-@Test
-func aRenameReportsItsStagesAndCompletes() async throws {
-    let (store, databaseURL) = try makeTaskQueueStore(runRename: { _, onStage in
-        onStage(.renaming)
-    })
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueRename(
-        showFolderRename,
-        oldPaths: ["/Videos/Show"],
-        newPaths: ["/Videos/Show Renamed"]
-    )
-    let progress = try #require(store.current.first?.progress)
-    #expect(store.current.first?.record.kind == .renameFolder)
-
-    await waitUntil { store.current.isEmpty }
-
-    #expect(progress.renameStage == .renaming)
-    #expect(store.completed.map(\.kind) == [.renameFolder])
-    #expect(store.completed.first?.oldPaths == ["/Videos/Show"])
-    #expect(store.completed.first?.newPaths == ["/Videos/Show Renamed"])
-}
-
-@MainActor
-@Test
-func aRefusedRenameCarriesTheConflictItHit() async throws {
-    let (store, databaseURL) = try makeTaskQueueStore(runRename: { _, _ in
-        throw LibraryRenameConflict.destinationExists(name: "Show Renamed")
-    })
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
-    await waitUntil { store.current.isEmpty }
-
-    #expect(store.incomplete.first?.displayErrorMessage == L("rename.error.exists", "Show Renamed"))
-}
-
-@MainActor
-@Test
-func aRenameProceedsWithoutBeingBlockedByExports() async throws {
-    let (store, databaseURL) = try makeTaskQueueStore(runRename: { _, _ in })
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueAnkiExport(
-        items: showEpisodeExportItems(),
-        options: AnkiExportOptions(),
-        destinationURL: URL(fileURLWithPath: "/Exports/Show.apkg")
-    )
-    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
-
-    await waitUntil { !store.completed.isEmpty }
-
-    #expect(store.completed.map(\.kind) == [.renameFolder])
-    #expect(store.incomplete.isEmpty)
-}
-
-/// An export that comes to start while a rename is moving its files gives way.
-@MainActor
-@Test
-func anExportGivesWayToARunningRenameOfItsFiles() async throws {
-    let (store, databaseURL) = try makeTaskQueueStore()
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
-    store.enqueueAnkiExport(
-        items: showEpisodeExportItems(),
-        options: AnkiExportOptions(),
-        destinationURL: URL(fileURLWithPath: "/Exports/Show.apkg")
-    )
-
-    await waitUntil { !store.incomplete.isEmpty }
-
-    #expect(store.incomplete.map(\.fileName) == ["Show.apkg"])
-    #expect(store.incomplete.first?.displayErrorMessage == L("anki_export.error.rename_running"))
-    #expect(store.current.map(\.record.kind) == [.renameFolder])
-}
-
 /// The two categories do not wait for each other: an export writes its own
 /// package while an Index writes the library.
 @MainActor
@@ -554,11 +445,6 @@ func aLibraryTaskRefusesEveryOtherWhileItExists() throws {
     #expect(!store.enqueueIndexAll())
     #expect(!store.enqueueAddFolder(URL(fileURLWithPath: "/Videos/Other")))
     #expect(!store.enqueueRemoveFolder(showRootFolder))
-    #expect(!store.enqueueRename(
-        showFolderRename,
-        oldPaths: ["/Videos/Show"],
-        newPaths: ["/Videos/Show Renamed"]
-    ))
 
     store.enqueueAnkiExport(
         items: exportItems(1),
@@ -741,22 +627,6 @@ func theIndexBarDividesStagesMonotonicallyIncludingMultiFolderCoverSlices() {
 
 @MainActor
 @Test
-func aRunningRenameCannotBeRemoved() throws {
-    let (store, databaseURL) = try makeTaskQueueStore()
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
-    let running = try #require(store.current.first)
-    #expect(running.record.state == .running)
-
-    store.removeCurrentTask(id: running.id)
-
-    #expect(store.current.map(\.id) == [running.id])
-    #expect(store.incomplete.isEmpty)
-}
-
-@MainActor
-@Test
 func taskRecordTitlesAndIconsFollowRedesignSpecification() throws {
     let ankiRecord = TaskRecord(
         id: 1,
@@ -773,42 +643,6 @@ func taskRecordTitlesAndIconsFollowRedesignSpecification() throws {
     #expect(ankiRecord.titleActionPrefix == "Export to Anki: ")
     #expect(ankiRecord.titleTargetName == "japanese_core_2k.apkg")
     #expect(ankiRecord.displayTitle == "Export to Anki: japanese_core_2k.apkg")
-
-    let renameFolderRecord = TaskRecord(
-        id: 2,
-        kind: .renameFolder,
-        fileName: "Season 01 [FLAC]",
-        folderPath: "",
-        itemCount: 1,
-        state: .queued,
-        errorMessage: nil,
-        createdAt: Date(),
-        stateChangedAt: Date(),
-        oldPaths: ["/Videos/Season 01"],
-        newPaths: ["/Videos/Season 01 [FLAC]"]
-    )
-    #expect(renameFolderRecord.icon == .pencilSimple)
-    #expect(renameFolderRecord.titleActionPrefix == "Rename Folder: ")
-    #expect(renameFolderRecord.titleTargetName == "Season 01 [FLAC]")
-    #expect(renameFolderRecord.displayTitle == "Rename Folder: Season 01 [FLAC]")
-
-    let renameFilesRecord = TaskRecord(
-        id: 3,
-        kind: .renameFiles,
-        fileName: "ep01-remastered",
-        folderPath: "",
-        itemCount: 2,
-        state: .queued,
-        errorMessage: nil,
-        createdAt: Date(),
-        stateChangedAt: Date(),
-        oldPaths: ["/Videos/ep01.mkv", "/Videos/ep01.srt"],
-        newPaths: ["/Videos/ep01-remastered.mkv", "/Videos/ep01-remastered.srt"]
-    )
-    #expect(renameFilesRecord.icon == .pencilSimple)
-    #expect(renameFilesRecord.titleActionPrefix == "Rename Files: ")
-    #expect(renameFilesRecord.titleTargetName == "ep01-remastered")
-    #expect(renameFilesRecord.displayTitle == "Rename Files: ep01-remastered")
 
     let indexRecord = TaskRecord(
         id: 4,
@@ -877,22 +711,6 @@ func taskRecordTitlesAndIconsFollowRedesignSpecification() throws {
     #expect(removeFolderRecord.titleActionPrefix == "Remove: ")
     #expect(removeFolderRecord.titleTargetName == "OldArchiveFolder")
     #expect(removeFolderRecord.displayTitle == "Remove: OldArchiveFolder")
-}
-
-@MainActor
-@Test
-func enqueueingLibraryTasksPopulatesFileNameForTitles() throws {
-    let (store, databaseURL) = try makeTaskQueueStore()
-    defer { removeTemporaryDatabase(at: databaseURL) }
-
-    store.enqueueRename(
-        .folder(path: "/Videos/Original", newName: "RenamedFolder"),
-        oldPaths: ["/Videos/Original"],
-        newPaths: ["/Videos/RenamedFolder"]
-    )
-    let folderTask = try #require(store.current.first)
-    #expect(folderTask.record.fileName == "RenamedFolder")
-    #expect(folderTask.record.titleTargetName == "RenamedFolder")
 }
 
 @MainActor
@@ -983,68 +801,6 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
     #expect(ankiRecord.typeTitle == "Export to Anki")
     #expect(ankiRecord.statusDetailText == "In Progress")
 
-    let renameFolderRecord = TaskRecord(
-        id: 2,
-        kind: .renameFolder,
-        fileName: "Season 01 [FLAC]",
-        folderPath: "",
-        itemCount: 1,
-        state: .queued,
-        errorMessage: nil,
-        createdAt: now,
-        stateChangedAt: now,
-        oldPaths: ["/Videos/Season 01"],
-        newPaths: ["/Videos/Season 01 [FLAC]"]
-    )
-    #expect(renameFolderRecord.typeTitle == "Rename Folder")
-    #expect(renameFolderRecord.statusDetailText == "Queued")
-
-    let renameFilesFromOldPath = TaskRecord(
-        id: 3,
-        kind: .renameFiles,
-        fileName: "ep01-remastered",
-        folderPath: "",
-        itemCount: 2,
-        state: .completed,
-        errorMessage: nil,
-        createdAt: now,
-        startedAt: now,
-        stateChangedAt: now,
-        oldPaths: ["/Videos/Anime/ep01.mkv", "/Videos/Anime/ep01.srt"],
-        newPaths: ["/Videos/Anime/ep01-remastered.mkv", "/Videos/Anime/ep01-remastered.srt"]
-    )
-    #expect(renameFilesFromOldPath.typeTitle == "Rename Files")
-    #expect(renameFilesFromOldPath.statusDetailText == "Completed")
-    #expect(renameFilesFromOldPath.renameFilesLocation == "/Videos/Anime")
-
-    let renameFilesExplicitFolder = TaskRecord(
-        id: 31,
-        kind: .renameFiles,
-        fileName: "ep01",
-        folderPath: "/Custom/Location",
-        itemCount: 1,
-        state: .completed,
-        errorMessage: nil,
-        createdAt: now,
-        startedAt: now,
-        stateChangedAt: now
-    )
-    #expect(renameFilesExplicitFolder.renameFilesLocation == "/Custom/Location")
-
-    let renameFilesEmptyLocation = TaskRecord(
-        id: 32,
-        kind: .renameFiles,
-        fileName: "ep01",
-        folderPath: "",
-        itemCount: 0,
-        state: .incomplete,
-        errorMessage: "Failed",
-        createdAt: now,
-        stateChangedAt: now
-    )
-    #expect(renameFilesEmptyLocation.renameFilesLocation == "-")
-    #expect(renameFilesEmptyLocation.statusDetailText == "Incomplete")
-
     let indexAllRecord = TaskRecord(
         id: 4,
         kind: .index,
@@ -1081,7 +837,7 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
         fileName: "Documentary 2026",
         folderPath: "",
         itemCount: 0,
-        state: .running,
+        state: .queued,
         errorMessage: nil,
         createdAt: now,
         startedAt: now,
@@ -1089,6 +845,7 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
         oldPaths: ["/Videos/Documentary 2026"]
     )
     #expect(addFolderRecord.typeTitle == "Add Folder")
+    #expect(addFolderRecord.statusDetailText == "Queued")
 
     let removeFolderRecord = TaskRecord(
         id: 7,
@@ -1096,7 +853,7 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
         fileName: "OldArchiveFolder",
         folderPath: "",
         itemCount: 0,
-        state: .running,
+        state: .completed,
         errorMessage: nil,
         createdAt: now,
         startedAt: now,
@@ -1104,6 +861,20 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
         oldPaths: ["/Videos/OldArchiveFolder"]
     )
     #expect(removeFolderRecord.typeTitle == "Remove Folder")
+    #expect(removeFolderRecord.statusDetailText == "Completed")
+
+    let incompleteRecord = TaskRecord(
+        id: 8,
+        kind: .removeFolder,
+        fileName: "FailedArchive",
+        folderPath: "",
+        itemCount: 0,
+        state: .incomplete,
+        errorMessage: "Failed",
+        createdAt: now,
+        stateChangedAt: now
+    )
+    #expect(incompleteRecord.statusDetailText == "Incomplete")
 
     let zeroItemAnkiRecord = ankiRecord.withMediaCounts(videoCount: 0, itemCount: 0)
     let defaultProgress = TaskProgressModel()
@@ -1114,9 +885,6 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
     let (store, databaseURL) = try makeTaskQueueStore(
         runExport: { _, _, _, onItemExported in
             onItemExported(2)
-        },
-        runRename: { _, onStage in
-            onStage(.renaming)
         }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
@@ -1126,20 +894,12 @@ func taskRecordTypeTitleAndDetailHelpersFollowSpecification() async throws {
         options: AnkiExportOptions(),
         destinationURL: URL(fileURLWithPath: "/Exports/First.apkg")
     )
-    store.enqueueRename(
-        showFolderRename,
-        oldPaths: ["/Videos/Show"],
-        newPaths: ["/Videos/Show Renamed"]
-    )
 
     let runningExport = try #require(store.current.first(where: { $0.record.kind == .ankiExport }))
-    let runningRename = try #require(store.current.first(where: { $0.record.kind == .renameFolder }))
     await store.waitUntilIdle()
 
     #expect(runningExport.record.runningStageText(progress: runningExport.progress) == L("task.progress.exported.other", 2, 4, 0))
     #expect(runningExport.record.runningProgressFraction(progress: runningExport.progress) == 0.5)
-    #expect(runningRename.record.runningStageText(progress: runningRename.progress) == TaskRenameStage.renaming.label)
-    #expect(runningRename.record.runningProgressFraction(progress: runningRename.progress) == 0.5)
     #expect(indexFolderRecord.runningStageText(progress: defaultProgress) == defaultProgress.indexProgress.label)
     #expect(indexFolderRecord.runningProgressFraction(progress: defaultProgress) == defaultProgress.indexProgress.fraction)
 }
@@ -1371,7 +1131,6 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     let cases: [(name: String, error: Error, requiredArgs: [String])] = [
         ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),
         ("ProcessExit.apkg", AnkiPackageExportError.processFailed("ffmpeg", 2), ["ffmpeg", "2"]),
-        ("RenameConflict", LibraryRenameConflict.destinationExists(name: "Show Renamed"), ["Show Renamed"]),
         ("LocalMissing", SubtitleFileScanningError.volumeDisconnected("/Volumes/External/Missing"), ["/Volumes/External/Missing"]),
         ("VideoMatch", SubtitleIndexingError.incomplete(
             path: "/Videos/Show",
@@ -1403,7 +1162,6 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
                 throw match.error
             }
         },
-        runRename: { _, _ in throw LibraryRenameConflict.destinationExists(name: "Show Renamed") },
         runIndex: { folders, _ in
             let target = folders.first?.path ?? ""
             if let match = cases.first(where: { target.hasSuffix($0.name) }) {
@@ -1416,8 +1174,6 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
 
     store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/AllFailed.apkg"))
     store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/ProcessExit.apkg"))
-    await store.waitUntilIdle()
-    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
     await store.waitUntilIdle()
     for name in ["LocalMissing", "VideoMatch", "WebDAV503", "SMBAuth", "FTPExists", "NFSDenied"] {
         store.resolveIndexAllFolders = { [URL(fileURLWithPath: "/Test/\(name)")] }
@@ -1445,7 +1201,7 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
         #expect(holdRecord.displayErrorMessage == L("task.error.interrupted"))
         #expect(cancelledRecord.displayErrorMessage == L("task.error.cancelled"))
         for item in cases {
-            let record = reloaded.incomplete.first { $0.fileName == item.name || $0.oldPaths.first?.hasSuffix(item.name) == true || ($0.kind == .renameFolder && item.name == "RenameConflict") || ($0.kind == .removeFolder && item.name == "RemoveFail") }
+            let record = reloaded.incomplete.first { $0.fileName == item.name || $0.oldPaths.first?.hasSuffix(item.name) == true || ($0.kind == .removeFolder && item.name == "RemoveFail") }
             let resolved = try #require(record?.displayErrorMessage)
             #expect(!resolved.hasPrefix("{"))
             for arg in item.requiredArgs {
@@ -1480,7 +1236,7 @@ func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
         "{legacy plain text without json structure}",
         #"{"cueSeekerTaskError":99,"key":"task.error.cancelled"}"#,
         #"{"cueSeekerTaskError":1,"key":"task.error.nonexistent_key"}"#,
-        #"{"cueSeekerTaskError":1,"key":"rename.error.exists"}"#,
+        #"{"cueSeekerTaskError":1,"key":"task.error.webdav.http_error"}"#,
         #"{"cueSeekerTaskError":1,"key":"task.error.cancelled","args":["extra"]}"#,
         #"{"cueSeekerTaskError":1,"key":"task.progress.exported.other","args":["1","2"]}"#,
         #"{"cueSeekerTaskError":1,"key":"export.error.process_exit","args":["ffmpeg","not_an_int"]}"#,
@@ -1651,13 +1407,11 @@ func entryProgressStateResolvesDeterminateIndeterminateAndMixedConcurrencyRules(
     )
 
     // Indeterminate-only tasks reciprocate.
-    for kind: TaskRecordKind in [.removeFolder, .renameFolder, .renameFiles] {
-        #expect(
-            TaskEntryProgressState.resolve(runningSamples: [
-                TaskRunningProgressSample(kind: kind, fraction: 0.5)
-            ]) == .indeterminate
-        )
-    }
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .removeFolder, fraction: 0.5)
+        ]) == .indeterminate
+    )
 
     // Mixed concurrent: ignore indeterminate while any determinate task is running.
     #expect(
@@ -1665,12 +1419,6 @@ func entryProgressStateResolvesDeterminateIndeterminateAndMixedConcurrencyRules(
             TaskRunningProgressSample(kind: .ankiExport, fraction: 0.3),
             TaskRunningProgressSample(kind: .removeFolder, fraction: 0),
         ]) == .determinate(0.3)
-    )
-    #expect(
-        TaskEntryProgressState.resolve(runningSamples: [
-            TaskRunningProgressSample(kind: .ankiExport, fraction: 0.6),
-            TaskRunningProgressSample(kind: .renameFolder, fraction: 0.5),
-        ]) == .determinate(0.6)
     )
 }
 

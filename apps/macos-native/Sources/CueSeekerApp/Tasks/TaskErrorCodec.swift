@@ -127,11 +127,6 @@ enum TaskErrorCodec {
         case AnkiPackageExportError.sqliteOpenFailed(let m): return TaskErrorPayload(key: "export.error.database_create", args: [m])
         case AnkiPackageExportError.packageWriteFailed(let m): return TaskErrorPayload(key: "export.error.package_write", args: [m])
         case AnkiPackageExportError.processFailed(let exe, let code): return TaskErrorPayload(key: "export.error.process_exit", args: [exe, "\(code)"])
-        case AnkiExportRefusal.renameRunning: return TaskErrorPayload(key: "anki_export.error.rename_running")
-        case LibraryRenameConflict.filesChangedSinceIndex: return TaskErrorPayload(key: "rename.error.files_changed")
-        case LibraryRenameConflict.destinationExists(let name): return TaskErrorPayload(key: "rename.error.exists", args: [name])
-        case LibraryRenameError.renameFailed(let path): return TaskErrorPayload(key: "rename.error.rename_failed", args: [path])
-        case LibraryRenameError.databaseUpdateFailed: return TaskErrorPayload(key: "rename.error.database_failed")
         case LibraryTaskFailure.databaseNotInitialized: return TaskErrorPayload(key: "status.database_not_initialized")
         case LibraryTaskFailure.folderIndexRemovalFailed(let inner):
             return TaskErrorPayload(key: "status.folder_index_removal_failed", args: [encoded(for: inner)])

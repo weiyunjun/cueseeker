@@ -295,24 +295,32 @@ func historySurvivesReopeningTheDatabase() throws {
 }
 
 @Test
-func aRenameRecordKeepsItsPathsOnePerLine() throws {
+func legacyRenameTaskRecordsAreSilentlyIgnoredOnReadAtSchema72() throws {
     let (database, databaseURL) = try makeTaskRecordDatabase()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    let inserted = try database.insertQueuedTask(
-        kind: .renameFiles,
-        fileName: "",
-        folderPath: "",
-        itemCount: 2,
-        oldPaths: ["/Show/EP01.mkv", "/Show/EP01.srt"],
-        newPaths: ["/Show/EP09.mkv", "/Show/EP09.srt"]
+    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
+
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        INSERT INTO task_records(kind, file_name, folder_path, item_count, state, error_message, created_at, state_changed_at, old_paths, new_paths, is_unread)
+        VALUES
+          ('rename_folder', 'Show Renamed', '', 1, 'completed', NULL, '2026-12-01T00:00:00Z', '2026-12-01T00:00:01Z', '/Show', '/Show Renamed', 1),
+          ('rename_files', 'EP09', '', 2, 'incomplete', 'Failed', '2026-12-01T00:00:02Z', '2026-12-01T00:00:03Z', '/Show/EP01.mkv', '/Show/EP09.mkv', 1),
+          ('rename_folder', 'InFlight', '', 1, 'running', NULL, '2026-12-01T00:00:04Z', '2026-12-01T00:00:04Z', '/A', '/B', 0);
+        """
+    )
+    let active = try database.insertQueuedTask(
+        kind: .ankiExport,
+        fileName: "Deck.apkg",
+        folderPath: "/Exports",
+        itemCount: 3
     )
 
-    let record = try #require(try database.records().first)
-    #expect(record.id == inserted.id)
-    #expect(record.kind == .renameFiles)
-    #expect(record.oldPaths == ["/Show/EP01.mkv", "/Show/EP09.srt".replacingOccurrences(of: "EP09", with: "EP01")])
-    #expect(record.newPaths == ["/Show/EP09.mkv", "/Show/EP09.srt"])
+    let records = try database.records()
+    #expect(records.map(\.id) == [active.id])
+    #expect(records.map(\.kind) == [.ankiExport])
 }
 
 @Test

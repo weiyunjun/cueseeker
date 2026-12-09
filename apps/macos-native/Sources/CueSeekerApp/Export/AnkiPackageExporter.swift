@@ -1497,8 +1497,11 @@ final class AnkiExportSession: ObservableObject, Identifiable {
         case .empty:
             validationMessage = L("rename.validation.empty")
             isValid = false
-        case .invalid, .unchanged:
-            validationMessage = L("rename.validation.invalid")
+        case .startsWithPeriod:
+            validationMessage = L("rename.validation.starts_with_period")
+            isValid = false
+        case .invalidCharacters, .unchanged:
+            validationMessage = L("rename.validation.invalid_characters")
             isValid = false
         }
 
