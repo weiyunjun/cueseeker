@@ -704,11 +704,11 @@
 
 - Usage：App Topbar（`L-01.2`）、Player Topbar（`L-07.1`）与 Playback Topbar（`L-08.2`）的任务面板入口按钮，将「任务进行中」与「未查看已结束任务数」解耦呈现
 - Icon：`task-list`（`--size-control-icon`）
-- Trailing Count Badge：`Information Badge / Task Count Badge`（未读已结束任务总数为 0 时隐藏；有未读时位于图标右侧 `--spacing-2` 处，垂直中线始终与图标对齐）
+- Trailing Count Badge：`Information Badge / Task Count Badge` 上标规格（未读已结束任务总数为 0 时隐藏；有未读时左沿位于 `task-list` 方框可见墨迹右外沿右侧 `--gap-task-entry-badge-x` 处且不压断框线，顶边位于按钮顶边下方 `--inset-task-count-badge-superscript-top` 处，按钮右侧留白为 `--spacing-1`）
 - Running Progress Bar（仅存在正在运行的任务时显示）：
-  - Placement：图标方框可视底沿下方 `--gap-task-entry-icon-to-progress` 处水平居中，图标大小、图标位置与右侧数字胶囊位置均不发生垂直跳动
+  - Placement：图标方框可视底沿下方 `--gap-task-entry-icon-to-progress` 处始终严格相对 `21px` 任务图标水平居中（不随右侧胶囊偏心），图标大小、图标位置与右上角数字胶囊位置均不发生垂直跳动
   - Size：宽 `--width-task-entry-progress-bar`，高 `--height-task-entry-progress-bar`（含 `--border-width-control` 全圆角胶囊描边外框，框内背景透明）
-  - Color：Workbench 顶栏与 Playback Overlay 顶栏外框与填充均使用 `--color-spinner-indicator`；Player Topbar 顶栏外框与填充均使用 `--color-player-text-primary`
+  - Color：外框与填充统一跟随按钮当前态的 Icon Color（Workbench 顶栏与 Playback Overlay 顶栏为 `--color-text-secondary`、Disabled 为 `--color-text-disabled`；Player Topbar 顶栏为 `--color-player-text-primary`、Disabled 为 `--color-player-text-tertiary`）
   - Determinate / Indeterminate：确定进度任务进入运行即在 `0%` 呈现空心进度框并按运行中任务均值自左向右填充；仅不确定进度任务运行时，宽占槽内宽 `44%` 的实心胶囊滑块以 `--duration-task-entry-progress-indeterminate`（`ease-in-out`）循环往复移动（Player HUD 隐藏时暂停；业务聚合口径见 [`Library and File.md`](../workbench/Library%20and%20File.md) 第 5 节）
 - Running Extension & Hit Area：进行中态下按钮顶边与 `32px` 同排按钮齐平，仅底边向下延展至 `--height-task-entry-button-running`（外布局高度仍锁死为 `--size-icon-button`）；`Hover`、`Pressed`、`Open` 背景、点击热区、Tooltip 锚点与键盘/手柄无障碍外圈光圈均按延展后的圆角矩形绘制，且光圈完整留在 `45px` 顶栏高度内不被底边裁切
 
@@ -1100,15 +1100,17 @@
 - Leading Icon
   - Presence：Optional
 - Trailing Count Badge
-  - Presence：Optional（用于 Task Panel 中 `Completed` / `Incomplete` 的未查看数量提示，采用 `Task Count Badge` 紧凑规格；数量为 0 或当前处于 `Selected` 态时隐藏）
-  - Label to Badge Gap：`--spacing-2`
-- Selection Indicator（始终水平居中于 Label 正下方，不因右侧 Count Badge 偏移）
+  - Presence：Optional（用于 Task Panel 中 `Completed` / `Incomplete` 的未查看数量提示，采用 `Task Count Badge` 上标规格；数量为 0 或当前处于 `Selected` 态时隐藏）
+  - Label to Badge Gap：`--gap-tab-badge-superscript-x`
+  - Top Inset：距点击热区框顶边 `--inset-task-count-badge-superscript-top`（完整包裹于点击热区与无障碍光圈内部，胶囊出现或消失不改变标签行高与垂直对齐）
+- Selection Indicator（始终水平居中于 Label 正下方，不因右上角 Count Badge 偏移）
 
 ##### Sizes
 
 - Padding Inline：`--spacing-2`
 - Label to Indicator Gap：`--spacing-1`
-- Narrow Width Clipping：窄宽空间不足时优先保持右侧 Count Badge 完整不被挤压，Label 直接右缘裁切缩短，不显示 `...` 省略号，也不触发截断悬停提示
+- Hit Area & Focus Ring Bounds：外布局占位维持内容高度（Label 行高 + `--spacing-1` + `--height-tab-indicator`）以确保文字与底部指示线屏幕垂直位置不变；单个 Tab 的点击热区与无障碍光圈框底边贴齐 Selection Indicator 下沿（不向下延伸），顶边统一向上延伸至与同排 `--size-icon-button`（`32px`）按钮顶边齐平（热区高度 `max(内容高度, (内容高度 + --size-icon-button) / 2)`）
+- Narrow Width Clipping：窄宽空间不足时优先保持右上角 Count Badge 完整不被挤压，Label 直接右缘裁切缩短，不显示 `...` 省略号，也不触发截断悬停提示
 
 ##### States
 

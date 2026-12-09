@@ -280,6 +280,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--font-size-library-meta`: `12px`
 - `--font-size-library-time-badge`: `10px`
 - `--font-size-task-count-badge`: `13px`
+- `--font-size-task-count-badge-superscript`: `10px`
 - `--font-weight-task-count-badge`: `600`
 - `--font-size-library-list-title`: `15px`
 - `--font-size-library-list-subtitle`: `13px`
@@ -380,6 +381,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--width-tab-indicator`: `24px`
 - `--size-breadcrumb-separator`: `12px`
 - `--size-task-count-badge-compact`: `18px`
+- `--size-task-count-badge-superscript`: `14px`
 - `--size-card-icon-container`: `36px`
 - `--size-card-chevron`: `16px`
 - `--size-detail-file-icon-container`: `40px`
@@ -473,6 +475,8 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--gap-app-topbar-toggle-after-window-controls`: `20px`
 - `--gap-app-topbar-content`: `12px`
 - `--gap-task-entry-icon-to-progress`: `3.5px`
+- `--gap-task-entry-badge-x`: `1px`
+- `--gap-tab-badge-superscript-x`: `2px`
 - `--gap-player-window-controls-return`: `16px`
 - `--gap-player-speed-menu-from-button`: `8px`
 - `--gap-player-cue-control-bar-row`: `6px`
@@ -529,6 +533,8 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--padding-library-folder-card`: `12px 16px`
 - `--padding-library-time-badge`: `2px 6px`
 - `--padding-task-count-badge-compact-x`: `6px`
+- `--padding-task-count-badge-superscript-x`: `4px`
+- `--inset-task-count-badge-superscript-top`: `2px`
 - `--padding-library-media-card-hover`: `12px`
 - `--padding-workbench-media-card-grid-inline`: Leading `--spacing-5` (`20px`)，Trailing `--spacing-5` + `--width-page-scrollbar-channel` (`36px`)
 - `--padding-app-topbar-trailing`: `--spacing-6` + `--width-page-scrollbar-channel` (`40px`)

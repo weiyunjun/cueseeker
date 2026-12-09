@@ -1256,7 +1256,7 @@
 
 1. Header
    1. Title：`Tasks`
-   2. Tabs：`Current`、`Completed`、`Incomplete`，与标题垂直居中、默认水平居中（间距与避让规则同 Recent 顶栏）；`Completed` 与 `Incomplete` 有未查看任务时各自在标签文字右侧显示紧凑 `Task Count Badge`（窄宽优先保持胶囊完整、直接裁切标签文字且无省略号与截断提示）
+   2. Tabs：`Current`、`Completed`、`Incomplete`，与标题垂直居中、默认水平居中（间距与避让规则同 Recent 顶栏）；`Completed` 与 `Incomplete` 有未查看任务时各自在标签名称右上角显示上标 `Task Count Badge`（窄宽优先保持胶囊完整、直接裁切标签文字且无省略号与截断提示）
    3. Close Button
 2. Task Card List
 
@@ -1277,7 +1277,7 @@
 
 #### Opening
 
-- 自动落位优先级：存在进行中或排队中任务时优先落 `Current`；否则按从左到右顺序落首个存在未查看任务的标签（`Completed` > `Incomplete`）；均无时默认落 `Current`（切入 `Completed` 或 `Incomplete` 即清零并隐藏该标签胶囊）
+- 自动落位规则：`Current` 存在进行中或排队中任务时落 `Current`；`Current` 为空时一律落 `Completed`（落入 `Completed` 仅清零并隐藏 `Completed` 胶囊；若存在未查看的 `Incomplete` 任务，其右上角胶囊保留显示，直至用户主动切入 `Incomplete` 才清零消失）
 
 #### Ordering
 
