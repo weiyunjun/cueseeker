@@ -115,6 +115,17 @@ struct PlaybackCueQueueControlBar: View {
         .environment(\.workbenchAccessibilitySection, 1)
     }
 
+    struct SourceLabelMetrics {
+        let line: CTLine
+        let width: CGFloat
+        let ascent: CGFloat
+        let descent: CGFloat
+
+        var contentSize: CGSize {
+            CGSize(width: ceil(width), height: ceil(ascent + descent))
+        }
+    }
+
     static func sourceLabelNSFont(for locale: Locale = AppLocalization.locale) -> NSFont {
         let size = PlaybackChromeMetrics.cueQueueSourceFontSize
         let identifier = locale.identifier.replacingOccurrences(of: "_", with: "-")
@@ -138,7 +149,25 @@ struct PlaybackCueQueueControlBar: View {
         return NSFont(descriptor: descriptor, size: size) ?? baseFont
     }
 
-    @ViewBuilder
+    static func makeSourceLabelLine(
+        text: String,
+        locale: Locale = AppLocalization.locale
+    ) -> SourceLabelMetrics {
+        let attributed = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: sourceLabelNSFont(for: locale),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.62),
+            ]
+        )
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        return SourceLabelMetrics(line: line, width: width, ascent: ascent, descent: descent)
+    }
+
     private func sourceRow(for source: PlaybackCueQueueSource) -> some View {
         let locale = AppLocalization.locale
         let sourceLabel = L("playback.cue_queue.source_label")
@@ -148,11 +177,9 @@ struct PlaybackCueQueueControlBar: View {
             ? 0
             : PlaybackChromeMetrics.cueQueueSourceGap
 
-        let row = HStack(spacing: 0) {
-            Text(verbatim: sourceLabel)
-                .font(Font(Self.sourceLabelNSFont(for: locale)))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+        return HStack(spacing: 0) {
+            PlaybackCueQueueSourceLabelView(text: sourceLabel, locale: locale)
+                .fixedSize()
                 .padding(.trailing, labelTrailingGap)
 
             AppIconImage(
@@ -181,12 +208,85 @@ struct PlaybackCueQueueControlBar: View {
         }
         .foregroundStyle(PlaybackTheme.textSecondary)
         .environment(\.locale, locale)
+    }
+}
 
-        if #available(macOS 14.0, *) {
-            row.typesettingLanguage(.explicit(locale.language))
-        } else {
-            row
+private struct PlaybackCueQueueSourceLabelView: NSViewRepresentable {
+    let text: String
+    let locale: Locale
+
+    func makeNSView(context: Context) -> PlaybackCueQueueSourceLabelNSView {
+        PlaybackCueQueueSourceLabelNSView(text: text, locale: locale)
+    }
+
+    func updateNSView(_ nsView: PlaybackCueQueueSourceLabelNSView, context: Context) {
+        nsView.update(text: text, locale: locale)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: PlaybackCueQueueSourceLabelNSView,
+        context: Context
+    ) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+}
+
+private final class PlaybackCueQueueSourceLabelNSView: NSView {
+    private var text: String
+    private var localeIdentifier: String
+    private var metrics: PlaybackCueQueueControlBar.SourceLabelMetrics
+
+    init(text: String, locale: Locale) {
+        self.text = text
+        self.localeIdentifier = locale.identifier
+        self.metrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
+            text: text,
+            locale: locale
+        )
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var intrinsicContentSize: NSSize {
+        metrics.contentSize
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    func update(text: String, locale: Locale) {
+        guard self.text != text || self.localeIdentifier != locale.identifier else {
+            return
         }
+        self.text = text
+        self.localeIdentifier = locale.identifier
+        self.metrics = PlaybackCueQueueControlBar.makeSourceLabelLine(
+            text: text,
+            locale: locale
+        )
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let cgContext = NSGraphicsContext.current?.cgContext else {
+            return
+        }
+        cgContext.saveGState()
+        cgContext.textMatrix = .identity
+        let lineHeight = metrics.ascent + metrics.descent
+        cgContext.textPosition = CGPoint(
+            x: 0,
+            y: (bounds.height - lineHeight) * 0.5 + metrics.descent
+        )
+        CTLineDraw(metrics.line, cgContext)
+        cgContext.restoreGState()
     }
 }
 
