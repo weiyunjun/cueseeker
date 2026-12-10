@@ -823,7 +823,7 @@
 - Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - `Command Panel -> Recent -> Videos` 与 `Playback Overlay -> Playlist` 视频卡片菜单：Play / Resume、Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
-- Workbench `Library` 二级 `Cover Summary` `More` 菜单：View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
+- Workbench `Library` 二级 `Cover Summary` `More` 菜单：Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）、Go to Excerpt List；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 一级与 `Command Panel -> Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 二级 `Cover Summary` `More` 菜单：Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
@@ -832,7 +832,7 @@
 - Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Files
 - Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text
 - Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
-- Copy Cue Group Text 只在显示 Cue Group 时出现
+- Reveal in Finder 只在本地项目的菜单中出现（远程项目隐藏该项；Excerpt 表格本地失效行同样保持可用）；Copy Cue Group Text 只在显示 Cue Group 时出现
 
 ##### Player Subtitle Menu
 

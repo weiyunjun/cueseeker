@@ -176,7 +176,7 @@
 - Scenario ID：library.folder.not_in_library
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：在 Library 一级卡片或二级顶部更多菜单点击 `View in File`、以及在 File 一/二级文件夹卡片菜单点击 `View in Library` 时，若目标文件夹已不在媒体库中，触发拦截且不切页。
+- 说明：在 Library 一级卡片菜单或二级顶部次按钮点击 `View in File`、以及在 File 一/二级文件夹卡片菜单点击 `View in Library` 时，若目标文件夹已不在媒体库中，触发拦截且不切页。
 
 ### 视频不在媒体库中
 - 英文：Video Not in Library
@@ -211,16 +211,16 @@
 - 动画：Default
 - 说明：在工作台 `Recent -> Excerpt Lists` 卡片菜单点击 `Go to Excerpt List` 时，若目标摘录集已被删除，触发拦截且不切页。
 
-### 远程项目不支持在访达中显示
-- 英文：Only local items can be revealed in Finder
-- 简体中文：仅本地项目支持在访达中显示
-- 繁体中文：僅本機項目支援在 Finder 中顯示
+### 找不到文件夹
+- 英文：Folder Not Found
+- 简体中文：找不到文件夹
+- 繁体中文：找不到資料夾
 - 图标：warning
 - 持续时间：3秒
-- Scenario ID：library.folder.remote_open_unsupported
+- Scenario ID：library.folder.not_found
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留操作项并在点击 `Reveal in Finder`（Library 二级顶部次按钮、媒体卡片菜单、File 一至三级卡片/文件行菜单）时触发拦截（Search / Excerpt 表格行菜单对远程字幕直接置灰禁用该项）。
+- 说明：对本地文件夹、视频或字幕点击 `Reveal in Finder`（媒体卡片菜单、File 一至三级卡片/文件行菜单、Search 与 Excerpt 二级表格行菜单）或在 Library 二级顶部点击本地文件夹路径时，若目标自身不存在且上一级父文件夹也已失效或不可访问（含已断开拔出的外接移动存储卷顶层根目录），触发拦截且不调起访达。
 
 ---
 

@@ -535,9 +535,9 @@
 - Cover Summary 使用 `--spacing-8` 边距，Episode Grid 使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的剧集封面图与 Cover Summary 水平边界齐平。
 - Cover Summary 宽度跟随页面可用宽度变化，并在 Split Form 与 Backdrop Form 之间切换。
 - Cover Summary 内容：
-  - Supporting Content 第 1 行为当前单层文件夹（不含子文件夹）视频与已配对入库有效字幕真实总数（`1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles` 各自按是否为 `1` 独立区分单复数，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中打开父目录并高亮选中该文件夹，Hover 显示同色下划线与 Grab 指针）。
+  - Supporting Content 第 1 行为当前单层文件夹（不含子文件夹）视频与已配对入库有效字幕真实总数（`1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles` 各自按是否为 `1` 独立区分单复数，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中定位该文件夹，父目录回退与失效拦截详见 [`Library and File.md` §8.3](../workbench/Library%20and%20File.md)，Hover 显示同色下划线与 Grab 指针）。
   - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（按秒向下取整，目标视频总时长达 `1` 小时时两侧全程补零为 `HH:MM:SS / HH:MM:SS`，同 `C-08.3 Cover Badge`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
-  - Action Row：`Resume` / `Play`、`Reveal in Finder`（图标 `folder`，在 Finder 中打开父目录并高亮选中本地文件夹，远程路径拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
+  - Action Row：`Resume` / `Play`、`View in File`（图标 `folder`，跳转至对应的 `File` 二/三级页面，目标文件夹已不在媒体库时拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
 
 #### Spacing
 

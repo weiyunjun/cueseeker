@@ -55,7 +55,7 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单、Library Cover Summary 按钮与媒体/File 卡片菜单 / Reveal in Finder；媒体卡片与 Library Cover Summary 菜单 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
+| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单与媒体/File 卡片菜单 / Reveal in Finder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
 | `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Cue；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
