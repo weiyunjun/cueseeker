@@ -147,9 +147,7 @@ final class LibraryDialogCenter: ObservableObject {
             session.validationError = LibraryTaskFailure.databaseNotInitialized
             return
         }
-        guard !coordinator.tasks.hasLibraryTask,
-              !coordinator.indexing.databaseMaintenanceStatus.isCompacting
-        else {
+        guard !coordinator.tasks.hasLibraryTask else {
             session.validationError = LibraryRenameError.databaseUpdateFailed
             return
         }

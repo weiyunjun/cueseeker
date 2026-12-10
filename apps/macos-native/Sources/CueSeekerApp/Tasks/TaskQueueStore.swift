@@ -46,7 +46,7 @@ enum TaskCategory {
     case library
 }
 
-/// The four stages of an Index, as the reader sees them.
+/// The five stages of an Index, as the reader sees them.
 ///
 /// Each stage owns a fixed share of the bar rather than a share of the real
 /// time: the shares would otherwise have to be guessed before the folder has
@@ -57,17 +57,15 @@ enum TaskIndexStage: Equatable, Sendable {
     case indexingSubtitles
     case readingVideoInfo
     case generatingCovers
+    case optimizingDatabase
 
     var weight: Double {
         switch self {
-        case .scanningFiles:
-            0.2
-        case .indexingSubtitles:
-            0.4
-        case .readingVideoInfo:
-            0.2
-        case .generatingCovers:
-            0.2
+        case .scanningFiles: 0.15
+        case .indexingSubtitles: 0.40
+        case .readingVideoInfo: 0.20
+        case .generatingCovers: 0.20
+        case .optimizingDatabase: 0.05
         }
     }
 
@@ -76,27 +74,21 @@ enum TaskIndexStage: Equatable, Sendable {
     /// fractions leaves behind.
     var start: Double {
         switch self {
-        case .scanningFiles:
-            0
-        case .indexingSubtitles:
-            0.2
-        case .readingVideoInfo:
-            0.6
-        case .generatingCovers:
-            0.8
+        case .scanningFiles: 0
+        case .indexingSubtitles: 0.15
+        case .readingVideoInfo: 0.55
+        case .generatingCovers: 0.75
+        case .optimizingDatabase: 0.95
         }
     }
 
     var label: String {
         switch self {
-        case .scanningFiles:
-            L("index.stage.scanning")
-        case .indexingSubtitles:
-            L("index.stage.subtitles")
-        case .readingVideoInfo:
-            L("index.stage.video_info")
-        case .generatingCovers:
-            L("index.stage.covers")
+        case .scanningFiles: L("index.stage.scanning")
+        case .indexingSubtitles: L("index.stage.subtitles")
+        case .readingVideoInfo: L("index.stage.video_info")
+        case .generatingCovers: L("index.stage.covers")
+        case .optimizingDatabase: L("index.stage.optimizing_database")
         }
     }
 }
@@ -107,18 +99,33 @@ struct TaskIndexProgress: Equatable, Sendable {
     var stage = TaskIndexStage.scanningFiles
     var stageCompleted = 0
     var stageTotal = 0
+    var scannedFolderCount = 0
 
-    /// Each stage owns its fixed share (`0-20%`, `20-60%`, `60-80%`, `80-100%`).
+    /// Each stage owns its fixed share (`0-15%`, `15-55%`, `55-75%`, `75-95%`, `95-100%`).
     var fraction: Double {
         min(1, stage.start + stage.weight * stageFraction)
     }
 
-    /// The stage and its count (scanning has no count; zero totals show only the stage).
+    /// The stage and its count: Stage 1 shows real-time scanned folder count once `>= 1`,
+    /// Stages 2–4 show `completed / total` when `total > 0`, and Stage 5 shows stage name only.
     var label: String {
-        if stage != .scanningFiles, stageTotal > 0 {
-            return "\(stage.label)  \(stageCompleted) / \(stageTotal)"
+        switch stage {
+        case .scanningFiles:
+            if scannedFolderCount >= 1 {
+                let countText = scannedFolderCount == 1
+                    ? L("index.stage.scanning.folders.one")
+                    : L("index.stage.scanning.folders.other", scannedFolderCount)
+                return "\(stage.label)  \(countText)"
+            }
+            return stage.label
+        case .optimizingDatabase:
+            return stage.label
+        case .indexingSubtitles, .readingVideoInfo, .generatingCovers:
+            if stageTotal > 0 {
+                return "\(stage.label)  \(stageCompleted) / \(stageTotal)"
+            }
+            return stage.label
         }
-        return stage.label
     }
 
     private var stageFraction: Double {
@@ -127,6 +134,20 @@ struct TaskIndexProgress: Equatable, Sendable {
         }
         return min(1, Double(stageCompleted) / Double(stageTotal))
     }
+}
+
+final class TaskCommitCutoffGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var committed = false
+
+    var hasBegunCommit: Bool { lock.withLock { committed } }
+    func tryBeginCommit() -> Bool { lock.withLock { guard !cancelled else { return false }; committed = true; return true } }
+    func tryCancel() -> Bool { lock.withLock { guard !committed else { return false }; cancelled = true; return true } }
+}
+
+enum TaskCommitCutoffContext {
+    @TaskLocal static var current: TaskCommitCutoffGate?
 }
 
 /// How far the running task has got.
@@ -268,6 +289,7 @@ struct TaskQueueEntry: Identifiable {
     var record: TaskRecord
     let work: TaskWork
     let progress: TaskProgressModel
+    let commitGate = TaskCommitCutoffGate()
 
     var id: Int64 { record.id }
 
@@ -280,13 +302,14 @@ struct TaskQueueEntry: Identifiable {
         }
     }
 
-    /// A running root-folder removal is one database transaction that either
-    /// completes or rolls back, so there is no point within it at which
-    /// stopping leaves anything consistent.
+    /// A running root-folder removal or an Index/Add Folder task that has already
+    /// entered its atomic Stage 5 commit cannot be cancelled mid-commit.
     var canBeRemovedWhileRunning: Bool {
         switch work {
-        case .ankiExport, .indexFolder, .addFolder:
+        case .ankiExport:
             true
+        case .indexFolder, .addFolder:
+            !commitGate.hasBegunCommit
         case .removeFolder:
             false
         }
@@ -605,9 +628,10 @@ final class TaskQueueStore: ObservableObject {
     /// cancelled first and recorded when it actually stops; a queued task never
     /// started, so it moves straight across. A running rename or folder removal
     /// is not removable; see `canBeRemovedWhileRunning`.
-    func removeCurrentTask(id: Int64) {
+    @discardableResult
+    func removeCurrentTask(id: Int64) -> Bool {
         guard let entry = current.first(where: { $0.id == id }) else {
-            return
+            return false
         }
 
         guard entry.record.state == .running else {
@@ -619,14 +643,15 @@ final class TaskQueueStore: ObservableObject {
                 state: .incomplete,
                 errorMessage: TaskErrorCodec.cancelledPayload
             )
-            return
+            return true
         }
 
-        guard entry.canBeRemovedWhileRunning else {
-            return
+        guard entry.canBeRemovedWhileRunning, entry.commitGate.tryCancel() else {
+            return false
         }
         cancelledTaskIDs.insert(id)
         runningTasks[id]?.cancel()
+        return true
     }
 
     func deleteRecord(id: Int64) {
@@ -802,10 +827,13 @@ final class TaskQueueStore: ObservableObject {
         runner: @escaping TaskIndexRunner
     ) {
         let progress = entry.progress
+        let commitGate = entry.commitGate
         run(id: entry.id) {
-            try await runner(folder) { indexProgress in
-                Task { @MainActor in
-                    progress.indexProgress = indexProgress
+            try await TaskCommitCutoffContext.$current.withValue(commitGate) {
+                try await runner(folder) { indexProgress in
+                    Task { @MainActor in
+                        progress.indexProgress = indexProgress
+                    }
                 }
             }
         }
@@ -831,7 +859,7 @@ final class TaskQueueStore: ObservableObject {
                 #endif
                 mediaCounts = try await work()
             } catch {
-                failure = TaskErrorCodec.encoded(for: error)
+                failure = TaskErrorCodec.encoded(for: error, forTask: true)
             }
             self?.finishRunningTask(id: id, failure: failure, mediaCounts: mediaCounts)
         }

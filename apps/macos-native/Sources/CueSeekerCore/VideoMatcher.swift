@@ -202,13 +202,17 @@ public struct VideoMatcher {
     }
 
     private func videos(in directory: URL) throws -> [VideoCandidate] {
+        try IndexReadWatchdog.checkCurrentAborted()
         let contents: [URL]
         do {
-            contents = try fileManager.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil,
-                options: [.skipsSubdirectoryDescendants]
-            )
+            contents = try IndexReadWatchdog.withActiveIO {
+                try fileManager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: nil,
+                    options: [.skipsSubdirectoryDescendants]
+                )
+            }
+            IndexReadWatchdog.reportCurrentIOProgress()
         } catch {
             if let blockingError = SubtitleFileScanner.blockingError(
                 from: error,
@@ -221,6 +225,7 @@ public struct VideoMatcher {
 
         var result: [VideoCandidate] = []
         for url in contents {
+            try IndexReadWatchdog.checkCurrentAborted()
             guard let candidate = videoCandidate(
                 fileName: url.lastPathComponent,
                 in: directory
@@ -229,9 +234,12 @@ public struct VideoMatcher {
             }
             let attributes: [FileAttributeKey: Any]
             do {
-                attributes = try fileManager.attributesOfItem(
-                    atPath: url.path
-                )
+                attributes = try IndexReadWatchdog.withActiveIO {
+                    try fileManager.attributesOfItem(
+                        atPath: url.path
+                    )
+                }
+                IndexReadWatchdog.reportCurrentIOProgress()
             } catch {
                 if let blockingError = SubtitleFileScanner.blockingError(
                     from: error,

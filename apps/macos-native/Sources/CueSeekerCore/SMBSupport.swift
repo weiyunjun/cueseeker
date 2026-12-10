@@ -1070,7 +1070,10 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
         }.value
     }
 
-    public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {
+    public func scanDirectoryTree(
+        rootURL: URL,
+        onFolderScanned: ((Int) -> Void)? = nil
+    ) throws -> [WebDAVRemoteFile] {
         let endpoint = resolveEndpoint(for: rootURL.mediaPath)
         guard let share = endpoint.share, !share.isEmpty else {
             throw SMBError.invalidAddress
@@ -1082,13 +1085,16 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
         let port = endpoint.port
         let nativeSession: OpaquePointer?
         if let nativeBackend = backend as? NativeCSMBBackend {
-            nativeSession = try nativeBackend.connectSession(
-                host: endpoint.host,
-                port: endpoint.port,
-                share: share,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
+            nativeSession = try IndexReadWatchdog.withActiveIO {
+                try nativeBackend.connectSession(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    share: share,
+                    username: endpoint.config.username,
+                    password: endpoint.config.password
+                )
+            }
+            IndexReadWatchdog.reportCurrentIOProgress()
         } else {
             nativeSession = nil
         }
@@ -1125,18 +1131,24 @@ public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
                 fileSizeCache.store(size, forMediaPath: path)
             },
             visitedDirectories: &visitedDirectories,
-            results: &results
+            results: &results,
+            onFolderScanned: onFolderScanned
         )
 
         return results.sorted { $0.url.mediaPath < $1.url.mediaPath }
     }
 
     public func downloadData(from url: URL) throws -> Data {
-        guard url.isSMBURL else {
-            return try Data(contentsOf: url, options: .mappedIfSafe)
-        }
-        let (data, _) = try readRange(from: url, offset: 0, maxLength: UInt64(Int.max))
-        return data
+        guard url.isSMBURL else { return try SubtitleFileScanner.readLocalFileDataChunked(from: url) }
+        return try RemoteCBridge.downloadData(
+            useReadRange: customBackend != nil,
+            readRange: { try readRange(from: url, offset: 0, maxLength: UInt64(Int.max)).data },
+            stream: { writeChunk in
+                let endpoint = resolveEndpoint(for: url.mediaPath)
+                guard let share = endpoint.share, !share.isEmpty, !endpoint.relativePath.isEmpty else { throw SMBError.directoryNotFound }
+                try activeBackend.streamRange(host: endpoint.host, port: endpoint.port, share: share, relativePath: endpoint.relativePath, offset: 0, maxLength: UInt64(Int.max), username: endpoint.config.username, password: endpoint.config.password, writeChunk: writeChunk)
+            }
+        )
     }
 
     public func readRange(

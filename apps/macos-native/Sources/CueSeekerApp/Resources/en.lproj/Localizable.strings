@@ -528,21 +528,8 @@
 "export.error.all_cards_failed" = "All cards failed to export.";
 
 /* Running status */
-"status.indexing_running" = "Indexing is running";
-"status.folder_removal_running" = "Folder removal is running";
-"status.compaction_running" = "Database compaction is running";
-"status.search_running" = "Search is running";
-"status.library_loading" = "Library is loading";
-"status.complete_library_loading" = "Complete Library is loading";
 "status.database_not_initialized" = "Database is not initialized";
 "status.folder_detail_unavailable" = "Folder detail is unavailable";
-"status.not_enough_disk_space" = "Not enough free disk space";
-"status.reclaimed" = "Reclaimed %@";
-"status.video_metadata_failed" = "Video metadata failed for %1$d file(s). First: %2$@";
-"status.video_metadata_refresh_failed" = "Video metadata refresh failed: %@";
-"status.cover_generation_failed_counts" = "Automatic cover generation failed for %1$d cover(s) and %2$d display rendition(s).";
-"status.cover_generation_failed" = "Automatic cover generation failed: %@";
-"status.library_presentation_failed" = "Library presentation refresh failed: %@";
 "status.folder_index_removal_failed" = "Failed to remove folder index: %@";
 
 /* Tasks */
@@ -569,8 +556,7 @@
 "task.error.indexing.no_valid_pairs" = "No valid video and subtitle pairs found.";
 "task.error.scan.folder_not_found" = "Folder does not exist.";
 "task.error.scan.permission_denied" = "No permission to read this folder.";
-"task.error.scan.volume_disconnected" = "The disk containing this folder is not connected.";
-"task.error.scan.disk_io_error" = "A disk error occurred while reading files.";
+"task.error.scan.local_folder_read_failed" = "Failed to read local folder. Make sure the folder is accessible and try again.";
 "task.error.remote.invalid_address" = "Invalid %@ folder address.";
 "task.error.remote.invalid_port" = "Invalid %@ port.";
 "task.error.remote.authentication_failed" = "%@ authentication failed. Check username and password.";
@@ -578,11 +564,14 @@
 "task.error.remote.not_a_directory" = "The specified %@ address is not a folder.";
 "task.error.remote.target_already_exists" = "An item with the same name already exists on %@.";
 "task.error.remote.network_error" = "Couldn’t connect to %@ server.";
+"task.error.remote.network_offline" = "Network connection failed. Connect to a network and try again.";
+"task.error.remote.connection_failed" = "Failed to connect to %@ server. Check the server and try again.";
 "task.error.webdav.http_error" = "WebDAV server returned HTTP %@.";
 "task.error.webdav.invalid_response" = "Invalid response from WebDAV server.";
 "task.error.nfs.authentication_failed" = "NFS access denied. Check NAS NFS permissions for this device.";
 "task.error.folder_removal_failed" = "Couldn’t remove folder.";
 "task.error.database_unavailable" = "Couldn’t access the local database.";
+"task.error.insufficient_local_storage" = "Not enough local storage space. Free up space and try again.";
 "task.confirm.remove.title" = "Remove Task";
 "task.confirm.remove.message" = "Exporting “%@” will stop and move to Incomplete.";
 "task.confirm.delete.title" = "Delete Record";
@@ -601,9 +590,12 @@
 "toast.task_status_changed" = "Task status has changed";
 "toast.task_record_not_found" = "Task record no longer exists";
 "index.stage.scanning" = "Scanning files";
+"index.stage.scanning.folders.one" = "1 folder";
+"index.stage.scanning.folders.other" = "%d folders";
 "index.stage.subtitles" = "Indexing subtitles";
 "index.stage.video_info" = "Reading video info";
 "index.stage.covers" = "Generating covers";
+"index.stage.optimizing_database" = "Optimizing database";
 
 /* File page tabs and in-App rename */
 "file.section.index" = "Index";

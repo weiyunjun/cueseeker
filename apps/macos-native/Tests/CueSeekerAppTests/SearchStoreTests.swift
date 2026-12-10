@@ -236,7 +236,6 @@ private func makeFolderScopeLifecycleApp(
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.indexing.databaseStorageStatsTask?.value
     guard case .completed = app.indexing.indexingStatus else {
         Issue.record("Expected lifecycle fixture indexing to complete")
         return app
@@ -1384,7 +1383,6 @@ func filteredSearchCompletesItsResultAndEveryOptionCountFromOneScan() async thro
         folders: [folder],
         languageFilter: .all,
         watchStateFilter: .all,
-        databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
         onResultsChanged: { _ in }
@@ -1454,7 +1452,6 @@ func filteredSearchCompletesItsResultAndEveryOptionCountFromOneScan() async thro
         folders: [folder],
         languageFilter: .all,
         watchStateFilter: .all,
-        databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
         onResultsChanged: { _ in }
@@ -1524,7 +1521,6 @@ func searchHandsTheTableItsFirstPageAndThenTheRestFromOneScan() async throws {
         folders: [folder],
         languageFilter: .all,
         watchStateFilter: .all,
-        databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
         onResultsChanged: { _ in }
@@ -1583,7 +1579,6 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.indexing.databaseStorageStatsTask?.value
 
     app.submitSearch("sort keyword")
     await app.search.searchTask?.value
@@ -1872,7 +1867,6 @@ private func withReclamationSearchTestApp(
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.indexing.databaseStorageStatsTask?.value
 
     try await body(app, libraryRoot)
 }

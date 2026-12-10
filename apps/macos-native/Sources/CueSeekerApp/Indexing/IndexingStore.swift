@@ -53,15 +53,8 @@ final class IndexingStore: ObservableObject {
             }
         }
     }
-    @Published var databaseStorageStats: DatabaseStorageStats?
-    @Published var databaseMaintenanceStatus: DatabaseMaintenanceStatus = .idle
-
     var isDatabaseOperationActive: Bool {
         indexingStatus.isIndexing || folderRemovalStatus.isRemoving
-    }
-
-    var isDatabaseCompactionRecommended: Bool {
-        databaseStorageStats?.isCompactionRecommended ?? false
     }
 
     weak var coordinator: AppCoordinator?
@@ -72,8 +65,6 @@ final class IndexingStore: ObservableObject {
     var libraryCoverDirectory: URL = FileManager.default.temporaryDirectory
     var databaseURL: URL?
     var remoteRouter = RemoteMediaRouter()
-    var databaseStorageStatsTask: Task<Void, Never>?
-    var databaseCompactionTask: Task<Void, Never>?
     weak var tasks: TaskQueueStore?
     weak var toast: ToastCenter?
 

@@ -513,7 +513,10 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         }.value
     }
 
-    public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {
+    public func scanDirectoryTree(
+        rootURL: URL,
+        onFolderScanned: ((Int) -> Void)? = nil
+    ) throws -> [WebDAVRemoteFile] {
         let rootMediaPath = rootURL.mediaPath
         let config = configurationStore.matchingConfig(forMediaPath: rootMediaPath)
             ?? WebDAVRootConfig(
@@ -528,6 +531,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         let effectiveRootURL = effectiveDAVURL(for: rootURL, config: config)
         var results: [WebDAVRemoteFile] = []
         var visitedDirectories: Set<String> = []
+        var scannedFolderCount = 0
         try scanDirectoryRecursive(
             davDirectoryURL: effectiveRootURL,
             effectiveRootMediaPath: effectiveRootURL.mediaPath,
@@ -535,14 +539,16 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
             isRoot: true,
             config: config,
             visitedDirectories: &visitedDirectories,
-            results: &results
+            results: &results,
+            scannedFolderCount: &scannedFolderCount,
+            onFolderScanned: onFolderScanned
         )
         return results.sorted { $0.url.mediaPath < $1.url.mediaPath }
     }
 
     public func downloadData(from url: URL) throws -> Data {
         guard url.isWebDAVURL else {
-            return try Data(contentsOf: url, options: .mappedIfSafe)
+            return try SubtitleFileScanner.readLocalFileDataChunked(from: url)
         }
         let config = configurationStore.matchingConfig(forMediaPath: url.mediaPath)
         let requestURL = config.map { effectiveDAVURL(for: url, config: $0) } ?? url
@@ -553,7 +559,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
 
         var request = URLRequest(url: targetURL)
         request.httpMethod = "GET"
-        request.timeoutInterval = 30
+        request.timeoutInterval = 15
         if let headers = resolved.httpHeaders {
             for rawLine in headers.components(separatedBy: "\r\n") {
                 let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -772,8 +778,7 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         let cacheKey = logicalURL.mediaPath
         let now = Date()
         lock.lock()
-        if !strictErrorChecking,
-           let cached = resolvedPlayableCache[cacheKey], cached.expiresAt > now {
+        if let cached = resolvedPlayableCache[cacheKey], cached.expiresAt > now {
             lock.unlock()
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
             AppLogger.shared.info(
@@ -982,9 +987,11 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
         isRoot: Bool,
         config: WebDAVRootConfig,
         visitedDirectories: inout Set<String>,
-        results: inout [WebDAVRemoteFile]
+        results: inout [WebDAVRemoteFile],
+        scannedFolderCount: inout Int,
+        onFolderScanned: ((Int) -> Void)?
     ) throws {
-        try Task.checkCancellation()
+        try IndexReadWatchdog.checkCurrentAborted()
         let dirMediaPath = davDirectoryURL.mediaPath
         guard visitedDirectories.insert(dirMediaPath).inserted else {
             return
@@ -995,23 +1002,30 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
             entries = try propfind(at: davDirectoryURL, depth: "1", config: config)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as IndexIOError {
+            throw error
         } catch WebDAVError.httpError(statusCode: 403) {
             if isRoot {
                 throw WebDAVError.authenticationFailed
             }
             return
         } catch let error as WebDAVError {
+            if let abortError = IndexReadWatchdog.current?.currentAbortError() {
+                throw abortError
+            }
             if RemoteMediaRouter.isSkippableDirectoryScanError(error, isRoot: isRoot) {
                 return
             }
             throw error
         }
+        scannedFolderCount += 1
+        onFolderScanned?(scannedFolderCount)
         let baseComponents = URLComponents(url: davDirectoryURL, resolvingAgainstBaseURL: false)
         let expectedSelfPath = normalizeDAVPath(davDirectoryURL.path)
         var sawSelfCollection = false
 
         for entry in entries {
-            try Task.checkCancellation()
+            try IndexReadWatchdog.checkCurrentAborted()
             guard let resolvedDAVURL = resolveHref(entry.href, against: davDirectoryURL, baseComponents: baseComponents) else {
                 continue
             }
@@ -1040,7 +1054,9 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
                     isRoot: false,
                     config: config,
                     visitedDirectories: &visitedDirectories,
-                    results: &results
+                    results: &results,
+                    scannedFolderCount: &scannedFolderCount,
+                    onFolderScanned: onFolderScanned
                 )
             } else {
                 let logicalURL = mapDAVURLToLogicalURL(
@@ -1243,23 +1259,27 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
     }
 
     private func performSingleHopRequest(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
-        var preparedRequest = request
-        preparedRequest.cachePolicy = .reloadIgnoringLocalCacheData
-        preparedRequest.httpShouldHandleCookies = false
-        if preparedRequest.value(forHTTPHeaderField: "User-Agent") == nil {
-            preparedRequest.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
-        }
-
+        try IndexReadWatchdog.checkCurrentAborted()
+        var prepared = request
+        prepared.cachePolicy = .reloadIgnoringLocalCacheData
+        prepared.httpShouldHandleCookies = false
+        if prepared.value(forHTTPHeaderField: "User-Agent") == nil { prepared.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent") }
         if let handler = customHTTPHandler {
-            return try handler(preparedRequest)
+            let result = try IndexReadWatchdog.withActiveIO { try handler(prepared) }
+            IndexReadWatchdog.reportCurrentIOProgress()
+            try IndexReadWatchdog.checkCurrentAborted()
+            return result
         }
-
-        let box = SynchronousHTTPBox()
-        let task = Self.sharedURLSession.dataTask(with: preparedRequest) { data, response, error in
-            box.complete(data: data, response: response, error: error)
+        return try IndexReadWatchdog.withActiveIO {
+            let box = SynchronousHTTPBox(onProgress: IndexReadWatchdog.currentProgressReporter())
+            let task = Self.sharedURLSession.dataTask(with: prepared)
+            Self.sharedSessionDelegate.register(box, for: task.taskIdentifier)
+            let unregister = IndexReadWatchdog.registerCurrentCancelHook { task.cancel() }
+            defer { unregister?() }
+            task.resume()
+            do { let result = try box.wait(); try IndexReadWatchdog.checkCurrentAborted(); return result }
+            catch { throw IndexReadWatchdog.current?.currentAbortError() ?? error }
         }
-        task.resume()
-        return try box.wait()
     }
 
     private func prefersAListDAVFallback(for url: URL) -> Bool {
@@ -1306,40 +1326,47 @@ public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
     }
 }
 
-private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
+private final class NoRedirectSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var boxes: [Int: SynchronousHTTPBox] = [:]
+
+    func register(_ box: SynchronousHTTPBox, for taskID: Int) { lock.withLock { boxes[taskID] = box } }
+    private func box(for taskID: Int, remove: Bool = false) -> SynchronousHTTPBox? {
+        lock.withLock { remove ? boxes.removeValue(forKey: taskID) : boxes[taskID] }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        box(for: task.taskIdentifier)?.receive(response: response); completionHandler(nil)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        box(for: dataTask.taskIdentifier)?.receive(response: response); completionHandler(.allow)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        box(for: dataTask.taskIdentifier)?.append(data)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        box(for: task.taskIdentifier, remove: true)?.complete(error: error)
     }
 }
 
 private final class SynchronousHTTPBox: @unchecked Sendable {
     private let semaphore = DispatchSemaphore(value: 0)
-    private var data: Data?
+    private let lock = NSLock()
+    private let onProgress: (@Sendable () -> Void)?
+    private var data = Data()
     private var response: URLResponse?
     private var error: Error?
 
-    func complete(data: Data?, response: URLResponse?, error: Error?) {
-        self.data = data
-        self.response = response
-        self.error = error
-        semaphore.signal()
-    }
+    init(onProgress: (@Sendable () -> Void)? = nil) { self.onProgress = onProgress }
+    func receive(response: URLResponse) { lock.withLock { self.response = response }; onProgress?() }
+    func append(_ chunk: Data) { lock.withLock { data.append(chunk) }; onProgress?() }
+    func complete(error: Error?) { lock.withLock { self.error = error }; semaphore.signal() }
 
     func wait() throws -> (Data, HTTPURLResponse) {
         semaphore.wait()
-        if let error {
-            throw WebDAVError.networkError(error.localizedDescription)
-        }
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw WebDAVError.invalidResponse
-        }
-        return (data ?? Data(), httpResponse)
+        let (finalData, finalResponse, finalError) = lock.withLock { (data, response, error) }
+        if let finalError { throw WebDAVError.networkError(finalError.localizedDescription) }
+        guard let httpResponse = finalResponse as? HTTPURLResponse else { throw WebDAVError.invalidResponse }
+        return (finalData, httpResponse)
     }
 }
 

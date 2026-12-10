@@ -461,7 +461,10 @@ public final class FTPClient: RemoteProtocolClient, @unchecked Sendable {
         }.value
     }
 
-    public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {
+    public func scanDirectoryTree(
+        rootURL: URL,
+        onFolderScanned: ((Int) -> Void)? = nil
+    ) throws -> [WebDAVRemoteFile] {
         let endpoint = resolveEndpoint(for: rootURL.mediaPath)
         guard !endpoint.host.isEmpty else {
             throw FTPError.invalidAddress
@@ -495,18 +498,24 @@ public final class FTPClient: RemoteProtocolClient, @unchecked Sendable {
                 fileSizeCache.store(size, forMediaPath: path)
             },
             visitedDirectories: &visitedDirectories,
-            results: &results
+            results: &results,
+            onFolderScanned: onFolderScanned
         )
 
         return results.sorted { $0.url.mediaPath < $1.url.mediaPath }
     }
 
     public func downloadData(from url: URL) throws -> Data {
-        guard url.isFTPURL else {
-            return try Data(contentsOf: url, options: .mappedIfSafe)
-        }
-        let (data, _) = try readRange(from: url, offset: 0, maxLength: UInt64(Int.max))
-        return data
+        guard url.isFTPURL else { return try SubtitleFileScanner.readLocalFileDataChunked(from: url) }
+        return try RemoteCBridge.downloadData(
+            useReadRange: customBackend != nil,
+            readRange: { try readRange(from: url, offset: 0, maxLength: UInt64(Int.max)).data },
+            stream: { writeChunk in
+                let endpoint = resolveEndpoint(for: url.mediaPath)
+                guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else { throw FTPError.directoryNotFound }
+                try activeBackend.streamRange(host: endpoint.host, port: endpoint.port, relativePath: endpoint.relativePath, offset: 0, maxLength: UInt64(Int.max), username: endpoint.config.username, password: endpoint.config.password, writeChunk: writeChunk)
+            }
+        )
     }
 
     public func readRange(

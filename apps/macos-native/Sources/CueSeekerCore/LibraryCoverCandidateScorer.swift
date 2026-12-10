@@ -168,7 +168,7 @@ public struct LibraryCoverCandidateScorer: Sendable {
         coverDirectory: URL,
         algorithmVersion: Int = LibraryCoverCandidateScorer.algorithmVersion,
         from database: any LibraryCoverPersistence,
-        generateCovers: ([GenerationJob]) async -> [GenerationResult]
+        generateCovers: ([GenerationJob]) async throws -> [GenerationResult]
     ) async throws -> PreparedCovers {
         let startedAt = Date()
         let videoCoverDirectory = coverDirectory
@@ -251,7 +251,7 @@ public struct LibraryCoverCandidateScorer: Sendable {
             }
         }
 
-        let results = await generateCovers(jobs)
+        let results = try await generateCovers(jobs)
         try Task.checkCancellation()
         return PreparedCovers(
             eligibleVideoCount: videos.count,

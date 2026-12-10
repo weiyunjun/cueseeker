@@ -254,7 +254,7 @@ struct WorkbenchFileView: View {
     /// Only one library task exists at a time, so every control that would
     /// start one waits while one does.
     private var isFolderOperationBlocked: Bool {
-        tasks.hasLibraryTask || indexing.databaseMaintenanceStatus.isCompacting
+        tasks.hasLibraryTask
     }
 
     private var addFolderMenuItems: [WorkbenchCardMenuItem] {

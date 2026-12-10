@@ -79,7 +79,6 @@ extension SearchStore {
         folders: [URL],
         languageFilter: SubtitleSearchLanguageFilter,
         watchStateFilter: SubtitleSearchWatchStateFilter,
-        databaseIsCompacting: Bool,
         shouldClearSelectionWhenUnavailable: Bool,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
         isContextCurrent: @escaping @MainActor () -> Bool,
@@ -120,11 +119,6 @@ extension SearchStore {
         }
 
         markSearchInProgress()
-
-        guard !databaseIsCompacting else {
-            markSearchFailed(L("status.compaction_running"))
-            return
-        }
 
         guard let database else {
             markSearchFailed(L("status.database_not_initialized"))
@@ -363,7 +357,6 @@ extension SearchStore {
         folders: [URL],
         languageFilter: SubtitleSearchLanguageFilter,
         watchStateFilter: SubtitleSearchWatchStateFilter,
-        databaseIsCompacting: Bool,
         shouldClearSelectionWhenUnavailable: Bool,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
         isContextCurrent: @escaping @MainActor () -> Bool
@@ -398,11 +391,6 @@ extension SearchStore {
         isCountOnlySearchSnapshot = true
         markPendingReappearanceRefresh(.rerunSearch)
         markSearchInProgress()
-
-        guard !databaseIsCompacting else {
-            markSearchFailed(L("status.compaction_running"), hasMore: false)
-            return
-        }
 
         guard let database else {
             markSearchFailed(L("status.database_not_initialized"), hasMore: false)

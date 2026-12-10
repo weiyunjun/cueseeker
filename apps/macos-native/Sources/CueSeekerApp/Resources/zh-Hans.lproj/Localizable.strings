@@ -528,21 +528,8 @@
 "export.error.all_cards_failed" = "全部卡片导出失败。";
 
 /* Running status */
-"status.indexing_running" = "正在索引";
-"status.folder_removal_running" = "正在移除文件夹";
-"status.compaction_running" = "正在压缩数据库";
-"status.search_running" = "正在搜索";
-"status.library_loading" = "正在加载媒体库";
-"status.complete_library_loading" = "正在加载完整媒体库";
 "status.database_not_initialized" = "数据库尚未初始化";
 "status.folder_detail_unavailable" = "无法获取文件夹详情";
-"status.not_enough_disk_space" = "磁盘可用空间不足";
-"status.reclaimed" = "已回收 %@";
-"status.video_metadata_failed" = "%1$d 个文件的视频元数据处理失败。首个：%2$@";
-"status.video_metadata_refresh_failed" = "视频元数据刷新失败：%@";
-"status.cover_generation_failed_counts" = "自动生成封面失败：%1$d 个封面、%2$d 个显示版本。";
-"status.cover_generation_failed" = "自动生成封面失败：%@";
-"status.library_presentation_failed" = "媒体库展示刷新失败：%@";
 "status.folder_index_removal_failed" = "移除文件夹索引失败：%@";
 
 /* Tasks */
@@ -569,8 +556,7 @@
 "task.error.indexing.no_valid_pairs" = "未找到有效的视频与字幕配对。";
 "task.error.scan.folder_not_found" = "文件夹不存在。";
 "task.error.scan.permission_denied" = "没有该文件夹的读取权限。";
-"task.error.scan.volume_disconnected" = "文件夹所在的磁盘未连接或已断开。";
-"task.error.scan.disk_io_error" = "读取文件时发生磁盘错误。";
+"task.error.scan.local_folder_read_failed" = "读取本地文件夹失败，请确认文件夹可正常访问后重试。";
 "task.error.remote.invalid_address" = "无效的 %@ 文件夹地址。";
 "task.error.remote.invalid_port" = "无效的 %@ 端口。";
 "task.error.remote.authentication_failed" = "%@ 认证失败，请检查用户名和密码。";
@@ -578,11 +564,14 @@
 "task.error.remote.not_a_directory" = "指定的 %@ 地址不是文件夹。";
 "task.error.remote.target_already_exists" = "%@ 上已存在同名项目。";
 "task.error.remote.network_error" = "无法连接到 %@ 服务器。";
+"task.error.remote.network_offline" = "连接网络失败，请连接网络后重试。";
+"task.error.remote.connection_failed" = "连接 %@ 服务器失败，请检查服务器状态后重试。";
 "task.error.webdav.http_error" = "WebDAV 服务器返回 HTTP %@。";
 "task.error.webdav.invalid_response" = "WebDAV 服务器返回了无效响应。";
 "task.error.nfs.authentication_failed" = "NFS 访问被拒绝，请检查 NAS 上针对本设备的 NFS 权限。";
 "task.error.folder_removal_failed" = "移除文件夹失败。";
 "task.error.database_unavailable" = "无法访问本地数据库。";
+"task.error.insufficient_local_storage" = "本地存储空间不足，请清理空间后重试。";
 "task.confirm.remove.title" = "移除任务";
 "task.confirm.remove.message" = "导出“%@”将停止并移入未完成。";
 "task.confirm.delete.title" = "删除记录";
@@ -601,9 +590,12 @@
 "toast.task_status_changed" = "任务状态已经改变";
 "toast.task_record_not_found" = "任务记录已不存在";
 "index.stage.scanning" = "正在扫描文件";
+"index.stage.scanning.folders.one" = "已扫描 1 个文件夹";
+"index.stage.scanning.folders.other" = "已扫描 %d 个文件夹";
 "index.stage.subtitles" = "正在解析字幕";
 "index.stage.video_info" = "正在读取视频信息";
 "index.stage.covers" = "正在生成封面";
+"index.stage.optimizing_database" = "正在整理数据库";
 
 /* File page tabs and in-App rename */
 "file.section.index" = "索引";

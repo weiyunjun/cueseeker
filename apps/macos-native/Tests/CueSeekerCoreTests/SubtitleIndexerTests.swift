@@ -2684,3 +2684,57 @@ func subtitleIndexingIncompleteErrorDescriptionsAreUnwrappedSingleSentences() {
             == "No valid video and subtitle pairs found."
     )
 }
+
+@Test
+func singleFileErrorSkipsWhenRootIsOnlineAndAbortsWhenRootGoesOffline() throws {
+    let fixture = try IndexingFixture()
+    defer { fixture.cleanUp() }
+
+    let bad = try fixture.writeSubtitle(name: "Bad.srt", contents: validSRT(text: "Bad line."))
+    _ = try fixture.writeVideo(name: "Bad.mkv")
+    _ = try fixture.writeSubtitle(name: "Good.srt", contents: validSRT(text: "Good line."))
+    _ = try fixture.writeVideo(name: "Good.mkv")
+    let database = try IndexingDatabase(path: fixture.databaseURL)
+
+    // 1. Root remains online -> single-file EIO skips only Bad.srt and indexes Good.srt.
+    let onlineIndexer = SubtitleIndexer(loadSubtitleData: { file in
+        if file.lastPathComponent == bad.lastPathComponent {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+        }
+        return try Data(contentsOf: file)
+    })
+    let onlineResult = try onlineIndexer.index(folder: fixture.root, into: database)
+    #expect(onlineResult.indexedSubtitleFiles == 1)
+    #expect(onlineResult.failedFiles.count == 1)
+
+    // 2. Root goes offline when Bad.srt fails -> aborts task with zero DB mutation.
+    let database2 = try IndexingDatabase(
+        path: fixture.root.deletingLastPathComponent()
+            .appendingPathComponent("root-offline-\(UUID().uuidString).sqlite")
+    )
+    defer { try? FileManager.default.removeItem(at: database2.path) }
+    try DatabaseBootstrap.prepare(at: database2.path)
+
+    let offlineVolume = LocalVolumeIdentity(mountPoint: "/", fileSystemType: "apfs", volumeUUID: "other-disk")
+    var rootIsOffline = false
+    let dynamicScanner = SubtitleFileScanner(volumeProbe: { path in
+        if rootIsOffline {
+            return offlineVolume
+        }
+        return try LocalVolumeIdentity.defaultVolumeProbe(path)
+    })
+    let offlineIndexer = SubtitleIndexer(
+        scanner: dynamicScanner,
+        loadSubtitleData: { file in
+            if file.lastPathComponent == bad.lastPathComponent {
+                rootIsOffline = true
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+            }
+            return try Data(contentsOf: file)
+        }
+    )
+    #expect(throws: SubtitleIndexingError.self) {
+        _ = try offlineIndexer.index(folder: fixture.root, into: database2)
+    }
+    #expect(try database2.subtitleFiles().isEmpty)
+}

@@ -12,6 +12,7 @@ private struct CompletedFolderIndex: Sendable {
 /// so the run itself never has to come back to the main actor for it.
 private struct IndexRunContext: Sendable {
     let database: IndexingDatabase
+    let databaseURL: URL?
     let libraryDatabase: LibraryDatabase
     let coverDatabase: LibraryCoverDatabase
     let coverDirectory: URL
@@ -23,6 +24,7 @@ private struct IndexRunContext: Sendable {
 enum LibraryTaskFailure: LocalizedError {
     case databaseNotInitialized
     case folderIndexRemovalFailed(Error)
+    case insufficientLocalStorageSpace
 
     var errorDescription: String? {
         switch self {
@@ -30,33 +32,67 @@ enum LibraryTaskFailure: LocalizedError {
             return "Database is not initialized"
         case .folderIndexRemovalFailed(let error):
             return "Failed to remove folder index: \(appErrorMessage(for: error))"
+        case .insufficientLocalStorageSpace:
+            return "Not enough local storage space."
         }
+    }
+}
+
+private func availableLocalDiskSpaceBytes(for url: URL) -> Int64? {
+    var cursor = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+    let fm = FileManager.default
+    while !fm.fileExists(atPath: cursor.path) {
+        let parent = cursor.deletingLastPathComponent()
+        if parent.path == cursor.path { break }
+        cursor = parent
+    }
+    return (try? fm.attributesOfFileSystem(forPath: cursor.path)[.systemFreeSize] as? NSNumber)?.int64Value
+}
+
+private func verifySufficientLocalStorage(
+    databaseURL: URL?,
+    coverDirectory: URL,
+    preparedCovers: LibraryCoverCandidateScorer.PreparedCovers
+) throws {
+    let coverBytes: Int64 = preparedCovers.generationResults.reduce(Int64(0)) {
+        $0 + Int64($1.masterData?.count ?? 0) + Int64($1.displayRendition?.data.count ?? 0)
+    } + preparedCovers.displayBackfills.reduce(Int64(0)) { $0 + Int64($1.encodedRendition?.data.count ?? 0) }
+    let headroom: Int64 = 16 * 1024 * 1024
+    if let databaseURL {
+        let sizeOf: (URL) -> Int64 = { (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? NSNumber)?.int64Value ?? 0 }
+        let dbBytes = sizeOf(databaseURL) + sizeOf(URL(fileURLWithPath: databaseURL.path + "-wal"))
+        if let dbFree = availableLocalDiskSpaceBytes(for: databaseURL), dbFree < max(headroom, dbBytes + headroom) {
+            throw LibraryTaskFailure.insufficientLocalStorageSpace
+        }
+    }
+    if let coverFree = availableLocalDiskSpaceBytes(for: coverDirectory), coverFree < max(headroom, coverBytes + headroom) {
+        throw LibraryTaskFailure.insufficientLocalStorageSpace
     }
 }
 
 /// Runs one atomic single-folder Index pipeline: scans, parses subtitles, probes
 /// videos, and generates covers in memory outside any SQLite write transaction,
-/// then verifies cancellation and local volume connectivity at 100% before
-/// committing SQLite rows, persisting covers, and refreshing presentation rows.
+/// then verifies cancellation, local volume online status, and local disk space
+/// at 95% before entering the irreversible Stage 5 commit and optimization step.
 private func performFolderIndex(
     folder: URL,
     batchTimestamp: Date,
     database: IndexingDatabase,
+    databaseURL: URL?,
     libraryDatabase: LibraryDatabase,
     coverDatabase: LibraryCoverDatabase,
     coverDirectory: URL,
     displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken,
     remoteRouter: RemoteMediaRouter,
+    onBeforeCompaction: (@Sendable () async -> Void)? = nil,
     onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
 ) async throws -> CompletedFolderIndex {
     let runStart = Date()
-    onProgress(
-        TaskIndexProgress(
-            stage: .scanningFiles,
-            stageCompleted: 0,
-            stageTotal: 1
-        )
-    )
+    onProgress(TaskIndexProgress(stage: .scanningFiles))
+
+    let watchdog = IndexReadWatchdog(folder: folder)
+    watchdog.start()
+    defer { watchdog.stop() }
 
     let indexer = SubtitleIndexer(
         subtitleCache: remoteRouter.subtitleCache,
@@ -73,25 +109,23 @@ private func performFolderIndex(
         }
     )
 
-    guard let preparedBatch = try indexer.prepareIndex(
-        folders: [folder],
-        into: database,
-        batchTimestamp: batchTimestamp,
-        onStageProgress: { stage, _, completed, total in
-            let mappedStage: TaskIndexStage = switch stage {
-            case .scanningFiles: .scanningFiles
-            case .indexingSubtitles: .indexingSubtitles
-            case .readingVideoInfo: .readingVideoInfo
+    guard let preparedBatch = try await watchdog.runDetached({
+        try indexer.prepareIndex(
+            folders: [folder],
+            into: database,
+            batchTimestamp: batchTimestamp,
+            onStageProgress: { stage, _, completed, total in
+                switch stage {
+                case .scanningFiles:
+                    onProgress(TaskIndexProgress(stage: .scanningFiles, scannedFolderCount: completed))
+                case .indexingSubtitles:
+                    onProgress(TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: completed, stageTotal: total))
+                case .readingVideoInfo:
+                    onProgress(TaskIndexProgress(stage: .readingVideoInfo, stageCompleted: completed, stageTotal: total))
+                }
             }
-            onProgress(
-                TaskIndexProgress(
-                    stage: mappedStage,
-                    stageCompleted: completed,
-                    stageTotal: total
-                )
-            )
-        }
-    ) else {
+        )
+    }) else {
         throw SubtitleIndexingError.noValidPairs(path: folder.mediaPath)
     }
 
@@ -106,80 +140,83 @@ private func performFolderIndex(
         )
     )
 
-    onProgress(
-        TaskIndexProgress(
-            stage: .generatingCovers,
-            stageCompleted: 0,
-            stageTotal: 0
-        )
-    )
+    onProgress(TaskIndexProgress(stage: .generatingCovers))
 
-    let preparedCovers: LibraryCoverCandidateScorer.PreparedCovers?
-    do {
-        preparedCovers = try await coverIndexer.prepareCovers(
-            videos: preparedBatch.coverCandidateVideos,
-            affectedVideoPaths: preparedBatch.reprobedVideoPaths,
-            from: coverDatabase
-        ) { generated, total in
-            onProgress(
-                TaskIndexProgress(
-                    stage: .generatingCovers,
-                    stageCompleted: generated,
-                    stageTotal: total
-                )
-            )
+    let verifyRootReachable: @Sendable () throws -> Void = {
+        if folder.isRemoteMediaURL {
+            try remoteRouter.verifyRootDirectoryReachable(at: folder)
+        } else {
+            try indexer.validateLocalVolumes(for: preparedBatch)
         }
-    } catch is CancellationError {
-        throw CancellationError()
-    } catch {
-        preparedCovers = nil
-        auxiliaryFailures.append(
-            IndexingAuxiliaryFailure(
-                kind: .automaticCover,
-                message: L("status.cover_generation_failed", error.localizedDescription)
+    }
+
+    let preparedCovers = try await coverIndexer.prepareCovers(
+        videos: preparedBatch.coverCandidateVideos,
+        affectedVideoPaths: preparedBatch.reprobedVideoPaths,
+        from: coverDatabase,
+        remoteRouter: remoteRouter,
+        watchdog: watchdog,
+        verifyRootReachable: verifyRootReachable
+    ) { generated, total in
+        onProgress(
+            TaskIndexProgress(
+                stage: .generatingCovers,
+                stageCompleted: generated,
+                stageTotal: total
             )
         )
     }
 
-    // Final 100% pre-commit gate: any cancellation or offline storage volume up
-    // through cover preparation aborts with zero SQLite or cover-file writes.
+    // Pre-Stage-5 gate at 95%: verify cancellation, local volume connectivity,
+    // and local disk space before crossing the irreversible commit boundary.
+    if let abortError = watchdog.currentAbortError() {
+        throw abortError
+    }
     try Task.checkCancellation()
-    try indexer.validateLocalVolumes(for: preparedBatch)
+    try await watchdog.runDetached {
+        try indexer.validateLocalVolumes(for: preparedBatch)
+    }
+    try verifySufficientLocalStorage(
+        databaseURL: databaseURL,
+        coverDirectory: coverDirectory,
+        preparedCovers: preparedCovers
+    )
+    watchdog.stop()
+
+    guard TaskCommitCutoffContext.current?.tryBeginCommit() ?? true else {
+        throw CancellationError()
+    }
+
+    onProgress(TaskIndexProgress(stage: .optimizingDatabase))
 
     let result = try indexer.commitPreparedIndex(preparedBatch, into: database)
     var refreshedAuxiliaryData = result.refreshedVideoMetadata
 
-    if let preparedCovers {
-        do {
-            let coverResult = try coverIndexer.commitPreparedCovers(
-                preparedCovers,
-                under: [folder],
-                affectedFolderPaths: Set(result.affectedFolderPaths),
-                into: coverDatabase
-            )
-            if coverResult.generatedCoverCount > 0 || coverResult.generatedDisplayCoverCount > 0 {
-                refreshedAuxiliaryData = true
-            }
-            if coverResult.failedCoverCount > 0 || coverResult.failedDisplayCoverCount > 0 {
-                auxiliaryFailures.append(
-                    IndexingAuxiliaryFailure(
-                        kind: .automaticCover,
-                        message: L(
-                            "status.cover_generation_failed_counts",
-                            coverResult.failedCoverCount,
-                            coverResult.failedDisplayCoverCount
-                        )
-                    )
-                )
-            }
-        } catch {
+    do {
+        let coverResult = try coverIndexer.commitPreparedCovers(
+            preparedCovers,
+            under: [folder],
+            affectedFolderPaths: Set(result.affectedFolderPaths),
+            into: coverDatabase
+        )
+        if coverResult.generatedCoverCount > 0 || coverResult.generatedDisplayCoverCount > 0 {
+            refreshedAuxiliaryData = true
+        }
+        if coverResult.failedCoverCount > 0 || coverResult.failedDisplayCoverCount > 0 {
             auxiliaryFailures.append(
                 IndexingAuxiliaryFailure(
                     kind: .automaticCover,
-                    message: L("status.cover_generation_failed", error.localizedDescription)
+                    message: "Automatic cover generation failed for \(coverResult.failedCoverCount) cover(s) and \(coverResult.failedDisplayCoverCount) display rendition(s)."
                 )
             )
         }
+    } catch {
+        auxiliaryFailures.append(
+            IndexingAuxiliaryFailure(
+                kind: .automaticCover,
+                message: "Automatic cover generation failed: \(error.localizedDescription)"
+            )
+        )
     }
 
     for libraryID in result.libraryIDs {
@@ -204,11 +241,30 @@ private func performFolderIndex(
             auxiliaryFailures.append(
                 IndexingAuxiliaryFailure(
                     kind: .libraryPresentation,
-                    message: L("status.library_presentation_failed", error.localizedDescription)
+                    message: "Library presentation refresh failed: \(error.localizedDescription)"
                 )
             )
         }
     }
+
+    if !result.changedSubtitlePaths.isEmpty {
+        onProgress(
+            TaskIndexProgress(
+                stage: .optimizingDatabase,
+                stageCompleted: 1,
+                stageTotal: 2
+            )
+        )
+        await onBeforeCompaction?()
+        try? database.compactStorage()
+    }
+    onProgress(
+        TaskIndexProgress(
+            stage: .optimizingDatabase,
+            stageCompleted: 1,
+            stageTotal: 1
+        )
+    )
 
     let elapsedMs = max(0, Date().timeIntervalSince(runStart) * 1000.0)
     AppLogger.shared.info(
@@ -264,6 +320,7 @@ extension IndexingStore {
             store.indexingStatus = .indexing(folder)
             return IndexRunContext(
                 database: database,
+                databaseURL: store.databaseURL,
                 libraryDatabase: libraryDatabase,
                 coverDatabase: coverDatabase,
                 coverDirectory: store.libraryCoverDirectory,
@@ -283,11 +340,15 @@ extension IndexingStore {
                 folder: folder,
                 batchTimestamp: batchTimestamp,
                 database: context.database,
+                databaseURL: context.databaseURL,
                 libraryDatabase: context.libraryDatabase,
                 coverDatabase: context.coverDatabase,
                 coverDirectory: context.coverDirectory,
                 displayRenditionCommitToken: context.displayRenditionCommitToken,
                 remoteRouter: context.remoteRouter,
+                onBeforeCompaction: {
+                    await store.prepareForAutomaticDatabaseCompaction()
+                },
                 onProgress: onProgress
             )
         } catch is CancellationError {
@@ -311,11 +372,6 @@ extension IndexingStore {
                 status: .failed(folder, message)
             )
             throw error
-        }
-
-        if !completed.result.changedSubtitlePaths.isEmpty {
-            await store.prepareForAutomaticDatabaseCompaction()
-            try? context.database.compactStorage()
         }
 
         await store.finishIndexRun(
@@ -430,131 +486,6 @@ extension IndexingStore {
     }
 
     func prepareForAutomaticDatabaseCompaction() {
-        databaseStorageStatsTask?.cancel()
-        databaseStorageStatsTask = nil
-        if case .loadingStats = databaseMaintenanceStatus {
-            databaseMaintenanceStatus = .idle
-        }
         coordinator?.library.cancelDatabaseReadTasksBeforeIndexing()
-    }
-
-    func refreshDatabaseStorageStats() {
-        guard !folderRemovalStatus.isRemoving,
-              !databaseMaintenanceStatus.isCompacting
-        else {
-            return
-        }
-
-        databaseStorageStatsTask?.cancel()
-        guard indexingDatabase != nil, let databaseURL else {
-            databaseMaintenanceStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-
-        databaseMaintenanceStatus = .loadingStats
-        databaseStorageStatsTask = Task {
-            do {
-                let stats = try await Task.detached(priority: .utility) {
-                    let maintenance = try DatabaseMaintenanceDatabase(
-                        path: databaseURL,
-                        access: .readOnly
-                    )
-                    return try maintenance.storageStats()
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                databaseStorageStats = stats
-                databaseMaintenanceStatus = .idle
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                databaseMaintenanceStatus = .failed(appErrorMessage(for: error))
-            }
-        }
-    }
-
-    func performDatabaseCompaction(beforeCompacting: () -> Void) {
-        guard indexingDatabase != nil, let databaseURL else {
-            databaseMaintenanceStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-
-        let statsBefore: DatabaseStorageStats
-        do {
-            let maintenance = try DatabaseMaintenanceDatabase(
-                path: databaseURL,
-                access: .readOnly
-            )
-            statsBefore = try maintenance.storageStats()
-        } catch {
-            databaseMaintenanceStatus = .failed(appErrorMessage(for: error))
-            return
-        }
-
-        if let availableBytes = Self.availableDiskSpaceBytes(for: databaseURL),
-           !statsBefore.hasEnoughDiskSpaceForCompaction(availableBytes: availableBytes) {
-            databaseMaintenanceStatus = .failed(L("status.not_enough_disk_space"))
-            return
-        }
-
-        databaseStorageStatsTask?.cancel()
-        beforeCompacting()
-        databaseStorageStats = statsBefore
-        databaseMaintenanceStatus = .compacting
-        AppLogger.shared.info(
-            .database,
-            "Database compaction started",
-            details: "db_bytes=\(statsBefore.databaseFileBytes) wal_bytes=\(statsBefore.walFileBytes) freelist_bytes=\(statsBefore.freelistBytes)"
-        )
-
-        databaseCompactionTask = Task {
-            do {
-                let statsAfter = try await Task.detached(priority: .utility) {
-                    let maintenance = try DatabaseMaintenanceDatabase(path: databaseURL)
-                    try maintenance.compactStorage()
-                    return try maintenance.storageStats()
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                databaseStorageStats = statsAfter
-                let bytesBefore = statsBefore.databaseFileBytes + statsBefore.walFileBytes
-                let bytesAfter = statsAfter.databaseFileBytes + statsAfter.walFileBytes
-                let reclaimedBytes = max(0, bytesBefore - bytesAfter)
-                AppLogger.shared.info(
-                    .database,
-                    "Database compaction completed",
-                    details: "reclaimed_bytes=\(reclaimedBytes) db_bytes=\(statsAfter.databaseFileBytes)"
-                )
-                databaseMaintenanceStatus = .completed(
-                    L("status.reclaimed", FileSizeFormatter.format(bytes: reclaimedBytes))
-                )
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                let errorText = appErrorMessage(for: error)
-                AppLogger.shared.error(
-                    .database,
-                    "Database compaction failed",
-                    details: "error=\"\(errorText)\""
-                )
-                databaseMaintenanceStatus = .failed(errorText)
-            }
-        }
-    }
-
-    private static func availableDiskSpaceBytes(for databaseURL: URL) -> Int64? {
-        let directory = databaseURL.deletingLastPathComponent()
-        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: directory.path)
-        return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
     }
 }

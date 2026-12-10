@@ -527,8 +527,7 @@ final class NFSFolderDialogSession: RemoteFolderDialogSession<NFSRootConfig> {
 @MainActor
 extension LibraryDialogCenter {
     private var isRemoteFolderOperationBlocked: Bool {
-        (coordinator?.tasks.hasLibraryTask ?? false)
-            || (coordinator?.indexing.databaseMaintenanceStatus.isCompacting ?? false)
+        coordinator?.tasks.hasLibraryTask ?? false
     }
 
     private var selectedFolders: [URL] {

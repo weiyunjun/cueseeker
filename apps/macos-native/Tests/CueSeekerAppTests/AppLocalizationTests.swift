@@ -119,6 +119,24 @@ struct AppLocalizationTests {
         #expect(zhHans["settings.play.default_current_cue.first"] == "符合要求的第一句")
         #expect(zhHant["settings.play.default_current_cue.first"] == "符合要求的第一句")
 
+        #expect(en["index.stage.scanning.folders.one"] == "1 folder")
+        #expect(en["index.stage.scanning.folders.other"] == "%d folders")
+        #expect(zhHans["index.stage.scanning.folders.one"] == "已扫描 1 个文件夹")
+        #expect(zhHans["index.stage.scanning.folders.other"] == "已扫描 %d 个文件夹")
+        #expect(zhHant["index.stage.scanning.folders.one"] == "已掃描 1 個資料夾")
+        #expect(zhHant["index.stage.scanning.folders.other"] == "已掃描 %d 個資料夾")
+        #expect(en["index.stage.optimizing_database"] == "Optimizing database")
+        #expect(zhHans["index.stage.optimizing_database"] == "正在整理数据库")
+        #expect(zhHant["index.stage.optimizing_database"] == "正在整理資料庫")
+        #expect(en["task.error.remote.network_error"] == "Couldn’t connect to %@ server.")
+        #expect(zhHans["task.error.remote.network_error"] == "无法连接到 %@ 服务器。")
+        #expect(zhHant["task.error.remote.network_error"] == "無法連線至 %@ 伺服器。")
+        for retiredKey in ["status.compaction_running", "status.reclaimed", "status.not_enough_disk_space", "task.error.scan.volume_disconnected", "task.error.scan.disk_io_error"] {
+            #expect(en[retiredKey] == nil)
+            #expect(zhHans[retiredKey] == nil)
+            #expect(zhHant[retiredKey] == nil)
+        }
+
         #expect(en["settings.play.default_current_cue.last"] == "Last Matching Cue")
         #expect(zhHans["settings.play.default_current_cue.last"] == "符合要求的最后一句")
         #expect(zhHant["settings.play.default_current_cue.last"] == "符合要求的最後一句")

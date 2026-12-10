@@ -689,8 +689,11 @@ func serialIndexAllProgressAdvancesMonotonicallyPerFolderAcrossAllFourStagesIncl
         }
         let coverSamples = samples.filter { $0.stage == .generatingCovers }
         #expect(!coverSamples.isEmpty)
-        #expect(coverSamples.allSatisfy { $0.fraction >= 0.8 - 1e-12 && $0.fraction <= 1.0 + 1e-12 })
+        #expect(coverSamples.allSatisfy { $0.fraction >= 0.75 - 1e-12 && $0.fraction <= 0.95 + 1e-12 })
         #expect(coverSamples.allSatisfy { !$0.label.contains(folderName) })
+        let optimizeSamples = samples.filter { $0.stage == .optimizingDatabase }
+        #expect(!optimizeSamples.isEmpty)
+        #expect(optimizeSamples.last?.fraction == 1.0)
     }
 }
 

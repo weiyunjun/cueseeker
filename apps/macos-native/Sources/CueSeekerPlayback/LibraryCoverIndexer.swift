@@ -68,10 +68,15 @@ public struct LibraryCoverIndexer: Sendable {
         self.ffmpegCommand = Self.resolveFFmpegCommand(configuredPath: configuration.ffmpegPath)
     }
 
+    private static let perVideoSamplingBudgetSeconds: TimeInterval = 25.0
+
     public func prepareCovers(
         videos: [LibraryCoverEligibleVideo],
         affectedVideoPaths: Set<String> = [],
         from database: any LibraryCoverPersistence,
+        remoteRouter: RemoteMediaRouter = .shared,
+        watchdog: IndexReadWatchdog? = nil,
+        verifyRootReachable: (@Sendable () throws -> Void)? = nil,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async throws -> LibraryCoverCandidateScorer.PreparedCovers {
         try await LibraryCoverCandidateScorer.prepareCovers(
@@ -81,7 +86,13 @@ public struct LibraryCoverIndexer: Sendable {
             algorithmVersion: Self.algorithmVersion,
             from: database
         ) { jobs in
-            await self.generateCovers(for: jobs, onProgress: onProgress)
+            try await self.generateCovers(
+                for: jobs,
+                remoteRouter: remoteRouter,
+                watchdog: watchdog,
+                verifyRootReachable: verifyRootReachable,
+                onProgress: onProgress
+            )
         }
     }
 
@@ -103,61 +114,57 @@ public struct LibraryCoverIndexer: Sendable {
         )
     }
 
-    /// A cancelled task starts no further cover once the ones already being
-    /// generated finish. What they produced is kept like any other result.
     private func generateCovers(
         for jobs: [GenerationJob],
+        remoteRouter: RemoteMediaRouter,
+        watchdog: IndexReadWatchdog?,
+        verifyRootReachable: (@Sendable () throws -> Void)?,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
-    ) async -> [GenerationResult] {
+    ) async throws -> [GenerationResult] {
         onProgress?(0, jobs.count)
-        guard !jobs.isEmpty else {
-            return []
-        }
-
+        guard !jobs.isEmpty else { return [] }
         let limit = min(configuration.maxConcurrentVideos, jobs.count)
         var nextIndex = 0
         var results: [GenerationResult] = []
         results.reserveCapacity(jobs.count)
 
-        await withTaskGroup(of: GenerationResult.self) { group in
-            for _ in 0..<limit {
-                let job = jobs[nextIndex]
-                nextIndex += 1
+        return try await withThrowingTaskGroup(of: GenerationResult.self) { group in
+            func enqueue(_ job: GenerationJob) {
                 group.addTask(priority: .utility) {
-                    await self.generateCoverOnGenerationQueue(for: job)
+                    let run: @Sendable () throws -> GenerationResult = {
+                        try self.generateCover(for: job, remoteRouter: remoteRouter, verifyRootReachable: verifyRootReachable)
+                    }
+                    if let watchdog { return try await watchdog.runDetached(on: Self.generationQueue, run) }
+                    return try await withCheckedThrowingContinuation { cont in
+                        Self.generationQueue.async { cont.resume(with: Result(catching: run)) }
+                    }
                 }
             }
-
-            while let result = await group.next() {
-                results.append(result)
-                onProgress?(results.count, jobs.count)
-                guard nextIndex < jobs.count, !Task.isCancelled else {
-                    continue
+            for _ in 0..<limit { enqueue(jobs[nextIndex]); nextIndex += 1 }
+            do {
+                while let result = try await group.next() {
+                    results.append(result)
+                    onProgress?(results.count, jobs.count)
+                    if let abortError = watchdog?.currentAbortError() { throw abortError }
+                    try Task.checkCancellation()
+                    if nextIndex < jobs.count { enqueue(jobs[nextIndex]); nextIndex += 1 }
                 }
-
-                let job = jobs[nextIndex]
-                nextIndex += 1
-                group.addTask(priority: .utility) {
-                    await self.generateCoverOnGenerationQueue(for: job)
-                }
+            } catch {
+                group.cancelAll()
+                watchdog?.cancel()
+                throw error
             }
-        }
-
-        return results
-    }
-
-    private func generateCoverOnGenerationQueue(
-        for job: GenerationJob
-    ) async -> GenerationResult {
-        await withCheckedContinuation { continuation in
-            Self.generationQueue.async {
-                continuation.resume(returning: self.generateCover(for: job))
-            }
+            return results
         }
     }
 
-    private func generateCover(for job: GenerationJob) -> GenerationResult {
+    private func generateCover(
+        for job: GenerationJob,
+        remoteRouter: RemoteMediaRouter,
+        verifyRootReachable: (@Sendable () throws -> Void)?
+    ) throws -> GenerationResult {
         do {
+            try IndexReadWatchdog.checkCurrentAborted()
             guard let duration = job.video.duration, duration.isFinite, duration > 0 else {
                 throw LibraryCoverGenerationError.missingDuration
             }
@@ -168,7 +175,8 @@ public struct LibraryCoverIndexer: Sendable {
             if configuration.ffmpegPath == nil {
                 let sampled = try sampleAndEncodeCoverInProcess(
                     videoPath: job.video.videoPath,
-                    duration: duration
+                    duration: duration,
+                    remoteRouter: remoteRouter
                 )
                 return GenerationResult(
                     order: job.order,
@@ -225,25 +233,31 @@ public struct LibraryCoverIndexer: Sendable {
                 errorMessage: nil
             )
         } catch {
-            return GenerationResult(
-                order: job.order,
-                video: job.video,
-                coverURL: job.coverURL,
-                displayURL: job.displayURL,
-                existingCover: job.existingCover,
-                masterData: nil,
-                displayRendition: nil,
-                sourceTimeMilliseconds: 0,
-                score: nil,
-                status: .failed,
-                errorMessage: String(describing: error)
-            )
+            if let abortError = IndexReadWatchdog.current?.currentAbortError() { throw abortError }
+            let nsError = error as NSError
+            if nsError.domain == SFXNativePlaybackErrorDomain {
+                switch nsError.code {
+                case SFXMediaMetadataErrorCode.cancelled.rawValue: throw CancellationError()
+                case SFXMediaMetadataErrorCode.idleReadTimeout.rawValue:
+                    let url = URL.fromMediaPath(job.video.videoPath)
+                    throw IndexIOError.idleReadTimeout(isRemote: url.isRemoteMediaURL, protocolKind: url.remoteMediaProtocol)
+                case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue: throw WebDAVError.authenticationFailed
+                case SFXMediaMetadataErrorCode.coverSamplingBudgetExceeded.rawValue: break
+                default: try verifyRootReachable?()
+                }
+            } else if RemoteMediaRouter.isImmediateSingleFileAbortError(error) {
+                throw error
+            } else if !(error is LibraryCoverGenerationError) {
+                try verifyRootReachable?()
+            }
+            return GenerationResult(order: job.order, video: job.video, coverURL: job.coverURL, displayURL: job.displayURL, existingCover: job.existingCover, masterData: nil, displayRendition: nil, sourceTimeMilliseconds: 0, score: nil, status: .failed, errorMessage: String(describing: error))
         }
     }
 
     private func sampleAndEncodeCoverInProcess(
         videoPath: String,
-        duration: Double
+        duration: Double,
+        remoteRouter: RemoteMediaRouter
     ) throws -> (
         best: ScoredCandidate,
         masterData: Data,
@@ -252,50 +266,61 @@ public struct LibraryCoverIndexer: Sendable {
         let timestamps = configuration.candidatePercentages.map { percentage in
             NSNumber(value: max(0, Int((duration * percentage * 1000).rounded())))
         }
-        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
-            for: URL.fromMediaPath(videoPath)
-        )
+        let videoURL = URL.fromMediaPath(videoPath)
+        let playableInput: WebDAVPlayableInput
+        if videoURL.isWebDAVURL {
+            playableInput = try remoteRouter.webdavClient.resolvePlayableInputThrowing(for: videoURL)
+        } else {
+            playableInput = remoteRouter.resolvePlayableInput(for: videoURL)
+        }
         let sampledFrames = try SFXMediaMetadataInspector.sampleCoverFrames(
             atMediaPath: playableInput.inputPath,
             httpHeaders: playableInput.httpHeaders,
             timestampsMilliseconds: timestamps,
             scoringWidth: configuration.scoringWidth,
-            scoringHeight: configuration.scoringHeight
+            scoringHeight: configuration.scoringHeight,
+            idleTimeoutSeconds: IndexReadWatchdog.currentIdleTimeoutSeconds,
+            totalBudgetSeconds: Self.perVideoSamplingBudgetSeconds,
+            isCancelled: { IndexReadWatchdog.isCurrentAborted || Task.isCancelled },
+            onIOActivity: IndexReadWatchdog.currentIOStateUpdater()
         )
-        var candidates: [ScoredCandidate] = []
-        var frameByTimestamp: [Int: SFXMediaCoverCandidateFrame] = [:]
-        candidates.reserveCapacity(sampledFrames.count)
-        for sampledFrame in sampledFrames {
-            let metrics = try LibraryCoverCandidateScorer.score(
-                rawFrame: sampledFrame.scoringRGB24Data,
-                width: configuration.scoringWidth,
-                height: configuration.scoringHeight
-            )
-            candidates.append(
-                ScoredCandidate(
-                    timestampMilliseconds: sampledFrame.timestampMilliseconds,
-                    qualityScore: metrics.qualityScore,
-                    histogram: metrics.histogram,
-                    totalScore: metrics.qualityScore
+        return try IndexReadWatchdog.withLocalCompute {
+            try IndexReadWatchdog.checkCurrentAborted()
+            var candidates: [ScoredCandidate] = []
+            var frameByTimestamp: [Int: SFXMediaCoverCandidateFrame] = [:]
+            candidates.reserveCapacity(sampledFrames.count)
+            for sampledFrame in sampledFrames {
+                let metrics = try LibraryCoverCandidateScorer.score(
+                    rawFrame: sampledFrame.scoringRGB24Data,
+                    width: configuration.scoringWidth,
+                    height: configuration.scoringHeight
                 )
+                candidates.append(
+                    ScoredCandidate(
+                        timestampMilliseconds: sampledFrame.timestampMilliseconds,
+                        qualityScore: metrics.qualityScore,
+                        histogram: metrics.histogram,
+                        totalScore: metrics.qualityScore
+                    )
+                )
+                frameByTimestamp[sampledFrame.timestampMilliseconds] = sampledFrame
+            }
+            let best = LibraryCoverCandidateScorer.bestCandidate(from: candidates)
+            guard let winningFrame = frameByTimestamp[best.timestampMilliseconds] ?? sampledFrames.first else {
+                throw LibraryCoverGenerationError.emptyCandidatePercentages
+            }
+            let masterData = try LibraryCoverDisplayRenditionGenerator.masterJPEGData(
+                from: winningFrame.cgImage
             )
-            frameByTimestamp[sampledFrame.timestampMilliseconds] = sampledFrame
+            let displayRendition = try LibraryCoverDisplayRenditionGenerator().encode(
+                masterImage: winningFrame.cgImage
+            )
+            return (
+                best: best,
+                masterData: masterData,
+                displayRendition: displayRendition
+            )
         }
-        let best = LibraryCoverCandidateScorer.bestCandidate(from: candidates)
-        guard let winningFrame = frameByTimestamp[best.timestampMilliseconds] ?? sampledFrames.first else {
-            throw LibraryCoverGenerationError.emptyCandidatePercentages
-        }
-        let masterData = try LibraryCoverDisplayRenditionGenerator.masterJPEGData(
-            from: winningFrame.cgImage
-        )
-        let displayRendition = try LibraryCoverDisplayRenditionGenerator().encode(
-            masterImage: winningFrame.cgImage
-        )
-        return (
-            best: best,
-            masterData: masterData,
-            displayRendition: displayRendition
-        )
     }
 
     private func captureScoringFrame(

@@ -233,8 +233,14 @@ typedef NS_ENUM(NSInteger, SFXMediaMetadataErrorCode) {
     SFXMediaMetadataErrorCodeNoVideoDecoder = 204,
     SFXMediaMetadataErrorCodeBlockingIO = 205,
     SFXMediaMetadataErrorCodeHTTPUnauthorized = 206,
-    SFXMediaMetadataErrorCodeHTTPServerError = 207
+    SFXMediaMetadataErrorCodeHTTPServerError = 207,
+    SFXMediaMetadataErrorCodeIdleReadTimeout = 208,
+    SFXMediaMetadataErrorCodeCancelled = 209,
+    SFXMediaMetadataErrorCodeCoverSamplingBudgetExceeded = 222
 };
+
+typedef BOOL (^SFXMediaMetadataCancellationCheck)(void);
+typedef void (^SFXMediaMetadataIOActivityCallback)(BOOL ioActive, BOOL didReadBytes);
 
 @interface SFXMediaMetadataInspector : NSObject
 
@@ -253,6 +259,13 @@ typedef NS_ENUM(NSInteger, SFXMediaMetadataErrorCode) {
                                                     httpHeaders:(nullable NSString *)httpHeaders
                                                           error:(NSError **)error
     NS_SWIFT_NAME(playableVideoMetadata(atMediaPath:httpHeaders:));
++ (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
+                                                    httpHeaders:(nullable NSString *)httpHeaders
+                                             idleTimeoutSeconds:(double)idleTimeoutSeconds
+                                                    isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
+                                                   onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
+                                                          error:(NSError **)error
+    NS_SWIFT_NAME(playableVideoMetadata(atMediaPath:httpHeaders:idleTimeoutSeconds:isCancelled:onIOActivity:));
 + (nullable SFXMediaContainerProbe *)containerProbeAtMediaPath:(NSString *)mediaPath
                                                    httpHeaders:(nullable NSString *)httpHeaders
                                                          error:(NSError **)error
@@ -264,6 +277,17 @@ typedef NS_ENUM(NSInteger, SFXMediaMetadataErrorCode) {
                                                                     scoringHeight:(NSInteger)scoringHeight
                                                                             error:(NSError **)error
     NS_SWIFT_NAME(sampleCoverFrames(atMediaPath:httpHeaders:timestampsMilliseconds:scoringWidth:scoringHeight:));
++ (nullable NSArray<SFXMediaCoverCandidateFrame *> *)sampleCoverFramesAtMediaPath:(NSString *)mediaPath
+                                                                      httpHeaders:(nullable NSString *)httpHeaders
+                                                           timestampsMilliseconds:(NSArray<NSNumber *> *)timestampsMilliseconds
+                                                                     scoringWidth:(NSInteger)scoringWidth
+                                                                    scoringHeight:(NSInteger)scoringHeight
+                                                               idleTimeoutSeconds:(double)idleTimeoutSeconds
+                                                               totalBudgetSeconds:(double)totalBudgetSeconds
+                                                                      isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
+                                                                     onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
+                                                                            error:(NSError **)error
+    NS_SWIFT_NAME(sampleCoverFrames(atMediaPath:httpHeaders:timestampsMilliseconds:scoringWidth:scoringHeight:idleTimeoutSeconds:totalBudgetSeconds:isCancelled:onIOActivity:));
 
 @end
 

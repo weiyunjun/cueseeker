@@ -528,21 +528,8 @@
 "export.error.all_cards_failed" = "全部卡片匯出失敗。";
 
 /* Running status */
-"status.indexing_running" = "正在索引";
-"status.folder_removal_running" = "正在移除資料夾";
-"status.compaction_running" = "正在壓縮資料庫";
-"status.search_running" = "正在搜尋";
-"status.library_loading" = "正在載入媒體庫";
-"status.complete_library_loading" = "正在載入完整媒體庫";
 "status.database_not_initialized" = "資料庫尚未初始化";
 "status.folder_detail_unavailable" = "無法取得資料夾詳細資訊";
-"status.not_enough_disk_space" = "磁碟可用空間不足";
-"status.reclaimed" = "已回收 %@";
-"status.video_metadata_failed" = "%1$d 個檔案的影片中繼資料處理失敗。第一個：%2$@";
-"status.video_metadata_refresh_failed" = "影片中繼資料重新整理失敗：%@";
-"status.cover_generation_failed_counts" = "自動產生封面失敗：%1$d 個封面、%2$d 個顯示版本。";
-"status.cover_generation_failed" = "自動產生封面失敗：%@";
-"status.library_presentation_failed" = "媒體庫呈現重新整理失敗：%@";
 "status.folder_index_removal_failed" = "移除資料夾索引失敗：%@";
 
 /* Tasks */
@@ -569,8 +556,7 @@
 "task.error.indexing.no_valid_pairs" = "找不到有效的影片與字幕配對。";
 "task.error.scan.folder_not_found" = "資料夾不存在。";
 "task.error.scan.permission_denied" = "沒有此資料夾的讀取權限。";
-"task.error.scan.volume_disconnected" = "資料夾所在的磁碟未連接或已中斷連線。";
-"task.error.scan.disk_io_error" = "讀取檔案時發生磁碟錯誤。";
+"task.error.scan.local_folder_read_failed" = "讀取本機資料夾失敗，請確認資料夾可正常存取後重試。";
 "task.error.remote.invalid_address" = "無效的 %@ 資料夾位址。";
 "task.error.remote.invalid_port" = "無效的 %@ 連接埠。";
 "task.error.remote.authentication_failed" = "%@ 驗證失敗，請檢查使用者名稱和密碼。";
@@ -578,11 +564,14 @@
 "task.error.remote.not_a_directory" = "指定的 %@ 位址不是資料夾。";
 "task.error.remote.target_already_exists" = "%@ 上已存在同名項目。";
 "task.error.remote.network_error" = "無法連線至 %@ 伺服器。";
+"task.error.remote.network_offline" = "連接網路失敗，請連接網路後重試。";
+"task.error.remote.connection_failed" = "連線至 %@ 伺服器失敗，請檢查伺服器狀態後重試。";
 "task.error.webdav.http_error" = "WebDAV 伺服器傳回 HTTP %@。";
 "task.error.webdav.invalid_response" = "WebDAV 伺服器傳回無效回應。";
 "task.error.nfs.authentication_failed" = "NFS 存取被拒，請檢查 NAS 上針對此裝置的 NFS 權限。";
 "task.error.folder_removal_failed" = "移除資料夾失敗。";
 "task.error.database_unavailable" = "無法存取本機資料庫。";
+"task.error.insufficient_local_storage" = "本機儲存空間不足，請清理空間後重試。";
 "task.confirm.remove.title" = "移除任務";
 "task.confirm.remove.message" = "匯出「%@」將停止並移入未完成。";
 "task.confirm.delete.title" = "刪除記錄";
@@ -601,9 +590,12 @@
 "toast.task_status_changed" = "任務狀態已經改變";
 "toast.task_record_not_found" = "任務記錄已不存在";
 "index.stage.scanning" = "正在掃描檔案";
+"index.stage.scanning.folders.one" = "已掃描 1 個資料夾";
+"index.stage.scanning.folders.other" = "已掃描 %d 個資料夾";
 "index.stage.subtitles" = "正在解析字幕";
 "index.stage.video_info" = "正在讀取影片資訊";
 "index.stage.covers" = "正在產生封面";
+"index.stage.optimizing_database" = "正在整理資料庫";
 
 /* File page tabs and in-App rename */
 "file.section.index" = "索引";

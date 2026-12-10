@@ -70,22 +70,6 @@ enum LibraryStatus: Equatable {
     }
 }
 
-enum DatabaseMaintenanceStatus: Equatable {
-    case idle
-    case loadingStats
-    case compacting
-    case completed(String)
-    case failed(String)
-
-    var isCompacting: Bool {
-        if case .compacting = self {
-            return true
-        }
-
-        return false
-    }
-}
-
 enum PlaybackStatus: Equatable {
     case idle
     case opening

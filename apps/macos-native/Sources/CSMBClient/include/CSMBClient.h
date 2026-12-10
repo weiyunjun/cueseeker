@@ -15,7 +15,8 @@ typedef enum {
     CSMB_ERR_NOT_DIR = 3,
     CSMB_ERR_EXISTS = 4,
     CSMB_ERR_CONNECTION = 5,
-    CSMB_ERR_INVALID_NAME = 6
+    CSMB_ERR_INVALID_NAME = 6,
+    CSMB_ERR_PERMISSION_DENIED = 7
 } csmb_error_code_t;
 
 typedef struct csmb_session csmb_session_t;

@@ -13,10 +13,6 @@ extension AppCoordinator {
         guard !folders.isEmpty else {
             return
         }
-        guard !indexing.databaseMaintenanceStatus.isCompacting else {
-            startupError = L("status.compaction_running")
-            return
-        }
 
         indexing.clearTransientNotice()
         tasks.enqueueAddFolders(folders.map(\.standardizedMediaURL))
@@ -25,11 +21,6 @@ extension AppCoordinator {
     /// Starts a Remove Folder. The confirmation came before this; the root
     /// leaves the list only once its task completes.
     func removeFolder(_ folder: URL) {
-        guard !indexing.databaseMaintenanceStatus.isCompacting else {
-            startupError = L("status.compaction_running")
-            return
-        }
-
         guard indexingDatabase != nil else {
             startupError = L("status.database_not_initialized")
             return
@@ -43,11 +34,6 @@ extension AppCoordinator {
     /// Enqueues one serial single-folder Index task per root folder in exact
     /// File Level 1 display order, all sharing the command timestamp.
     func indexAllFolders() {
-        guard !indexing.databaseMaintenanceStatus.isCompacting else {
-            startupError = L("status.compaction_running")
-            return
-        }
-
         guard !indexing.selectedFolders.isEmpty else {
             return
         }
@@ -58,11 +44,6 @@ extension AppCoordinator {
 
     /// Starts Index This Folder over the selected root folder.
     func indexFolder(_ folder: URL) {
-        guard !indexing.databaseMaintenanceStatus.isCompacting else {
-            startupError = L("status.compaction_running")
-            return
-        }
-
         let normalized = folder.standardizedMediaURL
         guard indexing.containsFolder(normalized) else {
             return
@@ -263,7 +244,6 @@ extension AppCoordinator {
         library.refreshRecentWatching()
         library.refreshLoadedTestRecentWatching()
         library.refreshCompleteLibrary()
-        indexing.refreshDatabaseStorageStats()
         library.invalidateFileTreeCache()
     }
 
@@ -329,7 +309,6 @@ extension AppCoordinator {
         library.refreshRecentWatching()
         library.refreshLoadedTestRecentWatching()
         library.refreshCompleteLibrary()
-        indexing.refreshDatabaseStorageStats()
         library.invalidateFileTreeCache()
     }
 
@@ -373,49 +352,5 @@ extension AppCoordinator {
             return
         }
         refreshCurrentSearch(clearExistingResults: true)
-    }
-
-    var canCompactDatabase: Bool {
-        hasIndexingDatabase
-            && !tasks.hasLibraryTask
-            && !library.dialogs.isSubmittingRename
-            && !indexing.folderRemovalStatus.isRemoving
-            && !indexing.databaseMaintenanceStatus.isCompacting
-            && !search.isSearching
-            && library.libraryStatus != .loading
-            && library.recentWatchingStatus != .loading
-            && library.testRecentWatchingStatus != .loading
-            && library.completeLibraryStatus != .loading
-    }
-
-    func compactDatabaseStorage() {
-        guard !indexing.databaseMaintenanceStatus.isCompacting else {
-            return
-        }
-        guard !indexing.folderRemovalStatus.isRemoving else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.folder_removal_running"))
-            return
-        }
-        // Compaction is a developer option and stays out of the queue, so it is
-        // the one that stands aside for every library task.
-        guard !tasks.hasLibraryTask, !library.dialogs.isSubmittingRename else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.indexing_running"))
-            return
-        }
-        guard !search.isSearching else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.search_running"))
-            return
-        }
-        guard library.libraryStatus != .loading else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.library_loading"))
-            return
-        }
-        guard library.completeLibraryStatus != .loading else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.complete_library_loading"))
-            return
-        }
-        indexing.performDatabaseCompaction { [weak library] in
-            library?.cancelDatabaseReadTasksBeforeIndexing()
-        }
     }
 }

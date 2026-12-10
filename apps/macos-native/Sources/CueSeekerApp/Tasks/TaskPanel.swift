@@ -295,7 +295,9 @@ struct TaskPanel: View {
             destructiveTitle: L("common.remove"),
             cancelTitle: L("common.cancel"),
             onDestructive: {
-                tasks.removeCurrentTask(id: record.id)
+                if !tasks.removeCurrentTask(id: record.id) {
+                    appState.toast.show(TaskToastRequest.taskStatusChanged)
+                }
                 confirmation.session = nil
             },
             onCancel: {

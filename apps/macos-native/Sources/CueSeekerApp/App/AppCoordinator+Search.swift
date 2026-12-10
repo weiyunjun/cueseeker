@@ -193,7 +193,6 @@ extension AppCoordinator {
             folders: folders,
             languageFilter: languageFilter,
             watchStateFilter: watchStateFilter,
-            databaseIsCompacting: indexing.databaseMaintenanceStatus.isCompacting,
             shouldClearSelectionWhenUnavailable: !isPlaybackPageVisible,
             filterSetOverride: filterSetOverride,
             isContextCurrent: { [weak self] in
@@ -228,7 +227,6 @@ extension AppCoordinator {
             folders: folders,
             languageFilter: .all,
             watchStateFilter: .all,
-            databaseIsCompacting: indexing.databaseMaintenanceStatus.isCompacting,
             shouldClearSelectionWhenUnavailable: !isPlaybackPageVisible,
             filterSetOverride: filterSetOverride,
             isContextCurrent: { [weak self] in

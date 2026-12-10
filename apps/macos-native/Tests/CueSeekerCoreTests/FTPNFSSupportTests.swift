@@ -853,7 +853,12 @@ struct FTPNFSSupportTests {
         #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.directoryNotFound, isRoot: false))
         #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.notADirectory, isRoot: true))
         #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.notADirectory, isRoot: false))
+        #expect(!RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.permissionDenied, isRoot: true))
+        #expect(RemoteMediaRouter.isSkippableDirectoryScanError(NFSError.permissionDenied, isRoot: false))
         #expect(!RemoteMediaRouter.isBlockingSingleFileError(NFSError.authenticationFailed))
+        #expect(!RemoteMediaRouter.isBlockingSingleFileError(NFSError.permissionDenied))
+        #expect(RemoteMediaRouter.isImmediateSingleFileAbortError(NFSError.authenticationFailed))
+        #expect(!RemoteMediaRouter.isImmediateSingleFileAbortError(NFSError.permissionDenied))
         #expect(RemoteMediaRouter.isBlockingSingleFileError(FTPError.networkError("timeout")))
         #expect(RemoteMediaRouter.isBlockingSingleFileError(NFSError.networkError("stale")))
     }

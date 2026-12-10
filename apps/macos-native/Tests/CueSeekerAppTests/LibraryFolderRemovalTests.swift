@@ -83,7 +83,6 @@ func libraryFolderRemovalPublishesProgressWithoutBlockingMainActor() async throw
     #expect(app.indexing.removedFolderNotice == nil)
     #expect(app.indexing.selectedFolders == [fixture.folder])
     #expect(app.tasks.hasLibraryTask)
-    #expect(!app.canCompactDatabase)
 
     let mainActorProbe = Task { @MainActor in true }
     #expect(await mainActorProbe.value)
@@ -131,7 +130,6 @@ func libraryFolderRemovalExecutorCommitsTargetedDatabaseDeletion() async throws 
     )
     app.removeFolder(fixture.folder)
     await app.tasks.waitUntilIdle()
-    await app.indexing.databaseStorageStatsTask?.value
 
     #expect(app.indexing.folderRemovalStatus == .idle)
     #expect(app.indexing.removedFolderNotice == fixture.folder)

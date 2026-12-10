@@ -574,14 +574,15 @@ func relaunchAnswersTheFolderAdditionsItClosedOut() throws {
     #expect(secondLaunch.loadPersistedRecords().isEmpty)
 }
 
-/// The bar allocates fixed ranges per stage (`0-20%`, `20-60%`, `60-80%`, `80-100%`)
-/// and renders stage text without duplicating the folder name.
+/// The bar allocates fixed ranges per stage (`0-15%`, `15-55%`, `55-75%`, `75-95%`, `95-100%`)
+/// and renders stage text (including Stage 1 real-time folder counts) without duplicating folder names.
 @MainActor
 @Test
 func theIndexBarDividesStagesMonotonicallyAndOmitsFolderNameInStageLabel() {
     let timeline: [TaskIndexProgress] = [
-        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 0, stageTotal: 2),
-        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 0, stageTotal: 0, scannedFolderCount: 0),
+        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 0, stageTotal: 0, scannedFolderCount: 1),
+        TaskIndexProgress(stage: .scanningFiles, stageCompleted: 0, stageTotal: 0, scannedFolderCount: 3),
         TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 0, stageTotal: 4),
         TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 2, stageTotal: 4),
         TaskIndexProgress(stage: .indexingSubtitles, stageCompleted: 4, stageTotal: 4),
@@ -592,6 +593,9 @@ func theIndexBarDividesStagesMonotonicallyAndOmitsFolderNameInStageLabel() {
         TaskIndexProgress(stage: .generatingCovers, stageCompleted: 0, stageTotal: 4),
         TaskIndexProgress(stage: .generatingCovers, stageCompleted: 2, stageTotal: 4),
         TaskIndexProgress(stage: .generatingCovers, stageCompleted: 4, stageTotal: 4),
+        TaskIndexProgress(stage: .optimizingDatabase, stageCompleted: 0, stageTotal: 0),
+        TaskIndexProgress(stage: .optimizingDatabase, stageCompleted: 1, stageTotal: 2),
+        TaskIndexProgress(stage: .optimizingDatabase, stageCompleted: 1, stageTotal: 1),
     ]
 
     let fractions = timeline.map(\.fraction)
@@ -604,13 +608,21 @@ func theIndexBarDividesStagesMonotonicallyAndOmitsFolderNameInStageLabel() {
     let coverFractions = timeline
         .filter { $0.stage == .generatingCovers }
         .map(\.fraction)
-    #expect(coverFractions.allSatisfy { $0 >= 0.8 - 1e-12 && $0 <= 1.0 + 1e-12 })
-    #expect(abs(coverFractions[0] - 0.8) < 1e-12)
-    #expect(abs(coverFractions[2] - 0.9) < 1e-12)
-    #expect(abs(coverFractions[3] - 1.0) < 1e-12)
+    #expect(coverFractions.allSatisfy { $0 >= 0.75 - 1e-12 && $0 <= 0.95 + 1e-12 })
+    #expect(abs(coverFractions[0] - 0.75) < 1e-12)
+    #expect(abs(coverFractions[2] - 0.85) < 1e-12)
+    #expect(abs(coverFractions[3] - 0.95) < 1e-12)
+
+    let optimizeFractions = timeline
+        .filter { $0.stage == .optimizingDatabase }
+        .map(\.fraction)
+    #expect(abs(optimizeFractions[0] - 0.95) < 1e-12)
+    #expect(abs(optimizeFractions[1] - 0.975) < 1e-12)
+    #expect(abs(optimizeFractions[2] - 1.0) < 1e-12)
 
     // A stage with nothing to do sits at its own start and is stepped over.
-    #expect(TaskIndexProgress(stage: .readingVideoInfo).fraction == 0.6)
+    #expect(abs(TaskIndexProgress(stage: .indexingSubtitles).fraction - 0.15) < 1e-12)
+    #expect(abs(TaskIndexProgress(stage: .readingVideoInfo).fraction - 0.55) < 1e-12)
     #expect(
         TaskIndexProgress(
             stage: .generatingCovers,
@@ -618,14 +630,64 @@ func theIndexBarDividesStagesMonotonicallyAndOmitsFolderNameInStageLabel() {
             stageTotal: 40
         ).label == "\(L("index.stage.covers"))  12 / 40"
     )
+    #expect(TaskIndexProgress(stage: .scanningFiles).label == L("index.stage.scanning"))
     #expect(
-        TaskIndexProgress(stage: .scanningFiles).label
-            == L("index.stage.scanning")
+        TaskIndexProgress(stage: .scanningFiles, scannedFolderCount: 1).label
+            == "\(L("index.stage.scanning"))  \(L("index.stage.scanning.folders.one"))"
+    )
+    #expect(
+        TaskIndexProgress(stage: .scanningFiles, scannedFolderCount: 5).label
+            == "\(L("index.stage.scanning"))  \(L("index.stage.scanning.folders.other", 5))"
+    )
+    #expect(
+        TaskIndexProgress(stage: .optimizingDatabase, stageCompleted: 1, stageTotal: 2).label
+            == L("index.stage.optimizing_database")
     )
     #expect(
         TaskIndexProgress(stage: .generatingCovers, stageCompleted: 0, stageTotal: 0).label
             == L("index.stage.covers")
     )
+}
+
+@MainActor
+@Test
+func stageFiveCommitCutoffRejectsCancellationAndCompletesTask() async throws {
+    let databaseURL = taskQueueTestDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let (enteredStream, enteredCont) = AsyncStream<Void>.makeStream()
+    let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+
+    let store = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runIndex: { _, onProgress in
+            onProgress(TaskIndexProgress(stage: .generatingCovers, stageCompleted: 1, stageTotal: 1))
+            guard TaskCommitCutoffContext.current?.tryBeginCommit() ?? true else {
+                throw CancellationError()
+            }
+            onProgress(TaskIndexProgress(stage: .optimizingDatabase))
+            enteredCont.yield()
+            enteredCont.finish()
+            for await _ in finishStream { break }
+            onProgress(TaskIndexProgress(stage: .optimizingDatabase, stageCompleted: 1, stageTotal: 1))
+            return TaskIndexResult(folderCount: 1, videoCount: 1, subtitleCount: 1)
+        }
+    )
+
+    store.enqueueIndexFolder(showRootFolder)
+    for await _ in enteredStream { break }
+
+    let runningEntry = try #require(store.current.first)
+    #expect(!runningEntry.canBeRemovedWhileRunning)
+    #expect(!store.removeCurrentTask(id: runningEntry.id))
+
+    finishCont.yield()
+    finishCont.finish()
+    await store.waitUntilIdle()
+
+    #expect(store.completed.count == 1)
+    #expect(store.incomplete.isEmpty)
 }
 
 @MainActor
@@ -1356,11 +1418,38 @@ func ankiExportSingleCardPluralizationAndHistoricalErrorPayloadsDecodeAcrossLang
     #expect(TaskErrorCodec.displayText(for: legacyScanPayload, bundle: zhHantBundle) == "Permission denied.")
     #expect(TaskErrorCodec.displayText(for: legacyMatchPayload, bundle: zhHantBundle) == "Permission denied.")
 
-    // Historical 1-arg scan errors and legacy removal/database keys render cleanly with the new single-sentence templates.
+    // Historical 1-arg scan errors and legacy removal/database keys render cleanly with the unified single-sentence templates.
     let legacyVolumePayload = #"{"cueSeekerTaskError":1,"key":"task.error.scan.volume_disconnected","args":["/Volumes/Ext"]}"#
-    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: enBundle) == "The disk containing this folder is not connected.")
-    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHansBundle) == "文件夹所在的磁盘未连接或已断开。")
-    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHantBundle) == "資料夾所在的磁碟未連接或已中斷連線。")
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: enBundle) == "Failed to read local folder. Make sure the folder is accessible and try again.")
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHansBundle) == "读取本地文件夹失败，请确认文件夹可正常访问后重试。")
+    #expect(TaskErrorCodec.displayText(for: legacyVolumePayload, bundle: zhHantBundle) == "讀取本機資料夾失敗，請確認資料夾可正常存取後重試。")
+
+    let legacyDiskIOPayload = #"{"cueSeekerTaskError":1,"key":"task.error.scan.disk_io_error"}"#
+    #expect(TaskErrorCodec.displayText(for: legacyDiskIOPayload, bundle: enBundle) == "Failed to read local folder. Make sure the folder is accessible and try again.")
+
+    // Deterministic binary failure copy vs preserved Add Remote Folder dialog network_error copy.
+    let offlineEncoded = TaskErrorCodec.encoded(for: IndexIOError.networkOffline, forTask: true)
+    #expect(TaskErrorCodec.displayText(for: offlineEncoded, bundle: enBundle) == "Network connection failed. Connect to a network and try again.")
+    #expect(TaskErrorCodec.displayText(for: offlineEncoded, bundle: zhHansBundle) == "连接网络失败，请连接网络后重试。")
+    #expect(TaskErrorCodec.displayText(for: offlineEncoded, bundle: zhHantBundle) == "連接網路失敗，請連接網路後重試。")
+
+    let remoteTaskEncoded = TaskErrorCodec.encoded(for: SMBError.networkError("reset"), forTask: true)
+    #expect(TaskErrorCodec.displayText(for: remoteTaskEncoded, bundle: enBundle) == "Failed to connect to SMB server. Check the server and try again.")
+    #expect(TaskErrorCodec.displayText(for: remoteTaskEncoded, bundle: zhHansBundle) == "连接 SMB 服务器失败，请检查服务器状态后重试。")
+    #expect(TaskErrorCodec.displayText(for: remoteTaskEncoded, bundle: zhHantBundle) == "連線至 SMB 伺服器失敗，請檢查伺服器狀態後重試。")
+
+    let remoteDialogEncoded = TaskErrorCodec.encoded(for: SMBError.networkError("reset"), forTask: false)
+    #expect(TaskErrorCodec.displayText(for: remoteDialogEncoded, bundle: enBundle) == "Couldn’t connect to SMB server.")
+    #expect(TaskErrorCodec.displayText(for: remoteDialogEncoded, bundle: zhHansBundle) == "无法连接到 SMB 服务器。")
+    #expect(TaskErrorCodec.displayText(for: remoteDialogEncoded, bundle: zhHantBundle) == "無法連線至 SMB 伺服器。")
+
+    let storageEncoded = TaskErrorCodec.encoded(for: LibraryTaskFailure.insufficientLocalStorageSpace, forTask: true)
+    #expect(TaskErrorCodec.displayText(for: storageEncoded, bundle: enBundle) == "Not enough local storage space. Free up space and try again.")
+    #expect(TaskErrorCodec.displayText(for: storageEncoded, bundle: zhHansBundle) == "本地存储空间不足，请清理空间后重试。")
+    #expect(TaskErrorCodec.displayText(for: storageEncoded, bundle: zhHantBundle) == "本機儲存空間不足，請清理空間後重試。")
+
+    let sqliteFullEncoded = TaskErrorCodec.encoded(for: SQLiteDatabaseError.executeFailed("database or disk is full"), forTask: true)
+    #expect(TaskErrorCodec.displayText(for: sqliteFullEncoded, bundle: enBundle) == "Not enough local storage space. Free up space and try again.")
 
     let legacyRemovalPayload = #"{"cueSeekerTaskError":1,"key":"status.folder_index_removal_failed","args":["disk full"]}"#
     #expect(TaskErrorCodec.displayText(for: legacyRemovalPayload, bundle: enBundle) == "Couldn’t remove folder.")

@@ -62,6 +62,7 @@ public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
 
     public enum Cause: Equatable, Sendable {
         case scanning(SubtitleFileScanningError)
+        case indexIO(IndexIOError)
         case webdav(WebDAVError)
         case smb(SMBError)
         case ftp(FTPError)
@@ -72,6 +73,8 @@ public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
             switch error {
             case let error as SubtitleFileScanningError:
                 self = .scanning(error)
+            case let error as IndexIOError:
+                self = .indexIO(error)
             case let error as WebDAVError:
                 self = .webdav(error)
             case let error as SMBError:
@@ -96,6 +99,7 @@ public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
         public var underlyingError: (any Error)? {
             switch self {
             case .scanning(let error): error
+            case .indexIO(let error): error
             case .webdav(let error): error
             case .smb(let error): error
             case .ftp(let error): error
@@ -467,10 +471,23 @@ public struct SubtitleIndexer {
         folderStates.reserveCapacity(folders.count)
 
         // Stage 1: Scan all target folders & validate storage volumes / remote roots
-        for (offset, folder) in folders.enumerated() {
-            try Task.checkCancellation()
-            onStageProgress?(.scanningFiles, folder, offset, folders.count)
-            let state = try scanFolder(folder, database: database, batchTimestamp: batchTimestamp)
+        var cumulativeFoldersScanned = 0
+        for folder in folders {
+            try IndexReadWatchdog.checkCurrentAborted()
+            if cumulativeFoldersScanned == 0 {
+                onStageProgress?(.scanningFiles, folder, 0, 0)
+            }
+            let baseCount = cumulativeFoldersScanned
+            var folderScannedCount = 0
+            let state = try scanFolder(
+                folder,
+                database: database,
+                batchTimestamp: batchTimestamp
+            ) { count in
+                folderScannedCount = count
+                onStageProgress?(.scanningFiles, folder, baseCount + count, 0)
+            }
+            cumulativeFoldersScanned = baseCount + max(1, folderScannedCount)
             result.scannedSubtitleFiles += state.subtitleFiles.count
             folderStates.append(state)
         }
@@ -576,7 +593,7 @@ public struct SubtitleIndexer {
         onStageProgress?(.indexingSubtitles, folders[0], 0, workItems.count)
 
         for (offset, item) in workItems.enumerated() {
-            try Task.checkCancellation()
+            try IndexReadWatchdog.checkCurrentAborted()
             let folderIndex = item.folderIndex
             let itemFolder = folderStates[folderIndex].folder
             defer { onStageProgress?(.indexingSubtitles, itemFolder, offset + 1, workItems.count) }
@@ -783,15 +800,21 @@ public struct SubtitleIndexer {
                 return .validUnchanged(observation)
             }
 
-            try Task.checkCancellation()
+            try IndexReadWatchdog.checkCurrentAborted()
             if !primaryProbeCandidatePaths.contains(videoPath) {
                 totalVideosToProbe += 1
             }
 
             let probeOutcome: VideoPlayabilityProbeOutcome
             if let probe = videoPlayabilityProbe {
-                probeOutcome = try wrapBlocking(state.folder.mediaPath, stage: .videoMatching) {
-                    try probe(videoFile)
+                do {
+                    probeOutcome = try probe(videoFile)
+                } catch {
+                    try verifyRootOrRethrow(error, state: state, stage: .videoMatching)
+                    probeOutcome = .invalid
+                }
+                if case .invalid = probeOutcome {
+                    try verifyRootOnline(state, stage: .videoMatching)
                 }
             } else {
                 probeOutcome = .playable(nil)
@@ -833,7 +856,7 @@ public struct SubtitleIndexer {
         var reprobedVideoPaths = Set<String>()
 
         for surviving in survivingSubtitles {
-            try Task.checkCancellation()
+            try IndexReadWatchdog.checkCurrentAborted()
             let folderIndex = surviving.folderIndex
             let subtitleFile = surviving.subtitleFile
             let subtitleMediaPath = subtitleFile.mediaPath
@@ -976,7 +999,7 @@ public struct SubtitleIndexer {
         }
 
         // Pre-commit validation: cancellation, local volume online, and >= 1 valid pair per root
-        try Task.checkCancellation()
+        try IndexReadWatchdog.checkCurrentAborted()
         for state in folderStates {
             try validateLocalVolume(state, stage: .libraryScan)
             if state.prepared.keptSubtitlePaths.isEmpty {
@@ -1032,11 +1055,15 @@ public struct SubtitleIndexer {
     private func scanFolder(
         _ folder: URL,
         database: IndexingDatabase,
-        batchTimestamp: Date
+        batchTimestamp: Date,
+        onFolderScanned: ((Int) -> Void)? = nil
     ) throws -> FolderScanState {
         if folder.isRemoteMediaURL {
             let remoteFiles = try wrapBlocking(folder.mediaPath, stage: .libraryScan) {
-                try remoteRouter.scanDirectoryTree(rootURL: folder)
+                try remoteRouter.scanDirectoryTree(
+                    rootURL: folder,
+                    onFolderScanned: onFolderScanned
+                )
             }
             var remoteObservations: [String: SubtitleFileObservation] = [:]
             remoteObservations.reserveCapacity(remoteFiles.count)
@@ -1066,7 +1093,11 @@ public struct SubtitleIndexer {
 
         let persistedVolume = try database.rootFolderVolumeIdentity(for: folder)
         let scanOutput = try wrapBlocking(folder.mediaPath, stage: .libraryScan) {
-            try scanner.scanSubtitleFilesWithVolume(in: folder, expectedVolume: persistedVolume)
+            try scanner.scanSubtitleFilesWithVolume(
+                in: folder,
+                expectedVolume: persistedVolume,
+                onFolderScanned: onFolderScanned
+            )
         }
         let candidatesBySubtitle = try wrapBlocking(folder.mediaPath, stage: .videoMatching) {
             try matcher.matchingVideoCandidates(for: scanOutput.subtitleFiles)
@@ -1086,56 +1117,46 @@ public struct SubtitleIndexer {
         )
     }
 
-    private func wrapBlocking<T>(
-        _ path: String,
-        stage: SubtitleIndexingError.Stage,
-        _ body: () throws -> T
-    ) throws -> T {
+    private func wrapBlocking<T>(_ path: String, stage: SubtitleIndexingError.Stage, _ body: () throws -> T) throws -> T {
         do {
             return try body()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if let abortError = IndexReadWatchdog.current?.currentAbortError() {
+                if abortError is CancellationError { throw abortError }
+                throw SubtitleIndexingError.incomplete(path: path, stage: stage, cause: .init(abortError))
+            }
             throw SubtitleIndexingError.incomplete(path: path, stage: stage, cause: .init(error))
         }
     }
 
-    private func validateLocalVolume(
-        _ state: FolderScanState,
-        stage: SubtitleIndexingError.Stage
-    ) throws {
+    private func validateLocalVolume(_ state: FolderScanState, stage: SubtitleIndexingError.Stage) throws {
         guard !state.isRemote else { return }
         _ = try wrapBlocking(state.folder.mediaPath, stage: stage) {
-            try scanner.validateLocalVolumeOnline(for: state.folder, expectedVolume: state.expectedVolume)
+            try scanner.validateLocalRootOnlineAndReadable(for: state.folder, expectedVolume: state.expectedVolume)
         }
     }
 
-    private func rethrowIfBlocking(
-        _ error: Error,
-        file: URL,
-        state: FolderScanState,
-        stage: SubtitleIndexingError.Stage
-    ) throws {
-        if error is CancellationError {
-            throw error
-        }
+    private func verifyRootOnline(_ state: FolderScanState, stage: SubtitleIndexingError.Stage) throws {
+        try IndexReadWatchdog.checkCurrentAborted()
         if state.isRemote {
-            if RemoteMediaRouter.isBlockingSingleFileError(error) {
-                throw SubtitleIndexingError.incomplete(
-                    path: state.folder.mediaPath,
-                    stage: stage,
-                    cause: .init(error)
-                )
-            }
-            return
+            try wrapBlocking(state.folder.mediaPath, stage: stage) { try remoteRouter.verifyRootDirectoryReachable(at: state.folder) }
+        } else {
+            try validateLocalVolume(state, stage: stage)
         }
-        if let blocking = SubtitleFileScanner.blockingError(from: error, path: file.path) {
-            throw SubtitleIndexingError.incomplete(
-                path: state.folder.mediaPath,
-                stage: stage,
-                cause: .init(blocking)
-            )
+    }
+
+    private func verifyRootOrRethrow(_ error: Error, state: FolderScanState, stage: SubtitleIndexingError.Stage) throws {
+        if error is CancellationError { throw error }
+        if let abortError = IndexReadWatchdog.current?.currentAbortError() {
+            if abortError is CancellationError { throw abortError }
+            throw SubtitleIndexingError.incomplete(path: state.folder.mediaPath, stage: stage, cause: .init(abortError))
         }
+        if RemoteMediaRouter.isImmediateSingleFileAbortError(error) {
+            throw SubtitleIndexingError.incomplete(path: state.folder.mediaPath, stage: stage, cause: .init(error))
+        }
+        try verifyRootOnline(state, stage: stage)
     }
 
     private func captureLocalObservation(
@@ -1153,7 +1174,7 @@ public struct SubtitleIndexer {
             }
             return SubtitleFileObservation(fileSize: attrs.fileSize, modifiedAt: attrs.modifiedAt)
         } catch {
-            try rethrowIfBlocking(error, file: file, state: state, stage: stage)
+            try verifyRootOrRethrow(error, state: state, stage: stage)
             return nil
         }
     }
@@ -1200,10 +1221,12 @@ public struct SubtitleIndexer {
         }
         do {
             let data = try loadSubtitleData(subtitleFile)
-            _ = try? remoteRouter.subtitleCache.storeSubtitleData(data, for: subtitleFile)
+            IndexReadWatchdog.withLocalCompute {
+                _ = try? remoteRouter.subtitleCache.storeSubtitleData(data, for: subtitleFile)
+            }
             return true
         } catch {
-            try rethrowIfBlocking(error, file: subtitleFile, state: state, stage: .libraryScan)
+            try verifyRootOrRethrow(error, state: state, stage: .libraryScan)
             recordFileFailure(
                 subtitleFile,
                 reason: "Subtitle file could not be read: \(error.localizedDescription)",
@@ -1263,14 +1286,16 @@ public struct SubtitleIndexer {
                     data = cachedData
                 } else {
                     let loadedData = try loadSubtitleData(subtitleFile)
-                    _ = try? remoteRouter.subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
+                    IndexReadWatchdog.withLocalCompute {
+                        _ = try? remoteRouter.subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
+                    }
                     data = loadedData
                 }
             } else {
                 data = try loadSubtitleData(subtitleFile)
             }
         } catch {
-            try rethrowIfBlocking(error, file: subtitleFile, state: state, stage: .libraryScan)
+            try verifyRootOrRethrow(error, state: state, stage: .libraryScan)
             recordFileFailure(
                 subtitleFile,
                 reason: "Subtitle file could not be read: \(error.localizedDescription)",

@@ -129,3 +129,97 @@ func localVolumeIdentityValidationDetectsDisconnectMountShellUUIDMismatchAndLega
     let noPermError = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
     #expect(SubtitleFileScanner.blockingError(from: noPermError, path: "/disk/file") == nil)
 }
+
+@Test
+func indexReadWatchdogTimesOutIdleIOButResetsOnProgressPausesInComputeAndDetachesOnCancel() async throws {
+    let localFolder = URL(fileURLWithPath: "/tmp/WatchdogTest")
+
+    // 1. Idle active IO times out promptly and detaches without waiting for late blocked syscall.
+    let timeoutWatchdog = IndexReadWatchdog(folder: localFolder, idleTimeoutSeconds: 0.15)
+    timeoutWatchdog.start()
+    defer { timeoutWatchdog.stop() }
+    let releaseStuck = DispatchSemaphore(value: 0)
+    let timeoutStart = Date()
+    do {
+        _ = try await timeoutWatchdog.runDetached {
+            IndexReadWatchdog.withActiveIO {
+                _ = releaseStuck.wait(timeout: .now() + 2.0)
+            }
+            return 1
+        }
+        Issue.record("Expected idleReadTimeout")
+    } catch let error as IndexIOError {
+        #expect(error == .idleReadTimeout(isRemote: false, protocolKind: nil))
+        #expect(Date().timeIntervalSince(timeoutStart) < 1.0)
+    }
+    releaseStuck.signal()
+
+    // 2. Progress ticks reset rolling timer and local compute pauses timeout.
+    let rollingWatchdog = IndexReadWatchdog(folder: localFolder, idleTimeoutSeconds: 0.15)
+    rollingWatchdog.start()
+    defer { rollingWatchdog.stop() }
+    let result = try await rollingWatchdog.runDetached {
+        IndexReadWatchdog.withActiveIO {
+            for _ in 0..<4 {
+                Thread.sleep(forTimeInterval: 0.06)
+                IndexReadWatchdog.reportCurrentIOProgress()
+            }
+            IndexReadWatchdog.withLocalCompute {
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        return 42
+    }
+    #expect(result == 42)
+
+    // 3. Cancellation immediately detaches blocked syscall (< 0.5s).
+    let cancelWatchdog = IndexReadWatchdog(folder: localFolder, idleTimeoutSeconds: 15.0)
+    cancelWatchdog.start()
+    defer { cancelWatchdog.stop() }
+    let releaseCancelled = DispatchSemaphore(value: 0)
+    let (startedStream, startedCont) = AsyncStream<Void>.makeStream()
+    let task = Task {
+        try await cancelWatchdog.runDetached {
+            startedCont.yield(); startedCont.finish()
+            IndexReadWatchdog.withActiveIO {
+                _ = releaseCancelled.wait(timeout: .now() + 5.0)
+            }
+            return 7
+        }
+    }
+    for await _ in startedStream { break }
+    let cancelStart = Date()
+    task.cancel()
+    do {
+        _ = try await task.value
+        Issue.record("Expected CancellationError")
+    } catch is CancellationError {
+        #expect(Date().timeIntervalSince(cancelStart) < 0.5)
+    }
+    releaseCancelled.signal()
+}
+
+@Test
+func scannerReportsRealTimeFolderCountsAndChunkedReadMatchesContents() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerScannerCountTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let subA = root.appendingPathComponent("Season 1", isDirectory: true)
+    let subB = root.appendingPathComponent("Season 2", isDirectory: true)
+    try FileManager.default.createDirectory(at: subA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: subB, withIntermediateDirectories: true)
+    let subtitle = subA.appendingPathComponent("EP01.srt")
+    let expectedText = String(repeating: "1\n00:00:01,000 --> 00:00:02,000\nChunked read check\n\n", count: 2_500)
+    try expectedText.write(to: subtitle, atomically: true, encoding: .utf8)
+
+    var counts: [Int] = []
+    let output = try SubtitleFileScanner().scanSubtitleFilesWithVolume(in: root) { count in
+        counts.append(count)
+    }
+    #expect(counts == [1, 2, 3])
+    #expect(output.subtitleFiles.count == 1)
+
+    let chunked = try SubtitleFileScanner.readLocalFileDataChunked(from: subtitle)
+    #expect(chunked == Data(expectedText.utf8))
+}

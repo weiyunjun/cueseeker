@@ -8,85 +8,75 @@ public enum PlaybackVideoMetadataIndexer {
         remoteRouter: RemoteMediaRouter = .shared,
         verifyLocalFile: Bool = true
     ) throws -> VideoPlayabilityProbeOutcome {
+        let inputPath: String
+        let httpHeaders: String?
+
         if !videoFile.isRemoteMediaURL {
             if verifyLocalFile {
                 guard try SubtitleFileScanner.readableLocalRegularFileAttributes(videoFile) != nil else {
                     return .invalid
                 }
             }
-
-            do {
-                let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
-                    atMediaPath: videoFile.path,
-                    httpHeaders: nil
-                )
-                return .playable(convertMetadata(metadata, videoFile: videoFile))
-            } catch {
-                let nsError = error as NSError
-                if nsError.domain == SFXNativePlaybackErrorDomain,
-                   nsError.code == SFXMediaMetadataErrorCode.blockingIO.rawValue {
-                    throw SubtitleFileScanner.blockingError(from: error, path: videoFile.path)
-                        ?? SubtitleFileScanningError.diskIOError(videoFile.path)
-                }
-                if let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
-                    throw blocking
-                }
-                return .invalid
-            }
-        }
-
-        if videoFile.isWebDAVURL {
+            inputPath = videoFile.path
+            httpHeaders = nil
+        } else if videoFile.isWebDAVURL {
             let playableInput: WebDAVPlayableInput
             do {
                 playableInput = try remoteRouter.webdavClient.resolvePlayableInputThrowing(for: videoFile)
             } catch {
-                if RemoteMediaRouter.isBlockingSingleFileError(error) {
+                if RemoteMediaRouter.isImmediateSingleFileAbortError(error)
+                    || RemoteMediaRouter.isBlockingSingleFileError(error) {
                     throw error
                 }
                 return .invalid
             }
-            do {
-                let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
-                    atMediaPath: playableInput.inputPath,
-                    httpHeaders: playableInput.httpHeaders
-                )
-                return .playable(convertMetadata(metadata, videoFile: videoFile))
-            } catch {
-                let nsError = error as NSError
-                if nsError.domain == SFXNativePlaybackErrorDomain {
-                    switch nsError.code {
-                    case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue:
-                        throw WebDAVError.authenticationFailed
-                    case SFXMediaMetadataErrorCode.httpServerError.rawValue:
-                        throw WebDAVError.httpError(statusCode: 500)
-                    case SFXMediaMetadataErrorCode.blockingIO.rawValue:
-                        throw WebDAVError.networkError(nsError.localizedDescription)
-                    default:
-                        return .invalid
-                    }
-                }
-                return .invalid
-            }
+            inputPath = playableInput.inputPath
+            httpHeaders = playableInput.httpHeaders
+        } else {
+            let playableInput = remoteRouter.resolvePlayableInput(for: videoFile)
+            inputPath = playableInput.inputPath
+            httpHeaders = playableInput.httpHeaders
         }
 
-        remoteRouter.clearLastStreamTransportError(for: videoFile)
-        let playableInput = remoteRouter.resolvePlayableInput(for: videoFile)
         do {
             let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
-                atMediaPath: playableInput.inputPath,
-                httpHeaders: playableInput.httpHeaders
+                atMediaPath: inputPath,
+                httpHeaders: httpHeaders,
+                idleTimeoutSeconds: IndexReadWatchdog.currentIdleTimeoutSeconds,
+                isCancelled: { IndexReadWatchdog.isCurrentAborted || Task.isCancelled },
+                onIOActivity: IndexReadWatchdog.currentIOStateUpdater()
             )
-            _ = remoteRouter.consumeLastStreamTransportError(for: videoFile)
             return .playable(convertMetadata(metadata, videoFile: videoFile))
         } catch {
-            if let transportError = remoteRouter.consumeLastStreamTransportError(for: videoFile) {
-                throw transportError
-            }
             let nsError = error as NSError
-            if nsError.domain == SFXNativePlaybackErrorDomain,
-               (nsError.code == SFXMediaMetadataErrorCode.blockingIO.rawValue
-                || nsError.code == SFXMediaMetadataErrorCode.httpServerError.rawValue) {
-                throw remoteNetworkError(for: videoFile, message: nsError.localizedDescription)
+            if nsError.domain == SFXNativePlaybackErrorDomain {
+                switch nsError.code {
+                case SFXMediaMetadataErrorCode.cancelled.rawValue:
+                    throw IndexReadWatchdog.current?.currentAbortError() ?? CancellationError()
+                case SFXMediaMetadataErrorCode.idleReadTimeout.rawValue:
+                    throw IndexIOError.idleReadTimeout(
+                        isRemote: videoFile.isRemoteMediaURL,
+                        protocolKind: videoFile.remoteMediaProtocol
+                    )
+                case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue:
+                    throw WebDAVError.authenticationFailed
+                case SFXMediaMetadataErrorCode.httpServerError.rawValue:
+                    throw videoFile.isWebDAVURL
+                        ? WebDAVError.httpError(statusCode: 500)
+                        : remoteNetworkError(for: videoFile, message: nsError.localizedDescription)
+                case SFXMediaMetadataErrorCode.blockingIO.rawValue:
+                    if videoFile.isRemoteMediaURL {
+                        throw remoteNetworkError(for: videoFile, message: nsError.localizedDescription)
+                    }
+                    throw SubtitleFileScanner.blockingError(from: error, path: videoFile.path)
+                        ?? SubtitleFileScanningError.diskIOError(videoFile.path)
+                default:
+                    return .invalid
+                }
+            }
+            if !videoFile.isRemoteMediaURL,
+               let blocking = SubtitleFileScanner.blockingError(from: error, path: videoFile.path) {
+                throw blocking
             }
             return .invalid
         }

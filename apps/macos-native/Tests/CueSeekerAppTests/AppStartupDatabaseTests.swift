@@ -44,7 +44,6 @@ func appStartupDoesNotRunDatabaseMaintenanceWhenIdle() async throws {
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
 
     #expect(try #require(app.search.database).searchResultCount("startup") == 1)
-    #expect(app.indexing.databaseStorageStats == nil)
 }
 
 @MainActor
@@ -87,7 +86,6 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
     app.addFolder(fixtureRoot)
     await app.tasks.waitUntilIdle()
     await app.library.libraryTask?.value
-    await app.indexing.databaseStorageStatsTask?.value
 
     let page = try #require(app.search.database).searchVisiblePage(
         "explicit",
@@ -100,7 +98,6 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
     #expect(page.fileSummaries.count == 1)
     #expect(app.library.libraryVideos.count == 1)
     #expect(app.library.libraryFolderGroups.count == 1)
-    #expect(app.indexing.databaseStorageStats != nil)
 }
 
 @MainActor
@@ -410,7 +407,6 @@ func cancelDatabaseReadsResetsLibraryLoadingStates() throws {
     #expect(app.library.recentWatchingStatus == .idle)
     #expect(app.library.testRecentWatchingStatus == .idle)
     #expect(app.library.completeLibraryStatus == .idle)
-    #expect(app.canCompactDatabase)
 }
 
 private func writeStartupTestJPEG(width: Int, height: Int, to url: URL) throws {

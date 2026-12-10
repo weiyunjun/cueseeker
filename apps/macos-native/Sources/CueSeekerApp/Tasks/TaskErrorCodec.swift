@@ -29,8 +29,8 @@ enum TaskErrorCodec {
     static let cancelledPayload = encoded(key: "task.error.cancelled")
     static let interruptedPayload = encoded(key: "task.error.interrupted")
 
-    static func encoded(for error: Error) -> String {
-        guard let payload = payload(for: error),
+    static func encoded(for error: Error, forTask: Bool = false) -> String {
+        guard let payload = payload(for: error, forTask: forTask),
               let data = try? encoder.encode(payload),
               let json = String(data: data, encoding: .utf8)
         else { return rawDescription(for: error) }
@@ -84,6 +84,9 @@ enum TaskErrorCodec {
             return "task.error.folder_removal_failed"
         case "status.database_not_initialized":
             return "task.error.database_unavailable"
+        case "task.error.scan.volume_disconnected",
+             "task.error.scan.disk_io_error":
+            return "task.error.scan.local_folder_read_failed"
         default:
             return key
         }
@@ -131,7 +134,32 @@ enum TaskErrorCodec {
         }
     }
 
-    private static func payload(for error: Error) -> TaskErrorPayload? {
+    private static func isInsufficientLocalStorageError(_ error: Error) -> Bool {
+        if case LibraryTaskFailure.insufficientLocalStorageSpace = error { return true }
+        if let dbError = error as? SQLiteDatabaseError {
+            return dbError.description.localizedCaseInsensitiveContains("database or disk is full")
+        }
+        let ns = error as NSError
+        if (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError)
+            || (ns.domain == NSPOSIXErrorDomain && (ns.code == Int(ENOSPC) || ns.code == Int(EDQUOT))) {
+            return true
+        }
+        return (ns.userInfo[NSUnderlyingErrorKey] as? Error).map(isInsufficientLocalStorageError) ?? false
+    }
+
+    private static func protocolLabel(_ protocolKind: RemoteMediaProtocol?) -> String {
+        switch protocolKind {
+        case .webdav: "WebDAV"
+        case .smb: "SMB"
+        case .ftp: "FTP"
+        case .nfs, nil: "NFS"
+        }
+    }
+
+    private static func payload(for error: Error, forTask: Bool) -> TaskErrorPayload? {
+        if isInsufficientLocalStorageError(error) {
+            return TaskErrorPayload(key: "task.error.insufficient_local_storage")
+        }
         switch error {
         case AnkiPackageExportError.emptyItems: return TaskErrorPayload(key: "export.error.no_items")
         case AnkiPackageExportError.singleCardFailed: return TaskErrorPayload(key: "export.error.all_cards_failed.one")
@@ -147,20 +175,26 @@ enum TaskErrorCodec {
         case SubtitleIndexingError.noValidPairs:
             return TaskErrorPayload(key: "task.error.indexing.no_valid_pairs")
         case let SubtitleIndexingError.incomplete(_, _, cause):
-            return cause.underlyingError.flatMap { payload(for: $0) }
-        case SubtitleFileScanningError.volumeDisconnected:
-            return TaskErrorPayload(key: "task.error.scan.volume_disconnected")
-        case SubtitleFileScanningError.diskIOError:
-            return TaskErrorPayload(key: "task.error.scan.disk_io_error")
+            return cause.underlyingError.flatMap { payload(for: $0, forTask: true) }
+        case IndexIOError.networkOffline:
+            return TaskErrorPayload(key: "task.error.remote.network_offline")
+        case IndexIOError.idleReadTimeout(let isRemote, let protocolKind):
+            return isRemote
+                ? TaskErrorPayload(key: "task.error.remote.connection_failed", args: [protocolLabel(protocolKind)])
+                : TaskErrorPayload(key: "task.error.scan.local_folder_read_failed")
+        case SubtitleFileScanningError.volumeDisconnected,
+             SubtitleFileScanningError.diskIOError:
+            return TaskErrorPayload(key: "task.error.scan.local_folder_read_failed")
         case SubtitleFileScanningError.folderNotFound:
             return TaskErrorPayload(key: "task.error.scan.folder_not_found")
-        case SubtitleFileScanningError.permissionDenied:
+        case SubtitleFileScanningError.permissionDenied,
+             NFSError.permissionDenied:
             return TaskErrorPayload(key: "task.error.scan.permission_denied")
-        default: return remotePayload(for: error)
+        default: return remotePayload(for: error, forTask: forTask)
         }
     }
 
-    private static func remotePayload(for error: Error) -> TaskErrorPayload? {
+    private static func remotePayload(for error: Error, forTask: Bool) -> TaskErrorPayload? {
         let remote: (String) -> TaskErrorPayload = { suffix in
             let proto = switch error {
             case is WebDAVError: "WebDAV"
@@ -180,7 +214,8 @@ enum TaskErrorCodec {
         case WebDAVError.directoryNotFound, SMBError.directoryNotFound, FTPError.directoryNotFound, NFSError.directoryNotFound: return remote("directory_not_found")
         case WebDAVError.notADirectory, SMBError.notADirectory, FTPError.notADirectory, NFSError.notADirectory: return remote("not_a_directory")
         case SMBError.targetAlreadyExists, FTPError.targetAlreadyExists, NFSError.targetAlreadyExists: return remote("target_already_exists")
-        case WebDAVError.networkError, SMBError.networkError, FTPError.networkError, NFSError.networkError: return remote("network_error")
+        case WebDAVError.networkError, SMBError.networkError, FTPError.networkError, NFSError.networkError:
+            return remote(forTask ? "connection_failed" : "network_error")
         default: return nil
         }
     }

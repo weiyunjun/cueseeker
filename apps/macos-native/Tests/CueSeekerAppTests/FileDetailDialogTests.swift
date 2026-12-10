@@ -720,9 +720,8 @@ struct FileDetailDialogTests {
         conflictSession.newName = "Season 2"
         app.library.dialogs.confirmRename(conflictSession)
 
-        // While rename is in flight, duplicate submit, close, accessibility Esc, and compaction are silently blocked.
+        // While rename is in flight, duplicate submit, close, and accessibility Esc are silently blocked.
         #expect(app.library.dialogs.isSubmittingRename)
-        #expect(!app.canCompactDatabase)
         app.library.dialogs.closeRenameDialog()
         #expect(app.library.renameSession?.id == conflictSession.id)
         #expect(!app.closeTopmostDialogFromAccessibility())
@@ -733,7 +732,6 @@ struct FileDetailDialogTests {
 
         #expect(app.library.renameSession?.id == conflictSession.id)
         #expect(!app.library.dialogs.isSubmittingRename)
-        #expect(app.canCompactDatabase)
         #expect(conflictSession.validationError as? LibraryRenameConflict == .destinationExists(name: "Season 2"))
         #expect(conflictSession.validationMessage == "“Season 2” already exists in this folder.")
         AppLocalization.apply(.simplifiedChinese)

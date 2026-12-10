@@ -38,10 +38,76 @@ static BOOL SFXMetadataIsHTTPPath(const char *path) {
     return strncasecmp(path, "http://", 7) == 0 || strncasecmp(path, "https://", 8) == 0;
 }
 
+typedef enum { SFXMediaInterruptReasonNone = 0, SFXMediaInterruptReasonCancelled = 1, SFXMediaInterruptReasonIdleTimeout = 2, SFXMediaInterruptReasonTotalBudget = 3 } SFXMediaInterruptReason;
+
+typedef struct SFXMediaIOInterruptContext {
+    AVFormatContext * _Nullable formatContext;
+    double idleTimeoutSeconds, totalBudgetSeconds, startTime, lastProgressTime;
+    int64_t lastBytesRead;
+    BOOL ioActive;
+    SFXMediaInterruptReason reason;
+    SFXMediaMetadataCancellationCheck _Nullable __unsafe_unretained isCancelled;
+    SFXMediaMetadataIOActivityCallback _Nullable __unsafe_unretained onIOActivity;
+} SFXMediaIOInterruptContext;
+
+static SFXMediaIOInterruptContext * _Nullable SFXMediaIOInitContext(
+    SFXMediaIOInterruptContext *storage, double idleTimeout, double totalBudget,
+    SFXMediaMetadataCancellationCheck _Nullable isCancelled, SFXMediaMetadataIOActivityCallback _Nullable onIOActivity
+) {
+    if (idleTimeout <= 0.0 && totalBudget <= 0.0 && isCancelled == nil && onIOActivity == nil) return NULL;
+    double now = CACurrentMediaTime();
+    *storage = (SFXMediaIOInterruptContext){ NULL, idleTimeout, totalBudget, now, now, 0, NO, SFXMediaInterruptReasonNone, isCancelled, onIOActivity };
+    return storage;
+}
+
+static int SFXMediaIOInterruptCallback(void *opaque) {
+    SFXMediaIOInterruptContext *ctx = (SFXMediaIOInterruptContext *)opaque;
+    if (ctx == NULL) return 0;
+    if (ctx->reason != SFXMediaInterruptReasonNone) return 1;
+    if (ctx->isCancelled != NULL && ctx->isCancelled()) { ctx->reason = SFXMediaInterruptReasonCancelled; return 1; }
+    double now = CACurrentMediaTime();
+    if (ctx->formatContext != NULL && ctx->formatContext->pb != NULL) {
+        int64_t bytesRead = ctx->formatContext->pb->bytes_read;
+        if (bytesRead > ctx->lastBytesRead) {
+            ctx->lastBytesRead = bytesRead;
+            ctx->lastProgressTime = now;
+            if (ctx->onIOActivity != NULL) ctx->onIOActivity(ctx->ioActive, YES);
+        }
+    }
+    if (ctx->ioActive && ctx->idleTimeoutSeconds > 0.0 && (now - ctx->lastProgressTime) >= ctx->idleTimeoutSeconds) {
+        ctx->reason = SFXMediaInterruptReasonIdleTimeout; return 1;
+    }
+    if (ctx->totalBudgetSeconds > 0.0 && (now - ctx->startTime) >= ctx->totalBudgetSeconds) {
+        ctx->reason = SFXMediaInterruptReasonTotalBudget; return 1;
+    }
+    return 0;
+}
+
+static void SFXMediaIOSetActive(SFXMediaIOInterruptContext * _Nullable ctx, BOOL active) {
+    if (ctx == NULL) return;
+    ctx->ioActive = active;
+    if (active) {
+        ctx->lastProgressTime = CACurrentMediaTime();
+        if (ctx->formatContext != NULL && ctx->formatContext->pb != NULL) ctx->lastBytesRead = ctx->formatContext->pb->bytes_read;
+    }
+    if (ctx->onIOActivity != NULL) ctx->onIOActivity(active, NO);
+}
+
+static NSError * _Nullable SFXMediaInterruptError(const SFXMediaIOInterruptContext * _Nullable ctx) {
+    if (ctx == NULL) return nil;
+    switch (ctx->reason) {
+    case SFXMediaInterruptReasonCancelled: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeCancelled, @"Media read cancelled.");
+    case SFXMediaInterruptReasonIdleTimeout: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeIdleReadTimeout, @"Media read timed out while idle.");
+    case SFXMediaInterruptReasonTotalBudget: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeCoverSamplingBudgetExceeded, @"Cover sampling exceeded per-video time budget.");
+    case SFXMediaInterruptReasonNone: return nil;
+    }
+}
+
 static int SFXOpenMediaInputForMetadata(
     AVFormatContext **formatContext,
     const char *path,
-    NSString * _Nullable httpHeaders
+    NSString * _Nullable httpHeaders,
+    SFXMediaIOInterruptContext * _Nullable ioContext
 ) {
     AVDictionary *options = NULL;
     av_dict_set(&options, "cueseeker_skip_internal_subtitles", "1", 0);
@@ -54,7 +120,21 @@ static int SFXOpenMediaInputForMetadata(
             av_dict_set(&options, "headers", httpHeaders.UTF8String, 0);
         }
     }
+    if (ioContext != NULL) {
+        AVFormatContext *allocated = avformat_alloc_context();
+        if (allocated == NULL) {
+            av_dict_free(&options);
+            return AVERROR(ENOMEM);
+        }
+        allocated->interrupt_callback.callback = SFXMediaIOInterruptCallback;
+        allocated->interrupt_callback.opaque = ioContext;
+        ioContext->formatContext = allocated;
+        *formatContext = allocated;
+    }
     int result = avformat_open_input(formatContext, path, NULL, &options);
+    if (ioContext != NULL) {
+        ioContext->formatContext = *formatContext;
+    }
     av_dict_free(&options);
     return result;
 }
@@ -723,7 +803,8 @@ static void SFXHDRSampleFramesFromCursor(
     int maxDecodedFrames,
     int maxVideoPackets,
     int maxTotalPackets,
-    BOOL waitForKeyframe
+    BOOL waitForKeyframe,
+    SFXMediaIOInterruptContext * _Nullable ioContext
 ) {
     int totalPackets = 0;
     int videoPackets = 0;
@@ -732,8 +813,16 @@ static void SFXHDRSampleFramesFromCursor(
 
     while (decodedFrames < maxDecodedFrames
            && videoPackets < maxVideoPackets
-           && totalPackets < maxTotalPackets
-           && av_read_frame(formatContext, packet) >= 0) {
+           && totalPackets < maxTotalPackets) {
+        if (ioContext != NULL && SFXMediaIOInterruptCallback(ioContext) != 0) {
+            break;
+        }
+        SFXMediaIOSetActive(ioContext, YES);
+        int readRC = av_read_frame(formatContext, packet);
+        SFXMediaIOSetActive(ioContext, NO);
+        if (readRC < 0) {
+            break;
+        }
         totalPackets += 1;
         if (packet->stream_index != videoStreamIndex) {
             av_packet_unref(packet);
@@ -764,7 +853,8 @@ static void SFXHDRSampleFramesFromCursor(
         }
     }
 
-    if (decodedFrames == 0 && seenKeyframe && videoPackets > 0) {
+    if (decodedFrames == 0 && seenKeyframe && videoPackets > 0
+        && (ioContext == NULL || ioContext->reason == SFXMediaInterruptReasonNone)) {
         avcodec_send_packet(codecContext, NULL);
         while (decodedFrames < maxDecodedFrames && avcodec_receive_frame(codecContext, frame) >= 0) {
             SFXHDRMergeFrame(state, frame);
@@ -879,7 +969,8 @@ static SFXMediaHDRMetadata * _Nullable SFXInspectVideoHDRMetadata(
     int bitDepth,
     enum AVPixelFormat pixelFormat,
     double timelineOriginSeconds,
-    double durationSeconds
+    double durationSeconds,
+    SFXMediaIOInterruptContext * _Nullable ioContext
 ) {
     if (formatContext == NULL || videoStreamIndex < 0 || videoStreamIndex >= (int)formatContext->nb_streams) {
         return nil;
@@ -936,92 +1027,58 @@ static SFXMediaHDRMetadata * _Nullable SFXInspectVideoHDRMetadata(
     codecContext->thread_count = 1;
     if (avcodec_parameters_to_context(codecContext, codecParameters) >= 0
         && avcodec_open2(codecContext, decoder, NULL) >= 0) {
-        SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 2, 48, 320, NO);
+        SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 2, 48, 320, NO, ioContext);
 
-        if (streamMaySwitchToHDR && !SFXHDRStateHasAnyHDRSignal(&state)) {
+        if (streamMaySwitchToHDR && !SFXHDRStateHasAnyHDRSignal(&state)
+            && (ioContext == NULL || ioContext->reason == SFXMediaInterruptReasonNone)) {
             const double fractions[2] = { 0.35, 0.70 };
             BOOL didMidStreamSample = NO;
 
             // Branch A: Prefer single direct byte-offset seeks when total size is known.
-            if (formatContext->pb != NULL
-                && (formatContext->pb->seekable & AVIO_SEEKABLE_NORMAL) != 0) {
+            if (formatContext->pb != NULL && (formatContext->pb->seekable & AVIO_SEEKABLE_NORMAL) != 0) {
                 int64_t totalBytes = avio_size(formatContext->pb);
                 if (totalBytes > 0) {
                     for (int i = 0; i < 2 && !SFXHDRStateHasAnyHDRSignal(&state); i++) {
+                        if (ioContext != NULL && SFXMediaIOInterruptCallback(ioContext) != 0) break;
                         int64_t targetByte = (int64_t)llround((double)totalBytes * fractions[i]);
-                        if (av_seek_frame(formatContext, -1, targetByte, AVSEEK_FLAG_BYTE) >= 0) {
-                            didMidStreamSample = YES;
-                            avcodec_flush_buffers(codecContext);
-                            SFXHDRSampleFramesFromCursor(
-                                formatContext,
-                                videoStreamIndex,
-                                codecContext,
-                                packet,
-                                frame,
-                                &state,
-                                1,
-                                300,
-                                1200,
-                                YES
-                            );
-                        } else {
-                            break;
-                        }
+                        SFXMediaIOSetActive(ioContext, YES);
+                        int seekRC = av_seek_frame(formatContext, -1, targetByte, AVSEEK_FLAG_BYTE);
+                        SFXMediaIOSetActive(ioContext, NO);
+                        if (seekRC < 0) break;
+                        didMidStreamSample = YES;
+                        avcodec_flush_buffers(codecContext);
+                        SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 1, 300, 1200, YES, ioContext);
                     }
                 }
             }
 
             // Branch B: Timestamp seek fallback only when byte seeking was unavailable or failed.
-            if (!didMidStreamSample
-                && !SFXHDRStateHasAnyHDRSignal(&state)
-                && isfinite(durationSeconds)
-                && durationSeconds > 0.5) {
+            if (!didMidStreamSample && !SFXHDRStateHasAnyHDRSignal(&state)
+                && (ioContext == NULL || ioContext->reason == SFXMediaInterruptReasonNone)
+                && isfinite(durationSeconds) && durationSeconds > 0.5) {
                 for (int i = 0; i < 2 && !SFXHDRStateHasAnyHDRSignal(&state); i++) {
+                    if (ioContext != NULL && SFXMediaIOInterruptCallback(ioContext) != 0) break;
                     double targetSeconds = timelineOriginSeconds + durationSeconds * fractions[i];
                     int seekResult = -1;
+                    SFXMediaIOSetActive(ioContext, YES);
                     if (videoStream->time_base.num > 0 && videoStream->time_base.den > 0) {
-                        int64_t streamTarget = (int64_t)llround(targetSeconds / av_q2d(videoStream->time_base));
-                        seekResult = av_seek_frame(formatContext, videoStreamIndex, streamTarget, AVSEEK_FLAG_BACKWARD);
+                        seekResult = av_seek_frame(formatContext, videoStreamIndex, (int64_t)llround(targetSeconds / av_q2d(videoStream->time_base)), AVSEEK_FLAG_BACKWARD);
                     }
-                    if (seekResult < 0) {
-                        int64_t globalTarget = (int64_t)llround(targetSeconds * AV_TIME_BASE);
-                        seekResult = av_seek_frame(formatContext, -1, globalTarget, AVSEEK_FLAG_BACKWARD);
+                    if (seekResult < 0 && (ioContext == NULL || ioContext->reason == SFXMediaInterruptReasonNone)) {
+                        seekResult = av_seek_frame(formatContext, -1, (int64_t)llround(targetSeconds * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
                     }
-                    if (seekResult >= 0) {
-                        didMidStreamSample = YES;
-                        avcodec_flush_buffers(codecContext);
-                        SFXHDRSampleFramesFromCursor(
-                            formatContext,
-                            videoStreamIndex,
-                            codecContext,
-                            packet,
-                            frame,
-                            &state,
-                            1,
-                            300,
-                            1200,
-                            YES
-                        );
-                    } else {
-                        break;
-                    }
+                    SFXMediaIOSetActive(ioContext, NO);
+                    if (seekResult < 0) break;
+                    didMidStreamSample = YES;
+                    avcodec_flush_buffers(codecContext);
+                    SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 1, 300, 1200, YES, ioContext);
                 }
             }
 
             // Branch C: Sequential packet scan fallback only if neither seek branch sampled.
-            if (!didMidStreamSample && !SFXHDRStateHasAnyHDRSignal(&state)) {
-                SFXHDRSampleFramesFromCursor(
-                    formatContext,
-                    videoStreamIndex,
-                    codecContext,
-                    packet,
-                    frame,
-                    &state,
-                    2,
-                    120,
-                    480,
-                    NO
-                );
+            if (!didMidStreamSample && !SFXHDRStateHasAnyHDRSignal(&state)
+                && (ioContext == NULL || ioContext->reason == SFXMediaInterruptReasonNone)) {
+                SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 2, 120, 480, NO, ioContext);
             }
         }
     }
@@ -1253,7 +1310,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     }
 
     AVFormatContext *formatContext = NULL;
-    int result = SFXOpenMediaInputForMetadata(&formatContext, mediaPath.UTF8String, httpHeaders);
+    int result = SFXOpenMediaInputForMetadata(&formatContext, mediaPath.UTF8String, httpHeaders, NULL);
     if (result < 0 || formatContext == NULL || formatContext->iformat == NULL || formatContext->iformat->name == NULL) {
         avformat_close_input(&formatContext);
         if (error != NULL) {
@@ -1296,46 +1353,50 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
 + (nullable SFXMediaMetadata *)metadataAtMediaPath:(NSString *)mediaPath
                                        httpHeaders:(nullable NSString *)httpHeaders
                                              error:(NSError **)error {
-    return [self inspectMetadataAtMediaPath:mediaPath
-                                httpHeaders:httpHeaders
-                       requirePlayableVideo:NO
-                                      error:error];
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:NO idleTimeoutSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
 }
 
 + (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
                                                     httpHeaders:(nullable NSString *)httpHeaders
                                                           error:(NSError **)error {
-    return [self inspectMetadataAtMediaPath:mediaPath
-                                httpHeaders:httpHeaders
-                       requirePlayableVideo:YES
-                                      error:error];
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES idleTimeoutSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
+}
+
++ (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
+                                                    httpHeaders:(nullable NSString *)httpHeaders
+                                             idleTimeoutSeconds:(double)idleTimeoutSeconds
+                                                    isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
+                                                   onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
+                                                          error:(NSError **)error {
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES idleTimeoutSeconds:idleTimeoutSeconds isCancelled:isCancelled onIOActivity:onIOActivity error:error];
 }
 
 + (nullable SFXMediaMetadata *)inspectMetadataAtMediaPath:(NSString *)mediaPath
                                               httpHeaders:(nullable NSString *)httpHeaders
                                      requirePlayableVideo:(BOOL)requirePlayableVideo
+                                       idleTimeoutSeconds:(double)idleTimeoutSeconds
+                                              isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
+                                             onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
                                                     error:(NSError **)error {
     if (mediaPath.length == 0) {
-        if (error != NULL) {
-            *error = SFXMediaMetadataError(SFXMediaMetadataErrorCodeInvalidPath, @"Media path is required.");
-        }
+        if (error != NULL) *error = SFXMediaMetadataError(SFXMediaMetadataErrorCodeInvalidPath, @"Media path is required.");
         return nil;
     }
+
+    SFXMediaIOInterruptContext ioContext;
+    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, idleTimeoutSeconds, 0.0, isCancelled, onIOActivity);
 
     const char *rawPath = mediaPath.UTF8String;
     BOOL isHTTP = SFXMetadataIsHTTPPath(rawPath);
     AVFormatContext *formatContext = NULL;
-    int result = SFXOpenMediaInputForMetadata(&formatContext, rawPath, httpHeaders);
+    SFXMediaIOSetActive(ioCtxPtr, YES);
+    int result = SFXOpenMediaInputForMetadata(&formatContext, rawPath, httpHeaders, ioCtxPtr);
     if (result < 0) {
+        SFXMediaIOSetActive(ioCtxPtr, NO);
         avformat_close_input(&formatContext);
         if (error != NULL) {
-            *error = SFXMediaMetadataErrorForFFmpegResult(
-                result,
-                isHTTP,
-                NULL,
-                SFXMediaMetadataErrorCodeOpenFailed,
-                @"Could not open media for metadata inspection"
-            );
+            *error = SFXMediaInterruptError(ioCtxPtr)
+                ?: SFXMediaMetadataErrorForFFmpegResult(result, isHTTP, NULL, SFXMediaMetadataErrorCodeOpenFailed, @"Could not open media for metadata inspection");
         }
         return nil;
     }
@@ -1346,18 +1407,12 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     NSString *majorBrand = SFXMetadataTagValue(formatContext->metadata, "major_brand");
 
     result = avformat_find_stream_info(formatContext, NULL);
+    SFXMediaIOSetActive(ioCtxPtr, NO);
     if (result < 0) {
-        NSError *streamInfoError = SFXMediaMetadataErrorForFFmpegResult(
-            result,
-            isHTTP,
-            formatContext,
-            SFXMediaMetadataErrorCodeStreamInfoFailed,
-            @"Could not inspect media metadata"
-        );
+        NSError *streamInfoError = SFXMediaInterruptError(ioCtxPtr)
+            ?: SFXMediaMetadataErrorForFFmpegResult(result, isHTTP, formatContext, SFXMediaMetadataErrorCodeStreamInfoFailed, @"Could not inspect media metadata");
         avformat_close_input(&formatContext);
-        if (error != NULL) {
-            *error = streamInfoError;
-        }
+        if (error != NULL) *error = streamInfoError;
         return nil;
     }
 
@@ -1451,8 +1506,15 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
                 bitDepth,
                 pixFmt,
                 timelineOriginSeconds,
-                durationSeconds
+                durationSeconds,
+                ioCtxPtr
             );
+            if (ioCtxPtr != NULL && ioCtxPtr->reason != SFXMediaInterruptReasonNone) {
+                NSError *interruptError = SFXMediaInterruptError(ioCtxPtr);
+                avformat_close_input(&formatContext);
+                if (error != NULL) *error = interruptError;
+                return nil;
+            }
         }
 
         AVRational frameRateRational = videoStream->avg_frame_rate.num > 0 && videoStream->avg_frame_rate.den > 0
@@ -1517,21 +1579,55 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
                                                                      scoringWidth:(NSInteger)scoringWidth
                                                                     scoringHeight:(NSInteger)scoringHeight
                                                                             error:(NSError **)error {
-    if (mediaPath.length == 0) {
-        if (error != NULL) {
-            *error = SFXMediaMetadataError(210, @"Media path is required for cover frame sampling.");
+    return [self sampleCoverFramesAtMediaPath:mediaPath httpHeaders:httpHeaders timestampsMilliseconds:timestampsMilliseconds scoringWidth:scoringWidth scoringHeight:scoringHeight idleTimeoutSeconds:0.0 totalBudgetSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
+}
+
+static SFXMediaCoverCandidateFrame * _Nullable SFXReceiveCoverCandidateFrame(
+    AVFormatContext *formatContext, AVStream *videoStream, AVCodecContext *codecContext,
+    AVFrame *frame, NSInteger timestampMs, int scoringWidth, int scoringHeight, CFTimeInterval decodeStart
+) {
+    SFXMediaCoverCandidateFrame *candidate = nil;
+    while (candidate == nil && avcodec_receive_frame(codecContext, frame) >= 0) {
+        int width = frame->width > 0 ? frame->width : codecContext->width;
+        int height = frame->height > 0 ? frame->height : codecContext->height;
+        enum AVPixelFormat fmt = (enum AVPixelFormat)frame->format;
+        if (width > 0 && height > 0 && fmt != AV_PIX_FMT_NONE && av_pix_fmt_desc_get(fmt) != NULL) {
+            double decodeMs = (CACurrentMediaTime() - decodeStart) * 1000.0;
+            AVRational sar = SFXVideoSampleAspectRatio(formatContext, videoStream, codecContext, frame);
+            SFXVideoOrientation orient = SFXResolveVideoOrientation(videoStream, frame);
+            int displayW = (int)SFXDisplayVideoWidthForDimensionsAndSAR(width, height, sar);
+            candidate = SFXCreateCoverCandidateFrame(formatContext, videoStream, codecContext, frame, width, height, displayW, height, orient, fmt, timestampMs, scoringWidth, scoringHeight, decodeMs);
         }
+        av_frame_unref(frame);
+    }
+    return candidate;
+}
+
++ (nullable NSArray<SFXMediaCoverCandidateFrame *> *)sampleCoverFramesAtMediaPath:(NSString *)mediaPath
+                                                                      httpHeaders:(nullable NSString *)httpHeaders
+                                                           timestampsMilliseconds:(NSArray<NSNumber *> *)timestampsMilliseconds
+                                                                     scoringWidth:(NSInteger)scoringWidth
+                                                                    scoringHeight:(NSInteger)scoringHeight
+                                                               idleTimeoutSeconds:(double)idleTimeoutSeconds
+                                                               totalBudgetSeconds:(double)totalBudgetSeconds
+                                                                      isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
+                                                                     onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
+                                                                            error:(NSError **)error {
+    if (mediaPath.length == 0) {
+        if (error != NULL) *error = SFXMediaMetadataError(210, @"Media path is required for cover frame sampling.");
         return nil;
     }
     if (timestampsMilliseconds.count == 0) {
-        if (error != NULL) {
-            *error = SFXMediaMetadataError(211, @"At least one candidate timestamp is required.");
-        }
+        if (error != NULL) *error = SFXMediaMetadataError(211, @"At least one candidate timestamp is required.");
         return nil;
     }
 
     int targetScoringWidth = (int)MAX(64, scoringWidth);
     int targetScoringHeight = (int)MAX(36, scoringHeight);
+    SFXMediaIOInterruptContext ioContext;
+    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, idleTimeoutSeconds, totalBudgetSeconds, isCancelled, onIOActivity);
+    const char *rawPath = mediaPath.UTF8String;
+    BOOL isHTTP = SFXMetadataIsHTTPPath(rawPath);
 
     AVFormatContext *formatContext = NULL;
     AVCodecContext *codecContext = NULL;
@@ -1540,21 +1636,20 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     NSMutableArray<SFXMediaCoverCandidateFrame *> *candidates = [NSMutableArray arrayWithCapacity:timestampsMilliseconds.count];
     NSError *failureError = nil;
 
-    int result = SFXOpenMediaInputForMetadata(&formatContext, mediaPath.UTF8String, httpHeaders);
+    SFXMediaIOSetActive(ioCtxPtr, YES);
+    int result = SFXOpenMediaInputForMetadata(&formatContext, rawPath, httpHeaders, ioCtxPtr);
     if (result < 0) {
-        failureError = SFXMediaMetadataError(
-            212,
-            [NSString stringWithFormat:@"Could not open media for cover sampling: %@", SFXMetadataFFmpegErrorString(result)]
-        );
+        SFXMediaIOSetActive(ioCtxPtr, NO);
+        failureError = SFXMediaInterruptError(ioCtxPtr)
+            ?: SFXMediaMetadataErrorForFFmpegResult(result, isHTTP, NULL, SFXMediaMetadataErrorCodeOpenFailed, @"Could not open media for cover sampling");
         goto cleanup;
     }
 
     result = avformat_find_stream_info(formatContext, NULL);
+    SFXMediaIOSetActive(ioCtxPtr, NO);
     if (result < 0) {
-        failureError = SFXMediaMetadataError(
-            213,
-            [NSString stringWithFormat:@"Could not inspect stream info for cover sampling: %@", SFXMetadataFFmpegErrorString(result)]
-        );
+        failureError = SFXMediaInterruptError(ioCtxPtr)
+            ?: SFXMediaMetadataErrorForFFmpegResult(result, isHTTP, formatContext, SFXMediaMetadataErrorCodeStreamInfoFailed, @"Could not inspect stream info for cover sampling");
         goto cleanup;
     }
 
@@ -1621,24 +1716,28 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     }
 
     for (NSNumber *timestampNumber in timestampsMilliseconds) {
+        if (ioCtxPtr != NULL && SFXMediaIOInterruptCallback(ioCtxPtr) != 0) {
+            failureError = SFXMediaInterruptError(ioCtxPtr);
+            goto cleanup;
+        }
         NSInteger timestampMs = MAX(0, timestampNumber.integerValue);
         double seconds = (double)timestampMs / 1000.0;
         double targetSeconds = seconds + timelineOriginSeconds;
 
         int seekResult = -1;
+        SFXMediaIOSetActive(ioCtxPtr, YES);
         if (videoStream->time_base.num > 0 && videoStream->time_base.den > 0) {
             int64_t streamTarget = (int64_t)llround(targetSeconds / av_q2d(videoStream->time_base));
             seekResult = av_seek_frame(formatContext, videoStreamIndex, streamTarget, AVSEEK_FLAG_BACKWARD);
         }
-        if (seekResult < 0) {
+        if (seekResult < 0 && (ioCtxPtr == NULL || ioCtxPtr->reason == SFXMediaInterruptReasonNone)) {
             int64_t globalTarget = (int64_t)llround(targetSeconds * AV_TIME_BASE);
             seekResult = av_seek_frame(formatContext, -1, globalTarget, AVSEEK_FLAG_BACKWARD);
         }
+        SFXMediaIOSetActive(ioCtxPtr, NO);
+        if ((failureError = SFXMediaInterruptError(ioCtxPtr)) != nil) goto cleanup;
         if (seekResult < 0 && seconds > 0.001) {
-            failureError = SFXMediaMetadataError(
-                220,
-                [NSString stringWithFormat:@"Could not seek media for cover sampling at %ld ms: %@", (long)timestampMs, SFXMetadataFFmpegErrorString(seekResult)]
-            );
+            failureError = SFXMediaMetadataError(220, [NSString stringWithFormat:@"Could not seek media for cover sampling at %ld ms: %@", (long)timestampMs, SFXMetadataFFmpegErrorString(seekResult)]);
             goto cleanup;
         }
 
@@ -1646,91 +1745,30 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
         CFTimeInterval candidateDecodeStart = CACurrentMediaTime();
 
         SFXMediaCoverCandidateFrame *decodedCandidate = nil;
-        while (decodedCandidate == nil && av_read_frame(formatContext, packet) >= 0) {
-            if (packet->stream_index != videoStreamIndex) {
-                av_packet_unref(packet);
-                continue;
+        while (decodedCandidate == nil) {
+            if (ioCtxPtr != NULL && SFXMediaIOInterruptCallback(ioCtxPtr) != 0) { failureError = SFXMediaInterruptError(ioCtxPtr); goto cleanup; }
+            SFXMediaIOSetActive(ioCtxPtr, YES);
+            int readResult = av_read_frame(formatContext, packet);
+            SFXMediaIOSetActive(ioCtxPtr, NO);
+            if ((failureError = SFXMediaInterruptError(ioCtxPtr)) != nil) {
+                if (readResult >= 0) av_packet_unref(packet);
+                goto cleanup;
             }
-
+            if (readResult < 0) break;
+            if (packet->stream_index != videoStreamIndex) { av_packet_unref(packet); continue; }
             result = avcodec_send_packet(codecContext, packet);
             av_packet_unref(packet);
-            if (result < 0) {
-                continue;
-            }
-
-            while (decodedCandidate == nil && (result = avcodec_receive_frame(codecContext, frame)) >= 0) {
-                int width = frame->width > 0 ? frame->width : codecContext->width;
-                int height = frame->height > 0 ? frame->height : codecContext->height;
-                enum AVPixelFormat inputFormat = (enum AVPixelFormat)frame->format;
-                if (width > 0
-                    && height > 0
-                    && inputFormat != AV_PIX_FMT_NONE
-                    && av_pix_fmt_desc_get(inputFormat) != NULL) {
-                    double decodeMs = (CACurrentMediaTime() - candidateDecodeStart) * 1000.0;
-                    AVRational sar = SFXVideoSampleAspectRatio(formatContext, videoStream, codecContext, frame);
-                    SFXVideoOrientation orientation = SFXResolveVideoOrientation(videoStream, frame);
-                    int displayWidth = (int)SFXDisplayVideoWidthForDimensionsAndSAR(width, height, sar);
-                    decodedCandidate = SFXCreateCoverCandidateFrame(
-                        formatContext,
-                        videoStream,
-                        codecContext,
-                        frame,
-                        width,
-                        height,
-                        displayWidth,
-                        height,
-                        orientation,
-                        inputFormat,
-                        timestampMs,
-                        targetScoringWidth,
-                        targetScoringHeight,
-                        decodeMs
-                    );
-                }
-                av_frame_unref(frame);
+            if (result >= 0) {
+                decodedCandidate = SFXReceiveCoverCandidateFrame(formatContext, videoStream, codecContext, frame, timestampMs, targetScoringWidth, targetScoringHeight, candidateDecodeStart);
             }
         }
-
         if (decodedCandidate == nil) {
             avcodec_send_packet(codecContext, NULL);
-            while (decodedCandidate == nil && (result = avcodec_receive_frame(codecContext, frame)) >= 0) {
-                int width = frame->width > 0 ? frame->width : codecContext->width;
-                int height = frame->height > 0 ? frame->height : codecContext->height;
-                enum AVPixelFormat inputFormat = (enum AVPixelFormat)frame->format;
-                if (width > 0
-                    && height > 0
-                    && inputFormat != AV_PIX_FMT_NONE
-                    && av_pix_fmt_desc_get(inputFormat) != NULL) {
-                    double decodeMs = (CACurrentMediaTime() - candidateDecodeStart) * 1000.0;
-                    AVRational sar = SFXVideoSampleAspectRatio(formatContext, videoStream, codecContext, frame);
-                    SFXVideoOrientation orientation = SFXResolveVideoOrientation(videoStream, frame);
-                    int displayWidth = (int)SFXDisplayVideoWidthForDimensionsAndSAR(width, height, sar);
-                    decodedCandidate = SFXCreateCoverCandidateFrame(
-                        formatContext,
-                        videoStream,
-                        codecContext,
-                        frame,
-                        width,
-                        height,
-                        displayWidth,
-                        height,
-                        orientation,
-                        inputFormat,
-                        timestampMs,
-                        targetScoringWidth,
-                        targetScoringHeight,
-                        decodeMs
-                    );
-                }
-                av_frame_unref(frame);
-            }
+            decodedCandidate = SFXReceiveCoverCandidateFrame(formatContext, videoStream, codecContext, frame, timestampMs, targetScoringWidth, targetScoringHeight, candidateDecodeStart);
         }
-
         if (decodedCandidate == nil) {
-            failureError = SFXMediaMetadataError(
-                221,
-                [NSString stringWithFormat:@"Could not decode cover candidate frame at %ld ms.", (long)timestampMs]
-            );
+            failureError = SFXMediaInterruptError(ioCtxPtr)
+                ?: SFXMediaMetadataError(221, [NSString stringWithFormat:@"Could not decode cover candidate frame at %ld ms.", (long)timestampMs]);
             goto cleanup;
         }
 
@@ -1738,6 +1776,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     }
 
 cleanup:
+    SFXMediaIOSetActive(ioCtxPtr, NO);
     av_frame_free(&frame);
     av_packet_free(&packet);
     avcodec_free_context(&codecContext);

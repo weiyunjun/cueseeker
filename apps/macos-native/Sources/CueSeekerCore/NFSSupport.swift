@@ -5,6 +5,7 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
     case invalidInput(String)
     case invalidAddress
     case authenticationFailed
+    case permissionDenied
     case directoryNotFound
     case notADirectory
     case targetAlreadyExists
@@ -19,6 +20,8 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
             return "Invalid NFS folder address."
         case .authenticationFailed:
             return "NFS access denied. Check NAS NFS permissions for this device."
+        case .permissionDenied:
+            return "NFS path permission denied."
         case .directoryNotFound:
             return "NFS folder was not found."
         case .notADirectory:
@@ -34,6 +37,7 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
 }
 
 extension NFSError: RemoteBridgeMappableError {
+    static var subpathPermissionDenied: NFSError { .permissionDenied }
     static var defaultConnectionErrorMessage: String { "NFS connection failed." }
 }
 
@@ -362,7 +366,10 @@ public final class NFSClient: RemoteProtocolClient, @unchecked Sendable {
         }.value
     }
 
-    public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {
+    public func scanDirectoryTree(
+        rootURL: URL,
+        onFolderScanned: ((Int) -> Void)? = nil
+    ) throws -> [WebDAVRemoteFile] {
         let endpoint = resolveEndpoint(for: rootURL.mediaPath)
         guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
             throw NFSError.invalidAddress
@@ -392,18 +399,24 @@ public final class NFSClient: RemoteProtocolClient, @unchecked Sendable {
                 fileSizeCache.store(size, forMediaPath: path)
             },
             visitedDirectories: &visitedDirectories,
-            results: &results
+            results: &results,
+            onFolderScanned: onFolderScanned
         )
 
         return results.sorted { $0.url.mediaPath < $1.url.mediaPath }
     }
 
     public func downloadData(from url: URL) throws -> Data {
-        guard url.isNFSURL else {
-            return try Data(contentsOf: url, options: .mappedIfSafe)
-        }
-        let (data, _) = try readRange(from: url, offset: 0, maxLength: UInt64(Int.max))
-        return data
+        guard url.isNFSURL else { return try SubtitleFileScanner.readLocalFileDataChunked(from: url) }
+        return try RemoteCBridge.downloadData(
+            useReadRange: customBackend != nil,
+            readRange: { try readRange(from: url, offset: 0, maxLength: UInt64(Int.max)).data },
+            stream: { writeChunk in
+                let endpoint = resolveEndpoint(for: url.mediaPath)
+                guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else { throw NFSError.directoryNotFound }
+                try activeBackend.streamRange(host: endpoint.host, relativePath: endpoint.relativePath, offset: 0, maxLength: UInt64(Int.max), writeChunk: writeChunk)
+            }
+        )
     }
 
     public func readRange(
