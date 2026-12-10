@@ -262,6 +262,7 @@ public struct PreparedSubtitleIndexBatch: Sendable {
     public let folders: [URL]
     public let coverCandidateVideos: [LibraryCoverEligibleVideo]
     public let reprobedVideoPaths: Set<String>
+    public let hasSubtitleContentChanges: Bool
     fileprivate let folderStates: [SubtitleIndexer.FolderScanState]
     fileprivate let partialResult: SubtitleIndexingResult
 }
@@ -1015,10 +1016,20 @@ public struct SubtitleIndexer {
             )
         }
 
+        let hasSubtitleContentChanges = folderStates.contains { state in
+            if !state.prepared.changedFiles.isEmpty { return true }
+            let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: state.folder)
+            return existingFiles.keys.contains { path in
+                !state.prepared.keptSubtitlePaths.contains(path)
+                    && prefixes.contains(where: { path.hasPrefix($0) })
+            }
+        }
+
         return PreparedSubtitleIndexBatch(
             folders: folders,
             coverCandidateVideos: sortedCoverCandidates,
             reprobedVideoPaths: reprobedVideoPaths,
+            hasSubtitleContentChanges: hasSubtitleContentChanges,
             folderStates: folderStates,
             partialResult: result
         )

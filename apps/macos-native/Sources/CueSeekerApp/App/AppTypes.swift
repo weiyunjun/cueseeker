@@ -17,16 +17,6 @@ enum IndexingStatus: Equatable {
     }
 }
 
-struct IndexingAuxiliaryFailure: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        case automaticCover
-        case libraryPresentation
-    }
-
-    let kind: Kind
-    let message: String
-}
-
 enum LibraryFolderRemovalStatus: Equatable {
     case idle
     case removing(URL)

@@ -4,7 +4,6 @@ import CueSeekerPlayback
 
 private struct CompletedFolderIndex: Sendable {
     let result: SubtitleIndexingResult
-    let auxiliaryFailures: [IndexingAuxiliaryFailure]
     let refreshedAuxiliaryData: Bool
 }
 
@@ -52,21 +51,24 @@ private func availableLocalDiskSpaceBytes(for url: URL) -> Int64? {
 private func verifySufficientLocalStorage(
     databaseURL: URL?,
     coverDirectory: URL,
-    preparedCovers: LibraryCoverCandidateScorer.PreparedCovers
+    preparedCovers: LibraryCoverCandidateScorer.PreparedCovers,
+    requiresDatabaseCompaction: Bool
 ) throws {
+    let headroom: Int64 = 16 * 1024 * 1024
     let coverBytes: Int64 = preparedCovers.generationResults.reduce(Int64(0)) {
         $0 + Int64($1.masterData?.count ?? 0) + Int64($1.displayRendition?.data.count ?? 0)
     } + preparedCovers.displayBackfills.reduce(Int64(0)) { $0 + Int64($1.encodedRendition?.data.count ?? 0) }
-    let headroom: Int64 = 16 * 1024 * 1024
+    if let coverFree = availableLocalDiskSpaceBytes(for: coverDirectory), coverFree < coverBytes + headroom {
+        throw LibraryTaskFailure.insufficientLocalStorageSpace
+    }
     if let databaseURL {
         let sizeOf: (URL) -> Int64 = { (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? NSNumber)?.int64Value ?? 0 }
-        let dbBytes = sizeOf(databaseURL) + sizeOf(URL(fileURLWithPath: databaseURL.path + "-wal"))
-        if let dbFree = availableLocalDiskSpaceBytes(for: databaseURL), dbFree < max(headroom, dbBytes + headroom) {
+        let dbBytes = requiresDatabaseCompaction
+            ? sizeOf(databaseURL) + sizeOf(URL(fileURLWithPath: databaseURL.path + "-wal"))
+            : 0
+        if let dbFree = availableLocalDiskSpaceBytes(for: databaseURL), dbFree < dbBytes + headroom {
             throw LibraryTaskFailure.insufficientLocalStorageSpace
         }
-    }
-    if let coverFree = availableLocalDiskSpaceBytes(for: coverDirectory), coverFree < max(headroom, coverBytes + headroom) {
-        throw LibraryTaskFailure.insufficientLocalStorageSpace
     }
 }
 
@@ -129,7 +131,6 @@ private func performFolderIndex(
         throw SubtitleIndexingError.noValidPairs(path: folder.mediaPath)
     }
 
-    var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
     let coverIndexer = LibraryCoverIndexer(
         configuration: .init(
             maxConcurrentVideos: LibraryCoverIndexer.recommendedMaxConcurrentVideos(
@@ -179,7 +180,8 @@ private func performFolderIndex(
     try verifySufficientLocalStorage(
         databaseURL: databaseURL,
         coverDirectory: coverDirectory,
-        preparedCovers: preparedCovers
+        preparedCovers: preparedCovers,
+        requiresDatabaseCompaction: preparedBatch.hasSubtitleContentChanges
     )
     watchdog.stop()
 
@@ -192,6 +194,14 @@ private func performFolderIndex(
     let result = try indexer.commitPreparedIndex(preparedBatch, into: database)
     var refreshedAuxiliaryData = result.refreshedVideoMetadata
 
+    let logAuxiliaryWarning: (String) -> Void = { message in
+        AppLogger.shared.warn(
+            .task,
+            "Folder index auxiliary warning",
+            details: "folder=\"\(IndexingStore.displayName(for: folder))\" message=\"\(message)\""
+        )
+    }
+
     do {
         let coverResult = try coverIndexer.commitPreparedCovers(
             preparedCovers,
@@ -203,20 +213,12 @@ private func performFolderIndex(
             refreshedAuxiliaryData = true
         }
         if coverResult.failedCoverCount > 0 || coverResult.failedDisplayCoverCount > 0 {
-            auxiliaryFailures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .automaticCover,
-                    message: "Automatic cover generation failed for \(coverResult.failedCoverCount) cover(s) and \(coverResult.failedDisplayCoverCount) display rendition(s)."
-                )
+            logAuxiliaryWarning(
+                "Automatic cover generation failed for \(coverResult.failedCoverCount) cover(s) and \(coverResult.failedDisplayCoverCount) display rendition(s)."
             )
         }
     } catch {
-        auxiliaryFailures.append(
-            IndexingAuxiliaryFailure(
-                kind: .automaticCover,
-                message: "Automatic cover generation failed: \(error.localizedDescription)"
-            )
-        )
+        logAuxiliaryWarning("Automatic cover generation failed: \(error.localizedDescription)")
     }
 
     for libraryID in result.libraryIDs {
@@ -238,12 +240,7 @@ private func performFolderIndex(
                 refreshedAuxiliaryData = true
             }
         } catch {
-            auxiliaryFailures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .libraryPresentation,
-                    message: "Library presentation refresh failed: \(error.localizedDescription)"
-                )
-            )
+            logAuxiliaryWarning("Library presentation refresh failed: \(error.localizedDescription)")
         }
     }
 
@@ -272,17 +269,9 @@ private func performFolderIndex(
         "Folder index finished",
         details: "folder=\"\(IndexingStore.displayName(for: folder))\" scanned=\(result.scannedSubtitleFiles) indexed_files=\(result.indexedSubtitleFiles) indexed_cues=\(result.indexedSubtitleEntries) skipped_unchanged=\(result.skippedUnchangedSubtitleFiles) skipped_missing_video=\(result.skippedMissingVideo) skipped_unreadable=\(result.skippedUnreadableSubtitle) failed=\(result.failedFiles.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
     )
-    for failure in auxiliaryFailures {
-        AppLogger.shared.warn(
-            .task,
-            "Folder index auxiliary warning",
-            details: "folder=\"\(IndexingStore.displayName(for: folder))\" message=\"\(failure.message)\""
-        )
-    }
 
     return CompletedFolderIndex(
         result: result,
-        auxiliaryFailures: auxiliaryFailures,
         refreshedAuxiliaryData: refreshedAuxiliaryData
     )
 }
@@ -316,7 +305,6 @@ extension IndexingStore {
 
             store.operationNotice = nil
             store.removedFolderNotice = nil
-            store.auxiliaryFailures = []
             store.indexingStatus = .indexing(folder)
             return IndexRunContext(
                 database: database,
@@ -356,7 +344,6 @@ extension IndexingStore {
                 nil,
                 folder: folder,
                 isForFolderAddition: isForFolderAddition,
-                auxiliaryFailures: [],
                 refreshedAuxiliaryData: false,
                 status: .idle
             )
@@ -367,7 +354,6 @@ extension IndexingStore {
                 nil,
                 folder: folder,
                 isForFolderAddition: isForFolderAddition,
-                auxiliaryFailures: [],
                 refreshedAuxiliaryData: false,
                 status: .failed(folder, message)
             )
@@ -378,7 +364,6 @@ extension IndexingStore {
             completed.result,
             folder: folder,
             isForFolderAddition: isForFolderAddition,
-            auxiliaryFailures: completed.auxiliaryFailures,
             refreshedAuxiliaryData: completed.refreshedAuxiliaryData,
             status: .completed(folder, completed.result)
         )
@@ -394,12 +379,10 @@ extension IndexingStore {
         _ aggregateResult: SubtitleIndexingResult?,
         folder: URL,
         isForFolderAddition: Bool = false,
-        auxiliaryFailures: [IndexingAuxiliaryFailure],
         refreshedAuxiliaryData: Bool,
         status: IndexingStatus
     ) {
         indexingStatus = status
-        self.auxiliaryFailures = auxiliaryFailures
 
         guard let aggregateResult else {
             return

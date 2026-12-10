@@ -238,9 +238,6 @@ public struct LibraryCoverIndexer: Sendable {
             if nsError.domain == SFXNativePlaybackErrorDomain {
                 switch nsError.code {
                 case SFXMediaMetadataErrorCode.cancelled.rawValue: throw CancellationError()
-                case SFXMediaMetadataErrorCode.idleReadTimeout.rawValue:
-                    let url = URL.fromMediaPath(job.video.videoPath)
-                    throw IndexIOError.idleReadTimeout(isRemote: url.isRemoteMediaURL, protocolKind: url.remoteMediaProtocol)
                 case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue: throw WebDAVError.authenticationFailed
                 case SFXMediaMetadataErrorCode.coverSamplingBudgetExceeded.rawValue: break
                 default: try verifyRootReachable?()
@@ -279,7 +276,6 @@ public struct LibraryCoverIndexer: Sendable {
             timestampsMilliseconds: timestamps,
             scoringWidth: configuration.scoringWidth,
             scoringHeight: configuration.scoringHeight,
-            idleTimeoutSeconds: IndexReadWatchdog.currentIdleTimeoutSeconds,
             totalBudgetSeconds: Self.perVideoSamplingBudgetSeconds,
             isCancelled: { IndexReadWatchdog.isCurrentAborted || Task.isCancelled },
             onIOActivity: IndexReadWatchdog.currentIOStateUpdater()

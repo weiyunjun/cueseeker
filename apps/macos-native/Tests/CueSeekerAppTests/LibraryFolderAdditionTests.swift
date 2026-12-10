@@ -484,10 +484,10 @@ private struct LibraryFolderAdditionFixture {
     }
 
     func freelistCount() throws -> Int {
-        try DatabaseMaintenanceDatabase(
+        try SQLiteDatabase(
             path: databaseURL,
             access: .readOnly
-        ).storageStats().freelistCount
+        ).intPragma("freelist_count")
     }
 
     private static func writeEpisode(named name: String, in folder: URL) throws {

@@ -96,23 +96,38 @@ static void cftp_record_mlsd_unsupported(const char *host, int port) {
     pthread_mutex_unlock(&g_cftp_mutex);
 }
 
+static struct curl_slist *cftp_configure_common(CURL *curl, const char *username, const char *password, char *errbuf) {
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 15L);
+    curl_easy_setopt(curl, CURLOPT_FTP_USE_EPSV, 1L);
+    if (errbuf) {
+        errbuf[0] = '\0';
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
+    }
+    int has_user = (username && username[0] != '\0');
+    int has_pass = (password && password[0] != '\0');
+    curl_easy_setopt(curl, CURLOPT_USERNAME, has_user ? username : "anonymous");
+    curl_easy_setopt(curl, CURLOPT_PASSWORD, (has_user || has_pass) ? (password ? password : "") : "anonymous@");
+    struct curl_slist *quote = curl_slist_append(NULL, "*OPTS UTF8 ON");
+    if (quote) curl_easy_setopt(curl, CURLOPT_QUOTE, quote);
+    return quote;
+}
+
 static CURL *cftp_acquire_handle(
-    const char *host,
-    int port,
-    const char *username,
-    const char *password,
-    int force_fresh,
-    int *out_was_reused
+    const char *host, int port, const char *username, const char *password,
+    char *errbuf, struct curl_slist **out_quote, int *out_was_reused, char **out_error_message
 ) {
     if (out_was_reused) *out_was_reused = 0;
-    if (force_fresh) {
-        return curl_easy_init();
-    }
+    if (out_quote) *out_quote = NULL;
     const char *norm_host = host ? host : "";
     int eff_port = port > 0 ? port : 21;
     const char *norm_user = username ? username : "";
     const char *norm_pass = password ? password : "";
     time_t now = time(NULL);
+    CURL *curl = NULL;
 
     pthread_mutex_lock(&g_cftp_mutex);
     for (size_t i = 0; i < CFTP_HANDLE_POOL_CAP; i++) {
@@ -127,20 +142,27 @@ static CURL *cftp_acquire_handle(
             free(g_cftp_pool[i].username);
             free(g_cftp_pool[i].password);
             memset(&g_cftp_pool[i], 0, sizeof(g_cftp_pool[i]));
+            pthread_mutex_unlock(&g_cftp_mutex);
             if ((now - last_used) < CFTP_HANDLE_POOL_TTL) {
-                pthread_mutex_unlock(&g_cftp_mutex);
                 curl_easy_reset(cached);
                 if (out_was_reused) *out_was_reused = 1;
-                return cached;
+                curl = cached;
+                goto configure;
             }
-            pthread_mutex_unlock(&g_cftp_mutex);
             curl_easy_cleanup(cached);
             pthread_mutex_lock(&g_cftp_mutex);
         }
     }
     pthread_mutex_unlock(&g_cftp_mutex);
 
-    return curl_easy_init();
+    curl = curl_easy_init();
+configure:
+    if (!curl) {
+        csmb_internal_set_error(out_error_message, "Failed to initialize libcurl", "FTP operation failed");
+        return NULL;
+    }
+    if (out_quote) *out_quote = cftp_configure_common(curl, username, password, errbuf);
+    return curl;
 }
 
 static void cftp_release_handle(
@@ -352,27 +374,18 @@ static char *cftp_build_url(CURL *curl, const char *host, int port, const char *
     return url;
 }
 
-static struct curl_slist *cftp_configure_common(CURL *curl, const char *username, const char *password, char *errbuf) {
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 15L);
-    curl_easy_setopt(curl, CURLOPT_FTP_USE_EPSV, 1L);
-    if (errbuf) {
-        errbuf[0] = '\0';
-        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
-    }
-    int has_user = (username && username[0] != '\0');
-    int has_pass = (password && password[0] != '\0');
-    curl_easy_setopt(curl, CURLOPT_USERNAME, has_user ? username : "anonymous");
-    curl_easy_setopt(curl, CURLOPT_PASSWORD, (has_user || has_pass) ? (password ? password : "") : "anonymous@");
-
-    struct curl_slist *quote = curl_slist_append(NULL, "*OPTS UTF8 ON");
-    if (quote) {
-        curl_easy_setopt(curl, CURLOPT_QUOTE, quote);
-    }
-    return quote;
+static int cftp_reconnect_reused_handle(
+    CURL **io_curl, struct curl_slist **io_quote, int *io_was_reused,
+    csmb_error_code_t code, uint64_t received_bytes,
+    const char *host, int port, const char *username, const char *password, char *errbuf
+) {
+    if (!io_was_reused || !*io_was_reused || code != CSMB_ERR_CONNECTION || received_bytes != 0) return 0;
+    *io_was_reused = 0;
+    cftp_release_handle(*io_curl, *io_quote, host, port, username, password, 1);
+    *io_quote = NULL;
+    if (!(*io_curl = curl_easy_init())) return 0;
+    *io_quote = cftp_configure_common(*io_curl, username, password, errbuf);
+    return 1;
 }
 
 static csmb_error_code_t cftp_classify_curl_error(CURL *curl, CURLcode res) {
@@ -517,16 +530,13 @@ csmb_error_code_t cftp_stat(
     if (out_modified_at_epoch) *out_modified_at_epoch = 0;
 
     const char *norm = csmb_internal_trim_leading_slashes(rel_path);
-    for (int attempt = 0; attempt < 2; attempt++) {
-        int was_reused = 0;
-        CURL *curl = cftp_acquire_handle(host, port, username, password, attempt > 0, &was_reused);
-        if (!curl) {
-            cftp_set_error(out_error_message, "Failed to initialize libcurl");
-            return CSMB_ERR_CONNECTION;
-        }
+    int was_reused = 0;
+    char errbuf[CURL_ERROR_SIZE];
+    struct curl_slist *quote = NULL;
+    CURL *curl = cftp_acquire_handle(host, port, username, password, errbuf, &quote, &was_reused, out_error_message);
+    if (!curl) return CSMB_ERR_CONNECTION;
 
-        char errbuf[CURL_ERROR_SIZE];
-        struct curl_slist *quote = cftp_configure_common(curl, username, password, errbuf);
+    for (;;) {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cftp_discard_cb);
         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, cftp_discard_cb);
@@ -543,8 +553,7 @@ csmb_error_code_t cftp_stat(
         }
 
         csmb_error_code_t dir_code = cftp_classify_curl_error(curl, res);
-        if (dir_code == CSMB_ERR_CONNECTION && was_reused && attempt == 0) {
-            cftp_release_handle(curl, quote, host, port, username, password, 1);
+        if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, dir_code, 0, host, port, username, password, errbuf)) {
             continue;
         }
         if (norm[0] == '\0' || dir_code == CSMB_ERR_AUTH || dir_code == CSMB_ERR_CONNECTION) {
@@ -574,19 +583,14 @@ csmb_error_code_t cftp_stat(
             }
         }
 
-        csmb_error_code_t file_code = cftp_classify_curl_error(curl, res);
-        if (res == CURLE_OK) {
-            file_code = CSMB_ERR_NOT_FOUND;
-        }
-        if (file_code == CSMB_ERR_CONNECTION && was_reused && attempt == 0) {
-            cftp_release_handle(curl, quote, host, port, username, password, 1);
+        csmb_error_code_t file_code = (res == CURLE_OK) ? CSMB_ERR_NOT_FOUND : cftp_classify_curl_error(curl, res);
+        if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, file_code, 0, host, port, username, password, errbuf)) {
             continue;
         }
         cftp_set_error(out_error_message, errbuf[0] ? errbuf : curl_easy_strerror(res));
         cftp_release_handle(curl, quote, host, port, username, password, file_code == CSMB_ERR_CONNECTION);
         return file_code;
     }
-    return CSMB_ERR_CONNECTION;
 }
 
 csmb_error_code_t cftp_list_directory(
@@ -605,17 +609,13 @@ csmb_error_code_t cftp_list_directory(
     out_list->entries = NULL;
     out_list->count = 0;
 
-    for (int attempt = 0; attempt < 2; attempt++) {
-        int was_reused = 0;
-        CURL *curl = cftp_acquire_handle(host, port, username, password, attempt > 0, &was_reused);
-        if (!curl) {
-            cftp_set_error(out_error_message, "Failed to initialize libcurl");
-            return CSMB_ERR_CONNECTION;
-        }
+    int was_reused = 0;
+    char errbuf[CURL_ERROR_SIZE];
+    struct curl_slist *quote = NULL;
+    CURL *curl = cftp_acquire_handle(host, port, username, password, errbuf, &quote, &was_reused, out_error_message);
+    if (!curl) return CSMB_ERR_CONNECTION;
 
-        char errbuf[CURL_ERROR_SIZE];
-        struct curl_slist *quote = cftp_configure_common(curl, username, password, errbuf);
-
+    for (;;) {
         char *url = cftp_build_url(curl, host, port, rel_path, 1);
         curl_easy_setopt(curl, CURLOPT_URL, url);
 
@@ -624,11 +624,10 @@ csmb_error_code_t cftp_list_directory(
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cftp_write_cb);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
 
-        int skip_mlsd = cftp_is_mlsd_unsupported(host, port);
         int attempted_mlsd = 0;
         CURLcode res = CURLE_OK;
 
-        if (!skip_mlsd) {
+        if (!cftp_is_mlsd_unsupported(host, port)) {
             attempted_mlsd = 1;
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "MLSD");
             res = curl_easy_perform(curl);
@@ -645,9 +644,8 @@ csmb_error_code_t cftp_list_directory(
             free(buf.data);
             memset(&buf, 0, sizeof(buf));
 
-            if (mlsd_code == CSMB_ERR_CONNECTION && received == 0 && was_reused && attempt == 0) {
+            if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, mlsd_code, received, host, port, username, password, errbuf)) {
                 free(url);
-                cftp_release_handle(curl, quote, host, port, username, password, 1);
                 continue;
             }
             if (mlsd_code == CSMB_ERR_AUTH) {
@@ -677,11 +675,10 @@ csmb_error_code_t cftp_list_directory(
         csmb_error_code_t list_code = cftp_classify_curl_error(curl, res);
         size_t received = buf.length;
         free(buf.data);
-        cftp_release_handle(curl, quote, host, port, username, password, list_code == CSMB_ERR_CONNECTION);
-
-        if (list_code == CSMB_ERR_CONNECTION && received == 0 && was_reused && attempt == 0) {
+        if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, list_code, received, host, port, username, password, errbuf)) {
             continue;
         }
+        cftp_release_handle(curl, quote, host, port, username, password, list_code == CSMB_ERR_CONNECTION);
         if (list_code == CSMB_ERR_NOT_FOUND && rel_path && rel_path[0] != '\0') {
             int is_dir = 0;
             if (cftp_stat(host, port, rel_path, username, password, &is_dir, NULL, NULL, NULL) == CSMB_OK && !is_dir) {
@@ -693,7 +690,6 @@ csmb_error_code_t cftp_list_directory(
         cftp_set_error(out_error_message, errbuf[0] ? errbuf : curl_easy_strerror(res));
         return list_code;
     }
-    return CSMB_ERR_CONNECTION;
 }
 
 csmb_error_code_t cftp_read_file_range(
@@ -742,17 +738,13 @@ csmb_error_code_t cftp_read_file_range(
              (unsigned long long)offset,
              (unsigned long long)(offset + to_read - 1));
 
-    for (int attempt = 0; attempt < 2; attempt++) {
-        int was_reused = 0;
-        CURL *curl = cftp_acquire_handle(host, port, username, password, attempt > 0, &was_reused);
-        if (!curl) {
-            cftp_set_error(out_error_message, "Failed to initialize libcurl");
-            return CSMB_ERR_CONNECTION;
-        }
+    int was_reused = 0;
+    char errbuf[CURL_ERROR_SIZE];
+    struct curl_slist *quote = NULL;
+    CURL *curl = cftp_acquire_handle(host, port, username, password, errbuf, &quote, &was_reused, out_error_message);
+    if (!curl) return CSMB_ERR_CONNECTION;
 
-        char errbuf[CURL_ERROR_SIZE];
-        struct curl_slist *quote = cftp_configure_common(curl, username, password, errbuf);
-
+    for (;;) {
         char *url = cftp_build_url(curl, host, port, rel_path, 0);
         curl_easy_setopt(curl, CURLOPT_URL, url);
         curl_easy_setopt(curl, CURLOPT_RANGE, range_spec);
@@ -778,15 +770,13 @@ csmb_error_code_t cftp_read_file_range(
         csmb_error_code_t code = cftp_classify_curl_error(curl, res);
         size_t received = buf.length;
         free(buf.data);
-        if (code == CSMB_ERR_CONNECTION && received == 0 && was_reused && attempt == 0) {
-            cftp_release_handle(curl, quote, host, port, username, password, 1);
+        if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, code, received, host, port, username, password, errbuf)) {
             continue;
         }
         cftp_set_error(out_error_message, errbuf[0] ? errbuf : curl_easy_strerror(res));
         cftp_release_handle(curl, quote, host, port, username, password, 1);
         return code;
     }
-    return CSMB_ERR_CONNECTION;
 }
 
 csmb_error_code_t cftp_stream_file_range(
@@ -806,16 +796,13 @@ csmb_error_code_t cftp_stream_file_range(
         return CSMB_OK;
     }
 
-    for (int attempt = 0; attempt < 2; attempt++) {
-        int was_reused = 0;
-        CURL *curl = cftp_acquire_handle(host, port, username, password, attempt > 0, &was_reused);
-        if (!curl) {
-            cftp_set_error(out_error_message, "Failed to initialize libcurl");
-            return CSMB_ERR_CONNECTION;
-        }
+    int was_reused = 0;
+    char errbuf[CURL_ERROR_SIZE];
+    struct curl_slist *quote = NULL;
+    CURL *curl = cftp_acquire_handle(host, port, username, password, errbuf, &quote, &was_reused, out_error_message);
+    if (!curl) return CSMB_ERR_CONNECTION;
 
-        char errbuf[CURL_ERROR_SIZE];
-        struct curl_slist *quote = cftp_configure_common(curl, username, password, errbuf);
+    for (;;) {
         curl_easy_setopt(curl, CURLOPT_FTP_FILEMETHOD, (long)CURLFTPMETHOD_NOCWD);
 
         char *url = cftp_build_url(curl, host, port, rel_path, 0);
@@ -837,9 +824,8 @@ csmb_error_code_t cftp_stream_file_range(
         CURLcode res = curl_easy_perform(curl);
         if (res != CURLE_OK && !ctx.stopped_by_caller && ctx.total_written == 0) {
             csmb_error_code_t first_code = cftp_classify_curl_error(curl, res);
-            if (first_code == CSMB_ERR_CONNECTION && was_reused && attempt == 0) {
+            if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, first_code, ctx.total_written, host, port, username, password, errbuf)) {
                 free(url);
-                cftp_release_handle(curl, quote, host, port, username, password, 1);
                 continue;
             }
             if (first_code != CSMB_ERR_AUTH) {
@@ -860,7 +846,6 @@ csmb_error_code_t cftp_stream_file_range(
         cftp_release_handle(curl, quote, host, port, username, password, 1);
         return code;
     }
-    return CSMB_ERR_CONNECTION;
 }
 
 csmb_error_code_t cftp_rename(
@@ -873,6 +858,12 @@ csmb_error_code_t cftp_rename(
     char **out_error_message
 ) {
     csmb_internal_init_error(out_error_message);
+    int was_reused = 0;
+    char errbuf[CURL_ERROR_SIZE];
+    struct curl_slist *quote = NULL;
+    CURL *curl = cftp_acquire_handle(host, port, username, password, errbuf, &quote, &was_reused, out_error_message);
+    if (!curl) return CSMB_ERR_CONNECTION;
+
     const char *old_norm = csmb_internal_trim_leading_slashes(old_rel_path);
     const char *new_norm = csmb_internal_trim_leading_slashes(new_rel_path);
     size_t rnfr_len = strlen(old_norm) + 8;
@@ -883,17 +874,8 @@ csmb_error_code_t cftp_rename(
     snprintf(rnto_cmd, rnto_len, "RNTO /%s", new_norm);
 
     csmb_error_code_t final_code = CSMB_ERR_CONNECTION;
-    for (int attempt = 0; attempt < 2; attempt++) {
-        int was_reused = 0;
-        CURL *curl = cftp_acquire_handle(host, port, username, password, attempt > 0, &was_reused);
-        if (!curl) {
-            cftp_set_error(out_error_message, "Failed to initialize libcurl");
-            final_code = CSMB_ERR_CONNECTION;
-            break;
-        }
 
-        char errbuf[CURL_ERROR_SIZE];
-        struct curl_slist *quote = cftp_configure_common(curl, username, password, errbuf);
+    for (;;) {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cftp_discard_cb);
         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, cftp_discard_cb);
@@ -923,8 +905,7 @@ csmb_error_code_t cftp_rename(
                 code = CSMB_ERR_NOT_FOUND;
             }
         }
-        if (code == CSMB_ERR_CONNECTION && was_reused && attempt == 0) {
-            cftp_release_handle(curl, quote, host, port, username, password, 1);
+        if (cftp_reconnect_reused_handle(&curl, &quote, &was_reused, code, 0, host, port, username, password, errbuf)) {
             continue;
         }
         cftp_set_error(out_error_message, errbuf[0] ? errbuf : curl_easy_strerror(res));

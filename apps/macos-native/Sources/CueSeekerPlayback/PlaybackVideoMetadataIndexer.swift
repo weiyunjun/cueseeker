@@ -42,7 +42,6 @@ public enum PlaybackVideoMetadataIndexer {
             let metadata = try SFXMediaMetadataInspector.playableVideoMetadata(
                 atMediaPath: inputPath,
                 httpHeaders: httpHeaders,
-                idleTimeoutSeconds: IndexReadWatchdog.currentIdleTimeoutSeconds,
                 isCancelled: { IndexReadWatchdog.isCurrentAborted || Task.isCancelled },
                 onIOActivity: IndexReadWatchdog.currentIOStateUpdater()
             )
@@ -53,11 +52,6 @@ public enum PlaybackVideoMetadataIndexer {
                 switch nsError.code {
                 case SFXMediaMetadataErrorCode.cancelled.rawValue:
                     throw IndexReadWatchdog.current?.currentAbortError() ?? CancellationError()
-                case SFXMediaMetadataErrorCode.idleReadTimeout.rawValue:
-                    throw IndexIOError.idleReadTimeout(
-                        isRemote: videoFile.isRemoteMediaURL,
-                        protocolKind: videoFile.remoteMediaProtocol
-                    )
                 case SFXMediaMetadataErrorCode.httpUnauthorized.rawValue:
                     throw WebDAVError.authenticationFailed
                 case SFXMediaMetadataErrorCode.httpServerError.rawValue:

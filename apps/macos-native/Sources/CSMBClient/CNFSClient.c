@@ -528,6 +528,47 @@ static void cnfs_release_mount(cnfs_mount_handle_t *handle, int discard) {
     memset(handle, 0, sizeof(*handle));
 }
 
+static csmb_error_code_t cnfs_fail_mount(
+    cnfs_mount_handle_t *handle, int rc, char **out_error_message
+) {
+    csmb_error_code_t code = cnfs_classify_error(handle->nfs, rc, 0);
+    cnfs_set_error(out_error_message, nfs_get_error(handle->nfs));
+    cnfs_release_mount(handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
+    return code;
+}
+
+static int cnfs_reconnect_reused_mount(
+    cnfs_mount_handle_t *handle, const char *host, const char *abs_path,
+    int rc, csmb_error_code_t *out_err, char **out_error_message
+) {
+    if (out_err) *out_err = CSMB_OK;
+    if (!handle || !handle->was_reused || cnfs_classify_error(handle->nfs, rc, 0) != CSMB_ERR_CONNECTION) return 0;
+    cnfs_release_mount(handle, 1);
+    csmb_internal_clear_error(out_error_message);
+    csmb_error_code_t mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, handle, out_error_message);
+    if (mcode != CSMB_OK) { if (out_err) *out_err = mcode; return -1; }
+    return 1;
+}
+
+static csmb_error_code_t cnfs_open_readonly(
+    const char *host, const char *rel_path,
+    cnfs_mount_handle_t *out_handle, struct nfsfh **out_fh, char **out_error_message
+) {
+    *out_fh = NULL;
+    char *abs_path = cnfs_normalize_abs_path(rel_path);
+    csmb_error_code_t mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 0, out_handle, out_error_message);
+    if (mcode != CSMB_OK) { free(abs_path); return mcode; }
+    int rc = nfs_open(out_handle->nfs, out_handle->subpath, O_RDONLY, out_fh);
+    if (rc < 0 || !*out_fh) {
+        int re = cnfs_reconnect_reused_mount(out_handle, host, abs_path, rc, &mcode, out_error_message);
+        if (re < 0) { free(abs_path); return mcode; }
+        if (re > 0) { *out_fh = NULL; rc = nfs_open(out_handle->nfs, out_handle->subpath, O_RDONLY, out_fh); }
+    }
+    free(abs_path);
+    if (rc < 0 || !*out_fh) return cnfs_fail_mount(out_handle, rc, out_error_message);
+    return CSMB_OK;
+}
+
 csmb_error_code_t cnfs_stat(
     const char *host,
     const char *rel_path,
@@ -579,24 +620,13 @@ csmb_error_code_t cnfs_stat(
     struct nfs_stat_64 st;
     memset(&st, 0, sizeof(st));
     int rc = nfs_stat64(handle.nfs, handle.subpath, &st);
-    if (rc < 0 && handle.was_reused && cnfs_classify_error(handle.nfs, rc, 0) == CSMB_ERR_CONNECTION) {
-        cnfs_release_mount(&handle, 1);
-        csmb_internal_clear_error(out_error_message);
-        mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
-        if (mcode != CSMB_OK) {
-            free(abs_path);
-            return mcode;
-        }
-        memset(&st, 0, sizeof(st));
-        rc = nfs_stat64(handle.nfs, handle.subpath, &st);
+    if (rc < 0) {
+        int re = cnfs_reconnect_reused_mount(&handle, host, abs_path, rc, &mcode, out_error_message);
+        if (re < 0) { free(abs_path); return mcode; }
+        if (re > 0) { memset(&st, 0, sizeof(st)); rc = nfs_stat64(handle.nfs, handle.subpath, &st); }
     }
     free(abs_path);
-    if (rc < 0) {
-        csmb_error_code_t code = cnfs_classify_error(handle.nfs, rc, 0);
-        cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-        cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-        return code;
-    }
+    if (rc < 0) return cnfs_fail_mount(&handle, rc, out_error_message);
 
     if (out_is_directory) *out_is_directory = S_ISDIR(st.nfs_mode) ? 1 : 0;
     if (out_size_bytes) *out_size_bytes = st.nfs_size;
@@ -689,28 +719,18 @@ csmb_error_code_t cnfs_list_directory(
         return mcode;
     }
 
-    for (int attempt = 0; attempt < 2; attempt++) {
+    for (;;) {
         if (strcmp(handle.subpath, "/") != 0) {
             struct nfs_stat_64 st;
             memset(&st, 0, sizeof(st));
             int st_rc = nfs_stat64(handle.nfs, handle.subpath, &st);
             if (st_rc < 0) {
-                csmb_error_code_t code = cnfs_classify_error(handle.nfs, st_rc, 0);
-                if (code == CSMB_ERR_CONNECTION && handle.was_reused && attempt == 0) {
-                    cnfs_release_mount(&handle, 1);
-                    csmb_internal_clear_error(out_error_message);
-                    mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
-                    if (mcode != CSMB_OK) {
-                        free(abs_path);
-                        return mcode;
-                    }
-                    continue;
-                }
-                cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-                cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
+                int re = cnfs_reconnect_reused_mount(&handle, host, abs_path, st_rc, &mcode, out_error_message);
+                if (re > 0) continue;
                 free(abs_path);
-                return code;
+                return re < 0 ? mcode : cnfs_fail_mount(&handle, st_rc, out_error_message);
             }
+            handle.was_reused = 0;
             if (!S_ISDIR(st.nfs_mode)) {
                 cnfs_set_error(out_error_message, "Target NFS path is not a directory");
                 cnfs_release_mount(&handle, 0);
@@ -722,21 +742,10 @@ csmb_error_code_t cnfs_list_directory(
         struct nfsdir *dir = NULL;
         int rc = nfs_opendir(handle.nfs, handle.subpath, &dir);
         if (rc < 0 || !dir) {
-            csmb_error_code_t code = cnfs_classify_error(handle.nfs, rc, 0);
-            if (code == CSMB_ERR_CONNECTION && handle.was_reused && attempt == 0) {
-                cnfs_release_mount(&handle, 1);
-                csmb_internal_clear_error(out_error_message);
-                mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
-                if (mcode != CSMB_OK) {
-                    free(abs_path);
-                    return mcode;
-                }
-                continue;
-            }
-            cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-            cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
+            int re = cnfs_reconnect_reused_mount(&handle, host, abs_path, rc, &mcode, out_error_message);
+            if (re > 0) continue;
             free(abs_path);
-            return code;
+            return re < 0 ? mcode : cnfs_fail_mount(&handle, rc, out_error_message);
         }
         free(abs_path);
 
@@ -762,10 +771,6 @@ csmb_error_code_t cnfs_list_directory(
         cnfs_release_mount(&handle, 0);
         return CSMB_OK;
     }
-
-    free(abs_path);
-    cnfs_release_mount(&handle, 1);
-    return CSMB_ERR_CONNECTION;
 }
 
 csmb_error_code_t cnfs_read_file_range(
@@ -783,44 +788,19 @@ csmb_error_code_t cnfs_read_file_range(
     if (out_bytes_read) *out_bytes_read = 0;
     if (out_total_size) *out_total_size = 0;
 
-    char *abs_path = cnfs_normalize_abs_path(rel_path);
     cnfs_mount_handle_t handle;
-    csmb_error_code_t mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 0, &handle, out_error_message);
-    if (mcode != CSMB_OK) {
-        free(abs_path);
-        return mcode;
-    }
-
     struct nfsfh *fh = NULL;
-    int rc = nfs_open(handle.nfs, handle.subpath, O_RDONLY, &fh);
-    if ((rc < 0 || !fh) && handle.was_reused &&
-        cnfs_classify_error(handle.nfs, rc, 0) == CSMB_ERR_CONNECTION) {
-        cnfs_release_mount(&handle, 1);
-        csmb_internal_clear_error(out_error_message);
-        mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
-        if (mcode != CSMB_OK) {
-            free(abs_path);
-            return mcode;
-        }
-        rc = nfs_open(handle.nfs, handle.subpath, O_RDONLY, &fh);
-    }
-    free(abs_path);
-    if (rc < 0 || !fh) {
-        csmb_error_code_t code = cnfs_classify_error(handle.nfs, rc, 0);
-        cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-        cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-        return code;
+    csmb_error_code_t open_code = cnfs_open_readonly(host, rel_path, &handle, &fh, out_error_message);
+    if (open_code != CSMB_OK) {
+        return open_code;
     }
 
     struct nfs_stat_64 st;
     memset(&st, 0, sizeof(st));
-    rc = nfs_fstat64(handle.nfs, fh, &st);
+    int rc = nfs_fstat64(handle.nfs, fh, &st);
     if (rc < 0) {
-        csmb_error_code_t code = cnfs_classify_error(handle.nfs, rc, 0);
-        cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
         nfs_close(handle.nfs, fh);
-        cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-        return code;
+        return cnfs_fail_mount(&handle, rc, out_error_message);
     }
 
     uint64_t total_size = st.nfs_size;
@@ -853,12 +833,9 @@ csmb_error_code_t cnfs_read_file_range(
         size_t chunk = csmb_internal_min_u64_size((uint64_t)remaining, max_chunk);
         int n = nfs_pread(handle.nfs, fh, buffer + total_read, chunk, offset + (uint64_t)total_read);
         if (n < 0) {
-            csmb_error_code_t code = cnfs_classify_error(handle.nfs, n, 0);
-            cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
             free(buffer);
             nfs_close(handle.nfs, fh);
-            cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-            return code;
+            return cnfs_fail_mount(&handle, n, out_error_message);
         }
         if (n == 0) {
             break;
@@ -890,34 +867,11 @@ csmb_error_code_t cnfs_stream_file_range(
         return CSMB_OK;
     }
 
-    char *abs_path = cnfs_normalize_abs_path(rel_path);
     cnfs_mount_handle_t handle;
-    csmb_error_code_t mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 0, &handle, out_error_message);
-    if (mcode != CSMB_OK) {
-        free(abs_path);
-        return mcode;
-    }
-
     struct nfsfh *fh = NULL;
-    int rc = nfs_open(handle.nfs, handle.subpath, O_RDONLY, &fh);
-    if ((rc < 0 || !fh) && handle.was_reused &&
-        cnfs_classify_error(handle.nfs, rc, 0) == CSMB_ERR_CONNECTION) {
-        cnfs_release_mount(&handle, 1);
-        csmb_internal_clear_error(out_error_message);
-        mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
-        if (mcode != CSMB_OK) {
-            free(abs_path);
-            return mcode;
-        }
-        rc = nfs_open(handle.nfs, handle.subpath, O_RDONLY, &fh);
-    }
-    free(abs_path);
-
-    if (rc < 0 || !fh) {
-        csmb_error_code_t code = cnfs_classify_error(handle.nfs, rc, 0);
-        cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-        cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-        return code;
+    csmb_error_code_t open_code = cnfs_open_readonly(host, rel_path, &handle, &fh, out_error_message);
+    if (open_code != CSMB_OK) {
+        return open_code;
     }
 
     size_t max_chunk = csmb_internal_clamp_chunk_size(
@@ -981,9 +935,7 @@ csmb_error_code_t cnfs_rename(
         return mcode;
     }
 
-    int rc = 0;
-    csmb_error_code_t code = CSMB_OK;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    for (;;) {
         size_t export_prefix_len = strlen(old_abs) - (strcmp(handle.subpath, "/") == 0 ? 0 : strlen(handle.subpath));
         const char *new_sub = new_abs;
         if (export_prefix_len > 0 && strncmp(old_abs, new_abs, export_prefix_len) == 0) {
@@ -991,27 +943,18 @@ csmb_error_code_t cnfs_rename(
             if (*new_sub == '\0') new_sub = "/";
         }
 
-        rc = nfs_rename(handle.nfs, handle.subpath, new_sub);
-        code = (rc == 0) ? CSMB_OK : cnfs_classify_error(handle.nfs, rc, 0);
-        if (code == CSMB_ERR_CONNECTION && handle.was_reused && attempt == 0) {
-            cnfs_release_mount(&handle, 1);
-            csmb_internal_clear_error(out_error_message);
-            mcode = cnfs_acquire_mount_for_abs_path(host, old_abs, 1, &handle, out_error_message);
-            if (mcode != CSMB_OK) {
-                free(old_abs);
-                free(new_abs);
-                return mcode;
-            }
-            continue;
+        int rc = nfs_rename(handle.nfs, handle.subpath, new_sub);
+        if (rc < 0) {
+            int re = cnfs_reconnect_reused_mount(&handle, host, old_abs, rc, &mcode, out_error_message);
+            if (re > 0) continue;
+            free(old_abs);
+            free(new_abs);
+            return re < 0 ? mcode : cnfs_fail_mount(&handle, rc, out_error_message);
         }
         break;
     }
-    if (rc < 0) {
-        cnfs_set_error(out_error_message, nfs_get_error(handle.nfs));
-    }
-
     free(old_abs);
     free(new_abs);
-    cnfs_release_mount(&handle, code == CSMB_ERR_CONNECTION ? 1 : 0);
-    return code;
+    cnfs_release_mount(&handle, 0);
+    return CSMB_OK;
 }

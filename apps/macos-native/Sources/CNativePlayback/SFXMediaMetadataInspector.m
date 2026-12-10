@@ -38,11 +38,11 @@ static BOOL SFXMetadataIsHTTPPath(const char *path) {
     return strncasecmp(path, "http://", 7) == 0 || strncasecmp(path, "https://", 8) == 0;
 }
 
-typedef enum { SFXMediaInterruptReasonNone = 0, SFXMediaInterruptReasonCancelled = 1, SFXMediaInterruptReasonIdleTimeout = 2, SFXMediaInterruptReasonTotalBudget = 3 } SFXMediaInterruptReason;
+typedef enum { SFXMediaInterruptReasonNone = 0, SFXMediaInterruptReasonCancelled = 1, SFXMediaInterruptReasonTotalBudget = 2 } SFXMediaInterruptReason;
 
 typedef struct SFXMediaIOInterruptContext {
     AVFormatContext * _Nullable formatContext;
-    double idleTimeoutSeconds, totalBudgetSeconds, startTime, lastProgressTime;
+    double totalBudgetSeconds, startTime;
     int64_t lastBytesRead;
     BOOL ioActive;
     SFXMediaInterruptReason reason;
@@ -51,12 +51,11 @@ typedef struct SFXMediaIOInterruptContext {
 } SFXMediaIOInterruptContext;
 
 static SFXMediaIOInterruptContext * _Nullable SFXMediaIOInitContext(
-    SFXMediaIOInterruptContext *storage, double idleTimeout, double totalBudget,
+    SFXMediaIOInterruptContext *storage, double totalBudget,
     SFXMediaMetadataCancellationCheck _Nullable isCancelled, SFXMediaMetadataIOActivityCallback _Nullable onIOActivity
 ) {
-    if (idleTimeout <= 0.0 && totalBudget <= 0.0 && isCancelled == nil && onIOActivity == nil) return NULL;
-    double now = CACurrentMediaTime();
-    *storage = (SFXMediaIOInterruptContext){ NULL, idleTimeout, totalBudget, now, now, 0, NO, SFXMediaInterruptReasonNone, isCancelled, onIOActivity };
+    if (totalBudget <= 0.0 && isCancelled == nil && onIOActivity == nil) return NULL;
+    *storage = (SFXMediaIOInterruptContext){ NULL, totalBudget, CACurrentMediaTime(), 0, NO, SFXMediaInterruptReasonNone, isCancelled, onIOActivity };
     return storage;
 }
 
@@ -65,19 +64,14 @@ static int SFXMediaIOInterruptCallback(void *opaque) {
     if (ctx == NULL) return 0;
     if (ctx->reason != SFXMediaInterruptReasonNone) return 1;
     if (ctx->isCancelled != NULL && ctx->isCancelled()) { ctx->reason = SFXMediaInterruptReasonCancelled; return 1; }
-    double now = CACurrentMediaTime();
     if (ctx->formatContext != NULL && ctx->formatContext->pb != NULL) {
         int64_t bytesRead = ctx->formatContext->pb->bytes_read;
         if (bytesRead > ctx->lastBytesRead) {
             ctx->lastBytesRead = bytesRead;
-            ctx->lastProgressTime = now;
             if (ctx->onIOActivity != NULL) ctx->onIOActivity(ctx->ioActive, YES);
         }
     }
-    if (ctx->ioActive && ctx->idleTimeoutSeconds > 0.0 && (now - ctx->lastProgressTime) >= ctx->idleTimeoutSeconds) {
-        ctx->reason = SFXMediaInterruptReasonIdleTimeout; return 1;
-    }
-    if (ctx->totalBudgetSeconds > 0.0 && (now - ctx->startTime) >= ctx->totalBudgetSeconds) {
+    if (ctx->totalBudgetSeconds > 0.0 && (CACurrentMediaTime() - ctx->startTime) >= ctx->totalBudgetSeconds) {
         ctx->reason = SFXMediaInterruptReasonTotalBudget; return 1;
     }
     return 0;
@@ -86,9 +80,8 @@ static int SFXMediaIOInterruptCallback(void *opaque) {
 static void SFXMediaIOSetActive(SFXMediaIOInterruptContext * _Nullable ctx, BOOL active) {
     if (ctx == NULL) return;
     ctx->ioActive = active;
-    if (active) {
-        ctx->lastProgressTime = CACurrentMediaTime();
-        if (ctx->formatContext != NULL && ctx->formatContext->pb != NULL) ctx->lastBytesRead = ctx->formatContext->pb->bytes_read;
+    if (active && ctx->formatContext != NULL && ctx->formatContext->pb != NULL) {
+        ctx->lastBytesRead = ctx->formatContext->pb->bytes_read;
     }
     if (ctx->onIOActivity != NULL) ctx->onIOActivity(active, NO);
 }
@@ -97,7 +90,6 @@ static NSError * _Nullable SFXMediaInterruptError(const SFXMediaIOInterruptConte
     if (ctx == NULL) return nil;
     switch (ctx->reason) {
     case SFXMediaInterruptReasonCancelled: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeCancelled, @"Media read cancelled.");
-    case SFXMediaInterruptReasonIdleTimeout: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeIdleReadTimeout, @"Media read timed out while idle.");
     case SFXMediaInterruptReasonTotalBudget: return SFXMediaMetadataError(SFXMediaMetadataErrorCodeCoverSamplingBudgetExceeded, @"Cover sampling exceeded per-video time budget.");
     case SFXMediaInterruptReasonNone: return nil;
     }
@@ -1353,28 +1345,26 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
 + (nullable SFXMediaMetadata *)metadataAtMediaPath:(NSString *)mediaPath
                                        httpHeaders:(nullable NSString *)httpHeaders
                                              error:(NSError **)error {
-    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:NO idleTimeoutSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:NO isCancelled:nil onIOActivity:nil error:error];
 }
 
 + (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
                                                     httpHeaders:(nullable NSString *)httpHeaders
                                                           error:(NSError **)error {
-    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES idleTimeoutSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES isCancelled:nil onIOActivity:nil error:error];
 }
 
 + (nullable SFXMediaMetadata *)playableVideoMetadataAtMediaPath:(NSString *)mediaPath
                                                     httpHeaders:(nullable NSString *)httpHeaders
-                                             idleTimeoutSeconds:(double)idleTimeoutSeconds
                                                     isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
                                                    onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
                                                           error:(NSError **)error {
-    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES idleTimeoutSeconds:idleTimeoutSeconds isCancelled:isCancelled onIOActivity:onIOActivity error:error];
+    return [self inspectMetadataAtMediaPath:mediaPath httpHeaders:httpHeaders requirePlayableVideo:YES isCancelled:isCancelled onIOActivity:onIOActivity error:error];
 }
 
 + (nullable SFXMediaMetadata *)inspectMetadataAtMediaPath:(NSString *)mediaPath
                                               httpHeaders:(nullable NSString *)httpHeaders
                                      requirePlayableVideo:(BOOL)requirePlayableVideo
-                                       idleTimeoutSeconds:(double)idleTimeoutSeconds
                                               isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
                                              onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
                                                     error:(NSError **)error {
@@ -1384,7 +1374,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
     }
 
     SFXMediaIOInterruptContext ioContext;
-    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, idleTimeoutSeconds, 0.0, isCancelled, onIOActivity);
+    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, 0.0, isCancelled, onIOActivity);
 
     const char *rawPath = mediaPath.UTF8String;
     BOOL isHTTP = SFXMetadataIsHTTPPath(rawPath);
@@ -1444,11 +1434,19 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
         }
     }
     double timelineOriginSeconds = SFXMediaTimelineOriginSeconds(formatContext);
+    SFXMediaIOSetActive(ioCtxPtr, YES);
     double durationSeconds = SFXResolveMediaDurationSeconds(
         formatContext,
         videoStreamIndex,
         timelineOriginSeconds
     );
+    SFXMediaIOSetActive(ioCtxPtr, NO);
+    if (ioCtxPtr != NULL && ioCtxPtr->reason != SFXMediaInterruptReasonNone) {
+        NSError *interruptError = SFXMediaInterruptError(ioCtxPtr);
+        avformat_close_input(&formatContext);
+        if (error != NULL) *error = interruptError;
+        return nil;
+    }
 
     NSNumber *durationNumber = nil;
     if (isfinite(durationSeconds) && durationSeconds > 0) {
@@ -1579,7 +1577,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXCreateCoverCandidateFrame(
                                                                      scoringWidth:(NSInteger)scoringWidth
                                                                     scoringHeight:(NSInteger)scoringHeight
                                                                             error:(NSError **)error {
-    return [self sampleCoverFramesAtMediaPath:mediaPath httpHeaders:httpHeaders timestampsMilliseconds:timestampsMilliseconds scoringWidth:scoringWidth scoringHeight:scoringHeight idleTimeoutSeconds:0.0 totalBudgetSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
+    return [self sampleCoverFramesAtMediaPath:mediaPath httpHeaders:httpHeaders timestampsMilliseconds:timestampsMilliseconds scoringWidth:scoringWidth scoringHeight:scoringHeight totalBudgetSeconds:0.0 isCancelled:nil onIOActivity:nil error:error];
 }
 
 static SFXMediaCoverCandidateFrame * _Nullable SFXReceiveCoverCandidateFrame(
@@ -1608,7 +1606,6 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXReceiveCoverCandidateFrame(
                                                            timestampsMilliseconds:(NSArray<NSNumber *> *)timestampsMilliseconds
                                                                      scoringWidth:(NSInteger)scoringWidth
                                                                     scoringHeight:(NSInteger)scoringHeight
-                                                               idleTimeoutSeconds:(double)idleTimeoutSeconds
                                                                totalBudgetSeconds:(double)totalBudgetSeconds
                                                                       isCancelled:(nullable SFXMediaMetadataCancellationCheck)isCancelled
                                                                      onIOActivity:(nullable SFXMediaMetadataIOActivityCallback)onIOActivity
@@ -1625,7 +1622,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXReceiveCoverCandidateFrame(
     int targetScoringWidth = (int)MAX(64, scoringWidth);
     int targetScoringHeight = (int)MAX(36, scoringHeight);
     SFXMediaIOInterruptContext ioContext;
-    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, idleTimeoutSeconds, totalBudgetSeconds, isCancelled, onIOActivity);
+    SFXMediaIOInterruptContext *ioCtxPtr = SFXMediaIOInitContext(&ioContext, totalBudgetSeconds, isCancelled, onIOActivity);
     const char *rawPath = mediaPath.UTF8String;
     BOOL isHTTP = SFXMetadataIsHTTPPath(rawPath);
 

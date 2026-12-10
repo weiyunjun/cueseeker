@@ -472,10 +472,9 @@ func sqliteConnectionsUseBusyTimeoutAndWALMode() throws {
     }
 
     try DatabaseBootstrap.prepare(at: databaseURL)
-    let database = try DatabaseMaintenanceDatabase(path: databaseURL)
     let sqliteDatabase = try SQLiteDatabase(path: databaseURL)
 
-    #expect(try database.busyTimeoutMilliseconds() == DatabaseMaintenanceDatabase.configuredBusyTimeoutMilliseconds)
+    #expect(try sqliteDatabase.intPragma("busy_timeout") == Int(SQLiteDatabase.busyTimeoutMilliseconds))
     #expect(try sqliteDatabase.stringPragma("journal_mode").lowercased() == "wal")
     #expect(try sqliteDatabase.intPragma("synchronous") == 1)
     #expect(try sqliteDatabase.intPragma("cache_size") == -SQLiteDatabase.cacheSizeKibibytes)

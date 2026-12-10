@@ -43,7 +43,6 @@ final class IndexingStore: ObservableObject {
         lastUpdatedDate
     }
     @Published var operationNotice: DatabaseOperationNotice?
-    @Published var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
     @Published var folderRemovalStatus: LibraryFolderRemovalStatus = .idle
     @Published var removedFolderNotice: URL? {
         didSet {

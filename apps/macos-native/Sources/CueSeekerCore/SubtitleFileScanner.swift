@@ -163,7 +163,6 @@ public final class IndexReadWatchdog: @unchecked Sendable {
 
     private static var currentContext: ThreadContext? { Thread.current.threadDictionary[threadContextKey] as? ThreadContext }
     public static var current: IndexReadWatchdog? { currentContext?.watchdog }
-    public static var currentIdleTimeoutSeconds: TimeInterval { currentContext?.watchdog.idleTimeoutSeconds ?? defaultIdleTimeoutSeconds }
     public static var isCurrentAborted: Bool { currentContext?.watchdog.currentAbortError() != nil }
 
     public static func checkCurrentAborted() throws {

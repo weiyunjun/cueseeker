@@ -466,7 +466,6 @@ struct WorkbenchInvalidationTests {
             app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
                 folder: rootURL,
-                auxiliaryFailures: [],
                 refreshedAuxiliaryData: true,
                 status: .completed(rootURL, SubtitleIndexingResult())
             )
@@ -499,7 +498,6 @@ struct WorkbenchInvalidationTests {
             app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
                 folder: rootURL,
-                auxiliaryFailures: [],
                 refreshedAuxiliaryData: true,
                 status: .completed(rootURL, SubtitleIndexingResult())
             )
