@@ -1,5 +1,22 @@
 import Foundation
 
+public struct IndexedFolderRemovalResult: Equatable, Sendable {
+    public let didRemoveIndexedContent: Bool
+    public let changeDetails: TaskIndexChangeDetails
+
+    public var removedFolderCount: Int { changeDetails.removedFolders.count }
+    public var removedVideoCount: Int { changeDetails.removedVideos.count }
+    public var removedSubtitleCount: Int { changeDetails.removedSubtitles.count }
+
+    public init(
+        didRemoveIndexedContent: Bool,
+        changeDetails: TaskIndexChangeDetails = TaskIndexChangeDetails()
+    ) {
+        self.didRemoveIndexedContent = didRemoveIndexedContent
+        self.changeDetails = changeDetails
+    }
+}
+
 public final class IndexingDatabase: @unchecked Sendable {
     let path: URL
     let database: SQLiteDatabase
@@ -1243,23 +1260,26 @@ public final class IndexingDatabase: @unchecked Sendable {
 
 
 
-    /// Removes a root and what it holds, except what lies inside the roots
-    /// that stay: each of those becomes a Library of its own again, keeping
     public func compactStorage() throws {
         try database.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         try database.execute("VACUUM;")
         try database.execute("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
+    /// Removes a root and what it holds, except what lies inside the roots
+    /// that stay: each of those becomes a Library of its own again, keeping
     /// its indexed content. One transaction, so either all of it happens or
     /// none of it.
     @discardableResult
     public func removeIndexedFolder(
         _ folder: URL,
         keepingNestedRoots nestedRoots: [URL] = [],
+        selectedRoots: [URL] = [],
         compactAfterRemovingSubtitles: Bool = true
-    ) throws -> Bool {
-        let removal = try database.withImmediateTransaction {
+    ) throws -> IndexedFolderRemovalResult {
+        let sortingRoots = selectedRoots.isEmpty ? [folder.standardizedMediaURL] : selectedRoots
+        let (affectedFolderPaths, removedSubtitlePaths, changeDetails) = try database.withImmediateTransaction {
+            let beforeSnapshot = try indexedScopeSnapshotInCurrentTransaction(under: [folder])
             var keptSubtitlePaths = Set<String>()
             for nestedRoot in nestedRoots {
                 keptSubtitlePaths.formUnion(try separateNestedLibrary(nestedRoot))
@@ -1273,12 +1293,22 @@ public final class IndexingDatabase: @unchecked Sendable {
             if !removal.affectedFolderPaths.isEmpty {
                 try CueFacetCountCache.rebuildAll(on: database)
             }
-            return removal
+            let afterSnapshot = try indexedScopeSnapshotInCurrentTransaction(under: [folder])
+            let details = Self.computeChangeDetails(
+                before: beforeSnapshot,
+                after: afterSnapshot,
+                updatedSubtitlePaths: [],
+                selectedRoots: sortingRoots
+            )
+            return (removal.affectedFolderPaths, removal.removedSubtitlePaths, details)
         }
-        if compactAfterRemovingSubtitles, !removal.removedSubtitlePaths.isEmpty {
+        if compactAfterRemovingSubtitles, !removedSubtitlePaths.isEmpty {
             try compactStorage()
         }
-        return !removal.affectedFolderPaths.isEmpty
+        return IndexedFolderRemovalResult(
+            didRemoveIndexedContent: !affectedFolderPaths.isEmpty,
+            changeDetails: changeDetails
+        )
     }
 
     private struct SearchOrderFile {

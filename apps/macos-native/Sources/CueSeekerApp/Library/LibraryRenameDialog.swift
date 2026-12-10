@@ -39,6 +39,7 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
         }
     }
     @Published var validationError: Error?
+    @Published var isSubmitting = false
 
     init(folder: IndexedContentFolder, folderInfo: FileDetailFolderInfo? = nil) {
         target = .folder(folder)
@@ -195,6 +196,7 @@ struct LibraryRenameDialog: View {
             width: WorkbenchControlMetrics.redesignDialogWidthLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
             layoutMode: .scrollFitContent(),
+            isCloseEnabled: !session.isSubmitting,
             onClose: onClose
         ) {
             infoSection
@@ -212,6 +214,7 @@ struct LibraryRenameDialog: View {
                     maxCharacterCount: 200,
                     accessibilityNodeID: AccessibilityNodeID.renameNewName
                 )
+                .disabled(session.isSubmitting)
                 .accessibilityIdentifier("rename-new-name")
 
                 actions
@@ -260,13 +263,16 @@ struct LibraryRenameDialog: View {
                 accessibilityNodeID: "rename.cancel",
                 action: onClose
             )
+            .disabled(session.isSubmitting)
             .keyboardShortcut(.cancelAction)
 
             WorkbenchPrimaryButton(
-                title: L("rename.confirm"),
-                accessibilityNodeID: "rename.confirm",
+                title: session.isSubmitting ? L("rename.renaming") : L("rename.confirm"),
+                showsSpinner: session.isSubmitting,
+                accessibilityNodeID: AccessibilityNodeID.renameConfirm,
                 action: onConfirm
             )
+            .disabled(session.isSubmitting)
             .accessibilityIdentifier("rename-confirm")
         }
     }

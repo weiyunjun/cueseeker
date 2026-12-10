@@ -707,31 +707,41 @@ struct FileDetailDialogTests {
         )
         app.indexing.appendFolder(root)
 
-        func waitForRenameIdle() async {
-            for _ in 0..<1_000 where app.library.dialogs.isSubmittingRename {
+        func waitForRenameIdle(_ session: LibraryRenameSession) async {
+            for _ in 0..<1_000 where session.isSubmitting {
                 try? await Task.sleep(for: .milliseconds(2))
             }
         }
 
-        // 1. Existing sibling conflict keeps dialog open, shows localized error, and writes no task/toast.
+        // 0. Local validation failure stays out of submitting state and preserves accessibility focus on confirm.
         let folderA = IndexedContentFolder(id: 1, relativePath: "Season 1", folderPath: subA.path)
         app.library.dialogs.requestFolderRename(folderA)
         let conflictSession = try #require(app.library.renameSession)
+        app.workbenchAccessibility.setScopedFocus(AccessibilityNodeID.renameConfirm, in: .dialog(.rename))
+        conflictSession.newName = "   "
+        app.library.dialogs.confirmRename(conflictSession)
+        #expect(!conflictSession.isSubmitting)
+        #expect(conflictSession.validationError as? LibraryRenameNameError == .empty)
+        #expect(app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
+
+        // 1. Existing sibling conflict enters submitting state, blocks close/Esc/resubmit, and restores
+        // accessibility focus onto rename.confirm after async failure.
         conflictSession.newName = "Season 2"
         app.library.dialogs.confirmRename(conflictSession)
 
         // While rename is in flight, duplicate submit, close, and accessibility Esc are silently blocked.
-        #expect(app.library.dialogs.isSubmittingRename)
+        #expect(conflictSession.isSubmitting)
         app.library.dialogs.closeRenameDialog()
         #expect(app.library.renameSession?.id == conflictSession.id)
         #expect(!app.closeTopmostDialogFromAccessibility())
         #expect(app.library.renameSession?.id == conflictSession.id)
         app.library.dialogs.confirmRename(conflictSession)
 
-        await waitForRenameIdle()
+        await waitForRenameIdle(conflictSession)
 
         #expect(app.library.renameSession?.id == conflictSession.id)
-        #expect(!app.library.dialogs.isSubmittingRename)
+        #expect(!conflictSession.isSubmitting)
+        #expect(app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
         #expect(conflictSession.validationError as? LibraryRenameConflict == .destinationExists(name: "Season 2"))
         #expect(conflictSession.validationMessage == "“Season 2” already exists in this folder.")
         AppLocalization.apply(.simplifiedChinese)
@@ -750,10 +760,11 @@ struct FileDetailDialogTests {
 
         // 2. Valid rename succeeds in place, closes dialog, updates disk/DB, and creates no tasks or toasts.
         app.library.dialogs.confirmRename(conflictSession)
-        await waitForRenameIdle()
+        await waitForRenameIdle(conflictSession)
 
         #expect(app.library.renameSession == nil)
-        #expect(!app.library.dialogs.isSubmittingRename)
+        #expect(!conflictSession.isSubmitting)
+        #expect(!app.workbenchAccessibility.isDialogActive)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Season 3 ").path))
         #expect(!FileManager.default.fileExists(atPath: subA.path))
         #expect(app.tasks.current.isEmpty && app.tasks.completed.isEmpty && app.tasks.incomplete.isEmpty)
@@ -767,11 +778,11 @@ struct FileDetailDialogTests {
         let missingSession = try #require(app.library.renameSession)
         missingSession.newName = "Season 2 Renamed"
         app.library.dialogs.confirmRename(missingSession)
-        await waitForRenameIdle()
+        await waitForRenameIdle(missingSession)
 
         AppLocalization.apply(.english)
         #expect(app.library.renameSession?.id == missingSession.id)
-        #expect(!app.library.dialogs.isSubmittingRename)
+        #expect(!missingSession.isSubmitting)
         #expect(missingSession.validationError as? LibraryRenameConflict == .filesChangedSinceIndex)
         #expect(missingSession.validationMessage == "Files changed since the last index. Index again first.")
         #expect(app.tasks.incomplete.isEmpty)
@@ -802,12 +813,15 @@ struct FileDetailDialogTests {
         AppLocalization.apply(.traditionalChinese)
         #expect(missingSession.validationMessage == "名稱包含無效字元。")
 
-        // 5. Remote connect spinner copy key in all three languages.
+        // 5. Rename & remote connect spinner copy keys in all three languages.
         AppLocalization.apply(.english)
+        #expect(L("rename.renaming") == "Renaming")
         #expect(L("remote.connecting") == "Connecting")
         AppLocalization.apply(.simplifiedChinese)
+        #expect(L("rename.renaming") == "重命名中")
         #expect(L("remote.connecting") == "连接中")
         AppLocalization.apply(.traditionalChinese)
+        #expect(L("rename.renaming") == "重新命名中")
         #expect(L("remote.connecting") == "連線中")
     }
 

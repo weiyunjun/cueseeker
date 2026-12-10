@@ -23,6 +23,7 @@ private let neverFinishingIndex: TaskIndexRunner = { _, _ in
 
 private let neverFinishingRemoveFolder: TaskRemoveFolderRunner = { _ in
     try await Task.sleep(nanoseconds: .max)
+    return .zero
 }
 
 @MainActor
@@ -460,7 +461,7 @@ func aLibraryTaskRefusesEveryOtherWhileItExists() throws {
 func aLibraryTaskCanStartOnceTheLastOneEnds() async throws {
     let (store, databaseURL) = try makeTaskQueueStore(
         runIndex: { _, _ in .zero },
-        runRemoveFolder: { _ in }
+        runRemoveFolder: { _ in .zero }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
 
@@ -1557,6 +1558,7 @@ func liveQueueEntryProgressIgnoresQueuedTasksAndTransitionsMixedToIndeterminate(
             for await _ in removeGateStream {
                 break
             }
+            return .zero
         }
     )
     defer { removeTemporaryDatabase(at: databaseURL) }
@@ -1872,7 +1874,7 @@ func enqueueIndexFoldersRunsSeriallyWithSharedCreatedAtAndContinuesPastSingleFai
 
 @MainActor
 @Test
-func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguages() {
+func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguages() throws {
     defer { AppLocalization.apply(.english) }
 
     let now = Date()
@@ -1949,10 +1951,10 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
 
     let enGroups = populated.detailChangeGroups
     #expect(enGroups.map(\.title) == ["Folder Changes", "Video Changes", "Subtitle Changes"])
-    #expect(enGroups[0].rows.map(\.label) == ["Added Folder Location #1", "Removed Folder Location #1"])
+    #expect(enGroups[0].rows.map(\.label) == ["Added #1", "Removed #1"])
     #expect(enGroups[0].rows[0].value == "http://nas.local/dav/动漫/Season 2")
-    #expect(enGroups[1].rows.map(\.label) == ["Added Video Location #1", "Modified Video Location #1"])
-    #expect(enGroups[2].rows.map(\.label) == ["Removed Subtitle Location #1", "Modified Subtitle Location #1"])
+    #expect(enGroups[1].rows.map(\.label) == ["Added #1", "Modified #1"])
+    #expect(enGroups[2].rows.map(\.label) == ["Removed #1", "Modified #1"])
     #expect(zeroChanges.removeConfirmationMessage == "Indexing “Show” will stop and move to Incomplete. This index will not take effect.")
     #expect(populated.removeConfirmationMessage == "Adding “Show” will stop and move to Incomplete. This folder will not be added.")
     #expect(zeroChanges.deleteConfirmationMessage == "Only this task record will be deleted. Your library will not be affected.")
@@ -1961,7 +1963,8 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
     #expect(populated.detailFolderCountText == "4（新增 1，移除 1）")
     #expect(populated.detailVideoCountText == "12（新增 1，移除 0，修改 1）")
     #expect(populated.detailChangeGroups.map(\.title) == ["文件夹变更", "视频变更", "字幕变更"])
-    #expect(populated.detailChangeGroups[0].rows.map(\.label) == ["新增文件夹位置 #1", "移除文件夹位置 #1"])
+    #expect(populated.detailChangeGroups[0].rows.map(\.label) == ["新增 #1", "移除 #1"])
+    #expect(populated.detailChangeGroups[1].rows.map(\.label) == ["新增 #1", "修改 #1"])
     #expect(zeroChanges.removeConfirmationMessage == "索引“Show”将停止并移入未完成，本次索引不会生效。")
     #expect(populated.removeConfirmationMessage == "添加“Show”将停止并移入未完成，本次添加不会生效。")
     #expect(zeroChanges.deleteConfirmationMessage == "仅删除此条任务记录，媒体库内容不受影响。")
@@ -1970,9 +1973,251 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
     #expect(populated.detailFolderCountText == "4（新增 1，移除 1）")
     #expect(populated.detailVideoCountText == "12（新增 1，移除 0，修改 1）")
     #expect(populated.detailChangeGroups.map(\.title) == ["資料夾變更", "影片變更", "字幕變更"])
-    #expect(populated.detailChangeGroups[1].rows.map(\.label) == ["新增影片位置 #1", "修改影片位置 #1"])
+    #expect(populated.detailChangeGroups[1].rows.map(\.label) == ["新增 #1", "修改 #1"])
+    #expect(populated.detailChangeGroups[2].rows.map(\.label) == ["移除 #1", "修改 #1"])
     #expect(zeroChanges.removeConfirmationMessage == "索引「Show」將停止並移入未完成，本次索引不會生效。")
     #expect(populated.removeConfirmationMessage == "加入「Show」將停止並移入未完成，本次加入不會生效。")
     #expect(zeroChanges.deleteConfirmationMessage == "僅刪除此筆任務記錄，媒體庫內容不受影響。")
+
+    // Remove Folder detail: Remove Info labels, non-zero change groups, lazy selection items, and deleted old keys.
+    let largeRemoveDetails = TaskIndexChangeDetails(
+        removedFolders: ["http://nas.local/dav/%E5%8A%A8%E6%BC%AB/S1"],
+        removedVideos: (1...8).map { "/Media/Show/EP\($0).mkv" },
+        removedSubtitles: (1...8).map { "/Media/Show/EP\($0).srt" }
+    )
+    let completedRemove = TaskRecord(
+        id: 10,
+        kind: .removeFolder,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 8,
+        folderCount: 1,
+        videoCount: 8,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["http://nas.local/dav/%E5%8A%A8%E6%BC%AB"],
+        changeDetails: largeRemoveDetails
+    )
+    let partialRemove = TaskRecord(
+        id: 11,
+        kind: .removeFolder,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 0,
+        folderCount: 0,
+        videoCount: 0,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: TaskIndexChangeDetails()
+    )
+    #expect(partialRemove.detailChangeGroups.isEmpty)
+    #expect(TaskDetailDialog(record: partialRemove, progress: nil, onClose: {}).resolvedLazyTextItems() == nil)
+
+    AppLocalization.apply(.english)
+    #expect(L("task_detail.section.remove_info") == "Remove Info")
+    #expect(L("task_detail.removed_folder_count") == "Removed Folder Count")
+    #expect(L("task_detail.removed_video_count") == "Removed Video Count")
+    #expect(L("task_detail.removed_subtitle_count") == "Removed Subtitle Count")
+    let enRemoveGroups = completedRemove.detailChangeGroups
+    #expect(enRemoveGroups.map(\.title) == ["Folder Changes", "Video Changes", "Subtitle Changes"])
+    #expect(enRemoveGroups[0].rows.map(\.label) == ["Removed #1"])
+    #expect(enRemoveGroups[0].rows[0].value == "http://nas.local/dav/动漫/S1")
+    #expect(enRemoveGroups[1].rows.first?.label == "Removed #1")
+    #expect(enRemoveGroups[2].rows.last?.label == "Removed #8")
+
+    let lazyItems = try #require(
+        TaskDetailDialog(record: completedRemove, progress: nil, onClose: {}).resolvedLazyTextItems()
+    )
+    #expect(lazyItems[0].lines == ["Remove Folder"])
+    #expect(lazyItems[1].lines == ["Remove Info"])
+    #expect(lazyItems[2].lines == ["Location", "http://nas.local/dav/动漫"])
+    #expect(lazyItems[3].lines == ["Removed Folder Count", "1"])
+    #expect(lazyItems[4].lines == ["Removed Video Count", "8"])
+    #expect(lazyItems[5].lines == ["Removed Subtitle Count", "8"])
+    #expect(lazyItems.contains { $0.id == AnyHashable("folder-removed-0") && $0.lines == ["Removed #1", "http://nas.local/dav/动漫/S1"] })
+    #expect(lazyItems.contains { $0.id == AnyHashable("subtitle-removed-7") && $0.lines == ["Removed #8", "/Media/Show/EP8.srt"] })
+
+    AppLocalization.apply(.simplifiedChinese)
+    #expect(L("task_detail.section.remove_info") == "移除信息")
+    #expect(L("task_detail.removed_folder_count") == "移除文件夹数量")
+    #expect(L("task_detail.removed_video_count") == "移除视频数量")
+    #expect(L("task_detail.removed_subtitle_count") == "移除字幕数量")
+    #expect(completedRemove.detailChangeGroups[0].rows.first?.label == "移除 #1")
+
+    AppLocalization.apply(.traditionalChinese)
+    #expect(L("task_detail.section.remove_info") == "移除資訊")
+    #expect(L("task_detail.removed_folder_count") == "移除資料夾數量")
+    #expect(L("task_detail.removed_video_count") == "移除影片數量")
+    #expect(L("task_detail.removed_subtitle_count") == "移除字幕數量")
+    #expect(completedRemove.detailChangeGroups[0].rows.first?.label == "移除 #1")
+
+    let missingSentinel = "__missing__"
+    let removedKeys = [
+        "task_detail.section.folder_info",
+        "task_detail.change.added_folder",
+        "task_detail.change.removed_folder",
+        "task_detail.change.added_video",
+        "task_detail.change.removed_video",
+        "task_detail.change.modified_video",
+        "task_detail.change.added_subtitle",
+        "task_detail.change.removed_subtitle",
+        "task_detail.change.modified_subtitle"
+    ]
+    for language in [AppLanguage.english, .simplifiedChinese, .traditionalChinese] {
+        let bundle = AppLocalization.bundle(for: language)
+        for key in removedKeys {
+            #expect(bundle.localizedString(forKey: key, value: missingSentinel, table: nil) == missingSentinel)
+        }
+    }
+}
+
+@MainActor
+@Test
+func unreadSingleRecordSyncWithTaskDetailOpenActiveFinishAndEarlyClose() async throws {
+    let databaseURL = taskQueueTestDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let (gateAStream, gateACont) = AsyncStream<Void>.makeStream()
+    let (gateBStream, gateBCont) = AsyncStream<Void>.makeStream()
+    let (gateCStream, gateCCont) = AsyncStream<Void>.makeStream()
+    defer {
+        gateACont.finish()
+        gateBCont.finish()
+        gateCCont.finish()
+    }
+
+    let store = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: { _, _, url, _ in
+            switch url.lastPathComponent {
+            case "Fail1.apkg", "Fail2.apkg":
+                throw AnkiPackageExportError.ffmpegNotFound
+            case "HoldOpenComplete.apkg":
+                for await _ in gateAStream { break }
+            case "HoldOpenFail.apkg":
+                for await _ in gateBStream { break }
+                throw AnkiPackageExportError.ffmpegNotFound
+            case "HoldClosedComplete.apkg":
+                for await _ in gateCStream { break }
+            default:
+                break
+            }
+        }
+    )
+
+    // 1. Opening Task Detail on an already finished unread task marks ONLY that single record read and persists it.
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Done1.apkg"))
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Done2.apkg"))
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Fail1.apkg"))
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Fail2.apkg"))
+    await store.waitUntilIdle()
+
+    #expect(store.unreadCompletedCount == 2)
+    #expect(store.unreadIncompleteCount == 2)
+    #expect(store.unreadTaskCount == 4)
+
+    let done1 = try #require(store.completed.first(where: { $0.fileName == "Done1.apkg" }))
+    let done2 = try #require(store.completed.first(where: { $0.fileName == "Done2.apkg" }))
+    let fail1 = try #require(store.incomplete.first(where: { $0.fileName == "Fail1.apkg" }))
+    let fail2 = try #require(store.incomplete.first(where: { $0.fileName == "Fail2.apkg" }))
+
+    store.openTaskDetail(id: done1.id)
+    #expect(store.unreadCompletedCount == 1)
+    #expect(store.unreadIncompleteCount == 2)
+    #expect(store.unreadTaskCount == 3)
+
+    store.openTaskDetail(id: fail1.id)
+    #expect(store.unreadCompletedCount == 1)
+    #expect(store.unreadIncompleteCount == 1)
+    #expect(store.unreadTaskCount == 2)
+    store.closeTaskDetail()
+
+    await store.waitUntilIdle()
+    let reloadedAfterSingleRead = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reloadedAfterSingleRead.loadPersistedRecords()
+    #expect(reloadedAfterSingleRead.unreadCompletedCount == 1)
+    #expect(reloadedAfterSingleRead.unreadIncompleteCount == 1)
+    #expect(reloadedAfterSingleRead.completed.first(where: { $0.id == done1.id })?.isUnread == false)
+    #expect(reloadedAfterSingleRead.completed.first(where: { $0.id == done2.id })?.isUnread == true)
+    #expect(reloadedAfterSingleRead.incomplete.first(where: { $0.id == fail1.id })?.isUnread == false)
+    #expect(reloadedAfterSingleRead.incomplete.first(where: { $0.id == fail2.id })?.isUnread == true)
+
+    // 2. Keeping Task Detail open across running -> completed records the task as read (no badge increment).
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/HoldOpenComplete.apkg"))
+    let holdOpenCompleteID = try #require(store.current.first?.id)
+    store.openTaskDetail(id: holdOpenCompleteID)
+    gateACont.yield()
+    await store.waitUntilIdle()
+    #expect(store.completed.first(where: { $0.id == holdOpenCompleteID })?.isUnread == false)
+    #expect(store.unreadCompletedCount == 1)
+    store.closeTaskDetail()
+
+    // 3. Keeping Task Detail open across running -> incomplete also records the task as read.
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/HoldOpenFail.apkg"))
+    let holdOpenFailID = try #require(store.current.first?.id)
+    store.openTaskDetail(id: holdOpenFailID)
+    gateBCont.yield()
+    await store.waitUntilIdle()
+    #expect(store.incomplete.first(where: { $0.id == holdOpenFailID })?.isUnread == false)
+    #expect(store.unreadIncompleteCount == 1)
+    store.closeTaskDetail()
+
+    // 4. Opening Task Detail while running, then closing it BEFORE completion still marks the task unread on finish.
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/HoldClosedComplete.apkg"))
+    let holdClosedID = try #require(store.current.first?.id)
+    store.openTaskDetail(id: holdClosedID)
+    store.closeTaskDetail()
+    gateCCont.yield()
+    await store.waitUntilIdle()
+    #expect(store.completed.first(where: { $0.id == holdClosedID })?.isUnread == true)
+    #expect(store.unreadCompletedCount == 2)
+
+    let reloadedFinal = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reloadedFinal.loadPersistedRecords()
+    #expect(reloadedFinal.completed.first(where: { $0.id == holdOpenCompleteID })?.isUnread == false)
+    #expect(reloadedFinal.incomplete.first(where: { $0.id == holdOpenFailID })?.isUnread == false)
+    #expect(reloadedFinal.completed.first(where: { $0.id == holdClosedID })?.isUnread == true)
+}
+
+@MainActor
+@Test
+func aFinishedRemoveFolderPersistsRemovedCountsAndChangeDetails() async throws {
+    let details = TaskIndexChangeDetails(
+        removedFolders: ["/Videos/Show", "/Videos/Show/Season 1"],
+        removedVideos: ["/Videos/Show/Root.mkv", "/Videos/Show/Season 1/EP01.mkv"],
+        removedSubtitles: ["/Videos/Show/Root.srt", "/Videos/Show/Season 1/EP01.srt", "/Videos/Show/Season 1/EP01.en.srt"]
+    )
+    let (store, databaseURL) = try makeTaskQueueStore(
+        runRemoveFolder: { _ in
+            TaskIndexResult(folderCount: 2, videoCount: 2, subtitleCount: 3, changeDetails: details)
+        }
+    )
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    #expect(store.enqueueRemoveFolder(showRootFolder))
+    await store.waitUntilIdle()
+
+    let finished = try #require(store.completed.first)
+    #expect(finished.kind == .removeFolder)
+    #expect(finished.folderCount == 2)
+    #expect(finished.videoCount == 2)
+    #expect(finished.itemCount == 3)
+    #expect(finished.changeDetails == details)
+
+    let reloaded = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reloaded.loadPersistedRecords()
+    let persisted = try #require(reloaded.completed.first)
+    #expect(persisted.folderCount == 2)
+    #expect(persisted.videoCount == 2)
+    #expect(persisted.itemCount == 3)
+    #expect(persisted.changeDetails == details)
 }
 

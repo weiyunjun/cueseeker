@@ -74,8 +74,24 @@ func anOuterRootAdoptsAndReturnsTheRootItHolds() throws {
         databaseURL: databaseURL
     ) == innerSubtitleID)
 
-    try database.removeIndexedFolder(outer, keepingNestedRoots: [inner])
+    let removal = try database.removeIndexedFolder(
+        outer,
+        keepingNestedRoots: [inner],
+        selectedRoots: [inner, outer]
+    )
 
+    #expect(removal.didRemoveIndexedContent)
+    #expect(removal.removedFolderCount == 1)
+    #expect(removal.removedVideoCount == 1)
+    #expect(removal.removedSubtitleCount == 1)
+    #expect(removal.changeDetails.removedFolders == [sibling.standardizedFileURL.path])
+    #expect(removal.changeDetails.removedVideos == [sibling.standardizedFileURL.appendingPathComponent("Sibling.mkv").path])
+    #expect(removal.changeDetails.removedSubtitles == [sibling.standardizedFileURL.appendingPathComponent("Sibling.srt").path])
+    #expect(removal.changeDetails.addedFolders.isEmpty)
+    #expect(removal.changeDetails.addedVideos.isEmpty)
+    #expect(removal.changeDetails.modifiedVideos.isEmpty)
+    #expect(removal.changeDetails.addedSubtitles.isEmpty)
+    #expect(removal.changeDetails.modifiedSubtitles.isEmpty)
     #expect(try database.libraryPathRecords().map(\.rootURL.path) == [inner.standardizedFileURL.path])
     #expect(try relativePath(of: innerSubtitle, in: databaseURL) == "Inner.srt")
     #expect(try sqliteRowID(
@@ -85,6 +101,84 @@ func anOuterRootAdoptsAndReturnsTheRootItHolds() throws {
         databaseURL: databaseURL
     ) == innerSubtitleID)
     #expect(try database.subtitleFiles().map(\.subtitlePath) == [innerSubtitle])
+}
+
+@Test
+func removeIndexedFolderExcludesKeptNestedRootsAndSortsRemovedPathsByPreRemovalRoots() throws {
+    let container = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerNestedRemovalDetails-\(UUID().uuidString)")
+    let outer = container.appendingPathComponent("Outer", isDirectory: true).standardizedFileURL
+    let keptInner = outer.appendingPathComponent("Kept", isDirectory: true).standardizedFileURL
+    let sub2 = outer.appendingPathComponent("Season 2", isDirectory: true).standardizedFileURL
+    let sub10 = outer.appendingPathComponent("Season 10", isDirectory: true).standardizedFileURL
+    let shallowExtra = outer.appendingPathComponent("Extra", isDirectory: true).standardizedFileURL
+    let deepExtra = outer.appendingPathComponent("Nested/Extra", isDirectory: true).standardizedFileURL
+    let onlyNestedOuter = container.appendingPathComponent("OnlyNested", isDirectory: true).standardizedFileURL
+    let onlyNestedInner = onlyNestedOuter.appendingPathComponent("Inner", isDirectory: true).standardizedFileURL
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        try? FileManager.default.removeItem(at: container)
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try writeEpisode(named: "RootEp", text: "root", in: outer)
+    try writeEpisode(named: "KeptEp", text: "kept", in: keptInner)
+    try writeEpisode(named: "EP2", text: "s2", in: sub2)
+    try writeEpisode(named: "EP10", text: "s10", in: sub10)
+    try writeEpisode(named: "Shallow", text: "shallow", in: shallowExtra)
+    try writeEpisode(named: "Deep", text: "deep", in: deepExtra)
+    try writeEpisode(named: "OnlyInner", text: "inner", in: onlyNestedInner)
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let database = try IndexingDatabase(path: databaseURL)
+    _ = try SubtitleIndexer().index(folder: keptInner, into: database)
+    _ = try SubtitleIndexer().index(folder: outer, into: database)
+    _ = try SubtitleIndexer().index(folder: onlyNestedOuter, into: database)
+
+    // Removing Outer while keeping Kept excludes Kept and sorts removed folders/files naturally under pre-removal roots.
+    let removal = try database.removeIndexedFolder(
+        outer,
+        keepingNestedRoots: [keptInner],
+        selectedRoots: [outer, keptInner]
+    )
+    #expect(removal.didRemoveIndexedContent)
+    #expect(removal.removedFolderCount == 5)
+    #expect(removal.removedVideoCount == 5)
+    #expect(removal.removedSubtitleCount == 5)
+    #expect(removal.changeDetails.removedFolders == [
+        shallowExtra.path,
+        deepExtra.path,
+        outer.path,
+        sub2.path,
+        sub10.path
+    ])
+    #expect(removal.changeDetails.removedVideos == [
+        shallowExtra.appendingPathComponent("Shallow.mkv").path,
+        deepExtra.appendingPathComponent("Deep.mkv").path,
+        outer.appendingPathComponent("RootEp.mkv").path,
+        sub2.appendingPathComponent("EP2.mkv").path,
+        sub10.appendingPathComponent("EP10.mkv").path
+    ])
+    #expect(removal.changeDetails.removedSubtitles == [
+        shallowExtra.appendingPathComponent("Shallow.srt").path,
+        deepExtra.appendingPathComponent("Deep.srt").path,
+        outer.appendingPathComponent("RootEp.srt").path,
+        sub2.appendingPathComponent("EP2.srt").path,
+        sub10.appendingPathComponent("EP10.srt").path
+    ])
+    #expect(!removal.changeDetails.removedFolders.contains(keptInner.path))
+
+    // Removing an outer folder whose entire indexed content belongs to a kept nested root yields zero counts.
+    let zeroRemoval = try database.removeIndexedFolder(
+        onlyNestedOuter,
+        keepingNestedRoots: [onlyNestedInner],
+        selectedRoots: [onlyNestedOuter, onlyNestedInner]
+    )
+    #expect(!zeroRemoval.didRemoveIndexedContent)
+    #expect(zeroRemoval.removedFolderCount == 0)
+    #expect(zeroRemoval.removedVideoCount == 0)
+    #expect(zeroRemoval.removedSubtitleCount == 0)
+    #expect(zeroRemoval.changeDetails == TaskIndexChangeDetails())
 }
 
 private func writeEpisode(named name: String, text: String, in folder: URL) throws {

@@ -73,7 +73,7 @@ extension AppCoordinator {
             guard let self else {
                 throw CancellationError()
             }
-            try await self.performFolderRemoval(folder)
+            return try await self.performFolderRemoval(folder)
         }
         tasks.onCancelQueuedAddFolder = { [weak self] folder in
             guard let self else { return }
@@ -143,15 +143,21 @@ extension AppCoordinator {
 
     /// Removes a root folder and coordinates playback, search, excerpt, and
     /// library store updates around the removal.
-    private func performFolderRemoval(_ folder: URL) async throws {
-        let remainingRoots = indexing.selectedFolders.filter { $0.mediaPath != folder.mediaPath }
+    private func performFolderRemoval(_ folder: URL) async throws -> TaskIndexResult {
+        let selectedRootsBeforeRemoval = indexing.selectedFolders
+        let remainingRoots = selectedRootsBeforeRemoval.filter { $0.mediaPath != folder.mediaPath }
         guard LibraryRootGroups.coveringRoot(of: folder, in: remainingRoots) == nil else {
             holdActiveFileRouteIfRemovingRoot(folder)
             try? indexingDatabase?.removeRootFolderMetadata(folder)
             indexing.removeFolder(folder)
             indexing.remoteRouter.removeConfiguration(for: folder)
             indexing.removedFolderNotice = folder
-            return
+            return TaskIndexResult(
+                folderCount: 0,
+                videoCount: 0,
+                subtitleCount: 0,
+                changeDetails: TaskIndexChangeDetails()
+            )
         }
 
         guard indexingDatabase != nil else {
@@ -174,14 +180,15 @@ extension AppCoordinator {
         }
         holdPlaybackBeforeIndexedContentChange()
 
-        let didRemoveIndexedContent: Bool
+        let removalResult: IndexedFolderRemovalResult
         do {
-            didRemoveIndexedContent = try await libraryFolderRemovalExecutor.removeFolder(
+            removalResult = try await libraryFolderRemovalExecutor.removeFolder(
                 folder,
                 keepingNestedRoots: LibraryRootGroups.representatives(
                     inside: folder,
                     of: remainingRoots
                 ),
+                selectedRoots: selectedRootsBeforeRemoval,
                 databaseURL: databaseURL
             )
         } catch {
@@ -205,7 +212,14 @@ extension AppCoordinator {
             throw LibraryTaskFailure.folderIndexRemovalFailed(error)
         }
 
-        guard didRemoveIndexedContent else {
+        let taskResult = TaskIndexResult(
+            folderCount: removalResult.removedFolderCount,
+            videoCount: removalResult.removedVideoCount,
+            subtitleCount: removalResult.removedSubtitleCount,
+            changeDetails: removalResult.changeDetails
+        )
+
+        guard removalResult.didRemoveIndexedContent else {
             if remainingRoots.isEmpty {
                 holdActiveNoFolderWorkbenchSurfaceBeforeLastFolderRemoval()
             }
@@ -221,7 +235,7 @@ extension AppCoordinator {
                 didMutateIndexedContent: false
             )
             indexing.removedFolderNotice = folder
-            return
+            return taskResult
         }
 
         excerpt.prepareForIndexedContentMutation(under: [folder])
@@ -245,6 +259,7 @@ extension AppCoordinator {
         library.refreshLoadedTestRecentWatching()
         library.refreshCompleteLibrary()
         library.invalidateFileTreeCache()
+        return taskResult
     }
 
     /// Reconciles playback, search, excerpt, and library stores after an index

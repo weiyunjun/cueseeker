@@ -613,6 +613,7 @@
 "rename.hint.folder" = "The folder itself will be renamed.";
 "rename.hint.files" = "The video and subtitle files will be renamed.";
 "rename.confirm" = "Rename";
+"rename.renaming" = "Renaming";
 "rename.validation.empty" = "Enter a name.";
 "rename.validation.unchanged" = "The name is unchanged.";
 "rename.validation.starts_with_period" = "The name can’t start with a period.";
@@ -696,7 +697,10 @@
 "task_detail.section.export_info" = "Export Info";
 "task_detail.section.index_info" = "Index Info";
 "task_detail.section.target_folders" = "Target Folders";
-"task_detail.section.folder_info" = "Folder Info";
+"task_detail.section.remove_info" = "Remove Info";
+"task_detail.removed_folder_count" = "Removed Folder Count";
+"task_detail.removed_video_count" = "Removed Video Count";
+"task_detail.removed_subtitle_count" = "Removed Subtitle Count";
 "task_detail.section.task_status" = "Task Status";
 "task_detail.file_name" = "File Name";
 "task_detail.location" = "Location";
@@ -721,14 +725,9 @@
 "task_detail.section.folder_changes" = "Folder Changes";
 "task_detail.section.video_changes" = "Video Changes";
 "task_detail.section.subtitle_changes" = "Subtitle Changes";
-"task_detail.change.added_folder" = "Added Folder Location #%d";
-"task_detail.change.removed_folder" = "Removed Folder Location #%d";
-"task_detail.change.added_video" = "Added Video Location #%d";
-"task_detail.change.removed_video" = "Removed Video Location #%d";
-"task_detail.change.modified_video" = "Modified Video Location #%d";
-"task_detail.change.added_subtitle" = "Added Subtitle Location #%d";
-"task_detail.change.removed_subtitle" = "Removed Subtitle Location #%d";
-"task_detail.change.modified_subtitle" = "Modified Subtitle Location #%d";
+"task_detail.change.added" = "Added #%d";
+"task_detail.change.removed" = "Removed #%d";
+"task_detail.change.modified" = "Modified #%d";
 
 /* WebDAV Folder Support */
 "file.all_folders" = "All Folders";

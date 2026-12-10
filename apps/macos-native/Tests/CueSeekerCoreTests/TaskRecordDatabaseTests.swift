@@ -510,3 +510,58 @@ func changeDetailsRoundTripAndDistinguishEmptySnapshotFromLegacyNil() throws {
     #expect(reloaded[zeroDiff.id]?.changeDetails?.isEmpty == true)
     #expect(reloaded[legacyNil.id]?.changeDetails == nil)
 }
+
+@Test
+func markRecordReadClearsOnlyTargetUnreadRecordAndPersistsAcrossReopen() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let writer = try TaskRecordDatabase(path: databaseURL)
+    let firstDone = try writer.insertQueuedTask(
+        kind: .index,
+        fileName: "First",
+        folderPath: "",
+        itemCount: 0,
+        createdAt: Date(timeIntervalSince1970: 10)
+    )
+    try writer.updateState(id: firstDone.id, to: .completed, changedAt: Date(timeIntervalSince1970: 11), isUnread: true)
+
+    let secondDone = try writer.insertQueuedTask(
+        kind: .index,
+        fileName: "Second",
+        folderPath: "",
+        itemCount: 0,
+        createdAt: Date(timeIntervalSince1970: 12)
+    )
+    try writer.updateState(id: secondDone.id, to: .completed, changedAt: Date(timeIntervalSince1970: 13), isUnread: true)
+
+    let failed = try writer.insertQueuedTask(
+        kind: .removeFolder,
+        fileName: "Failed",
+        folderPath: "",
+        itemCount: 0,
+        createdAt: Date(timeIntervalSince1970: 14)
+    )
+    try writer.updateState(
+        id: failed.id,
+        to: .incomplete,
+        errorMessage: "Failed",
+        changedAt: Date(timeIntervalSince1970: 15),
+        isUnread: true
+    )
+
+    #expect(try writer.markRecordRead(id: firstDone.id) == 1)
+    #expect(try writer.markRecordRead(id: firstDone.id) == 0)
+
+    let afterFirst = Dictionary(uniqueKeysWithValues: try TaskRecordDatabase(path: databaseURL).records().map { ($0.id, $0) })
+    #expect(afterFirst[firstDone.id]?.isUnread == false)
+    #expect(afterFirst[secondDone.id]?.isUnread == true)
+    #expect(afterFirst[failed.id]?.isUnread == true)
+
+    #expect(try writer.markRecordRead(id: failed.id) == 1)
+    let afterSecond = Dictionary(uniqueKeysWithValues: try TaskRecordDatabase(path: databaseURL).records().map { ($0.id, $0) })
+    #expect(afterSecond[firstDone.id]?.isUnread == false)
+    #expect(afterSecond[secondDone.id]?.isUnread == true)
+    #expect(afterSecond[failed.id]?.isUnread == false)
+}

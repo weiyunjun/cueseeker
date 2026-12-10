@@ -613,6 +613,7 @@
 "rename.hint.folder" = "文件夹本身会被重命名。";
 "rename.hint.files" = "视频和字幕文件会被重命名。";
 "rename.confirm" = "重命名";
+"rename.renaming" = "重命名中";
 "rename.validation.empty" = "请输入名称。";
 "rename.validation.unchanged" = "名称未改变。";
 "rename.validation.starts_with_period" = "名称不能以 . 开头。";
@@ -696,7 +697,10 @@
 "task_detail.section.export_info" = "导出信息";
 "task_detail.section.index_info" = "索引信息";
 "task_detail.section.target_folders" = "目标文件夹";
-"task_detail.section.folder_info" = "文件夹信息";
+"task_detail.section.remove_info" = "移除信息";
+"task_detail.removed_folder_count" = "移除文件夹数量";
+"task_detail.removed_video_count" = "移除视频数量";
+"task_detail.removed_subtitle_count" = "移除字幕数量";
 "task_detail.section.task_status" = "任务状态";
 "task_detail.file_name" = "文件名";
 "task_detail.location" = "位置";
@@ -721,14 +725,9 @@
 "task_detail.section.folder_changes" = "文件夹变更";
 "task_detail.section.video_changes" = "视频变更";
 "task_detail.section.subtitle_changes" = "字幕变更";
-"task_detail.change.added_folder" = "新增文件夹位置 #%d";
-"task_detail.change.removed_folder" = "移除文件夹位置 #%d";
-"task_detail.change.added_video" = "新增视频位置 #%d";
-"task_detail.change.removed_video" = "移除视频位置 #%d";
-"task_detail.change.modified_video" = "修改视频位置 #%d";
-"task_detail.change.added_subtitle" = "新增字幕位置 #%d";
-"task_detail.change.removed_subtitle" = "移除字幕位置 #%d";
-"task_detail.change.modified_subtitle" = "修改字幕位置 #%d";
+"task_detail.change.added" = "新增 #%d";
+"task_detail.change.removed" = "移除 #%d";
+"task_detail.change.modified" = "修改 #%d";
 
 /* WebDAV Folder Support */
 "file.all_folders" = "全部文件夹";

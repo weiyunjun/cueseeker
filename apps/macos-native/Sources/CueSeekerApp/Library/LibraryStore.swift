@@ -115,7 +115,6 @@ final class LibraryDialogCenter: ObservableObject {
     weak var coordinator: AppCoordinator?
     weak var libraryStore: LibraryStore?
     var remoteRouter = RemoteMediaRouter()
-    private(set) var isSubmittingRename = false
 
     func requestFolderRename(_ folder: IndexedContentFolder) {
         let folderInfo = libraryStore?.folderDetailInfo(forSubfolderPath: folder.folderPath)
@@ -137,7 +136,7 @@ final class LibraryDialogCenter: ObservableObject {
     /// Validates the typed name, then performs the conflict check, disk/remote
     /// rename, and database update asynchronously in place inside the dialog.
     func confirmRename(_ session: LibraryRenameSession) {
-        guard renameSession?.id == session.id, !isSubmittingRename else {
+        guard renameSession?.id == session.id, !session.isSubmitting else {
             return
         }
         guard session.validate() else {
@@ -154,11 +153,15 @@ final class LibraryDialogCenter: ObservableObject {
 
         let request = session.request
         let remoteRouter = self.remoteRouter
-        isSubmittingRename = true
+        let restoreConfirmFocus = coordinator.workbenchAccessibility.isScopedNodeFocused(
+            AccessibilityNodeID.renameConfirm,
+            in: .dialog(.rename)
+        )
+        session.isSubmitting = true
         let startedAt = Date()
         Task { [weak self, weak session, weak coordinator] in
             defer {
-                self?.isSubmittingRename = false
+                session?.isSubmitting = false
             }
             do {
                 let renamer = LibraryRenamer(database: database, remoteRouter: remoteRouter)
@@ -177,8 +180,9 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename completed",
                     details: "steps=\(plan.steps.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
                 )
-                self.isSubmittingRename = false
+                session.isSubmitting = false
                 self.renameSession = nil
+                coordinator?.reconcileDialogAccessibilityFocus()
             } catch {
                 guard let self, let session, self.renameSession?.id == session.id else {
                     return
@@ -189,13 +193,23 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename failed",
                     details: "elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(String(describing: error))\""
                 )
+                session.isSubmitting = false
                 session.validationError = error
+                if restoreConfirmFocus,
+                   let coordinator,
+                   coordinator.activeDialogAccessibilityID() == .rename
+                {
+                    coordinator.workbenchAccessibility.restoreScopedFocusWhenEnabled(
+                        AccessibilityNodeID.renameConfirm,
+                        in: .dialog(.rename)
+                    )
+                }
             }
         }
     }
 
     func closeRenameDialog() {
-        guard !isSubmittingRename else {
+        guard renameSession?.isSubmitting != true else {
             return
         }
         renameSession = nil

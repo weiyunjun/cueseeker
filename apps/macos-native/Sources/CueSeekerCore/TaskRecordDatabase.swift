@@ -17,7 +17,7 @@ public enum TaskRecordKind: String, Sendable {
     case removeFolder = "remove_folder"
 }
 
-/// Per-task media change snapshot persisted for completed `Index` and `Add Folder` tasks.
+/// Per-task media change snapshot persisted for completed `Index`, `Add Folder`, and `Remove Folder` tasks.
 public struct TaskIndexChangeDetails: Codable, Equatable, Sendable {
     public var addedFolders: [String]
     public var removedFolders: [String]
@@ -464,6 +464,20 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         let statement = try database.prepare("DELETE FROM task_records WHERE id = ?;")
         try statement.bind(id, at: 1)
         try statement.run()
+    }
+
+    @discardableResult
+    public func markRecordRead(id: Int64) throws -> Int {
+        let statement = try database.prepare(
+            """
+            UPDATE task_records
+            SET is_unread = 0
+            WHERE id = ? AND is_unread != 0;
+            """
+        )
+        try statement.bind(id, at: 1)
+        try statement.run()
+        return database.changesCount()
     }
 
     @discardableResult

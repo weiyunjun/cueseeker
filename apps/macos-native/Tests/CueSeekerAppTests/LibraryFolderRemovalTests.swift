@@ -32,7 +32,12 @@ private actor ControlledLibraryFolderRemovalExecutor: LibraryFolderRemovalExecut
     }
 
     @discardableResult
-    func removeFolder(_ folder: URL, keepingNestedRoots nestedRoots: [URL], databaseURL: URL) async throws -> Bool {
+    func removeFolder(
+        _ folder: URL,
+        keepingNestedRoots nestedRoots: [URL],
+        selectedRoots: [URL],
+        databaseURL: URL
+    ) async throws -> IndexedFolderRemovalResult {
         started = true
         removals.append((folder, nestedRoots))
         startWaiters.forEach { $0.resume() }
@@ -46,7 +51,7 @@ private actor ControlledLibraryFolderRemovalExecutor: LibraryFolderRemovalExecut
         if outcome == .failure {
             throw LibraryFolderRemovalTestError.expected
         }
-        return outcome == .success
+        return IndexedFolderRemovalResult(didRemoveIndexedContent: outcome == .success)
     }
 
     func hasStarted() -> Bool {
@@ -252,6 +257,90 @@ func removingARootAnotherRootHoldsChangesNothingIndexed() async throws {
     #expect(app.indexing.selectedFolders == [fixture.folder])
     #expect(app.indexing.removedFolderNotice == child)
     #expect(app.tasks.completed.map(\.kind) == [.removeFolder])
+    let coveredTask = try #require(app.tasks.completed.first)
+    #expect(coveredTask.folderCount == 0)
+    #expect(coveredTask.videoCount == 0)
+    #expect(coveredTask.itemCount == 0)
+    #expect(coveredTask.changeDetails == TaskIndexChangeDetails())
+    #expect(coveredTask.detailChangeGroups.isEmpty)
+}
+
+@MainActor
+@Test
+func aFinishedFolderRemovalRecordsCoveredZeroAndActualRemovedCountsAndDetails() async throws {
+    _ = NSApplication.shared
+    let suiteName = "CueSeekerRemovalCountsTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerRemovalCountsTests-\(UUID().uuidString)", isDirectory: true)
+        .standardizedFileURL
+    let parent = root.appendingPathComponent("Parent", isDirectory: true)
+    let child = parent.appendingPathComponent("Child", isDirectory: true)
+    let sibling = parent.appendingPathComponent("Sibling", isDirectory: true)
+    let databaseURL = root.appendingPathComponent("CueSeeker.sqlite")
+    try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+    defer {
+        defaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nLine\n"
+    try Data("v".utf8).write(to: parent.appendingPathComponent("Direct.mkv"))
+    try srt.write(to: parent.appendingPathComponent("Direct.srt"), atomically: true, encoding: .utf8)
+    try Data("v".utf8).write(to: child.appendingPathComponent("Child01.mkv"))
+    try srt.write(to: child.appendingPathComponent("Child01.srt"), atomically: true, encoding: .utf8)
+    try Data("v".utf8).write(to: sibling.appendingPathComponent("Sib01.mkv"))
+    try srt.write(to: sibling.appendingPathComponent("Sib01.srt"), atomically: true, encoding: .utf8)
+    try srt.write(to: sibling.appendingPathComponent("Sib01.en.srt"), atomically: true, encoding: .utf8)
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    _ = try SubtitleIndexer().index(folder: parent, into: indexingDB)
+    defaults.set([parent.path, child.path], forKey: "selectedFolderPaths")
+
+    let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+
+    // 1. Removing Child while Parent covers it records 0 removed counts and empty change details.
+    app.removeFolder(child)
+    await app.tasks.waitUntilIdle()
+    let coveredRecord = try #require(app.tasks.completed.first)
+    #expect(coveredRecord.kind == .removeFolder)
+    #expect(coveredRecord.folderCount == 0)
+    #expect(coveredRecord.videoCount == 0)
+    #expect(coveredRecord.itemCount == 0)
+    #expect(coveredRecord.changeDetails == TaskIndexChangeDetails())
+    #expect(coveredRecord.detailChangeGroups.isEmpty)
+
+    // 2. Re-add Child as independent root, then remove Parent -> only Parent direct + Sibling are counted/listed.
+    app.indexing.appendFolder(child)
+    app.removeFolder(parent)
+    await app.tasks.waitUntilIdle()
+    let outerRecord = try #require(app.tasks.completed.first)
+    #expect(outerRecord.kind == .removeFolder)
+    #expect(outerRecord.folderCount == 2)
+    #expect(outerRecord.videoCount == 2)
+    #expect(outerRecord.itemCount == 3)
+    #expect(outerRecord.changeDetails?.removedFolders == [parent.path, sibling.path])
+    #expect(outerRecord.changeDetails?.removedVideos == [
+        parent.appendingPathComponent("Direct.mkv").path,
+        sibling.appendingPathComponent("Sib01.mkv").path
+    ])
+    #expect(outerRecord.changeDetails?.removedSubtitles == [
+        parent.appendingPathComponent("Direct.srt").path,
+        sibling.appendingPathComponent("Sib01.srt").path,
+        sibling.appendingPathComponent("Sib01.en.srt").path
+    ])
+    #expect(outerRecord.changeDetails?.removedFolders.contains(child.path) == false)
+
+    // Reopening from disk preserves the Remove Folder counts and change details.
+    let reopened = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reopened.loadPersistedRecords()
+    let persistedOuter = try #require(reopened.completed.first(where: { $0.id == outerRecord.id }))
+    #expect(persistedOuter.folderCount == 2)
+    #expect(persistedOuter.videoCount == 2)
+    #expect(persistedOuter.itemCount == 3)
+    #expect(persistedOuter.changeDetails == outerRecord.changeDetails)
 }
 
 /// Removing a root that holds other roots keeps what lies inside them.
@@ -655,7 +744,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     let session = try #require(app.library.renameSession)
     session.newName = "BanG Dream! Ave Mujica"
     app.library.dialogs.confirmRename(session)
-    for _ in 0..<200 where app.library.dialogs.isSubmittingRename {
+    for _ in 0..<200 where session.isSubmitting {
         try await Task.sleep(nanoseconds: 10_000_000)
     }
     await app.tasks.waitUntilIdle()

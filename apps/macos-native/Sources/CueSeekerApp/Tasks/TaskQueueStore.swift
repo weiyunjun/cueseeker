@@ -218,9 +218,10 @@ typealias TaskIndexRunner = @Sendable (
     _ onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
 ) async throws -> TaskIndexResult
 
-/// Removes one root folder. One database transaction with nothing to report
-/// on the way, so it has no progress. Supplied by the coordinator.
-typealias TaskRemoveFolderRunner = @Sendable (_ folder: URL) async throws -> Void
+/// Removes one root folder and answers the removed media counts and change details.
+/// One database transaction with nothing to report on the way, so it has no progress.
+/// Supplied by the coordinator.
+typealias TaskRemoveFolderRunner = @Sendable (_ folder: URL) async throws -> TaskIndexResult
 
 extension TaskRecordKind {
     /// The library operations that drive the File page status indicator
@@ -721,11 +722,34 @@ final class TaskQueueStore: ObservableObject {
         }
     }
 
+    private func markRecordReadIfNeeded(id: Int64) {
+        if let index = completed.firstIndex(where: { $0.id == id && $0.isUnread }) {
+            completed[index] = completed[index].withUnread(false)
+        } else if let index = incomplete.firstIndex(where: { $0.id == id && $0.isUnread }) {
+            incomplete[index] = incomplete[index].withUnread(false)
+        } else {
+            return
+        }
+        let database = self.database
+        writeQueue.async {
+            do {
+                try database?.markRecordRead(id: id)
+            } catch {
+                AppLogger.shared.error(
+                    .database,
+                    "Failed to mark task record read",
+                    details: "id=\(id) error=\"\(error.localizedDescription)\""
+                )
+            }
+        }
+    }
+
     func openTaskDetail(id: Int64) {
         guard taskDetailSnapshot(for: id) != nil else {
             return
         }
         detailTaskID = id
+        markRecordReadIfNeeded(id: id)
     }
 
     func closeTaskDetail() {
@@ -816,7 +840,6 @@ final class TaskQueueStore: ObservableObject {
             let runRemoveFolder = runRemoveFolder
             run(id: startedEntry.id) {
                 try await runRemoveFolder(folder)
-                return nil
             }
         }
     }
@@ -1010,7 +1033,7 @@ final class TaskQueueStore: ObservableObject {
         let changedAt = max(Date(), lastHistoryChangedAt.addingTimeInterval(0.001))
         lastHistoryChangedAt = changedAt
         let targetTab: TaskQueueTab = state == .completed ? .completed : .incomplete
-        let isUnread = !(isPanelOpen && selectedTab == targetTab)
+        let isUnread = !((isPanelOpen && selectedTab == targetTab) || detailTaskID == id)
         let record = current[index].record.withState(
             state,
             errorMessage: errorMessage,
