@@ -153,11 +153,10 @@ final class LibraryDialogCenter: ObservableObject {
 
         let request = session.request
         let remoteRouter = self.remoteRouter
-        let restoreConfirmFocus = coordinator.workbenchAccessibility.isScopedNodeFocused(
-            AccessibilityNodeID.renameConfirm,
-            in: .dialog(.rename)
-        )
         session.isSubmitting = true
+        if coordinator.workbenchAccessibility.mainFocus?.scope == .dialog(.rename) {
+            _ = coordinator.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
+        }
         let startedAt = Date()
         Task { [weak self, weak session, weak coordinator] in
             defer {
@@ -180,7 +179,6 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename completed",
                     details: "steps=\(plan.steps.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
                 )
-                session.isSubmitting = false
                 self.renameSession = nil
                 coordinator?.reconcileDialogAccessibilityFocus()
             } catch {
@@ -193,17 +191,7 @@ final class LibraryDialogCenter: ObservableObject {
                     "In-dialog rename failed",
                     details: "elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(String(describing: error))\""
                 )
-                session.isSubmitting = false
                 session.validationError = error
-                if restoreConfirmFocus,
-                   let coordinator,
-                   coordinator.activeDialogAccessibilityID() == .rename
-                {
-                    coordinator.workbenchAccessibility.restoreScopedFocusWhenEnabled(
-                        AccessibilityNodeID.renameConfirm,
-                        in: .dialog(.rename)
-                    )
-                }
             }
         }
     }

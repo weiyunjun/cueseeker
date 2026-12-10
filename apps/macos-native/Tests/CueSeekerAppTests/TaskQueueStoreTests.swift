@@ -1979,7 +1979,7 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
     #expect(populated.removeConfirmationMessage == "加入「Show」將停止並移入未完成，本次加入不會生效。")
     #expect(zeroChanges.deleteConfirmationMessage == "僅刪除此筆任務記錄，媒體庫內容不受影響。")
 
-    // Remove Folder detail: Remove Info labels, non-zero change groups, lazy selection items, and deleted old keys.
+    // Remove Folder & single-folder first section derivation, change groups, and deleted old keys.
     let largeRemoveDetails = TaskIndexChangeDetails(
         removedFolders: ["http://nas.local/dav/%E5%8A%A8%E6%BC%AB/S1"],
         removedVideos: (1...8).map { "/Media/Show/EP\($0).mkv" },
@@ -2017,14 +2017,107 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
         oldPaths: ["/Media/Show"],
         changeDetails: TaskIndexChangeDetails()
     )
+    let incompleteRemove = TaskRecord(
+        id: 12,
+        kind: .removeFolder,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 0,
+        folderCount: 0,
+        videoCount: 0,
+        state: .incomplete,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: nil
+    )
+    let legacyIndexAll = TaskRecord(
+        id: 13,
+        kind: .index,
+        fileName: "",
+        folderPath: "",
+        itemCount: 15,
+        folderCount: 4,
+        videoCount: 12,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now,
+        oldPaths: ["/Media/Show"],
+        changeDetails: nil
+    )
+    let ankiExport = TaskRecord(
+        id: 14,
+        kind: .ankiExport,
+        fileName: "Deck.apkg",
+        folderPath: "/Exports",
+        itemCount: 5,
+        state: .completed,
+        errorMessage: nil,
+        createdAt: now,
+        startedAt: now,
+        stateChangedAt: now
+    )
+
     #expect(partialRemove.detailChangeGroups.isEmpty)
-    #expect(TaskDetailDialog(record: partialRemove, progress: nil, onClose: {}).resolvedLazyTextItems() == nil)
+    #expect(incompleteRemove.detailChangeGroups.isEmpty)
+    #expect(legacyIndexAll.detailSingleFolderSection == nil)
+    #expect(ankiExport.detailSingleFolderSection == nil)
 
     AppLocalization.apply(.english)
-    #expect(L("task_detail.section.remove_info") == "Remove Info")
-    #expect(L("task_detail.removed_folder_count") == "Removed Folder Count")
-    #expect(L("task_detail.removed_video_count") == "Removed Video Count")
-    #expect(L("task_detail.removed_subtitle_count") == "Removed Subtitle Count")
+    #expect(
+        populated.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "Index Info",
+            rows: [
+                .init(label: "Location", value: "/Media/Show"),
+                .init(label: "Folder Count", value: "4 (1 added, 1 removed)"),
+                .init(label: "Video Count", value: "12 (1 added, 0 removed, 1 modified)"),
+                .init(label: "Subtitle Count", value: "15 (0 added, 1 removed, 1 modified)")
+            ]
+        )
+    )
+    #expect(
+        zeroChanges.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "Index Info",
+            rows: [
+                .init(label: "Location", value: "/Media/Show"),
+                .init(label: "Folder Count", value: "4 (0 added, 0 removed)"),
+                .init(label: "Video Count", value: "12 (0 added, 0 removed, 0 modified)"),
+                .init(label: "Subtitle Count", value: "15 (0 added, 0 removed, 0 modified)")
+            ]
+        )
+    )
+    #expect(
+        completedRemove.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "Remove Info",
+            rows: [
+                .init(label: "Location", value: "http://nas.local/dav/动漫"),
+                .init(label: "Removed Folder Count", value: "1"),
+                .init(label: "Removed Video Count", value: "8"),
+                .init(label: "Removed Subtitle Count", value: "8")
+            ]
+        )
+    )
+    #expect(
+        partialRemove.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "Remove Info",
+            rows: [
+                .init(label: "Location", value: "/Media/Show"),
+                .init(label: "Removed Folder Count", value: "0"),
+                .init(label: "Removed Video Count", value: "0"),
+                .init(label: "Removed Subtitle Count", value: "0")
+            ]
+        )
+    )
+    #expect(
+        incompleteRemove.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "Remove Info",
+            rows: [.init(label: "Location", value: "/Media/Show")]
+        )
+    )
     let enRemoveGroups = completedRemove.detailChangeGroups
     #expect(enRemoveGroups.map(\.title) == ["Folder Changes", "Video Changes", "Subtitle Changes"])
     #expect(enRemoveGroups[0].rows.map(\.label) == ["Removed #1"])
@@ -2032,30 +2125,32 @@ func taskDetailCountsChangeGroupsAndConfirmationCopySwitchAcrossAllThreeLanguage
     #expect(enRemoveGroups[1].rows.first?.label == "Removed #1")
     #expect(enRemoveGroups[2].rows.last?.label == "Removed #8")
 
-    let lazyItems = try #require(
-        TaskDetailDialog(record: completedRemove, progress: nil, onClose: {}).resolvedLazyTextItems()
-    )
-    #expect(lazyItems[0].lines == ["Remove Folder"])
-    #expect(lazyItems[1].lines == ["Remove Info"])
-    #expect(lazyItems[2].lines == ["Location", "http://nas.local/dav/动漫"])
-    #expect(lazyItems[3].lines == ["Removed Folder Count", "1"])
-    #expect(lazyItems[4].lines == ["Removed Video Count", "8"])
-    #expect(lazyItems[5].lines == ["Removed Subtitle Count", "8"])
-    #expect(lazyItems.contains { $0.id == AnyHashable("folder-removed-0") && $0.lines == ["Removed #1", "http://nas.local/dav/动漫/S1"] })
-    #expect(lazyItems.contains { $0.id == AnyHashable("subtitle-removed-7") && $0.lines == ["Removed #8", "/Media/Show/EP8.srt"] })
-
     AppLocalization.apply(.simplifiedChinese)
-    #expect(L("task_detail.section.remove_info") == "移除信息")
-    #expect(L("task_detail.removed_folder_count") == "移除文件夹数量")
-    #expect(L("task_detail.removed_video_count") == "移除视频数量")
-    #expect(L("task_detail.removed_subtitle_count") == "移除字幕数量")
+    #expect(
+        completedRemove.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "移除信息",
+            rows: [
+                .init(label: "位置", value: "http://nas.local/dav/动漫"),
+                .init(label: "移除文件夹数量", value: "1"),
+                .init(label: "移除视频数量", value: "8"),
+                .init(label: "移除字幕数量", value: "8")
+            ]
+        )
+    )
     #expect(completedRemove.detailChangeGroups[0].rows.first?.label == "移除 #1")
 
     AppLocalization.apply(.traditionalChinese)
-    #expect(L("task_detail.section.remove_info") == "移除資訊")
-    #expect(L("task_detail.removed_folder_count") == "移除資料夾數量")
-    #expect(L("task_detail.removed_video_count") == "移除影片數量")
-    #expect(L("task_detail.removed_subtitle_count") == "移除字幕數量")
+    #expect(
+        completedRemove.detailSingleFolderSection == TaskDetailInfoSection(
+            title: "移除資訊",
+            rows: [
+                .init(label: "位置", value: "http://nas.local/dav/动漫"),
+                .init(label: "移除資料夾數量", value: "1"),
+                .init(label: "移除影片數量", value: "8"),
+                .init(label: "移除字幕數量", value: "8")
+            ]
+        )
+    )
     #expect(completedRemove.detailChangeGroups[0].rows.first?.label == "移除 #1")
 
     let missingSentinel = "__missing__"

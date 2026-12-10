@@ -724,13 +724,15 @@ struct FileDetailDialogTests {
         #expect(conflictSession.validationError as? LibraryRenameNameError == .empty)
         #expect(app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
 
-        // 1. Existing sibling conflict enters submitting state, blocks close/Esc/resubmit, and restores
-        // accessibility focus onto rename.confirm after async failure.
+        // 1. Existing sibling conflict enters submitting/disabled state, exits dialog accessibility
+        // automatically, blocks close/Esc/resubmit, and does not restore the focus ring after failure.
         conflictSession.newName = "Season 2"
         app.library.dialogs.confirmRename(conflictSession)
 
-        // While rename is in flight, duplicate submit, close, and accessibility Esc are silently blocked.
+        // While rename is in flight, accessibility has exited and close, Esc, and resubmit are blocked.
         #expect(conflictSession.isSubmitting)
+        #expect(!app.workbenchAccessibility.isDialogActive)
+        #expect(!app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
         app.library.dialogs.closeRenameDialog()
         #expect(app.library.renameSession?.id == conflictSession.id)
         #expect(!app.closeTopmostDialogFromAccessibility())
@@ -741,7 +743,8 @@ struct FileDetailDialogTests {
 
         #expect(app.library.renameSession?.id == conflictSession.id)
         #expect(!conflictSession.isSubmitting)
-        #expect(app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
+        #expect(!app.workbenchAccessibility.isDialogActive)
+        #expect(!app.workbenchAccessibility.isScopedNodeFocused(AccessibilityNodeID.renameConfirm, in: .dialog(.rename)))
         #expect(conflictSession.validationError as? LibraryRenameConflict == .destinationExists(name: "Season 2"))
         #expect(conflictSession.validationMessage == "“Season 2” already exists in this folder.")
         AppLocalization.apply(.simplifiedChinese)

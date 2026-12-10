@@ -537,6 +537,16 @@ struct TaskDetailChangeRow: Identifiable, Equatable {
     let value: String
 }
 
+struct TaskDetailInfoSection: Equatable {
+    struct Row: Equatable {
+        let label: String
+        let value: String
+    }
+
+    let title: String
+    let rows: [Row]
+}
+
 struct TaskDetailChangeGroup: Identifiable, Equatable {
     let id: String
     let title: String
@@ -580,6 +590,50 @@ extension TaskRecord {
             details.removedSubtitles.count,
             details.modifiedSubtitles.count
         )
+    }
+
+    static func detailDecodedPathOrDash(_ path: String?) -> String {
+        guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !path.isEmpty,
+              path != "-"
+        else {
+            return "-"
+        }
+        return RemoteAddressParser.decodedDisplayAddress(path)
+    }
+
+    var detailSingleFolderSection: TaskDetailInfoSection? {
+        switch kind {
+        case .addFolder,
+             .index where !fileName.isEmpty:
+            var rows = [
+                TaskDetailInfoSection.Row(
+                    label: L("task_detail.path"),
+                    value: Self.detailDecodedPathOrDash(oldPaths.first)
+                )
+            ]
+            if state == .completed {
+                rows.append(.init(label: L("file_detail.folder_count"), value: detailFolderCountText))
+                rows.append(.init(label: L("file_detail.video_count"), value: detailVideoCountText))
+                rows.append(.init(label: L("file_detail.subtitle_count"), value: detailSubtitleCountText))
+            }
+            return TaskDetailInfoSection(title: L("task_detail.section.index_info"), rows: rows)
+        case .removeFolder:
+            var rows = [
+                TaskDetailInfoSection.Row(
+                    label: L("task_detail.path"),
+                    value: Self.detailDecodedPathOrDash(oldPaths.first)
+                )
+            ]
+            if state == .completed {
+                rows.append(.init(label: L("task_detail.removed_folder_count"), value: "\(folderCount)"))
+                rows.append(.init(label: L("task_detail.removed_video_count"), value: "\(videoCount)"))
+                rows.append(.init(label: L("task_detail.removed_subtitle_count"), value: "\(itemCount)"))
+            }
+            return TaskDetailInfoSection(title: L("task_detail.section.remove_info"), rows: rows)
+        case .ankiExport, .index:
+            return nil
+        }
     }
 
     var detailChangeGroups: [TaskDetailChangeGroup] {
@@ -672,11 +726,11 @@ struct TaskDetailDialog: View {
     var body: some View {
         let _ = languageRevision
         let changeGroups = record.detailChangeGroups
-        let businessSection = singleFolderBusinessSection
-        let lazyTextItems = resolvedLazyTextItems(
-            businessSection: businessSection,
-            changeGroups: changeGroups
-        )
+        let businessSection = record.detailSingleFolderSection
+        let totalChangeRows = changeGroups.reduce(0) { $0 + $1.rows.count }
+        let lazyTextItems = totalChangeRows > Self.lazyChangeRowThreshold
+            ? businessSection.map { makeLazyTextItems(businessSection: $0, changeGroups: changeGroups) }
+            : nil
         let usesLazy = lazyTextItems != nil
 
         WorkbenchDetailDialogContainer(
@@ -716,52 +770,19 @@ struct TaskDetailDialog: View {
         }
     }
 
-    typealias SingleFolderBusinessSection = (title: String, rows: [(label: String, value: String)])
-
-    private var singleFolderBusinessSection: SingleFolderBusinessSection? {
-        switch record.kind {
-        case .addFolder,
-             .index where !record.fileName.isEmpty:
-            var rows = [(L("task_detail.path"), Self.decodedPathOrDash(record.oldPaths.first))]
-            if record.state == .completed {
-                rows.append((L("file_detail.folder_count"), record.detailFolderCountText))
-                rows.append((L("file_detail.video_count"), record.detailVideoCountText))
-                rows.append((L("file_detail.subtitle_count"), record.detailSubtitleCountText))
-            }
-            return (L("task_detail.section.index_info"), rows)
-        case .removeFolder:
-            var rows = [(L("task_detail.path"), Self.decodedPathOrDash(record.oldPaths.first))]
-            if record.state == .completed {
-                rows.append((L("task_detail.removed_folder_count"), "\(record.folderCount)"))
-                rows.append((L("task_detail.removed_video_count"), "\(record.videoCount)"))
-                rows.append((L("task_detail.removed_subtitle_count"), "\(record.itemCount)"))
-            }
-            return (L("task_detail.section.remove_info"), rows)
-        case .ankiExport, .index:
-            return nil
-        }
-    }
-
     private static func lazyID(_ id: String, enabled: Bool) -> AnyHashable? {
         enabled ? AnyHashable(id) : nil
     }
 
-    func resolvedLazyTextItems(
-        businessSection: SingleFolderBusinessSection? = nil,
-        changeGroups: [TaskDetailChangeGroup]? = nil
-    ) -> [WorkbenchLazyTextItem]? {
-        let resolvedGroups = changeGroups ?? record.detailChangeGroups
-        let totalChangeRows = resolvedGroups.reduce(0) { $0 + $1.rows.count }
-        guard totalChangeRows > Self.lazyChangeRowThreshold,
-              let resolvedSection = businessSection ?? singleFolderBusinessSection
-        else {
-            return nil
-        }
+    private func makeLazyTextItems(
+        businessSection: TaskDetailInfoSection,
+        changeGroups: [TaskDetailChangeGroup]
+    ) -> [WorkbenchLazyTextItem] {
         var items: [WorkbenchLazyTextItem] = [
             WorkbenchLazyTextItem(id: "detail-header", lines: [record.typeTitle]),
-            WorkbenchLazyTextItem(id: "business-info-title", lines: [resolvedSection.title])
+            WorkbenchLazyTextItem(id: "business-info-title", lines: [businessSection.title])
         ]
-        for (index, row) in resolvedSection.rows.enumerated() {
+        for (index, row) in businessSection.rows.enumerated() {
             items.append(
                 WorkbenchLazyTextItem(
                     id: "business-info-\(index)",
@@ -793,8 +814,8 @@ struct TaskDetailDialog: View {
                 joinsLinesWithTab: true
             )
         ])
-        items.reserveCapacity(items.count + resolvedGroups.reduce(0) { $0 + 1 + $1.rows.count })
-        for group in resolvedGroups {
+        items.reserveCapacity(items.count + changeGroups.reduce(0) { $0 + 1 + $1.rows.count })
+        for group in changeGroups {
             items.append(WorkbenchLazyTextItem(id: "change-title-\(group.id)", lines: [group.title]))
             for row in group.rows {
                 items.append(WorkbenchLazyTextItem(id: row.id, lines: [row.label, row.value], joinsLinesWithTab: true))
@@ -803,18 +824,9 @@ struct TaskDetailDialog: View {
         return items
     }
 
-    private static func decodedPathOrDash(_ path: String?) -> String {
-        guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !path.isEmpty,
-              path != "-" else {
-            return "-"
-        }
-        return RemoteAddressParser.decodedDisplayAddress(path)
-    }
-
     @ViewBuilder
     private func businessGroups(
-        businessSection: SingleFolderBusinessSection?,
+        businessSection: TaskDetailInfoSection?,
         usesLazy: Bool
     ) -> some View {
         if let businessSection {
@@ -838,7 +850,7 @@ struct TaskDetailDialog: View {
                     SettingsRowDivider()
                     FileDetailRow(
                         label: L("task_detail.location"),
-                        value: Self.decodedPathOrDash(record.folderPath)
+                        value: TaskRecord.detailDecodedPathOrDash(record.folderPath)
                     )
                     SettingsRowDivider()
                     FileDetailRow(label: L("task_detail.card_count"), value: "\(record.itemCount)")

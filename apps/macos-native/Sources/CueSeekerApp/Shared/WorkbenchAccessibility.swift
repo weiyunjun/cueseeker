@@ -431,7 +431,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private var pendingTextInputFocus: [ScopedTextInputKey: Bool] = [:]
     private var pendingReconcileScopes: Set<AccessibilityScope> = []
     private(set) var pendingUnmountedRevealFocus: ScopedAccessibilityFocus?
-    private var pendingRestoredFocus: ScopedAccessibilityFocus?
 
     /// Explicit window hosts wired by AppDelegate so background unfocus never depends on activeKeyWindow.
     weak var mainWindow: NSWindow?
@@ -743,9 +742,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             return
         }
         let previous = mainFocus
-        if pendingRestoredFocus != next {
-            pendingRestoredFocus = nil
-        }
         if mainFocus != next {
             mainFocus = next
         }
@@ -930,29 +926,8 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return outermost
     }
 
-    func restoreScopedFocusWhenEnabled(_ nodeID: String, in scope: AccessibilityScope) {
-        if let node = mountedNodes[scope]?[nodeID], !node.isEnabled {
-            pendingRestoredFocus = ScopedAccessibilityFocus(scope: scope, nodeID: nodeID)
-            return
-        }
-        pendingRestoredFocus = nil
-        setScopedFocus(nodeID, in: scope)
-    }
-
     func registerMountedNode(_ nodeID: String, in scope: AccessibilityScope, node: RegisteredNode) {
         mountedNodes[scope, default: [:]][nodeID] = node
-        if node.isEnabled, pendingRestoredFocus == ScopedAccessibilityFocus(scope: scope, nodeID: nodeID) {
-            pendingRestoredFocus = nil
-            DispatchQueue.main.async { [weak self] in
-                guard let self,
-                      self.currentScopedFocus(in: scope.windowDomain) == nil || self.isScopedNodeFocused(nodeID, in: scope),
-                      let currentNode = self.mountedNodes[scope]?[nodeID],
-                      currentNode.isEnabled, Self.isViewLiveInWindow(currentNode.view)
-                else { return }
-                self.setScopedFocus(nodeID, in: scope)
-            }
-            return
-        }
         if !node.isEnabled && isScopedNodeFocused(nodeID, in: scope) {
             scheduleReconcileScope(scope)
         }
@@ -962,9 +937,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         guard mountedNodes[scope]?[nodeID]?.ownerToken == ownerToken else { return }
         mountedNodes[scope]?.removeValue(forKey: nodeID)
         if mountedNodes[scope]?.isEmpty == true { mountedNodes.removeValue(forKey: scope) }
-        if pendingRestoredFocus == ScopedAccessibilityFocus(scope: scope, nodeID: nodeID) {
-            pendingRestoredFocus = nil
-        }
         if isScopedNodeFocused(nodeID, in: scope) { scheduleReconcileScope(scope) }
     }
 
@@ -1083,12 +1055,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     @discardableResult
     func reconcileScopedFocus(for activeScope: AccessibilityScope?, in domain: AccessibilityWindowDomain) -> Bool {
-        if let pending = pendingRestoredFocus,
-           pending.scope.windowDomain == domain,
-           pending.scope != activeScope
-        {
-            pendingRestoredFocus = nil
-        }
         guard let current = currentScopedFocus(in: domain) else { return false }
         let keep: Bool = {
             guard let activeScope, current.scope == activeScope else { return false }
