@@ -272,10 +272,10 @@ struct WebDAVFolderDialogTests {
 
         #expect(!app.indexing.containsFolder(rootURL))
         #expect(WebDAVConfigurationStore.shared.config(for: rootURL) == nil)
-        let completed = try #require(app.tasks.completed.first)
-        #expect(completed.kind == .addFolder)
-        #expect(completed.videoCount == 0)
-        #expect(completed.itemCount == 0)
+        #expect(app.tasks.completed.isEmpty)
+        let incomplete = try #require(app.tasks.incomplete.first)
+        #expect(incomplete.kind == .addFolder)
+        #expect(incomplete.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
     }
 
     @Test

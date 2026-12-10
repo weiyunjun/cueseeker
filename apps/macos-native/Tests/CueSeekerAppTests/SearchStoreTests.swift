@@ -129,35 +129,25 @@ func addingEmptyFolderLeavesActiveSearchAlone() async throws {
         withIntermediateDirectories: true
     )
 
-    // The folder joins the list once its task completes.
-    // An active search is not cancelled or invalidated by the folder addition.
-    var activeTask: Task<Void, Never>?
-    let completion = app.indexing.$indexingStatus.sink { status in
-        guard case .completed = status, activeTask == nil else {
-            return
-        }
-        app.updateSearchQuery("scope lifecycle")
-        activeTask = app.search.searchTask
-    }
-    defer { completion.cancel() }
+    // An empty folder fails to add without joining selectedFolders or
+    // cancelling/clearing an active search.
+    app.updateSearchQuery("scope lifecycle")
+    let activeTask = try #require(app.search.searchTask)
 
     app.addFolder(emptyFolder)
     #expect(!app.indexing.selectedFolders.contains(emptyFolder))
     await app.tasks.waitUntilIdle()
-    #expect(!app.indexing.selectedFolders.contains(emptyFolder))
-    let runningTask = try #require(activeTask)
-    await app.library.libraryTask?.value
-    await app.library.recentWatchingTask?.value
-    await app.library.completeLibraryTask?.value
-    await app.indexing.databaseStorageStatsTask?.value
-    await runningTask.value
+    await activeTask.value
 
-    #expect(!runningTask.isCancelled)
-    guard case let .completed(_, result) = app.indexing.indexingStatus else {
-        Issue.record("Expected empty folder indexing to complete")
+    #expect(!activeTask.isCancelled)
+    guard case let .failed(folder, _) = app.indexing.indexingStatus else {
+        Issue.record("Expected empty folder indexing to fail")
         return
     }
-    #expect(!result.hasIndexedContentChanges)
+    #expect(folder == emptyFolder)
+    #expect(!app.indexing.selectedFolders.contains(emptyFolder))
+    #expect(app.tasks.incomplete.map(\.kind) == [.addFolder])
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.indexing.no_valid_pairs"))
     #expect(!app.search.isSearching)
     #expect(app.search.searchStatus == .completed)
     #expect(app.search.searchResults.map(\.content) == [

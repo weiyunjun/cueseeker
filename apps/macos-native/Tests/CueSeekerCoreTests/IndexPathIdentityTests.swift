@@ -101,6 +101,14 @@ func returningFolderRestoresCoverWatchStateAndProgressWithoutRestoringRecent() t
         name: "Episode2",
         text: "Second untouched line."
     )
+    // Keep a valid sibling subfolder under fixture.root so removing Season
+    // exercises partial-subfolder eviction into tombstones rather than
+    // whole-root zero-pair retention.
+    _ = try fixture.writeEpisode(
+        in: "OtherShow",
+        name: "Episode",
+        text: "Sibling folder line."
+    )
     let initialIndex = try indexer.index(folder: fixture.root, into: database)
     try libraryDatabase.refreshPresentationAfterIndexedContentChange(
         affectedFolderPaths: Set(initialIndex.affectedFolderPaths),
