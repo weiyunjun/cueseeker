@@ -1001,6 +1001,7 @@
 
 - Dialog
 - Text Field
+- Spinner
 - Scrollbar / Vertical
 - Button / Neutral
 - Button / Primary
@@ -1012,7 +1013,7 @@
 - Info Region 复用 `L-06.8` 的只读属性分组卡片（小标题 `--font-size-body`、字重 `600`、左右内边距 `--spacing-4`；卡片内各只读行四边内边距均为 `--spacing-4`，无最小行高约束，行内右侧属性值多行自然折行）：
   - `Rename Folder` 的 `Folder Info` 4 行数据口径与 `L-06.8 Folder Info` 一致（远程路径解码展示；根目录汇总其路径范围内含入库配对视频的全部媒体文件夹去重数，非根目录扁平文件夹沿用单层口径且含在库视频时显示 `1`）；
   - `Rename Files` 的 `File Info` 5 行依次展示公共名 `Current Name`、按「当前视频排第 1、其余配对字幕按 Data 既定字幕顺序」保留的带前导 `.` 后缀并以 `, ` 连接的 `Extensions`、解码后的父文件夹路径 `Folder Path`、视频数 `Video Count`（现行逻辑为 `1`）及配对字幕数 `Subtitle Count`。
-- `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 在弹窗内直接执行（不展示按钮 `Spinner`、不闪现控件禁用态、不计入 `Tasks` 且不弹 Toast），成功时直接关闭弹窗，前置格式校验、冲突拦截或执行/写库失败时停留在弹窗内以红色（`--color-danger-text`）报错文案覆盖提示并显示红框（切换应用语言时实时更新文案），不自动转移焦点；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
+- `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 在弹窗内直接执行（不计入 `Tasks` 且不弹 Toast）——前置格式校验未通过时当场以红色（`--color-danger-text`）报错文案覆盖提示并显示红框（不进入转圈与禁用态），通过前置格式校验进入后台改名与写库期间主按钮变为 Disabled、左侧展示 `Spinner` 且文案切换为 `Renaming`（同时暂时禁用输入框、`Cancel`、右上角关闭按钮与 `Esc`），成功时直接关闭弹窗，冲突拦截或执行/写库失败时停止转圈、恢复控件可用并停留在弹窗内展示红框与红色报错文案（切换应用语言时实时更新文案，均不自动转移焦点）；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
 
 #### Spacing
 
@@ -1025,6 +1026,7 @@
 
 - Default
 - Validation Error
+- Renaming（输入框、`Cancel`、右上角关闭按钮、`Esc` 与主按钮均为 Disabled，主按钮内左侧展示 `Spinner` 且文案切换为 `Renaming`）
 
 ### L-06.4 WebDAV / SMB / FTP / NFS Folder Dialog Layout
 
@@ -1372,19 +1374,19 @@
    2. Close Button
 2. Content
    1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Index`、`Add Folder`、`Remove Folder`；历史遗留 `Index All` 记录维持只读兼容展示）
-   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束），从上到下依次为业务信息分组、`Task Status` 分组，以及（仅 `Index` 与 `Add Folder` 处于 `Completed` 时按需附于下方的）三个变更路径分组
+   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束），从上到下依次为业务信息分组、`Task Status` 分组，以及（仅 `Index`、`Add Folder` 与 `Remove Folder` 处于 `Completed` 时按需附于下方的）三个变更路径分组
       - Export to Anki：`Export Info`（File Name、Location、Card Count，以及 In Progress / Completed / Incomplete 状态下展示 Succeeded、Failed；Incomplete 状态下 Succeeded 固定为 0、Failed 固定为总数量）
       - Index & Add Folder：统一为 `Index Info`——Queued / In Progress / Incomplete 仅展示 `Location`；Completed 依次展示 `Location`、`Folder Count`、`Video Count`、`Subtitle Count`，三项数量在当前目标路径范围在库去重总数后附带本次任务增删改计数（未发生项填 `0`：`Folder Count` 为 `{total} ({x} added, {y} removed)`，`Video Count` 与 `Subtitle Count` 为 `{total} ({x} added, {y} removed, {z} modified)`；无变更明细快照的历史旧记录维持纯数字展示，历史旧 `Index All` 记录维持原有 `Index Info` 与 `Target Folders` 只读兼容展示）
-      - Remove Folder：`Folder Info`（Location）
+      - Remove Folder：`Remove Info`——Queued / In Progress / Incomplete 仅展示 `Location`；Completed 固定依次展示 `Location`、`Removed Folder Count`、`Removed Video Count`、`Removed Subtitle Count` 共 4 行纯数字（严格统计本次实际移出媒体库的有效配对内容：已被仍在库的外层父根目录覆盖仅清理 `File` 一级列表时三项均为 `0`，内部包含已独立入库子根目录保留在库的部分不计入移除）
       - Task Status：
         - In Progress：Status、Current Stage（`Index` 与 `Add Folder` 格式同 `L-06.10` 第 2 行阶段文字，不重复带文件夹名）、Progress（胶囊进度条与百分比，Remove Folder 无此行）、Created、Started
         - Queued：Status、Created
         - Completed：Status、Created、Started、Completed
         - Incomplete：Status、Failure Reason（`--color-danger-text` 多行左对齐折行）、Created、Started（排队期间取消或中断未开始时为 `-`）、Ended
-      - Change Groups（仅 `Index` 与 `Add Folder` 在 `Completed` 下按顺序展示；某类别新增、移除、修改计数全为 `0` 时隐藏该分组）：各组内严格按「新增 → 移除 → 修改」分段排列，每段各自从 `#1` 开始编号（`#` 前保留 1 个半角空格），同段路径按扁平化文件夹/文件自然排序排列，左侧行标题单行完整不折行，右侧展示解码后的完整路径并多行左对齐自然折行
-        - `Folder Changes`：`Added Folder Location #1, #2…`、`Removed Folder Location #1, #2…`（对比任务前后目标路径范围内直接含在库有效配对视频的媒体文件夹路径集合，含根目录自身直属）
-        - `Video Changes`：`Added Video Location #1, #2…`、`Removed Video Location #1, #2…`、`Modified Video Location #1, #2…`
-        - `Subtitle Changes`：`Added Subtitle Location #1, #2…`、`Removed Subtitle Location #1, #2…`、`Modified Subtitle Location #1, #2…`（视频与字幕仅在任务前后同一路径均在库且因自身大小/修改时间变化重索引或内部索引版本升级补齐自身入库属性时记为修改；单方更新不连带另一方，外部写入中跳过、同目录序号顺延、观看状态/进度或自定义封面变化不计入修改）
+      - Change Groups（仅 `Index`、`Add Folder` 与 `Remove Folder` 在 `Completed` 下按顺序展示；某类别新增、移除、修改计数全为 `0` 时隐藏该分组）：各组内严格按「新增 → 移除 → 修改」分段排列（`Remove Folder` 仅含移除段），每段各自从 `#1` 开始编号（`#` 前保留 1 个半角空格），同段路径按扁平化文件夹/文件自然排序排列（`Remove Folder` 按移除前根目录列表排序），左侧行标题单行完整不折行，右侧展示解码后的完整路径并多行左对齐自然折行
+        - `Folder Changes`：`Added #1, #2…`、`Removed #1, #2…`（对比任务前后目标路径范围内直接含在库有效配对视频的媒体文件夹路径集合，含根目录自身直属）
+        - `Video Changes`：`Added #1, #2…`、`Removed #1, #2…`、`Modified #1, #2…`
+        - `Subtitle Changes`：`Added #1, #2…`、`Removed #1, #2…`、`Modified #1, #2…`（视频与字幕仅在任务前后同一路径均在库且因自身大小/修改时间变化重索引或内部索引版本升级补齐自身入库属性时记为修改；单方更新不连带另一方，外部写入中跳过、同目录序号顺延、观看状态/进度或自定义封面变化不计入修改）
 
 #### Sizes
 
