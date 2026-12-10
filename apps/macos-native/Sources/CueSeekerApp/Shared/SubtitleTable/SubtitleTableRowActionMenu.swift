@@ -1,3 +1,6 @@
+import CueSeekerCore
+import Foundation
+
 enum SubtitleTableRowAction: Hashable, Sendable {
     case play
     case openSubtitleFolder
@@ -83,11 +86,22 @@ enum SubtitleTableRowActionMenuElement: Equatable, Sendable {
 struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
     let elements: [SubtitleTableRowActionMenuElement]
 
-    init(style: SubtitleTableRowActionMenuStyle, showsCueGroup: Bool) {
+    static func includesOpenFolder(forSubtitlePath subtitlePath: String) -> Bool {
+        let trimmed = subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !trimmed.isRemoteMediaPath
+    }
+
+    init(
+        style: SubtitleTableRowActionMenuStyle,
+        showsCueGroup: Bool,
+        includesOpenFolder: Bool = true
+    ) {
         var elements: [SubtitleTableRowActionMenuElement] = [
             .action(.play),
-            .action(.openSubtitleFolder),
         ]
+        if includesOpenFolder {
+            elements.append(.action(.openSubtitleFolder))
+        }
         if style == .search {
             elements.append(.action(.saveToExcerpt))
         }
@@ -129,28 +143,21 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
     /// other list to move to still opens it.
     func isEnabled(
         _ action: SubtitleTableRowAction,
-        disabledActions: Set<SubtitleTableRowAction>,
-        canOpenFolder: Bool
+        disabledActions: Set<SubtitleTableRowAction>
     ) -> Bool {
         !disabledActions.contains(action)
-            && (action != .openSubtitleFolder || canOpenFolder)
     }
 
     /// Element positions the highlight may land on. Dividers and disabled
     /// actions are absent, so keyboard navigation skips them.
     func selectablePositions(
-        disabledActions: Set<SubtitleTableRowAction>,
-        canOpenFolder: Bool
+        disabledActions: Set<SubtitleTableRowAction>
     ) -> [Int] {
         elements.indices.filter { position in
             guard let action = action(at: position) else {
                 return false
             }
-            return isEnabled(
-                action,
-                disabledActions: disabledActions,
-                canOpenFolder: canOpenFolder
-            )
+            return isEnabled(action, disabledActions: disabledActions)
         }
     }
 }

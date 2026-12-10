@@ -24,15 +24,6 @@ enum SubtitleTableCueState: Hashable {
         }
     }
 
-    var subtitleFileIsAvailable: Bool {
-        switch self {
-        case .normal, .contentChanged, .unavailable(.videoMissing), .unavailable(.cueMissing):
-            true
-        case .unavailable:
-            false
-        }
-    }
-
     var unavailableMessage: String? {
         guard case .unavailable(let reason) = self else {
             return nil
@@ -64,16 +55,12 @@ enum SubtitleTableCueState: Hashable {
         guard isUnavailable else {
             return []
         }
-        var actions: Set<SubtitleTableRowAction> = [
+        return [
             .play,
             .saveToExcerpt,
             .moveToList,
             .duplicateToList,
         ]
-        if !subtitleFileIsAvailable {
-            actions.insert(.openSubtitleFolder)
-        }
-        return actions
     }
 }
 

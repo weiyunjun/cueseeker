@@ -933,5 +933,89 @@ struct FileRouteNavigationTests {
         #expect(sampleItems[2].id != sampleItems[4].id)
         #expect(WorkbenchCardMenuItem.selectablePositions(in: sampleItems) == [1, 3, 5])
     }
+
+    @Test
+    func libraryFolderContextMenuAndCoverSummaryMoreMenuItems() {
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.english)
+
+        let handlers = LibraryCardActionHandlers(
+            hasFolderPlaybackHistory: { _ in false },
+            playFolder: { _ in },
+            revealFile: { _ in },
+            viewVideoInFile: { _ in },
+            viewFolderInFile: { _ in },
+            showVideoInfo: { _ in },
+            showFolderInfo: { _ in },
+            changeCover: { _, _, _ in },
+            markVideo: { _, _ in },
+            markFolder: { _, _ in }
+        )
+        let localFolder = CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Volumes/Media/Anime/ShowA",
+            folderTitle: "ShowA",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 12
+        )
+        let remoteFolder = CompleteLibraryFolderSummaryPresentation(
+            folderPath: "smb://nas.local/media/ShowA",
+            folderTitle: "ShowA",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 12
+        )
+
+        let localCardMenu = LibraryFolderCard.contextMenuItems(
+            for: localFolder,
+            hasPlaybackHistory: true,
+            actions: handlers
+        )
+        #expect(localCardMenu.map { $0.isDivider ? "---" : $0.title } == [
+            "Resume",
+            "Reveal in Finder",
+            "View in File",
+            "Get Info",
+            "---",
+            "Edit Cover",
+            "Mark All as Finished",
+            "Mark All as Unwatched",
+            "Mark All as Watching",
+        ])
+
+        let remoteCardMenu = LibraryFolderCard.contextMenuItems(
+            for: remoteFolder,
+            hasPlaybackHistory: false,
+            actions: handlers
+        )
+        #expect(remoteCardMenu.map { $0.isDivider ? "---" : $0.title } == [
+            "Play",
+            "View in File",
+            "Get Info",
+            "---",
+            "Edit Cover",
+            "Mark All as Finished",
+            "Mark All as Unwatched",
+            "Mark All as Watching",
+        ])
+
+        for folder in [localFolder, remoteFolder] {
+            let coverSummaryMoreMenu = LibraryFolderCard.contextMenuItems(
+                for: folder,
+                actions: handlers,
+                includesPlaybackAction: false,
+                includesOpenFolder: false,
+                includesViewInFile: false
+            )
+            #expect(coverSummaryMoreMenu.map { $0.isDivider ? "---" : $0.title } == [
+                "Get Info",
+                "---",
+                "Edit Cover",
+                "Mark All as Finished",
+                "Mark All as Unwatched",
+                "Mark All as Watching",
+            ])
+        }
+    }
 }
 

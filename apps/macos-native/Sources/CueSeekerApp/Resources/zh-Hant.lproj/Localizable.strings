@@ -236,7 +236,7 @@
 "toast.library.video_not_in_library" = "影片不在媒體庫中";
 "toast.library.subtitle_not_in_library" = "字幕不在媒體庫中";
 "toast.library.excerpt_list_not_in_library" = "摘錄集不在媒體庫中";
-"toast.library.remote_folder_open_unsupported" = "僅本機項目支援在 Finder 中顯示";
+"toast.library.folder_not_found" = "找不到資料夾";
 "toast.deep_link.invalid" = "無效的 Deep Link";
 "toast.deep_link.close_dialog_first" = "請先關閉目前對話框";
 "toast.deep_link.close_command_panel_first" = "請先關閉命令面板";

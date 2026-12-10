@@ -185,11 +185,8 @@ enum LibraryToastRequest {
         alert("library.excerpt_list.not_in_library", L("toast.library.excerpt_list_not_in_library"))
     }
 
-    static var remoteFolderOpenUnsupported: ToastRequest {
-        alert(
-            "library.folder.remote_open_unsupported",
-            L("toast.library.remote_folder_open_unsupported")
-        )
+    static var folderNotFound: ToastRequest {
+        alert("library.folder.not_found", L("toast.library.folder_not_found"))
     }
 }
 

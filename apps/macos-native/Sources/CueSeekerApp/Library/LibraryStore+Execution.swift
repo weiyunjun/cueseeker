@@ -1524,14 +1524,46 @@ extension LibraryStore {
 
     // MARK: - Single-Domain Playback Navigation, History & Local File Reveal
 
-    func revealFile(atPath path: String) {
-        guard !path.isRemoteMediaPath else {
-            toast?.show(LibraryToastRequest.remoteFolderOpenUnsupported)
-            return
+    enum LocalFileRevealTarget: Equatable {
+        case selectItem(URL)
+        case openParentDirectory(URL)
+        case missing
+    }
+
+    static func resolveLocalFileRevealTarget(atPath path: String) -> LocalFileRevealTarget {
+        guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !path.isRemoteMediaPath
+        else {
+            return .missing
         }
-        NSWorkspace.shared.activateFileViewerSelecting([
-            URL(fileURLWithPath: path)
-        ])
+        let targetURL = URL.fromMediaPath(path).standardizedFileURL
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: targetURL.path) {
+            return .selectItem(targetURL)
+        }
+        let parentURL = targetURL.deletingLastPathComponent().standardizedFileURL
+        var parentIsDirectory: ObjCBool = false
+        if parentURL.path != targetURL.path,
+           parentURL.path.caseInsensitiveCompare("/Volumes") != .orderedSame,
+           fileManager.fileExists(atPath: parentURL.path, isDirectory: &parentIsDirectory),
+           parentIsDirectory.boolValue
+        {
+            return .openParentDirectory(parentURL)
+        }
+        return .missing
+    }
+
+    func revealFile(atPath path: String) {
+        switch Self.resolveLocalFileRevealTarget(atPath: path) {
+        case .selectItem(let targetURL):
+            NSWorkspace.shared.activateFileViewerSelecting([targetURL])
+        case .openParentDirectory(let parentURL):
+            if !NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: parentURL.path) {
+                toast?.show(LibraryToastRequest.folderNotFound)
+            }
+        case .missing:
+            toast?.show(LibraryToastRequest.folderNotFound)
+        }
     }
 
     func libraryPlaybackHistory(for video: LibraryVideo) -> LibraryPlaybackHistory? {

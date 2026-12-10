@@ -814,6 +814,15 @@ struct WorkbenchFileView: View {
         return (slots, groupScrollIDByNodeID)
     }
 
+    private func revealInFinderMenuItem(for path: String) -> [WorkbenchCardMenuItem] {
+        guard !path.isRemoteMediaPath else { return [] }
+        return [
+            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
+                library.revealFile(atPath: path)
+            }
+        ]
+    }
+
     private func rootFolderMenuItems(for folder: URL) -> [WorkbenchCardMenuItem] {
         let rootPath = folder.mediaPath
         let normalizedRoot = MediaFolderPathMatching.normalizedFolderPath(rootPath)
@@ -827,11 +836,7 @@ struct WorkbenchFileView: View {
                 folderPath: rootPath
             )).map { !$0.videos.isEmpty } ?? false
         }
-        var items: [WorkbenchCardMenuItem] = [
-            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
-                library.revealFile(atPath: rootPath)
-            }
-        ]
+        var items = revealInFinderMenuItem(for: rootPath)
         if includesViewInLibrary {
             items.append(
                 WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
@@ -872,10 +877,7 @@ struct WorkbenchFileView: View {
     }
 
     private func subfolderMenuItems(for folder: IndexedContentFolder) -> [WorkbenchCardMenuItem] {
-        [
-            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
-                library.revealFile(atPath: folder.folderPath)
-            },
+        revealInFinderMenuItem(for: folder.folderPath) + [
             WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
                 appState.openFileFolderInLibrary(folderPath: folder.folderPath)
             },
@@ -912,10 +914,8 @@ struct WorkbenchFileView: View {
                 iconWeight: .fill
             ) {
                 appState.openFileObjectPlayback(object, inFolderPath: folderPath, subtitle: subtitle)
-            },
-            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
-                library.revealFile(atPath: cardID)
-            },
+            }
+        ] + revealInFinderMenuItem(for: cardID) + [
             WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
                 if let subtitle {
                     appState.openFileSubtitleInLibrary(subtitlePath: subtitle.path, videoPath: object.videoPath)

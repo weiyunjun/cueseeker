@@ -8,9 +8,7 @@ enum SubtitleTableRowActionMenuStyle {
 }
 
 struct RowActionMenu: View {
-    var style: SubtitleTableRowActionMenuStyle = .search
-    var showsCueGroup = false
-    var canOpenFolder = true
+    let model: SubtitleTableRowActionMenuModel
     var disabledActions: Set<SubtitleTableRowAction> = []
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     @ObservedObject var submenuState: MenuSubmenuState<SubtitleTableRowAction>
@@ -44,20 +42,12 @@ struct RowActionMenu: View {
         .workbenchSubmenuTriggerContainer(state: submenuState)
     }
 
-    private var model: SubtitleTableRowActionMenuModel {
-        SubtitleTableRowActionMenuModel(style: style, showsCueGroup: showsCueGroup)
-    }
-
     private func actionRow(
         _ action: SubtitleTableRowAction,
         at position: Int
     ) -> some View {
         let isSubmenuParent = action.opensDestinationSubmenu
-        let isEnabled = model.isEnabled(
-            action,
-            disabledActions: disabledActions,
-            canOpenFolder: canOpenFolder
-        )
+        let isEnabled = model.isEnabled(action, disabledActions: disabledActions)
         return WorkbenchPopoverRow(
             title: action.title,
             isHighlighted: highlight.isSelected(position),

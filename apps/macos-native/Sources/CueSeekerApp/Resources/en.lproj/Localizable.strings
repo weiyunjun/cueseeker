@@ -236,7 +236,7 @@
 "toast.library.video_not_in_library" = "Video Not in Library";
 "toast.library.subtitle_not_in_library" = "Subtitle Not in Library";
 "toast.library.excerpt_list_not_in_library" = "Excerpt List Not in Library";
-"toast.library.remote_folder_open_unsupported" = "Only local items can be revealed in Finder";
+"toast.library.folder_not_found" = "Folder Not Found";
 "toast.deep_link.invalid" = "Invalid Deep Link";
 "toast.deep_link.close_dialog_first" = "Close Current Dialog First";
 "toast.deep_link.close_command_panel_first" = "Close Command Panel First";

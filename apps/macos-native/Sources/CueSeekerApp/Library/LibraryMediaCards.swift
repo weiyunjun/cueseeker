@@ -282,11 +282,15 @@ private struct LibraryVideoCard: View {
                 icon: .play,
                 iconWeight: .fill,
                 action: onOpen
-            ),
-            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
-                actions.revealFile(content.videoPath)
-            }
+            )
         ]
+        if !content.videoPath.isRemoteMediaPath {
+            items.append(
+                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
+                    actions.revealFile(content.videoPath)
+                }
+            )
+        }
         if layerContext.layer == .workbenchPage {
             items.append(
                 LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
@@ -464,7 +468,8 @@ struct LibraryFolderCard: View {
         hasPlaybackHistory: Bool = false,
         actions: LibraryCardActionHandlers,
         includesPlaybackAction: Bool = true,
-        includesOpenFolder: Bool = true
+        includesOpenFolder: Bool = true,
+        includesViewInFile: Bool = true
     ) -> [LibraryCardContextMenuItem] {
         var items: [LibraryCardContextMenuItem] = []
         if includesPlaybackAction {
@@ -478,17 +483,21 @@ struct LibraryFolderCard: View {
                 }
             )
         }
-        if includesOpenFolder {
+        if includesOpenFolder && !folder.folderPath.isRemoteMediaPath {
             items.append(
                 LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
                     actions.revealFile(folder.folderPath)
                 }
             )
         }
+        if includesViewInFile {
+            items.append(
+                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
+                    actions.viewFolderInFile(folder.folderPath)
+                }
+            )
+        }
         items.append(contentsOf: [
-            LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
-                actions.viewFolderInFile(folder.folderPath)
-            },
             LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
                 actions.showFolderInfo(folder.folderPath)
             },

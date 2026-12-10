@@ -236,7 +236,7 @@
 "toast.library.video_not_in_library" = "视频不在媒体库中";
 "toast.library.subtitle_not_in_library" = "字幕不在媒体库中";
 "toast.library.excerpt_list_not_in_library" = "摘录集不在媒体库中";
-"toast.library.remote_folder_open_unsupported" = "仅本地项目支持在访达中显示";
+"toast.library.folder_not_found" = "找不到文件夹";
 "toast.deep_link.invalid" = "无效的 Deep Link";
 "toast.deep_link.close_dialog_first" = "请先关闭当前弹窗";
 "toast.deep_link.close_command_panel_first" = "请先关闭命令面板";

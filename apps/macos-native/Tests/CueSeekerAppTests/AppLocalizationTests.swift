@@ -383,6 +383,7 @@ struct AppLocalizationTests {
             #expect(entries["export.error.database_prepare"] == nil)
             #expect(entries["export.error.database_bind"] == nil)
             #expect(entries["export.error.database_write"] == nil)
+            #expect(entries["toast.library.remote_folder_open_unsupported"] == nil)
         }
     }
 
@@ -396,6 +397,9 @@ struct AppLocalizationTests {
         #expect(en["library.open_folder"] == "Reveal in Finder")
         #expect(zhHans["library.open_folder"] == "在访达中显示")
         #expect(zhHant["library.open_folder"] == "在 Finder 中顯示")
+        #expect(en["toast.library.folder_not_found"] == "Folder Not Found")
+        #expect(zhHans["toast.library.folder_not_found"] == "找不到文件夹")
+        #expect(zhHant["toast.library.folder_not_found"] == "找不到資料夾")
 
         #expect(en["tooltip.topbar.command_panel"] == "Command Panel")
         #expect(zhHans["tooltip.topbar.command_panel"] == "命令面板")

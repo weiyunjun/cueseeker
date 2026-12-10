@@ -347,22 +347,6 @@ extension AppCoordinator {
         }
     }
 
-    func revealCurrentVideoFile() {
-        guard let currentPlaybackVideoPath else {
-            return
-        }
-
-        library.revealFile(atPath: currentPlaybackVideoPath)
-    }
-
-    func revealCurrentSubtitleFile() {
-        guard let subtitlePath = playback.currentPlaybackSubtitlePath else {
-            return
-        }
-
-        library.revealFile(atPath: subtitlePath)
-    }
-
     @discardableResult
     func play(
         _ result: SubtitleSearchResult,

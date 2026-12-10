@@ -684,3 +684,66 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .removeExcerpt,
     ])
 }
+
+@Test
+func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
+    #expect(SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: "/Volumes/Media/Show/EP01.srt"))
+    #expect(!SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: ""))
+    #expect(!SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: "   "))
+    for remotePath in [
+        "http://nas.local/webdav/EP01.srt",
+        "https://nas.local/webdav/EP01.ass",
+        "smb://nas.local/media/EP01.srt",
+        "ftp://nas.local/media/EP01.srt",
+        "nfs://nas.local/export/EP01.ass",
+    ] {
+        #expect(!SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: remotePath))
+    }
+
+    let remoteSearch = SubtitleTableRowActionMenuModel(
+        style: .search,
+        showsCueGroup: false,
+        includesOpenFolder: false
+    )
+    #expect(remoteSearch.actions == [
+        .play,
+        .saveToExcerpt,
+        .copyCueText,
+        .copyDeepLink,
+    ])
+
+    let remoteExcerpt = SubtitleTableRowActionMenuModel(
+        style: .excerpt,
+        showsCueGroup: true,
+        includesOpenFolder: false
+    )
+    #expect(remoteExcerpt.actions == [
+        .play,
+        .copyCueText,
+        .copyDeepLink,
+        .copyCueGroupText,
+        .moveToList,
+        .duplicateToList,
+        .removeExcerpt,
+    ])
+
+    let localExcerpt = SubtitleTableRowActionMenuModel(
+        style: .excerpt,
+        showsCueGroup: false,
+        includesOpenFolder: true
+    )
+    let unavailableStates: [SubtitleTableCueState] = [
+        .unavailable(.libraryUnavailable),
+        .unavailable(.subtitleMissing),
+        .unavailable(.videoMissing),
+        .unavailable(.cueMissing),
+    ]
+    for state in unavailableStates {
+        #expect(!state.disabledRowActions.contains(.openSubtitleFolder))
+        #expect(state.disabledRowActions == [.play, .saveToExcerpt, .moveToList, .duplicateToList])
+        #expect(localExcerpt.isEnabled(.openSubtitleFolder, disabledActions: state.disabledRowActions))
+        let selectable = localExcerpt.selectablePositions(disabledActions: state.disabledRowActions)
+        #expect(selectable.contains(1))
+        #expect(!selectable.contains(0))
+    }
+}

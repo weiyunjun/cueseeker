@@ -369,8 +369,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                         edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                         boundary: .viewport,
                         selectablePositions: model.selectablePositions(
-                            disabledActions: presentation.disabledActions,
-                            canOpenFolder: presentation.canOpenFolder
+                            disabledActions: presentation.disabledActions
                         ),
                         telemetry: ("table_row_menu", trigger),
                         onDismiss: { [weak coordinator] in
@@ -416,9 +415,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                 },
                 content: { presentation, layout, highlight, dismiss in
                     RowActionMenu(
-                        style: presentation.style,
-                        showsCueGroup: presentation.showsCueGroup,
-                        canOpenFolder: presentation.canOpenFolder,
+                        model: presentation.model,
                         disabledActions: presentation.disabledActions,
                         maximumHeight: layout.maximumHeight,
                         submenuState: tableMenuController.submenuState,

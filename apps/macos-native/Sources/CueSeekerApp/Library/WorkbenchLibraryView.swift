@@ -290,10 +290,10 @@ struct WorkbenchLibraryView: View {
                 appState.openLibraryFolderSummaryPlayback(forFolderPath: detail.folderPath)
             },
             secondaryAction: CoverSummarySecondaryAction(
-                title: L("library.open_folder"),
+                title: L("library.view_in_file"),
                 icon: .folder,
                 action: {
-                    library.revealFile(atPath: detail.folderPath)
+                    appState.openLibraryFolderInFile(folderPath: detail.folderPath)
                 }
             ),
             moreMenuAnchor: folderSummaryMoreMenuAnchor,
@@ -304,7 +304,8 @@ struct WorkbenchLibraryView: View {
                         for: folder,
                         actions: .appState(appState),
                         includesPlaybackAction: false,
-                        includesOpenFolder: false
+                        includesOpenFolder: false,
+                        includesViewInFile: false
                     ),
                     folderSummaryMoreMenuAnchor,
                     moreMenuOwnerID

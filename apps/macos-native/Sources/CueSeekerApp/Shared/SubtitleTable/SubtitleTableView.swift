@@ -48,10 +48,7 @@ struct SubtitleTableView: NSViewRepresentable {
 
     struct Actions {
         var onPlay: (SubtitleTableRow) -> Void
-        var onOpenSubtitleFile: (String) -> Void = { path in
-            guard !path.isRemoteMediaPath else { return }
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-        }
+        var onOpenSubtitleFile: (String) -> Void = { _ in }
         var rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search
         var rowActionDestinations: [SubtitleTableRowActionDestination] = []
         var onSaveExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
@@ -329,14 +326,18 @@ struct SubtitleTableRowMenuPresentation: Identifiable, Equatable {
     let id: UUID
     let style: SubtitleTableRowActionMenuStyle
     let showsCueGroup: Bool
-    let canOpenFolder: Bool
+    let includesOpenFolder: Bool
     let disabledActions: Set<SubtitleTableRowAction>
     let destinations: [SubtitleTableRowActionDestination]
     let target: SubtitleTableRow
     var anchorRevision: UInt64 = 0
 
     var model: SubtitleTableRowActionMenuModel {
-        SubtitleTableRowActionMenuModel(style: style, showsCueGroup: showsCueGroup)
+        SubtitleTableRowActionMenuModel(
+            style: style,
+            showsCueGroup: showsCueGroup,
+            includesOpenFolder: includesOpenFolder
+        )
     }
 }
 

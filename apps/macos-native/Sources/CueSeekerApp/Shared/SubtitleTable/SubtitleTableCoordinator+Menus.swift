@@ -132,7 +132,9 @@ extension SubtitleTableView.Coordinator {
                 id: presentationID,
                 style: actions.rowActionMenuStyle,
                 showsCueGroup: showsCueGroup,
-                canOpenFolder: canOpenSubtitleFile(target: target),
+                includesOpenFolder: SubtitleTableRowActionMenuModel.includesOpenFolder(
+                    forSubtitlePath: target.subtitlePath
+                ),
                 disabledActions: disabledRowActions(for: target),
                 destinations: actions.rowActionDestinations,
                 target: target
@@ -307,13 +309,11 @@ extension SubtitleTableView.Coordinator {
         actions.onToast?(TableToastRequest.copyCueGroupText)
     }
 
-    private func canOpenSubtitleFile(target: SubtitleTableRow) -> Bool {
-        !target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     private func openSubtitleFile(target: SubtitleTableRow) {
         let path = target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return }
+        guard SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: path) else {
+            return
+        }
         actions.onOpenSubtitleFile(path)
     }
 
