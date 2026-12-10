@@ -634,11 +634,11 @@
 - 高度：`--height-control`（36px），垂直居中
 - 排版规范：字号 14px，字重 500 Medium（`--font-weight-control`），Icon 与文本间距 `--spacing-2`
 - 状态映射：
-  - 已完成（Completed）：`check-circle`（18px 1.30px `--color-success-text`）+ `--color-success-text`（`Indexed [Folder]`、`Indexed All Folders`、`Removed [Folder]`）
-  - 进行中（In Progress）：`Spinner` + `--color-text-secondary`（`Indexing [Folder]`、`Indexing All Folders`、`Removing [Folder]`）
+  - 已完成（Completed）：`check-circle`（18px 1.30px `--color-success-text`）+ `--color-success-text`（`Indexed [Folder]`、`Removed [Folder]`）
+  - 进行中（In Progress）：`Spinner` + `--color-text-secondary`（`Indexing [Folder]`、`Removing [Folder]`）
   - 失败（Failed）：`warning`（18px 1.30px `--color-danger-text`）+ `--color-danger-text`（`Index Failed: [Folder]`、`Removal Failed: [Folder]`）
   - 闲置（Idle）：无左侧图标，`--color-text-secondary`（`Last Updated: yyyy-MM-dd HH:mm:ss` / `Last Updated: -`）。层级切换或重新进入时若无进行中操作则恢复闲置状态。
-- 点击交互：除从未索引（`Last Updated: -`）外，其余状态下状态文字支持点击（Hover 显示与当前文字同色下划线，Pointer 为 Grab，单击直接打开对应任务 `Index All`、`Index`、`Add Folder`、`Remove Folder` 的 `Task Info` 详情弹窗；若该任务记录已被删除则弹出 Toast 提示）。文本选词与拖拽分流详见 `UI Text Selection Rules.md`。
+- 点击交互：除从未索引（`Last Updated: -`）外，其余状态下状态文字支持点击（Hover 显示与当前文字同色下划线，Pointer 为 Grab，单击直接打开对应单文件夹任务 `Index`、`Add Folder`、`Remove Folder` 的 `Task Info` 详情弹窗；若该任务记录已被删除则弹出 Toast 提示）。文本选词与拖拽分流详见 `UI Text Selection Rules.md`。
 
 ### L-04.6 File Card Layout
 
@@ -1302,16 +1302,16 @@
 #### Structure / Current
 
 1. Icon（Leading，36×36px 无底框系统强调色同色深浅大图标）
-2. Line 1: Title（动作前缀 + 目标名称，统一字重与字色，单行截断，无路径）
-3. Line 2: Progress Text（In Progress 阶段文字 / Export to Anki 展示已成功张数、总张数与失败张数；Queued 状态与数量）
+2. Line 1: Title（动作前缀 + 目标名称：`Export to Anki: [File Name]`、`Index: [Folder]`、`Add Folder: [Folder]`、`Remove Folder: [Folder]`；统一字重与字色，单行截断，无路径）
+3. Line 2: Progress Text（In Progress 下 `Index` 与 `Add Folder` 不重复拼接文件夹名，扫描文件阶段或阶段总数为 `0` 时仅展示 `<阶段名称>`，有总数时展示 `<阶段名称>  <已完成> / <总数>`［两个半角空格分隔］；`Export to Anki` 展示已成功张数、总张数与失败张数；Queued 展示排队状态与数量）
 4. Line 3: Progress Bar（仅 In Progress，16px 高度容器居中展示 4px Capsule 进度条；Export to Anki 按已处理张数占总张数比例推进）
 
 #### Structure / History
 
 1. Icon（Leading，36×36px 无底框系统强调色同色深浅大图标）
-2. Line 1: Title（动作前缀 + 目标名称，统一字重与字色，单行截断，无路径）
+2. Line 1: Title（同 Current 动作前缀 + 目标名称，统一字重与字色，单行截断，无路径）
 3. Line 2: 数量与时间（Completed 与 Incomplete 格式一致；Export to Anki 在 Completed 下展示成功卡片数量，在 Incomplete 下展示总卡片数量）
-4. Line 3: Error Message（仅 Incomplete，16px 高度容器内单行尾部截断展示）
+4. Line 3: Error Message（仅 Incomplete，16px 高度容器内单行尾部截断展示单句失败原因）
 
 #### Icon Mapping
 
@@ -1371,17 +1371,20 @@
    1. Title：`Task Info`
    2. Close Button
 2. Content
-   1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Index All`、`Index`、`Add Folder`、`Remove Folder`）
-   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束），上方为业务信息分组（数量均为纯阿拉伯数字），最下方固定为 `Task Status` 分组
+   1. Task Header Row：任务图标与纯任务类型名称（`Export to Anki`、`Index`、`Add Folder`、`Remove Folder`；历史遗留 `Index All` 记录维持只读兼容展示）
+   2. Property Groups：Settings 风格只读属性卡片组（各属性行四边内边距恒为 `--spacing-4`，无 `--min-height-settings-row` 最小行高约束），从上到下依次为业务信息分组、`Task Status` 分组，以及（仅 `Index` 与 `Add Folder` 处于 `Completed` 时按需附于下方的）三个变更路径分组
       - Export to Anki：`Export Info`（File Name、Location、Card Count，以及 In Progress / Completed / Incomplete 状态下展示 Succeeded、Failed；Incomplete 状态下 Succeeded 固定为 0、Failed 固定为总数量）
-      - Index：单文件夹为 `Index Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count）；Index All 为常驻 `Index Info`（Completed 展示当前全部锁定目标去重汇总在库的 Folder Count、Video Count、Subtitle Count，与 `Library` 一级总览口径一致；Queued / In Progress / Incomplete 仅展示 `Folder Count: -`）、`Target Folders`（仅已进入执行锁定目标且目标根目录数 > 0 时展示，`#1`、`#2`... 完整文件夹路径）
-      - Add Folder：`Folder Info`（Location，以及仅 Completed 展示当前目标范围在库的 Folder Count、Video Count、Subtitle Count；因无有效配对未入库时均为 `0`）
+      - Index & Add Folder：统一为 `Index Info`——Queued / In Progress / Incomplete 仅展示 `Location`；Completed 依次展示 `Location`、`Folder Count`、`Video Count`、`Subtitle Count`，三项数量在当前目标路径范围在库去重总数后附带本次任务增删改计数（未发生项填 `0`：`Folder Count` 为 `{total} ({x} added, {y} removed)`，`Video Count` 与 `Subtitle Count` 为 `{total} ({x} added, {y} removed, {z} modified)`；无变更明细快照的历史旧记录维持纯数字展示，历史旧 `Index All` 记录维持原有 `Index Info` 与 `Target Folders` 只读兼容展示）
       - Remove Folder：`Folder Info`（Location）
       - Task Status：
-        - In Progress：Status、Current Stage、Progress（胶囊进度条与百分比，Remove Folder 无此行）、Created、Started
+        - In Progress：Status、Current Stage（`Index` 与 `Add Folder` 格式同 `L-06.10` 第 2 行阶段文字，不重复带文件夹名）、Progress（胶囊进度条与百分比，Remove Folder 无此行）、Created、Started
         - Queued：Status、Created
         - Completed：Status、Created、Started、Completed
         - Incomplete：Status、Failure Reason（`--color-danger-text` 多行左对齐折行）、Created、Started（排队期间取消或中断未开始时为 `-`）、Ended
+      - Change Groups（仅 `Index` 与 `Add Folder` 在 `Completed` 下按顺序展示；某类别新增、移除、修改计数全为 `0` 时隐藏该分组）：各组内严格按「新增 → 移除 → 修改」分段排列，每段各自从 `#1` 开始编号（`#` 前保留 1 个半角空格），同段路径按扁平化文件夹/文件自然排序排列，左侧行标题单行完整不折行，右侧展示解码后的完整路径并多行左对齐自然折行
+        - `Folder Changes`：`Added Folder Location #1, #2…`、`Removed Folder Location #1, #2…`（对比任务前后目标路径范围内直接含在库有效配对视频的媒体文件夹路径集合，含根目录自身直属）
+        - `Video Changes`：`Added Video Location #1, #2…`、`Removed Video Location #1, #2…`、`Modified Video Location #1, #2…`
+        - `Subtitle Changes`：`Added Subtitle Location #1, #2…`、`Removed Subtitle Location #1, #2…`、`Modified Subtitle Location #1, #2…`（视频与字幕仅在任务前后同一路径均在库且因自身大小/修改时间变化重索引或内部索引版本升级补齐自身入库属性时记为修改；单方更新不连带另一方，外部写入中跳过、同目录序号顺延、观看状态/进度或自定义封面变化不计入修改）
 
 #### Sizes
 
