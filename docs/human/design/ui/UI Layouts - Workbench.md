@@ -1303,8 +1303,8 @@
 
 1. Icon（Leading，36×36px 无底框系统强调色同色深浅大图标）
 2. Line 1: Title（动作前缀 + 目标名称：`Export to Anki: [File Name]`、`Index: [Folder]`、`Add Folder: [Folder]`、`Remove Folder: [Folder]`；统一字重与字色，单行截断，无路径）
-3. Line 2: Progress Text（In Progress 下 `Index` 与 `Add Folder` 不重复拼接文件夹名，扫描文件阶段或阶段总数为 `0` 时仅展示 `<阶段名称>`，有总数时展示 `<阶段名称>  <已完成> / <总数>`［两个半角空格分隔］；`Export to Anki` 展示已成功张数、总张数与失败张数；Queued 展示排队状态与数量）
-4. Line 3: Progress Bar（仅 In Progress，16px 高度容器居中展示 4px Capsule 进度条；Export to Anki 按已处理张数占总张数比例推进）
+3. Line 2: Progress Text（In Progress 下 `Index` 与 `Add Folder` 不重复拼接文件夹名，阶段名与计数之间统一用两个半角空格分隔且数字无千分位：第 1 阶段 `Scanning files` 已扫描文件夹数为 `0` 时仅展示阶段名、`>= 1` 时实时展示 `Scanning files  1 folder` / `Scanning files  {n} folders`［简：`正在扫描文件  已扫描 {n} 个文件夹`，繁：`正在掃描檔案  已掃描 {n} 個資料夾`］；第 2 ~ 4 阶段 `Indexing subtitles`、`Reading video info`、`Generating covers` 在待处理总数为 `0` 时仅展示阶段名、`> 0` 时展示 `<阶段名称>  <已完成> / <总数>`；第 5 阶段 `Optimizing database` 仅展示阶段名；`Export to Anki` 展示已成功张数、总张数与失败张数；Queued 展示排队状态与数量）
+4. Line 3: Progress Bar（仅 In Progress，16px 高度容器居中展示 4px Capsule 进度条；`Index` 与 `Add Folder` 按 5 阶段固定区间推进：第 1 阶段 `0% – 15%`、第 2 阶段 `15% – 55%`、第 3 阶段 `55% – 75%`、第 4 阶段 `75% – 95%`［全部封面完成停在 `95%`］、第 5 阶段 `95% – 100%`［无台词增删改无需整理空间时数据提交后直接跳至 `100%`］；`Export to Anki` 按已处理张数占总张数比例推进）
 
 #### Structure / History
 
