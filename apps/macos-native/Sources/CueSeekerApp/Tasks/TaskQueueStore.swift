@@ -190,10 +190,10 @@ struct TaskIndexResult: Equatable, Sendable {
     static let zero = TaskIndexResult(folderCount: 0, videoCount: 0, subtitleCount: 0)
 }
 
-/// Indexes the given folders and answers the in-library deduplicated video and
+/// Indexes the given folder and answers the in-library deduplicated video and
 /// subtitle counts within the task's target scope, which Task Info displays.
 typealias TaskIndexRunner = @Sendable (
-    _ folders: [URL],
+    _ folder: URL,
     _ onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
 ) async throws -> TaskIndexResult
 
@@ -523,45 +523,12 @@ final class TaskQueueStore: ObservableObject {
     /// order, sharing a single command timestamp (`createdAt`) across the batch.
     @discardableResult
     func enqueueIndexFolders(_ folders: [URL]) -> Bool {
-        guard !folders.isEmpty, let database, !hasLibraryTask else {
-            return false
-        }
-
-        let commandCreatedAt = Date()
-        do {
-            for folder in folders {
-                let normalized = folder.standardizedMediaURL
-                let record = try database.insertQueuedTask(
-                    kind: .index,
-                    fileName: IndexingStore.displayName(for: normalized),
-                    folderPath: "",
-                    itemCount: 0,
-                    oldPaths: [normalized.mediaPath],
-                    createdAt: commandCreatedAt
-                )
-                current.append(
-                    TaskQueueEntry(
-                        record: record,
-                        work: .indexFolder(normalized),
-                        progress: TaskProgressModel()
-                    )
-                )
-                AppLogger.shared.info(
-                    .task,
-                    "Task queued",
-                    details: "id=\(record.id) kind=\(record.kind.rawValue) target=\"\(record.fileName)\""
-                )
-            }
-            startEligibleTasks()
-            return true
-        } catch {
-            AppLogger.shared.error(
-                .task,
-                "Failed to queue task",
-                details: "kind=\(TaskRecordKind.index.rawValue) error=\"\(error.localizedDescription)\""
-            )
-            return false
-        }
+        enqueueLibraryTasks(
+            kind: .index,
+            folders: folders.map(\.standardizedMediaURL),
+            sharedCreatedAt: Date(),
+            makeWork: TaskWork.indexFolder
+        )
     }
 
     @discardableResult
@@ -571,24 +538,48 @@ final class TaskQueueStore: ObservableObject {
 
     @discardableResult
     func enqueueAddFolders(_ folders: [URL]) -> Bool {
+        enqueueLibraryTasks(
+            kind: .addFolder,
+            folders: folders.map(\.standardizedMediaURL),
+            makeWork: TaskWork.addFolder
+        )
+    }
+
+    @discardableResult
+    func enqueueRemoveFolder(_ folder: URL) -> Bool {
+        enqueueLibraryTasks(
+            kind: .removeFolder,
+            folders: [folder],
+            makeWork: TaskWork.removeFolder
+        )
+    }
+
+    /// A library task is only taken while no other exists, so it starts at
+    /// once. This is the rule; the File page's disabled controls only show it.
+    private func enqueueLibraryTasks(
+        kind: TaskRecordKind,
+        folders: [URL],
+        sharedCreatedAt: Date? = nil,
+        makeWork: (URL) -> TaskWork
+    ) -> Bool {
         guard !folders.isEmpty, let database, !hasLibraryTask else {
             return false
         }
 
         do {
             for folder in folders {
-                let normalized = folder.standardizedMediaURL
                 let record = try database.insertQueuedTask(
-                    kind: .addFolder,
-                    fileName: IndexingStore.displayName(for: normalized),
+                    kind: kind,
+                    fileName: IndexingStore.displayName(for: folder),
                     folderPath: "",
                     itemCount: 0,
-                    oldPaths: [normalized.mediaPath]
+                    oldPaths: [folder.mediaPath],
+                    createdAt: sharedCreatedAt ?? Date()
                 )
                 current.append(
                     TaskQueueEntry(
                         record: record,
-                        work: .addFolder(normalized),
+                        work: makeWork(folder),
                         progress: TaskProgressModel()
                     )
                 )
@@ -598,62 +589,6 @@ final class TaskQueueStore: ObservableObject {
                     details: "id=\(record.id) kind=\(record.kind.rawValue) target=\"\(record.fileName)\""
                 )
             }
-            startEligibleTasks()
-            return true
-        } catch {
-            AppLogger.shared.error(
-                .task,
-                "Failed to queue task",
-                details: "kind=\(TaskRecordKind.addFolder.rawValue) error=\"\(error.localizedDescription)\""
-            )
-            return false
-        }
-    }
-
-    @discardableResult
-    func enqueueRemoveFolder(_ folder: URL) -> Bool {
-        enqueueLibraryTask(
-            kind: .removeFolder,
-            fileName: IndexingStore.displayName(for: folder),
-            itemCount: 0,
-            oldPaths: [folder.mediaPath],
-            work: .removeFolder(folder)
-        )
-    }
-
-    /// A library task is only taken while no other exists, so it starts at
-    /// once. This is the rule; the File page's disabled controls only show it.
-    private func enqueueLibraryTask(
-        kind: TaskRecordKind,
-        fileName: String = "",
-        itemCount: Int,
-        oldPaths: [String],
-        work: TaskWork
-    ) -> Bool {
-        guard let database, !hasLibraryTask else {
-            return false
-        }
-
-        do {
-            let record = try database.insertQueuedTask(
-                kind: kind,
-                fileName: fileName,
-                folderPath: "",
-                itemCount: itemCount,
-                oldPaths: oldPaths
-            )
-            current.append(
-                TaskQueueEntry(
-                    record: record,
-                    work: work,
-                    progress: TaskProgressModel()
-                )
-            )
-            AppLogger.shared.info(
-                .task,
-                "Task queued",
-                details: "id=\(record.id) kind=\(record.kind.rawValue) target=\"\(record.fileName)\" items=\(itemCount)"
-            )
             startEligibleTasks()
             return true
         } catch {
@@ -849,9 +784,9 @@ final class TaskQueueStore: ObservableObject {
                 return nil
             }
         case .indexFolder(let folder):
-            runIndexing(startedEntry, folders: [folder], runner: runIndex)
+            runIndexing(startedEntry, folder: folder, runner: runIndex)
         case .addFolder(let folder):
-            runIndexing(startedEntry, folders: [folder], runner: runAddFolder)
+            runIndexing(startedEntry, folder: folder, runner: runAddFolder)
         case .removeFolder(let folder):
             let runRemoveFolder = runRemoveFolder
             run(id: startedEntry.id) {
@@ -863,12 +798,12 @@ final class TaskQueueStore: ObservableObject {
 
     private func runIndexing(
         _ entry: TaskQueueEntry,
-        folders: [URL],
+        folder: URL,
         runner: @escaping TaskIndexRunner
     ) {
         let progress = entry.progress
         run(id: entry.id) {
-            try await runner(folders) { indexProgress in
+            try await runner(folder) { indexProgress in
                 Task { @MainActor in
                     progress.indexProgress = indexProgress
                 }

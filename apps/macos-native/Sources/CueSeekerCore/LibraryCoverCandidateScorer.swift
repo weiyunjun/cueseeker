@@ -192,7 +192,7 @@ public struct LibraryCoverCandidateScorer: Sendable {
                 continue
             }
             let coverURL = coverURL(for: video, in: videoCoverDirectory)
-            let displayURL = LibraryCoverDisplayRenditionIndexer.displayURL(
+            let displayURL = Self.displayURL(
                 forVideoPath: video.videoPath,
                 in: displayCoverDirectory
             )
@@ -275,62 +275,6 @@ public struct LibraryCoverCandidateScorer: Sendable {
         into database: any LibraryCoverPersistence
     ) throws -> LibraryCoverIndexingResult {
         let committedVideos = try database.libraryCoverEligibleVideos(under: folders)
-        return try persistPreparedCovers(
-            prepared,
-            committedVideos: committedVideos,
-            folderReferenceVideos: committedVideos,
-            affectedFolderPaths: affectedFolderPaths,
-            coverDirectory: coverDirectory,
-            displayRenditionCommitToken: displayRenditionCommitToken,
-            algorithmVersion: algorithmVersion,
-            throwOnRevokedCommit: false,
-            into: database
-        )
-    }
-
-    public static func indexCovers(
-        videos: [LibraryCoverEligibleVideo],
-        folderReferenceVideos: [LibraryCoverEligibleVideo],
-        affectedVideoPaths: Set<String>,
-        affectedFolderPaths: Set<String>,
-        coverDirectory: URL,
-        displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken?,
-        algorithmVersion: Int = LibraryCoverCandidateScorer.algorithmVersion,
-        into database: any LibraryCoverPersistence,
-        generateCovers: ([GenerationJob]) async -> [GenerationResult]
-    ) async throws -> LibraryCoverIndexingResult {
-        let prepared = try await prepareCovers(
-            videos: videos,
-            affectedVideoPaths: affectedVideoPaths,
-            coverDirectory: coverDirectory,
-            algorithmVersion: algorithmVersion,
-            from: database,
-            generateCovers: generateCovers
-        )
-        return try persistPreparedCovers(
-            prepared,
-            committedVideos: videos,
-            folderReferenceVideos: folderReferenceVideos,
-            affectedFolderPaths: affectedFolderPaths,
-            coverDirectory: coverDirectory,
-            displayRenditionCommitToken: displayRenditionCommitToken,
-            algorithmVersion: algorithmVersion,
-            throwOnRevokedCommit: true,
-            into: database
-        )
-    }
-
-    private static func persistPreparedCovers(
-        _ prepared: PreparedCovers,
-        committedVideos: [LibraryCoverEligibleVideo],
-        folderReferenceVideos: [LibraryCoverEligibleVideo],
-        affectedFolderPaths: Set<String>,
-        coverDirectory: URL,
-        displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken?,
-        algorithmVersion: Int,
-        throwOnRevokedCommit: Bool,
-        into database: any LibraryCoverPersistence
-    ) throws -> LibraryCoverIndexingResult {
         let videoCoverDirectory = coverDirectory
             .appendingPathComponent("Videos", isDirectory: true)
         try FileManager.default.createDirectory(
@@ -383,9 +327,6 @@ public struct LibraryCoverCandidateScorer: Sendable {
                     )
                     return true
                 }) == true else {
-                    if throwOnRevokedCommit {
-                        throw CancellationError()
-                    }
                     continue
                 }
                 generatedCoverCount += 1
@@ -397,7 +338,7 @@ public struct LibraryCoverCandidateScorer: Sendable {
                 guard result.existingCover?.status != .generated else {
                     continue
                 }
-                let committed = try commitToken.commit {
+                _ = try commitToken.commit {
                     try database.upsertLibraryVideoCover(
                         videoFileID: videoFileID,
                         masterCoverPath: result.coverURL.path,
@@ -410,9 +351,6 @@ public struct LibraryCoverCandidateScorer: Sendable {
                         errorMessage: result.errorMessage
                     )
                     return true
-                }
-                if committed != true && throwOnRevokedCommit {
-                    throw CancellationError()
                 }
             }
         }
@@ -449,7 +387,7 @@ public struct LibraryCoverCandidateScorer: Sendable {
         }
 
         try refreshFolderCoverReferences(
-            for: folderReferenceVideos,
+            for: committedVideos,
             affectedFolderPaths: affectedFolderPaths.union(generatedFolderPaths),
             in: database
         )
@@ -676,7 +614,14 @@ public struct LibraryCoverCandidateScorer: Sendable {
     }
 
     public static func coverURL(for video: LibraryCoverEligibleVideo, in directory: URL) -> URL {
-        let digest = SHA256.hash(data: Data(video.videoPath.utf8))
+        displayURL(forVideoPath: video.videoPath, in: directory)
+    }
+
+    public static func displayURL(
+        forVideoPath videoPath: String,
+        in directory: URL
+    ) -> URL {
+        let digest = SHA256.hash(data: Data(videoPath.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         return directory.appendingPathComponent("\(digest).jpg")

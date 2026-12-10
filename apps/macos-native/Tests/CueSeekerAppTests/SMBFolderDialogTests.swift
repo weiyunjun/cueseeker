@@ -262,8 +262,7 @@ struct SMBFolderDialogTests {
 
         let gate = DispatchSemaphore(value: 0)
         var startedFolders: [URL] = []
-        app.tasks.runAddFolder = { folders, _ in
-            let folder = folders[0]
+        app.tasks.runAddFolder = { folder, _ in
             await MainActor.run {
                 startedFolders.append(folder)
             }

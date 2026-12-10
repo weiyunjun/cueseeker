@@ -491,14 +491,14 @@ func testFileDetailFolderInfoNestedRootsRenameAndTombstoneNonPreservation() thro
     #expect(initialMediaInfo.addedAt == t1)
     #expect(initialMediaInfo.updatedAt == t1)
 
-    // 2. Add /Media/Anime as a covered root -> gets its own addedAt (> t1) and inherits /Media's updatedAt (== t1)
-    try indexingDatabase.recordCoveredRootFolderAddition(animeRoot, coveredBy: mediaRoot)
+    // 2. Add /Media/Anime as a nested root via normal indexing -> gets its own addedAt & updatedAt (> t1)
+    _ = try indexer.index(folder: animeRoot, into: indexingDatabase)
     let coveredAnimeInfo = try libraryDatabase.fileDetailFolderInfo(for: animeRoot.path, isRootFolder: true)
     #expect(coveredAnimeInfo.folderCount == 1)
     #expect(coveredAnimeInfo.videoCount == 1)
     #expect(coveredAnimeInfo.subtitleCount == 1)
     #expect(try #require(coveredAnimeInfo.addedAt) > t1)
-    #expect(coveredAnimeInfo.updatedAt == t1)
+    #expect(try #require(coveredAnimeInfo.updatedAt) > t1)
 
     // Pin /Media/Anime's created_at to t2 before indexing /Media/Anime alone
     try executeDatabaseTestSQLite(

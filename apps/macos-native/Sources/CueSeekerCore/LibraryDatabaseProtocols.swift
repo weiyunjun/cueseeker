@@ -62,10 +62,6 @@ public protocol LibraryCoverPersistence: Sendable {
     func libraryCoverEligibleVideos(
         inFolderPaths folderPaths: Set<String>
     ) throws -> [LibraryCoverEligibleVideo]
-    func libraryCoverDisplayCandidates(under folders: [URL]) throws -> [LibraryCoverDisplayCandidate]
-    func libraryCoverDisplayCandidates(
-        videoPaths: Set<String>
-    ) throws -> [LibraryCoverDisplayCandidate]
     func libraryVideoCover(forVideoFileID videoFileID: Int64) throws -> LibraryVideoCover?
 
     func upsertLibraryVideoCover(
@@ -129,13 +125,6 @@ public extension LibraryCoverPersistence {
             let candidatePath = url.isRemoteMediaURL ? url.mediaPath : url.resolvingSymlinksInPath().path
             return resolvedFolderPaths.contains(candidatePath)
         }
-    }
-
-    func libraryCoverDisplayCandidates(
-        videoPaths: Set<String>
-    ) throws -> [LibraryCoverDisplayCandidate] {
-        try libraryCoverDisplayCandidates(under: parentFolders(forVideoPaths: videoPaths))
-            .filter { videoPaths.contains($0.videoPath) }
     }
 
     func upsertLibraryVideoCover(

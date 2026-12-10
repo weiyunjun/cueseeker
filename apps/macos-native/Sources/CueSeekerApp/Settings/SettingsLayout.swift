@@ -40,15 +40,18 @@ struct SettingsPage<Content: View>: View {
 struct SettingsGroup<Content: View>: View {
     private let title: String?
     private let titleLazyItemID: AnyHashable?
+    private let isLazy: Bool
     private let content: Content
 
     init(
         title: String? = nil,
         titleLazyItemID: AnyHashable? = nil,
+        isLazy: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.titleLazyItemID = titleLazyItemID
+        self.isLazy = isLazy
         self.content = content()
     }
 
@@ -68,27 +71,38 @@ struct SettingsGroup<Content: View>: View {
                 .workbenchLazyItemID(titleLazyItemID)
             }
 
+            cardRows
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                        style: .continuous
+                    )
+                    .fill(WorkbenchRedesignColors.tableBg)
+                )
+                .overlay(
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                        style: .continuous
+                    )
+                    .strokeBorder(
+                        WorkbenchRedesignColors.borderControl,
+                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                    )
+                )
+        }
+    }
+
+    @ViewBuilder
+    private var cardRows: some View {
+        if isLazy {
+            LazyVStack(spacing: 0) {
+                content
+            }
+        } else {
             VStack(spacing: 0) {
                 content
             }
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
-                    style: .continuous
-                )
-                .fill(WorkbenchRedesignColors.tableBg)
-            )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
-                    style: .continuous
-                )
-                .strokeBorder(
-                    WorkbenchRedesignColors.borderControl,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-            )
         }
     }
 }

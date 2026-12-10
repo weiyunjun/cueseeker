@@ -186,17 +186,23 @@ func libraryCoverDisplayBackfillUsesMasterAndIsIdempotent() async throws {
         errorMessage: nil
     )
 
-    let indexer = LibraryCoverDisplayRenditionIndexer(
-        configuration: .init(coverDirectory: coverDirectory, maxConcurrentRenditions: 2)
+    let indexer = LibraryCoverIndexer(
+        configuration: .init(maxConcurrentVideos: 2, coverDirectory: coverDirectory)
     )
-    let firstResult = try await indexer.backfillDisplayRenditions(
+    let videos = try coverDatabase.libraryCoverEligibleVideos(under: [mediaDirectory])
+    let firstPrepared = try await indexer.prepareCovers(
+        videos: videos,
+        from: coverDatabase
+    )
+    let firstResult = try indexer.commitPreparedCovers(
+        firstPrepared,
         under: [mediaDirectory],
         into: coverDatabase
     )
-    #expect(firstResult.eligibleMasterCoverCount == 1)
-    #expect(firstResult.skippedFreshDisplayCoverCount == 0)
+    #expect(firstResult.eligibleVideoCount == 1)
+    #expect(firstResult.skippedFreshCoverCount == 1)
+    #expect(firstResult.generatedCoverCount == 0)
     #expect(firstResult.generatedDisplayCoverCount == 1)
-    #expect(firstResult.clearedInvalidDisplayCoverCount == 0)
     #expect(firstResult.failedDisplayCoverCount == 0)
     #expect(try Data(contentsOf: masterURL) == masterDataBefore)
     #expect(try modificationDate(at: masterURL) == masterModificationDateBefore)
@@ -214,27 +220,36 @@ func libraryCoverDisplayBackfillUsesMasterAndIsIdempotent() async throws {
     #expect(displayMetadata.height == 288)
     let displayModificationDateBefore = try modificationDate(at: displayURL)
 
-    let secondResult = try await indexer.backfillDisplayRenditions(
+    let secondPrepared = try await indexer.prepareCovers(
+        videos: videos,
+        from: coverDatabase
+    )
+    let secondResult = try indexer.commitPreparedCovers(
+        secondPrepared,
         under: [mediaDirectory],
         into: coverDatabase
     )
-    #expect(secondResult.eligibleMasterCoverCount == 1)
-    #expect(secondResult.skippedFreshDisplayCoverCount == 1)
+    #expect(secondResult.eligibleVideoCount == 1)
+    #expect(secondResult.skippedFreshCoverCount == 1)
+    #expect(secondResult.generatedCoverCount == 0)
     #expect(secondResult.generatedDisplayCoverCount == 0)
-    #expect(secondResult.clearedInvalidDisplayCoverCount == 0)
     #expect(secondResult.failedDisplayCoverCount == 0)
     #expect(try modificationDate(at: displayURL) == displayModificationDateBefore)
 
     try FileManager.default.removeItem(at: displayURL)
-    try FileManager.default.removeItem(at: masterURL)
-    let missingFilesResult = try await indexer.backfillDisplayRenditions(
+    try Data("corrupt-master".utf8).write(to: masterURL)
+    let corruptMasterPrepared = try await indexer.prepareCovers(
+        videos: videos,
+        from: coverDatabase
+    )
+    let corruptMasterResult = try indexer.commitPreparedCovers(
+        corruptMasterPrepared,
         under: [mediaDirectory],
         into: coverDatabase
     )
-    #expect(missingFilesResult.eligibleMasterCoverCount == 1)
-    #expect(missingFilesResult.generatedDisplayCoverCount == 0)
-    #expect(missingFilesResult.clearedInvalidDisplayCoverCount == 1)
-    #expect(missingFilesResult.failedDisplayCoverCount == 1)
+    #expect(corruptMasterResult.eligibleVideoCount == 1)
+    #expect(corruptMasterResult.generatedDisplayCoverCount == 0)
+    #expect(corruptMasterResult.failedDisplayCoverCount == 1)
     let clearedCover = try #require(
         try coverDatabase.libraryVideoCover(forVideoFileID: video.videoFileID)
     )

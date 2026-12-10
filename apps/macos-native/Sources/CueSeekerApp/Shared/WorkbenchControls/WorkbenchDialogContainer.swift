@@ -29,6 +29,7 @@ struct WorkbenchDialogContainer<
     var isCloseEnabled: Bool = true
     var closesOnEscape: Bool = false
     var reservesScrollFocusRingClearance: Bool = true
+    var lazyTextItems: [WorkbenchLazyTextItem]? = nil
     var externalScrollBridge: WorkbenchScrollViewBridge? = nil
     let onClose: () -> Void
     let content: Content
@@ -55,6 +56,7 @@ struct WorkbenchDialogContainer<
         isCloseEnabled: Bool = true,
         closesOnEscape: Bool = false,
         reservesScrollFocusRingClearance: Bool = true,
+        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         externalScrollBridge: WorkbenchScrollViewBridge? = nil,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content,
@@ -69,6 +71,7 @@ struct WorkbenchDialogContainer<
         self.isCloseEnabled = isCloseEnabled
         self.closesOnEscape = closesOnEscape
         self.reservesScrollFocusRingClearance = reservesScrollFocusRingClearance
+        self.lazyTextItems = lazyTextItems
         self.externalScrollBridge = externalScrollBridge
         self.onClose = onClose
         self.content = content()
@@ -254,7 +257,11 @@ struct WorkbenchDialogContainer<
         contentID: AnyHashable?,
         bridge: WorkbenchScrollViewBridge?
     ) -> some View {
-        let baseScroll = WorkbenchScrollView(controller: controller, bridge: bridge) {
+        let baseScroll = WorkbenchScrollView(
+            controller: controller,
+            lazyTextItems: lazyTextItems,
+            bridge: bridge
+        ) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, scrollAntiClipPadding)

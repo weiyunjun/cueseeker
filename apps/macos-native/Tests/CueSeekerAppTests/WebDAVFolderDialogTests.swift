@@ -202,11 +202,9 @@ struct WebDAVFolderDialogTests {
         #expect(session.selectedFolderPaths.isEmpty)
 
         // Step 2 Add with nothing selected -> adds current directory ("NieR:Automata")
-        app.tasks.runAddFolder = { folders, _ in
+        app.tasks.runAddFolder = { folder, _ in
             await MainActor.run {
-                for folder in folders {
-                    app.indexing.appendFolder(folder)
-                }
+                app.indexing.appendFolder(folder)
             }
             return TaskIndexResult(videoCount: 1, subtitleCount: 1)
         }
@@ -466,8 +464,7 @@ struct WebDAVFolderDialogTests {
 
         let gate = DispatchSemaphore(value: 0)
         var startedFolders: [URL] = []
-        app.tasks.runAddFolder = { folders, _ in
-            let folder = folders[0]
+        app.tasks.runAddFolder = { folder, _ in
             await MainActor.run {
                 startedFolders.append(folder)
             }

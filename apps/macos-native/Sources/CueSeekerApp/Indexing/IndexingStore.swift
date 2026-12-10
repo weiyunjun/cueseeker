@@ -106,10 +106,6 @@ final class IndexingStore: ObservableObject {
         userDefaults.set(taskID, forKey: Self.lastUpdatedTaskIDKey)
     }
 
-    func recordLastIndexedDate(_ date: Date) {
-        recordLastUpdatedDate(date)
-    }
-
     func clearTransientNotice() {
         operationNotice = nil
         removedFolderNotice = nil

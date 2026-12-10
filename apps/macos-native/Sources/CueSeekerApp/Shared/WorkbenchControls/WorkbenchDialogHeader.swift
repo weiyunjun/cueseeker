@@ -85,6 +85,8 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
     let dialogTitle: String
     let icon: AppIcon
     let headerTitle: String
+    let headerLazyItemID: AnyHashable?
+    let lazyTextItems: [WorkbenchLazyTextItem]?
     let onClose: () -> Void
     let content: Content
 
@@ -94,12 +96,16 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
         dialogTitle: String,
         icon: AppIcon,
         headerTitle: String,
+        headerLazyItemID: AnyHashable? = nil,
+        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.dialogTitle = dialogTitle
         self.icon = icon
         self.headerTitle = headerTitle
+        self.headerLazyItemID = headerLazyItemID
+        self.lazyTextItems = lazyTextItems
         self.onClose = onClose
         self.content = content()
     }
@@ -110,12 +116,16 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
             title: dialogTitle,
             width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
-            layoutMode: .scrollFitContent(),
+            layoutMode: lazyTextItems != nil
+                ? .fixedHeight(WorkbenchControlMetrics.redesignDialogMaxHeight)
+                : .scrollFitContent(),
             closesOnEscape: true,
+            lazyTextItems: lazyTextItems,
             onClose: onClose
         ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 WorkbenchDetailHeaderRow(icon: icon, title: headerTitle)
+                    .workbenchLazyItemID(headerLazyItemID)
                 content
             }
         }

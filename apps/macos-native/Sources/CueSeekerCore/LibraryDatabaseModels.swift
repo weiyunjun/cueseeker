@@ -349,18 +349,6 @@ public struct LibraryVideoCover: Equatable, Sendable {
     public let generatedAt: String
 }
 
-public struct LibraryCoverDisplayCandidate: Equatable, Sendable, Identifiable {
-    public let videoFileID: Int64
-    public let videoPath: String
-    public let masterCoverPath: String
-    public let displayCoverPath: String?
-    public let displayProfileVersion: Int?
-
-    public var id: Int64 {
-        videoFileID
-    }
-}
-
 public struct LibraryUserCover: Equatable, Sendable {
     public let displayCoverPath: String
     public let revision: String

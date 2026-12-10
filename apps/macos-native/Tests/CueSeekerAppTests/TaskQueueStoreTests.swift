@@ -723,8 +723,8 @@ func enqueueIndexFolderPopulatesFolderNameAndRunsSingleFolderRunner() async thro
     defer { removeTemporaryDatabase(at: databaseURL) }
 
     var indexedFolders: [URL] = []
-    store.runIndex = { folders, _ in
-        await MainActor.run { indexedFolders = folders }
+    store.runIndex = { folder, _ in
+        await MainActor.run { indexedFolders.append(folder) }
         return TaskIndexResult(folderCount: 1, videoCount: 2, subtitleCount: 3)
     }
 
@@ -1173,8 +1173,8 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
                 throw match.error
             }
         },
-        runIndex: { folders, _ in
-            let target = folders.first?.path ?? ""
+        runIndex: { folder, _ in
+            let target = folder.path
             if let match = cases.first(where: { target.hasSuffix($0.name) }) {
                 throw match.error
             }
@@ -1236,6 +1236,7 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     }
 }
 
+@MainActor
 @Test
 func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
     defer { AppLocalization.apply(.english) }
@@ -1260,6 +1261,7 @@ func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
     #expect(renderedDeep.contains(#""cueSeekerTaskError":1"#))
 }
 
+@MainActor
 @Test
 func taskErrorDiagnosticLogTextUsesReadableEnglishWithoutRawJSON() {
     defer { AppLocalization.apply(.english) }
@@ -1732,8 +1734,8 @@ func enqueueIndexFoldersRunsSeriallyWithSharedCreatedAtAndContinuesPastSingleFai
     var observedOrder: [String] = []
     let store = TaskQueueStore(
         database: try TaskRecordDatabase(path: databaseURL),
-        runIndex: { folders, _ in
-            let path = folders.first?.path ?? ""
+        runIndex: { folder, _ in
+            let path = folder.path
             await MainActor.run { observedOrder.append(path) }
             if path == beta.path {
                 throw SubtitleFileScanningError.folderNotFound(path)

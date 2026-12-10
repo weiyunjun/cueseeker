@@ -665,9 +665,9 @@ func serialIndexAllProgressAdvancesMonotonicallyPerFolderAcrossAllFourStagesIncl
     let lock = NSLock()
     nonisolated(unsafe) var samplesByFolder: [String: [TaskIndexProgress]] = [:]
     let originalRunIndex = app.tasks.runIndex
-    app.tasks.runIndex = { folders, onProgress in
-        let folderName = folders.first?.lastPathComponent ?? ""
-        return try await originalRunIndex(folders) { progress in
+    app.tasks.runIndex = { folder, onProgress in
+        let folderName = folder.lastPathComponent
+        return try await originalRunIndex(folder) { progress in
             lock.lock()
             samplesByFolder[folderName, default: []].append(progress)
             lock.unlock()

@@ -75,18 +75,15 @@ extension AppCoordinator {
     /// Hands the queue the library task runners once the indexing store and
     /// cross-domain stores are initialized.
     func configureLibraryTaskRunners() {
-        tasks.runIndex = { [weak indexing] folders, onProgress in
-            guard let folder = folders.first else {
-                throw CancellationError()
-            }
-            return try await IndexingStore.runIndex(
+        tasks.runIndex = { [weak indexing] folder, onProgress in
+            try await IndexingStore.runIndex(
                 folder: folder,
                 onProgress: onProgress,
                 store: indexing
             )
         }
-        tasks.runAddFolder = { [weak self] folders, onProgress in
-            guard let self, let folder = folders.first else {
+        tasks.runAddFolder = { [weak self] folder, onProgress in
+            guard let self else {
                 throw CancellationError()
             }
             return try await self.performFolderAddition(folder, onProgress: onProgress)

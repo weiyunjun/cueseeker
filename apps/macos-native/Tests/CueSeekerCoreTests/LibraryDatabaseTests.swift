@@ -243,9 +243,6 @@ func libraryCoverRecordsStoreVideoSnapshotAndFolderReference() throws {
     )
     let storedCover = try LibraryCoverDatabase(path: databaseURL).libraryVideoCover(forVideoFileID: video.videoFileID)
     let cover = try #require(storedCover)
-    let selectedDisplayCandidates = try LibraryCoverDatabase(
-        path: databaseURL
-    ).libraryCoverDisplayCandidates(videoPaths: [videoURL.path])
     #expect(cover.masterCoverPath == "/Library/Application Support/CueSeeker/Covers/Videos/example.jpg")
     #expect(cover.displayCoverPath == "/Library/Application Support/CueSeeker/Covers/Display/v1/example.jpg")
     #expect(cover.displayProfileVersion == 1)
@@ -257,7 +254,6 @@ func libraryCoverRecordsStoreVideoSnapshotAndFolderReference() throws {
     #expect(cover.status == .generated)
     #expect(cover.errorMessage == nil)
     #expect(cover.generatedAt.contains("."))
-    #expect(selectedDisplayCandidates.map(\.videoPath) == [videoURL.path])
 
     try LibraryCoverDatabase(path: databaseURL).upsertLibraryFolderCover(
         folderPath: video.folderPath,
@@ -1578,7 +1574,7 @@ func playbackHistoryAndWatchStateTransitionsUpdateWatchStatusFacetCountsIncremen
 
 @Test
 func indexingPersistsStableBatchCreatedAtAndExtensionStrippedDisplayTitles() throws {
-    #expect(DatabaseBootstrap.currentSchemaVersion == 72)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 73)
 
     let container = FileManager.default.temporaryDirectory
         .appendingPathComponent("CueSeekerBatchSortTests-\(UUID().uuidString)", isDirectory: true)

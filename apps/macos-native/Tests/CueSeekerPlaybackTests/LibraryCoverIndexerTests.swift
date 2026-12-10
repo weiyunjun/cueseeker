@@ -34,10 +34,11 @@ func fallbackCoverRetriesWithoutIndexedContentChanges() async throws {
         errorMessage: "decoder unavailable"
     )
 
-    let result = try await makeAutomaticCoverIndexer(
-        coverDirectory: fixture.coverDirectory,
-        ffmpeg: ffmpeg
-    ).indexCovers(
+    let result = try await runPreparedCoverIndexing(
+        using: makeAutomaticCoverIndexer(
+            coverDirectory: fixture.coverDirectory,
+            ffmpeg: ffmpeg
+        ),
         under: fixture.mediaDirectory,
         affectedVideoPaths: [],
         affectedFolderPaths: [],
@@ -100,10 +101,11 @@ func userVideoCoverPreventsAutomaticCoverModification() async throws {
         )
     )
 
-    let result = try await makeAutomaticCoverIndexer(
-        coverDirectory: fixture.coverDirectory,
-        ffmpeg: ffmpeg
-    ).indexCovers(
+    let result = try await runPreparedCoverIndexing(
+        using: makeAutomaticCoverIndexer(
+            coverDirectory: fixture.coverDirectory,
+            ffmpeg: ffmpeg
+        ),
         under: fixture.mediaDirectory,
         affectedVideoPaths: [fixture.videoURL.path],
         affectedFolderPaths: [fixture.mediaDirectory.path],
@@ -160,10 +162,11 @@ func failedAutomaticCoverRefreshPreservesPreviousAutomaticCover() async throws {
         )
     )
 
-    let result = try await makeAutomaticCoverIndexer(
-        coverDirectory: fixture.coverDirectory,
-        ffmpeg: ffmpeg
-    ).indexCovers(
+    let result = try await runPreparedCoverIndexing(
+        using: makeAutomaticCoverIndexer(
+            coverDirectory: fixture.coverDirectory,
+            ffmpeg: ffmpeg
+        ),
         under: fixture.mediaDirectory,
         affectedVideoPaths: [fixture.videoURL.path],
         affectedFolderPaths: [fixture.mediaDirectory.path],
@@ -219,10 +222,11 @@ func unchangedAutomaticCoverRemainsFreshDuringFallbackRetryScan() async throws {
         errorMessage: nil
     )
 
-    let result = try await makeAutomaticCoverIndexer(
-        coverDirectory: fixture.coverDirectory,
-        ffmpeg: ffmpeg
-    ).indexCovers(
+    let result = try await runPreparedCoverIndexing(
+        using: makeAutomaticCoverIndexer(
+            coverDirectory: fixture.coverDirectory,
+            ffmpeg: ffmpeg
+        ),
         under: fixture.mediaDirectory,
         affectedVideoPaths: [],
         affectedFolderPaths: [],
@@ -251,10 +255,11 @@ func cancelledCoverIndexStartsNoFurtherCoverAndWritesNothing() async throws {
     let lock = NSLock()
     nonisolated(unsafe) var maxGenerated = 0
     await #expect(throws: CancellationError.self) {
-        try await makeAutomaticCoverIndexer(
-            coverDirectory: fixture.coverDirectory,
-            ffmpeg: ffmpeg
-        ).indexCovers(
+        try await runPreparedCoverIndexing(
+            using: makeAutomaticCoverIndexer(
+                coverDirectory: fixture.coverDirectory,
+                ffmpeg: ffmpeg
+            ),
             under: fixture.mediaDirectory,
             into: fixture.coverDatabase
         ) { generated, _ in
@@ -309,7 +314,8 @@ func coverGenerationLeavesSearchAndPageWorkRunning() async throws {
     // only be timed after it.
     let (probeDelays, probeDelay) = AsyncStream.makeStream(of: TimeInterval.self)
     let indexing = Task(priority: .userInitiated) {
-        try await indexer.indexCovers(
+        try await runPreparedCoverIndexing(
+            using: indexer,
             under: fixture.mediaDirectory,
             into: fixture.coverDatabase
         ) { generated, total in
@@ -431,6 +437,29 @@ private func addAutomaticCoverVideos(
             audioTracks: []
         )
     }
+}
+
+private func runPreparedCoverIndexing(
+    using indexer: LibraryCoverIndexer,
+    under folder: URL,
+    affectedVideoPaths: Set<String> = [],
+    affectedFolderPaths: Set<String> = [],
+    into database: any LibraryCoverPersistence,
+    onProgress: (@Sendable (Int, Int) -> Void)? = nil
+) async throws -> LibraryCoverIndexingResult {
+    let videos = try database.libraryCoverEligibleVideos(under: [folder])
+    let prepared = try await indexer.prepareCovers(
+        videos: videos,
+        affectedVideoPaths: affectedVideoPaths,
+        from: database,
+        onProgress: onProgress
+    )
+    return try indexer.commitPreparedCovers(
+        prepared,
+        under: [folder],
+        affectedFolderPaths: affectedFolderPaths,
+        into: database
+    )
 }
 
 private func makeAutomaticCoverIndexer(
@@ -599,7 +628,8 @@ func singleOpenInProcessCoverSamplingGeneratesMasterAndDisplayCovers() async thr
         )
     )
 
-    let result = try await indexer.indexCovers(
+    let result = try await runPreparedCoverIndexing(
+        using: indexer,
         under: fixture.mediaDirectory,
         affectedVideoPaths: [fixture.videoURL.path],
         affectedFolderPaths: [fixture.mediaDirectory.path],

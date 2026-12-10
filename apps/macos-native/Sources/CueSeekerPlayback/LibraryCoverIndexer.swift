@@ -103,31 +103,6 @@ public struct LibraryCoverIndexer: Sendable {
         )
     }
 
-    /// `onProgress` reports how many covers have been generated and how many
-    /// were found to need generating.
-    @discardableResult
-    public func indexCovers(
-        under folder: URL,
-        affectedVideoPaths: Set<String> = [],
-        affectedFolderPaths: Set<String> = [],
-        into database: any LibraryCoverPersistence,
-        onProgress: (@Sendable (Int, Int) -> Void)? = nil
-    ) async throws -> LibraryCoverIndexingResult {
-        let videos = try database.libraryCoverEligibleVideos(under: [folder])
-        return try await LibraryCoverCandidateScorer.indexCovers(
-            videos: videos,
-            folderReferenceVideos: videos,
-            affectedVideoPaths: affectedVideoPaths,
-            affectedFolderPaths: affectedFolderPaths,
-            coverDirectory: configuration.coverDirectory,
-            displayRenditionCommitToken: configuration.displayRenditionCommitToken,
-            algorithmVersion: Self.algorithmVersion,
-            into: database
-        ) { jobs in
-            await self.generateCovers(for: jobs, onProgress: onProgress)
-        }
-    }
-
     /// A cancelled task starts no further cover once the ones already being
     /// generated finish. What they produced is kept like any other result.
     private func generateCovers(

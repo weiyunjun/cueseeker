@@ -19,7 +19,6 @@ extension IndexingDatabase {
                 createdAt: now,
                 updatedAt: now,
                 volumeIdentity: volumeIdentity,
-                overwriteCreatedAt: false,
                 overwriteUpdatedAt: false
             )
         }
@@ -386,66 +385,6 @@ extension IndexingDatabase {
         return paths
     }
 
-    public func recordCoveredRootFolderAddition(
-        _ folder: URL,
-        coveredBy coveringRoot: URL,
-        volumeIdentity: LocalVolumeIdentity? = nil
-    ) throws {
-        let resolvedVolume = volumeIdentity ?? (try? LocalVolumeIdentity.capture(for: folder))
-        try database.withImmediateTransaction {
-            let folderPath = folder.standardizedMediaURL.mediaPath
-            let coveringVariants = MediaFolderPathMatching.folderPathVariants(
-                for: coveringRoot.standardizedMediaURL
-            )
-            let now = ISO8601DateFormatter().string(from: Date())
-            var coveringUpdatedAt: String?
-
-            if !coveringVariants.isEmpty {
-                let placeholders = SQLiteStatement.inPlaceholders(count: coveringVariants.count)
-                let rootSelect = try database.prepare(
-                    """
-                    SELECT updated_at
-                    FROM library_root_folders
-                    WHERE path IN (\(placeholders)) AND updated_at != ''
-                    LIMIT 1;
-                    """
-                )
-                try rootSelect.bindValues(coveringVariants)
-                if try rootSelect.step() {
-                    coveringUpdatedAt = rootSelect.stringColumn(0)
-                }
-
-                if coveringUpdatedAt == nil {
-                    let spSelect = try database.prepare(
-                        """
-                        SELECT COALESCE(NULLIF(last_successful_index_at, ''), NULLIF(updated_at, ''), created_at)
-                        FROM search_paths
-                        WHERE path IN (\(placeholders))
-                        LIMIT 1;
-                        """
-                    )
-                    try spSelect.bindValues(coveringVariants)
-                    if try spSelect.step() {
-                        let candidate = spSelect.stringColumn(0)
-                        if !candidate.isEmpty {
-                            coveringUpdatedAt = candidate
-                        }
-                    }
-                }
-            }
-
-            let resolvedUpdatedAt = coveringUpdatedAt ?? now
-            try upsertRootFolderMetadataInCurrentTransaction(
-                path: folderPath,
-                createdAt: now,
-                updatedAt: resolvedUpdatedAt,
-                volumeIdentity: resolvedVolume,
-                overwriteCreatedAt: true,
-                overwriteUpdatedAt: true
-            )
-        }
-    }
-
     public func rootFolderVolumeIdentity(for folder: URL) throws -> LocalVolumeIdentity? {
         let variants = MediaFolderPathMatching.folderPathVariants(for: folder.standardizedMediaURL)
         guard !variants.isEmpty else { return nil }
@@ -499,12 +438,8 @@ extension IndexingDatabase {
         createdAt: String,
         updatedAt: String,
         volumeIdentity: LocalVolumeIdentity? = nil,
-        overwriteCreatedAt: Bool = false,
         overwriteUpdatedAt: Bool = true
     ) throws {
-        let createdAtExpr = overwriteCreatedAt
-            ? "excluded.created_at"
-            : "CASE WHEN library_root_folders.created_at = '' THEN excluded.created_at ELSE library_root_folders.created_at END"
         let updatedAtExpr = overwriteUpdatedAt
             ? "excluded.updated_at"
             : "library_root_folders.updated_at"
@@ -516,7 +451,7 @@ extension IndexingDatabase {
             )
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
-                created_at = \(createdAtExpr),
+                created_at = CASE WHEN library_root_folders.created_at = '' THEN excluded.created_at ELSE library_root_folders.created_at END,
                 updated_at = \(updatedAtExpr),
                 volume_mount_point = COALESCE(excluded.volume_mount_point, library_root_folders.volume_mount_point),
                 volume_fs_type = COALESCE(excluded.volume_fs_type, library_root_folders.volume_fs_type),
