@@ -209,14 +209,14 @@
 
 - Single-line Height：`--height-control`（上下内边距恒定 `7px`，多行折行时保持一致）
 - Padding Inline：无 `Shortcut` 时左右均为 `--padding-control-x`（`14px`）；右侧带 `Shortcut` 按键帽（高 `--height-keycap`: `22px`）时右侧内边距收紧为 `7px`（使按键帽上、下、右三边留白严格等距 `7px`）
-- Maximum Width：`--width-tooltip-max`（`320px`；所有不带 `Shortcut` 的 Tooltip 单行未超出时按内容自然宽度包裹，超出 `320px` 时自动多行左对齐折行，针对无空格超长文件名或路径支持字符级断行）
+- Maximum Width：`--width-tooltip-max`（`320px`；所有不带 `Shortcut` 的 Tooltip 单行未超出时按内容自然宽度包裹，超出 `320px` 时按词与自然分隔符边界优先多行左对齐折行，仅单个连续无空格片段超出一行可用宽度时按字符级断行）
 
 ##### Placement
 
 - Anchor Gap：`--spacing-2`
 - Topbar Safe Boundary：主窗口与独立 `Settings` 窗口所有界面（含全屏与非全屏），可放置区域顶部安全上界统一收紧至顶栏下沿（`--height-app-topbar` / `--height-workbench-topbar`: `45px`），绝不进入顶栏或遮挡红绿灯
 - Viewport Margin：窗口左、右、底边缘 `--spacing-2`
-- Default：目标上方居中；上方空间不足以使气泡完整落于 `45px` 顶栏下沿以下时翻转至目标下方居中（顶栏内部按钮与截断标题的 Tooltip 向下弹出时同样严格位于 `45px` 顶栏下沿以外）；左右超出窗口安全边距时水平内移
+- Default：锚定目标在当前滚动视口内实际露出且未被窄窗悬浮边栏遮挡的可见矩形，默认在目标上方居中；上方空间不足以使气泡完整落于 `45px` 顶栏下沿以下时翻转至目标下方居中（顶栏内部按钮与截断标题的 Tooltip 向下弹出时同样严格位于 `45px` 顶栏下沿以外）；左右超出窗口安全边距时水平内移
 
 ##### States
 

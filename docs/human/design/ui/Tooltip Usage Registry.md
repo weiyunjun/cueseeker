@@ -412,13 +412,13 @@
 - 繁体中文：由資料夾名稱與影片序號組成，格式如「資料夾 - 01」。
 - 触发延迟：1秒
 - Scenario ID：table.header.display_title
-- 所在位置：Search 与 Excerpt 二级页表格普通模式（`Normal Mode`）下 `Display Title` 表头单元格（锚定当前可见列宽中心）
+- 所在位置：Search 与 Excerpt 二级页表格普通模式（`Normal Mode`）下 `Display Title` 表头实际渲染文字（锚定当前可见未遮挡文字矩形，文字外空白不触发）
 
 ### 31.2 表格「显示标题」单元格完整字幕路径（Table Display Title Cell Path）
 - 显示内容：该行对应字幕文件的完整可读路径（含字幕文件名与后缀名；远程协议路径解码为可读字符，末尾不加句号）
 - 触发延迟：1秒
 - Scenario ID：table.cell.display_title
-- 所在位置：Search 与 Excerpt 二级页表格普通模式（`Normal Mode`）下任意数据行（含 Unavailable 行）`Display Title` 单元格（锚定当前可见列宽中心）
+- 所在位置：Search 与 Excerpt 二级页表格普通模式（`Normal Mode`）下任意数据行（含 Unavailable 行）`Display Title` 单元格实际渲染文字（锚定当前可见未遮挡文字矩形，文字外空白不触发）
 
 ---
 

@@ -710,7 +710,7 @@
   - Size：宽 `--width-task-entry-progress-bar`，高 `--height-task-entry-progress-bar`（含 `--border-width-control` 全圆角胶囊描边外框，框内背景透明）
   - Color：外框与填充统一跟随按钮当前态的 Icon Color（Workbench 顶栏与 Playback Overlay 顶栏为 `--color-text-secondary`、Disabled 为 `--color-text-disabled`；Player Topbar 顶栏为 `--color-player-text-primary`、Disabled 为 `--color-player-text-tertiary`）
   - Determinate / Indeterminate：确定进度任务进入运行即在 `0%` 呈现空心进度框并按运行中任务均值自左向右填充；仅不确定进度任务运行时，宽占槽内宽 `44%` 的实心胶囊滑块以 `--duration-task-entry-progress-indeterminate`（`ease-in-out`）循环往复移动（Player HUD 隐藏时暂停；业务聚合口径见 [`Library and File.md`](../workbench/Library%20and%20File.md) 第 5 节）
-- Running Extension & Hit Area：进行中态下按钮顶边与 `32px` 同排按钮齐平，仅底边向下延展至 `--height-task-entry-button-running`（外布局高度仍锁死为 `--size-icon-button`）；`Hover`、`Pressed`、`Open` 背景、点击热区、Tooltip 锚点与键盘/手柄无障碍外圈光圈均按延展后的圆角矩形绘制，且光圈完整留在 `45px` 顶栏高度内不被底边裁切
+- Running Extension & Hit Area：进行中态下按钮顶边与 `32px` 同排按钮齐平，仅底边向下延展至 `--height-task-entry-button-running`（外布局高度与 Tooltip 定位锚点仍锁死为 `--size-icon-button`，与相邻顶栏按钮的 Tooltip 保持同一垂直基准线）；`Hover`、`Pressed`、`Open` 背景、点击热区与键盘/手柄无障碍外圈光圈均按延展后的圆角矩形绘制，且光圈完整留在 `45px` 顶栏高度内不被底边裁切
 
 ### C-03.3 Shortcut Action Button
 
@@ -1222,7 +1222,7 @@
 
 - Default
 - Hover
-  - Background：`--color-table-row-hover`（表头整行任意位置 Hover 触发，且存在可选中行时首列切换显示 Checkbox；普通模式下无打开菜单与拖拽选词时，悬停 `Display Title` 表头单元格满 `--delay-tooltip-hover` 锚定当前可见列宽中心展示格式说明 Tooltip）
+  - Background：`--color-table-row-hover`（表头整行任意位置 Hover 触发，且存在可选中行时首列切换显示 Checkbox；普通模式下无打开菜单与拖拽选词时，悬停 `Display Title` 表头实际渲染文字满 `--delay-tooltip-hover` 锚定该段文字当前可见未遮挡矩形展示格式说明 Tooltip，文字右侧空白处不触发）
 - Disabled
 
 #### Variants
@@ -1305,7 +1305,7 @@
 - Alignment：Vertical Center
 - Selection：Enabled（仅非 Select Mode；详见 `UI Text Selection Rules.md`）
 - Pointer：I-beam
-- Tooltip：普通模式下无打开菜单与拖拽选词时，悬停任意数据行（含 Unavailable 行）`Display Title` 单元格满 `--delay-tooltip-hover`，锚定该格当前可见水平范围中心展示解码后的完整可读字幕文件路径（含文件名与后缀）
+- Tooltip：普通模式下无打开菜单与拖拽选词时，悬停任意数据行（含 Unavailable 行）`Display Title` 单元格内的实际渲染文字满 `--delay-tooltip-hover`，锚定该段文字当前可见未遮挡矩形展示解码后的完整可读字幕文件路径（含文件名与后缀；文字右侧及高行上下空白处不触发）
 
 ##### Index Text
 
