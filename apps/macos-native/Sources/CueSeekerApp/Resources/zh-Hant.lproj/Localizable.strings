@@ -311,8 +311,7 @@
 "playback.search_selected_text" = "搜尋選取文字";
 "playback.collage.copy" = "拷貝長截圖";
 "playback.collage.export" = "匯出長截圖";
-"playback.collage.selected_cue_count.one" = "已選 %1$d / 1 條台詞";
-"playback.collage.selected_cue_count.other" = "已選 %1$d / %2$d 條台詞";
+"playback.collage.selected_cue_count" = "已選 %1$d / %2$d 條台詞";
 "playback.collage.empty_hint" = "選取台詞以預覽長截圖。";
 "playback.select" = "選取";
 "playback.source.current" = "目前";

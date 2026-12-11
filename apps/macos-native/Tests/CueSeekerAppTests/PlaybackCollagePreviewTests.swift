@@ -498,8 +498,8 @@ func playbackCollagePreviewPublishesASegmentPerDrawnGroup() async throws {
     continuations[2]?.resume(returning: collagePreviewRenderedGroup())
     await waitForCollagePreviewToSettle(store)
     #expect(store.segments == [
-        PlaybackCollagePreviewSegment(height: 10, firstCueOrdinal: 1),
-        PlaybackCollagePreviewSegment(height: 11, firstCueOrdinal: 2),
+        PlaybackCollagePreviewSegment(height: 10, firstCueOrdinal: 1, cueIDs: [80, 81]),
+        PlaybackCollagePreviewSegment(height: 11, firstCueOrdinal: 2, cueIDs: [82]),
     ])
 
     // Changing the second group keeps its old image in place, and the segment
@@ -515,9 +515,11 @@ func playbackCollagePreviewPublishesASegmentPerDrawnGroup() async throws {
         continuations.count == 3
     }
     #expect(store.segments.map(\.firstCueOrdinal) == [1, 2])
+    #expect(store.segments.map(\.cueIDs) == [[80, 81], [82]])
     continuations[3]?.resume(returning: collagePreviewRenderedGroup())
     await waitForCollagePreviewToSettle(store)
     #expect(store.segments.map(\.firstCueOrdinal) == [1, 0])
+    #expect(store.segments.map(\.cueIDs) == [[80, 81], [82, 83]])
 
     store.update(plan: SubtitleCollageSelectionPlan())
     #expect(store.image == nil)
@@ -816,6 +818,158 @@ func playbackCollagePerformanceLoggerRecordsInitialAndIncrementalCommitsAndTrims
     #expect(rotatedLines.count == 2)
     #expect(rotatedLines[0].contains("groups=3(new=1,cached=2)"))
     #expect(rotatedLines[1].contains("groups=4(new=1,cached=3)"))
+}
+
+@MainActor
+@Test
+func playbackCollageRevealRequestTracksOnlyNewSelectionsAndComputesMinimalPaddingOffsets() throws {
+    let cues: [SubtitleFocusCue] = (0..<3).map { index in
+        let start = (index + 1) * 2_000
+        return collagePreviewCue(
+            id: Int64(100 + index),
+            ordinal: index,
+            startMilliseconds: start,
+            endMilliseconds: start + 1_000
+        )
+    }
+    let snapshot = SubtitleFocusSnapshot(totalCount: 3, selectedOrdinal: 0, cues: cues)
+    let openSnapshot = PlaybackSubtitleFocusOpenSnapshot(
+        source: SubtitleFocusSourceIdentity(
+            videoPath: "/tmp/video.mp4",
+            subtitlePath: "/tmp/video.ass",
+            subtitleFormat: .ass
+        ),
+        timestampMilliseconds: 2_000,
+        wasPlaying: false
+    )
+    let session = PlaybackSubtitleFocusSessionStore(
+        openSnapshot: openSnapshot,
+        sessionGeneration: 1,
+        availableModules: PlaybackOverlayModule.standardModules
+    )
+    session.collagePreviewStoreFactory = {
+        PlaybackCollagePreviewStore(
+            renderGroup: { _ in collagePreviewRenderedGroup() },
+            compose: { groups in collagePreviewComposition(groupCount: groups.count) }
+        )
+    }
+
+    #expect(session.publishInitialSnapshot(snapshot, token: session.token))
+    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(session.selectModule(.collage))
+    #expect(session.collagePreviewRevealRequest == nil)
+
+    // Newly selecting cues sets and supersedes the reveal request with increasing sequence.
+    #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
+    let firstRequest = try #require(session.collagePreviewRevealRequest)
+    #expect(firstRequest.cueID == 101)
+    #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
+    let secondRequest = try #require(session.collagePreviewRevealRequest)
+    #expect(secondRequest.cueID == 102)
+    #expect(secondRequest.sequence > firstRequest.sequence)
+
+    // Deselecting the pending cue clears the request; deselecting another cue emits no request.
+    #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
+    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
+    #expect(session.collagePreviewRevealRequest == nil)
+
+    // Module switch clears any unconsumed request so returning to Collage does not auto-scroll.
+    #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
+    #expect(session.collagePreviewRevealRequest?.cueID == 101)
+    #expect(session.selectModule(.current))
+    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(session.selectModule(.collage))
+    #expect(session.collagePreviewRevealRequest == nil)
+
+    // Consuming clears only the matching sequence.
+    #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
+    let thirdRequest = try #require(session.collagePreviewRevealRequest)
+    session.consumeCollagePreviewRevealRequest(sequence: thirdRequest.sequence - 1)
+    #expect(session.collagePreviewRevealRequest == thirdRequest)
+    session.consumeCollagePreviewRevealRequest(sequence: thirdRequest.sequence)
+    #expect(session.collagePreviewRevealRequest == nil)
+
+    // Pure geometry reveal offset math: 1000pt tall image (300 + 300 + 300 + 100) + 40pt padding = 1040pt.
+    let segments = [
+        PlaybackCollagePreviewSegment(height: 300, firstCueOrdinal: 0, cueIDs: [10]),
+        PlaybackCollagePreviewSegment(height: 300, firstCueOrdinal: 1, cueIDs: [11]),
+        PlaybackCollagePreviewSegment(height: 300, firstCueOrdinal: 2, cueIDs: [12]),
+        PlaybackCollagePreviewSegment(height: 100, firstCueOrdinal: 3, cueIDs: [13]),
+    ]
+    let imageSize = CGSize(width: 500, height: 1_000)
+
+    // Stand-in not yet containing newly checked cueID must not match.
+    let unmatched = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 99,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 0,
+        viewportHeight: 600
+    )
+    #expect(!unmatched.matched)
+    #expect(unmatched.targetOffset == nil)
+
+    // Segment below viewport scrolls minimally to leave 20px below bottom edge (last group hits maxOffset = 440).
+    let revealBottom = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 13,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 0,
+        viewportHeight: 600
+    )
+    #expect(revealBottom.matched)
+    #expect(revealBottom.targetOffset == 440)
+
+    // Middle segment below viewport (y: 620...920) leaves 20px bottom margin -> 940 - 600 = 340.
+    let revealMiddleDown = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 12,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 0,
+        viewportHeight: 600
+    )
+    #expect(revealMiddleDown.matched)
+    #expect(revealMiddleDown.targetOffset == 340)
+
+    // Segment above viewport scrolls minimally to leave 20px top margin (first group hits 0).
+    let revealFirstUp = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 10,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 440,
+        viewportHeight: 600
+    )
+    #expect(revealFirstUp.matched)
+    #expect(revealFirstUp.targetOffset == 0)
+
+    // Already within [currentOffset + 20, currentOffset + viewportHeight - 20] stays put.
+    let alreadyVisible = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 11,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 200,
+        viewportHeight: 600
+    )
+    #expect(alreadyVisible.matched)
+    #expect(alreadyVisible.targetOffset == nil)
+
+    // Short viewport clamps top/bottom 20px margins proportionally for tall first group (height 300 in 320 viewport -> slack 20 -> 10px each).
+    let shortViewport = PlaybackCollagePreviewScrollContainerView.revealVerticalOffset(
+        forCueID: 10,
+        segments: segments,
+        imageSize: imageSize,
+        imagePixelWidth: 500,
+        currentOffset: 400,
+        viewportHeight: 320
+    )
+    #expect(shortViewport.matched)
+    #expect(shortViewport.targetOffset == 10)
 }
 
 private func collagePreviewCue(

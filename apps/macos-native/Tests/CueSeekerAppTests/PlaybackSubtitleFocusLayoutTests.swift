@@ -21,25 +21,17 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(PlaybackCueFooterStatus.searchResults(totalCount: 250) == "250 results")
         #expect(PlaybackCueFooterStatus.searchResults(totalCount: -1) == "0 results")
         #expect(PlaybackCueFooterStatus.collageCues(
-            selectedCount: 1,
-            totalCount: 1
-        ) == "1 / 1 cue selected")
+            selectedCount: 1
+        ) == "1 / 100 cues selected")
         #expect(PlaybackCueFooterStatus.collageCues(
-            selectedCount: 0,
-            totalCount: 1
-        ) == "0 / 1 cue selected")
+            selectedCount: 0
+        ) == "0 / 100 cues selected")
         #expect(PlaybackCueFooterStatus.collageCues(
-            selectedCount: 1,
-            totalCount: 245
-        ) == "1 / 245 cues selected")
+            selectedCount: 100
+        ) == "100 / 100 cues selected")
         #expect(PlaybackCueFooterStatus.collageCues(
-            selectedCount: 0,
-            totalCount: 10
-        ) == "0 / 10 cues selected")
-        #expect(PlaybackCueFooterStatus.collageCues(
-            selectedCount: -1,
-            totalCount: -3
-        ) == "0 / 0 cues selected")
+            selectedCount: -1
+        ) == "0 / 100 cues selected")
 
         var copied = 0
         var exported = 0
@@ -836,6 +828,33 @@ struct PlaybackSubtitleFocusLayoutTests {
             #expect(secondStep?.ordinal == expectsSecondStepOrdinal)
             if expectsSecondStepOrdinal != nil { #expect(secondStep?.changesFocus == true) }
         }
+    }
+
+    @MainActor
+    @Test
+    func collageTimelineHidingUncheckedMarkerPreservesCueIndentAndSkipsAdjacentConnectors() throws {
+        let row0 = CGRect(x: 32, y: 20, width: 400, height: 64)
+        let row1 = CGRect(x: 32, y: 92, width: 400, height: 64)
+        let row2 = CGRect(x: 32, y: 164, width: 400, height: 64)
+
+        let checked0 = PlaybackCueTimelineLayout.rowLayout(in: row0, usesCheckbox: true, showsMarker: true)
+        let checked1 = PlaybackCueTimelineLayout.rowLayout(in: row1, usesCheckbox: true, showsMarker: true)
+        let hidden1 = PlaybackCueTimelineLayout.rowLayout(in: row1, usesCheckbox: true, showsMarker: false)
+        let checked2 = PlaybackCueTimelineLayout.rowLayout(in: row2, usesCheckbox: true, showsMarker: true)
+
+        // Hidden marker preserves the exact leading cue horizontal slot so text never shifts.
+        #expect(!checked1.markerRect.isEmpty)
+        #expect(hidden1.markerRect.isEmpty)
+        #expect(hidden1.cueRect == checked1.cueRect)
+        #expect(
+            hidden1.cueRect.minX - row1.minX
+                == PlaybackCueTimelineLayout.leadingAccessoryWidth(usesCheckbox: true)
+        )
+
+        // Connectors render only between adjacent rows that both show a checkbox marker.
+        #expect(PlaybackCueTimelineLayout.connectorRect(from: checked0, to: checked1) != nil)
+        #expect(PlaybackCueTimelineLayout.connectorRect(from: checked0, to: hidden1) == nil)
+        #expect(PlaybackCueTimelineLayout.connectorRect(from: hidden1, to: checked2) == nil)
     }
 
     private static func makeExtent(

@@ -1,3 +1,4 @@
+import CueSeekerCore
 import SwiftUI
 
 enum PlaybackCueFooterMetrics {
@@ -226,12 +227,12 @@ enum PlaybackCueFooterStatus {
         count(max(0, totalCount), key: "playback.cue_count")
     }
 
-    static func collageCues(selectedCount: Int, totalCount: Int) -> String {
-        let selected = max(0, selectedCount)
-        let total = max(0, totalCount)
-        return total == 1
-            ? L("playback.collage.selected_cue_count.one", selected)
-            : L("playback.collage.selected_cue_count.other", selected, total)
+    static func collageCues(selectedCount: Int) -> String {
+        L(
+            "playback.collage.selected_cue_count",
+            max(0, selectedCount),
+            SubtitleCollageSelectionPlan.maximumSelectedCueCount
+        )
     }
 
     static func videos(totalCount: Int) -> String {

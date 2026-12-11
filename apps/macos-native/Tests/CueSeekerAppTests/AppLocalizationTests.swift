@@ -376,7 +376,8 @@ struct AppLocalizationTests {
             #expect(entries["library.episode_count.other"] == nil)
             #expect(entries["library.episodes_empty"] == nil)
             #expect(entries["table.selected_count"] == nil)
-            #expect(entries["playback.collage.selected_cue_count"] == nil)
+            #expect(entries["playback.collage.selected_cue_count.one"] == nil)
+            #expect(entries["playback.collage.selected_cue_count.other"] == nil)
             #expect(entries["task.card_count"] == nil)
             #expect(entries["task.progress.exported"] == nil)
             #expect(entries["export.error.database_execute"] == nil)
@@ -498,6 +499,10 @@ struct AppLocalizationTests {
         #expect(en["playback.cue_queue.source_label"] == "Source:")
         #expect(zhHans["playback.cue_queue.source_label"] == "来源：")
         #expect(zhHant["playback.cue_queue.source_label"] == "來源：")
+
+        #expect(en["playback.collage.selected_cue_count"] == "%1$d / %2$d cues selected")
+        #expect(zhHans["playback.collage.selected_cue_count"] == "已选 %1$d / %2$d 条台词")
+        #expect(zhHant["playback.collage.selected_cue_count"] == "已選 %1$d / %2$d 條台詞")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

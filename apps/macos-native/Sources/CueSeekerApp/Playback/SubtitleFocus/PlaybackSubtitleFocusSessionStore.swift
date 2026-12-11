@@ -86,6 +86,11 @@ struct PlaybackSubtitleFocusKeyboardNavigationRequest: Equatable, Sendable {
     let contentGeneration: UInt64
 }
 
+struct PlaybackCollagePreviewRevealRequest: Equatable, Sendable {
+    let sequence: Int
+    let cueID: Int64
+}
+
 private struct PlaybackCueResultObservedSnapshot {
     var datasetID: AnyHashable
     var generation: UInt64
@@ -122,6 +127,11 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     private var _collageSelectionPlan = SubtitleCollageSelectionPlan()
     var collageSelectionPlan: SubtitleCollageSelectionPlan {
         _collageSelectionPlan
+    }
+    private var _collagePreviewRevealSequence = 0
+    private var _collagePreviewRevealRequest: PlaybackCollagePreviewRevealRequest?
+    var collagePreviewRevealRequest: PlaybackCollagePreviewRevealRequest? {
+        _collagePreviewRevealRequest
     }
     private var _collagePreviewStore: PlaybackCollagePreviewStore?
     var collagePreviewStore: PlaybackCollagePreviewStore? {
@@ -404,16 +414,33 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         }
 
         var selectionPlan = _collageSelectionPlan
-        let mutation = selectionPlan.contains(cueID: cue.id)
-            ? selectionPlan.deselect(cueID: cue.id)
-            : selectionPlan.select(cue)
+        let isSelecting = !selectionPlan.contains(cueID: cue.id)
+        let mutation = isSelecting
+            ? selectionPlan.select(cue)
+            : selectionPlan.deselect(cueID: cue.id)
         if case .changed = mutation {
+            if isSelecting {
+                _collagePreviewRevealSequence += 1
+                _collagePreviewRevealRequest = PlaybackCollagePreviewRevealRequest(
+                    sequence: _collagePreviewRevealSequence,
+                    cueID: cue.id
+                )
+            } else if _collagePreviewRevealRequest?.cueID == cue.id {
+                _collagePreviewRevealRequest = nil
+            }
             let previewStore = ensureCollagePreviewStoreIfNeeded()
             objectWillChange.send()
             _collageSelectionPlan = selectionPlan
             previewStore?.update(plan: selectionPlan)
         }
         return mutation
+    }
+
+    func consumeCollagePreviewRevealRequest(sequence: Int) {
+        guard _collagePreviewRevealRequest?.sequence == sequence else {
+            return
+        }
+        _collagePreviewRevealRequest = nil
     }
 
     // Collage Copy and Export actions route all readiness and completion states
@@ -1060,6 +1087,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     }
 
     private func prepareReelForModuleTransition() {
+        _collagePreviewRevealRequest = nil
         pendingKeyboardAction = nil
         isScrollbarDragging = false
         isCueReelMotionActive = false
@@ -1126,5 +1154,6 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         _collagePreviewStore = nil
         _collageSnapshot = nil
         _collageSelectionPlan = SubtitleCollageSelectionPlan()
+        _collagePreviewRevealRequest = nil
     }
 }

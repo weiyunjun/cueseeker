@@ -9,8 +9,11 @@ struct PlaybackCollagePreviewPane: View {
     // Covered by the Command Panel, or under an open menu, the preview keeps
     // its hover where it is and takes no click.
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: PlaybackCollagePreviewStore
     var isEmpty: Bool = false
+    var revealRequest: PlaybackCollagePreviewRevealRequest? = nil
+    var onConsumeRevealRequest: (Int) -> Void = { _ in }
     /// A click on a group's strip, with the reel ordinal of the first cue of
     /// the group drawn there.
     var onJumpToCue: (Int) -> Void = { _ in }
@@ -21,7 +24,10 @@ struct PlaybackCollagePreviewPane: View {
                 image: store.image,
                 segments: store.segments,
                 isEmpty: isEmpty,
+                revealRequest: revealRequest,
+                reducesMotion: reduceMotion,
                 layerContext: layerContext,
+                onConsumeRevealRequest: onConsumeRevealRequest,
                 onJumpToCue: onJumpToCue
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,7 +50,10 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     let image: CGImage?
     let segments: [PlaybackCollagePreviewSegment]
     let isEmpty: Bool
+    let revealRequest: PlaybackCollagePreviewRevealRequest?
+    let reducesMotion: Bool
     var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
+    let onConsumeRevealRequest: (Int) -> Void
     let onJumpToCue: (Int) -> Void
 
     func makeNSView(context: Context) -> PlaybackCollagePreviewScrollContainerView {
@@ -60,10 +69,22 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
         configure(nsView)
     }
 
+    static func dismantleNSView(
+        _ nsView: PlaybackCollagePreviewScrollContainerView,
+        coordinator: Void
+    ) {
+        nsView.cancelRevealScroll()
+    }
+
     private func configure(_ view: PlaybackCollagePreviewScrollContainerView) {
         view.updateInteraction(isEmpty: isEmpty, layerContext: layerContext)
         view.onJumpToCue = onJumpToCue
         view.updateImage(image, segments: segments)
+        view.updateRevealRequest(
+            revealRequest,
+            reducesMotion: reducesMotion,
+            onConsume: onConsumeRevealRequest
+        )
     }
 }
 
@@ -96,6 +117,20 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     private var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     private var isEmpty = false
+    private var reducesMotion = false
+    private var pendingRevealRequest: PlaybackCollagePreviewRevealRequest?
+    private var lastConsumedRevealSequence = 0
+    private var onConsumeRevealRequest: (Int) -> Void = { _ in }
+    private lazy var scrollAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
+        let animator = PlaybackSubtitleFocusReelPositionAnimator(
+            onUpdate: { [weak self] offsetY in
+                self?.applyVerticalScrollOffset(offsetY)
+            },
+            onCompletion: {}
+        )
+        animator.hostView = self
+        return animator
+    }()
     private var isInteractionEnabled: Bool {
         !isEmpty
             && (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
@@ -138,6 +173,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             { [weak self] in self?.scrollView },
             axes: { [.vertical] }
         )
+        scrollbarView.onDragStateChanged = { [weak self] isDragging in
+            if isDragging {
+                self?.scrollAnimator.cancel()
+            }
+        }
+        scrollbarView.onScrollWheel = { [weak self] event in
+            self?.scrollWheel(with: event)
+        }
         addSubview(scrollView)
         addSubview(spillView)
         addSubview(scrollbarView)
@@ -170,6 +213,9 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollbarView.isInteractionFrozen = !enabled
         if !enabled {
             pressedSegmentIndex = nil
+            if isEmpty {
+                scrollAnimator.cancel()
+            }
             if isEmpty || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true {
                 setHoveredSegment(nil)
             }
@@ -248,6 +294,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
+            scrollAnimator.cancel()
             pressedSegmentIndex = nil
             clearHoverIfInteractive()
         } else {
@@ -264,10 +311,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             width: max(0, bounds.width - inset * 2),
             height: max(0, bounds.height)
         )
+        if scrollView.frame != contentFrame {
+            scrollAnimator.cancel()
+        }
         scrollView.frame = contentFrame
         spillView.frame = bounds
-        scrollbarView.frame = contentFrame
+        scrollbarView.frame = bounds
         updateImageLayout()
+        revealPendingSegmentIfReady()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -291,6 +342,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             super.scrollWheel(with: event)
             return
         }
+        scrollAnimator.cancel()
         isForwardingScrollWheel = true
         scrollView.scrollWheel(with: event)
         isForwardingScrollWheel = false
@@ -385,6 +437,107 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollbarView.hitTest(convert(windowPoint, from: nil)) != nil
     }
 
+    func cancelRevealScroll() {
+        scrollAnimator.cancel()
+    }
+
+    func updateRevealRequest(
+        _ request: PlaybackCollagePreviewRevealRequest?,
+        reducesMotion: Bool,
+        onConsume: @escaping (Int) -> Void
+    ) {
+        self.reducesMotion = reducesMotion
+        onConsumeRevealRequest = onConsume
+        guard let request else {
+            pendingRevealRequest = nil
+            return
+        }
+        if request.sequence > lastConsumedRevealSequence {
+            pendingRevealRequest = request
+        }
+        revealPendingSegmentIfReady()
+    }
+
+    private func revealPendingSegmentIfReady() {
+        guard let request = pendingRevealRequest,
+              let image
+        else {
+            return
+        }
+        let viewportHeight = scrollView.contentView.bounds.height
+        let currentOffset = scrollView.contentView.bounds.origin.y
+        let result = Self.revealVerticalOffset(
+            forCueID: request.cueID,
+            segments: segments,
+            imageSize: imageView.frame.size,
+            imagePixelWidth: image.width,
+            currentOffset: currentOffset,
+            viewportHeight: viewportHeight
+        )
+        guard result.matched else {
+            return
+        }
+        pendingRevealRequest = nil
+        lastConsumedRevealSequence = request.sequence
+        onConsumeRevealRequest(request.sequence)
+        guard let targetOffset = result.targetOffset,
+              abs(targetOffset - currentOffset) > 0.01
+        else {
+            return
+        }
+        let duration = PlaybackSubtitleFocusMetrics.resolvedReelTransitionDuration(
+            reducesMotion: reducesMotion
+        )
+        scrollAnimator.retarget(
+            from: currentOffset,
+            to: targetOffset,
+            duration: duration
+        )
+    }
+
+    static func revealVerticalOffset(
+        forCueID cueID: Int64,
+        segments: [PlaybackCollagePreviewSegment],
+        imageSize: CGSize,
+        imagePixelWidth: Int,
+        currentOffset: CGFloat,
+        viewportHeight: CGFloat
+    ) -> (matched: Bool, targetOffset: CGFloat?) {
+        guard imagePixelWidth > 0,
+              imageSize.width > 0,
+              imageSize.height > 0,
+              viewportHeight > 0,
+              let index = segments.firstIndex(where: { $0.cueIDs.contains(cueID) })
+        else {
+            return (false, nil)
+        }
+        let scale = imageSize.width / CGFloat(imagePixelWidth)
+        let pixelTop = segments.prefix(index).reduce(0) { $0 + $1.height }
+        let padding = verticalContentPadding
+        let rowMinY = padding + CGFloat(pixelTop) * scale
+        let rowMaxY = rowMinY + CGFloat(segments[index].height) * scale
+        let contentHeight = max(viewportHeight, imageSize.height + padding * 2)
+        let targetOffset = WorkbenchScrollViewController.verticalOffset(
+            rowMinY: rowMinY,
+            rowMaxY: rowMaxY,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: currentOffset,
+            contentHeight: contentHeight,
+            viewportHeight: viewportHeight
+        )
+        return (true, targetOffset)
+    }
+
+    private func applyVerticalScrollOffset(_ offsetY: CGFloat) {
+        let viewportHeight = scrollView.contentView.bounds.height
+        let maximumOffset = max(0, imageDocumentView.frame.height - viewportHeight)
+        var origin = scrollView.contentView.bounds.origin
+        origin.x = 0
+        origin.y = min(max(0, offsetY), maximumOffset)
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     func updateImage(
         _ image: CGImage?,
         segments: [PlaybackCollagePreviewSegment] = []
@@ -402,6 +555,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         // stays continuous: whatever strip of the new picture lies under the
         // pointer starts at the size shown there now and shrinks back.
         let inheritedScale = displayedScaleAtPointer()
+        scrollAnimator.cancel()
         removeAllStrips()
         self.image = image
         self.segments = segments
@@ -696,11 +850,15 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     private func position(_ strip: PlaybackCollagePreviewStrip) {
         let spill = spillRect(of: strip.index)
-        let rect = baseRect(of: strip.index)
+        let localRect = baseRect(of: strip.index).offsetBy(
+            dx: -spill.minX,
+            dy: -spill.minY
+        )
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         strip.clip.frame = spill
-        strip.content.frame = rect.offsetBy(dx: -spill.minX, dy: -spill.minY)
+        strip.content.bounds = CGRect(origin: .zero, size: localRect.size)
+        strip.content.position = CGPoint(x: localRect.midX, y: localRect.midY)
         CATransaction.commit()
     }
 
@@ -750,15 +908,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             size: imageSize
         )
 
-        let maximumOffset = max(
-            0,
-            imageDocumentView.frame.height - viewportSize.height
-        )
-        var origin = scrollView.contentView.bounds.origin
-        origin.x = 0
-        origin.y = min(max(0, origin.y), maximumOffset)
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        applyVerticalScrollOffset(scrollView.contentView.bounds.origin.y)
         positionStrips()
 
         scrollbarView.isPresented = paddedContentHeight > viewportSize.height + 0.5
@@ -785,6 +935,7 @@ private final class PlaybackCollagePreviewStrip {
     init(index: Int) {
         self.index = index
         clip.masksToBounds = true
+        content.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         content.contentsGravity = .resize
         clip.addSublayer(content)
     }

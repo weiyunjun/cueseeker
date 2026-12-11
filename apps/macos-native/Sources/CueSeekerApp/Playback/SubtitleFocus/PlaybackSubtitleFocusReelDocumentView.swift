@@ -127,14 +127,12 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             for placement in self.placements where placement.rect.intersects(visibleDirtyRect) {
                 drawnCount += 1
                 let isChecked = self.isCollageCueChecked(at: placement.ordinal)
-                let canToggle = !self.isEditingCollage || isChecked || self.collageCanSelectAnotherCue
                 let selectionProgress = self.cueSelectionProgress(at: placement.ordinal)
                 let selectedTextRange = self.textSelection?.ordinal == placement.ordinal ? self.textSelection?.range : nil
                 self.drawRowDirectly(
                     placement: placement,
                     isSelected: placement.ordinal == self.selectedOrdinal,
                     selectionProgress: selectionProgress,
-                    isEnabled: canToggle,
                     isChecked: isChecked,
                     selectedTextRange: selectedTextRange
                 )
@@ -249,7 +247,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             pendingCollageCueOrdinal = nil
             resolveLocalPlacementsIfNeeded()
             needsDisplay = true
-        } else if changesAvailability {
+        } else if changesAvailability || !collageCanSelectAnotherCue {
             needsDisplay = true
         } else {
             for placement in placements {
@@ -577,23 +575,20 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         placement: PlaybackVirtualReelItemPlacement,
         isSelected: Bool,
         selectionProgress: CGFloat,
-        isEnabled: Bool,
         isChecked: Bool,
         selectedTextRange: NSRange?
     ) {
+        let timelineLayout = cueTimelineRowLayout(for: placement)
         contentAdapter?.drawItem(
             at: placement.ordinal,
             isSelected: isSelected,
             selectionProgress: selectionProgress,
-            isEnabled: isEnabled,
             selectedTextRange: selectedTextRange,
-            in: cueContentRect(for: placement.rect)
+            in: timelineLayout.cueRect
         )
-        if isEditingCollage {
-            let timelineLayout = cueTimelineRowLayout(for: placement)
+        if !timelineLayout.markerRect.isEmpty {
             PlaybackCollageCheckboxDrawing.draw(
                 isSelected: isChecked,
-                isEnabled: isEnabled,
                 in: timelineLayout.markerRect
             )
         }
@@ -629,10 +624,15 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         PlaybackCueTimelineLayout.rowLayout(in: rect, usesCheckbox: isEditingCollage)
     }
 
+    private func showsCollageCheckbox(at ordinal: Int) -> Bool {
+        isEditingCollage && (collageCanSelectAnotherCue || isCollageCueChecked(at: ordinal))
+    }
+
     private func cueTimelineRowLayout(for placement: PlaybackVirtualReelItemPlacement) -> PlaybackCueTimelineRowLayout {
         PlaybackCueTimelineLayout.rowLayout(
             in: placement.rect,
             usesCheckbox: isEditingCollage,
+            showsMarker: showsCollageCheckbox(at: placement.ordinal),
             markerCenterY: placement.rect.minY + placement.extent.firstVisualLineCenterOffset
         )
     }

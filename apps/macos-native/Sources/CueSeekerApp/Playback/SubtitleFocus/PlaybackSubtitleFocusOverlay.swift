@@ -175,8 +175,11 @@ struct PlaybackOverlay: View {
                let previewStore = session.collagePreviewStore ?? session.ensureCollagePreviewStoreIfNeeded() {
                 PlaybackCollageEditor(
                     plan: session.collageSelectionPlan,
-                    totalCueCount: collageSnapshot.totalCount,
                     previewStore: previewStore,
+                    revealRequest: session.collagePreviewRevealRequest,
+                    onConsumeRevealRequest: {
+                        session.consumeCollagePreviewRevealRequest(sequence: $0)
+                    },
                     onCopy: { _ = session.copyCurrentCollage() },
                     onExport: { _ = session.exportCurrentCollage() },
                     onSelect: { _ = session.toggleFocusedCollageCueSelection() },
@@ -302,8 +305,9 @@ struct PlaybackOverlay: View {
 private struct PlaybackCollageEditor<SubtitleContent: View>: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let plan: SubtitleCollageSelectionPlan
-    let totalCueCount: Int
     @ObservedObject var previewStore: PlaybackCollagePreviewStore
+    let revealRequest: PlaybackCollagePreviewRevealRequest?
+    let onConsumeRevealRequest: (Int) -> Void
     let onCopy: () -> Void
     let onExport: () -> Void
     let onSelect: () -> Void
@@ -312,8 +316,9 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
 
     init(
         plan: SubtitleCollageSelectionPlan,
-        totalCueCount: Int,
         previewStore: PlaybackCollagePreviewStore,
+        revealRequest: PlaybackCollagePreviewRevealRequest?,
+        onConsumeRevealRequest: @escaping (Int) -> Void,
         onCopy: @escaping () -> Void,
         onExport: @escaping () -> Void,
         onSelect: @escaping () -> Void,
@@ -321,8 +326,9 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
         @ViewBuilder subtitleContent: () -> SubtitleContent
     ) {
         self.plan = plan
-        self.totalCueCount = totalCueCount
         self.previewStore = previewStore
+        self.revealRequest = revealRequest
+        self.onConsumeRevealRequest = onConsumeRevealRequest
         self.onCopy = onCopy
         self.onExport = onExport
         self.onSelect = onSelect
@@ -336,6 +342,8 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
                 PlaybackCollagePreviewPane(
                     store: previewStore,
                     isEmpty: plan.selectedCueCount == 0,
+                    revealRequest: revealRequest,
+                    onConsumeRevealRequest: onConsumeRevealRequest,
                     onJumpToCue: onJumpToCue
                 )
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -354,8 +362,7 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
             PlaybackCueFooter(
                 surface: .playbackOverlay,
                 status: PlaybackCueFooterStatus.collageCues(
-                    selectedCount: plan.selectedCueCount,
-                    totalCount: totalCueCount
+                    selectedCount: plan.selectedCueCount
                 ),
                 actions: PlaybackCueFooterAction.collageActions(
                     onCopy: onCopy,

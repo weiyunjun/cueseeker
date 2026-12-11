@@ -311,8 +311,7 @@
 "playback.search_selected_text" = "Search Selected Text";
 "playback.collage.copy" = "Copy Collage";
 "playback.collage.export" = "Export Collage";
-"playback.collage.selected_cue_count.one" = "%1$d / 1 cue selected";
-"playback.collage.selected_cue_count.other" = "%1$d / %2$d cues selected";
+"playback.collage.selected_cue_count" = "%1$d / %2$d cues selected";
 "playback.collage.empty_hint" = "Select cues to preview the collage.";
 "playback.select" = "Select";
 "playback.source.current" = "Current";

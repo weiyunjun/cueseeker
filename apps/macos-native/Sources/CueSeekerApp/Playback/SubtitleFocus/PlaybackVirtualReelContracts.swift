@@ -655,6 +655,7 @@ enum PlaybackCueTimelineLayout {
     static func rowLayout(
         in rowRect: CGRect,
         usesCheckbox: Bool,
+        showsMarker: Bool = true,
         markerCenterY: CGFloat? = nil
     ) -> PlaybackCueTimelineRowLayout {
         guard usesCheckbox else {
@@ -664,14 +665,26 @@ enum PlaybackCueTimelineLayout {
             )
         }
         let markerSize = PlaybackCollageSelectionMetrics.checkboxSize
+        let cueX = rowRect.minX
+            + markerSize
+            + PlaybackCueTimelineMetrics.markerHorizontalGap
+        let cueRect = CGRect(
+            x: cueX,
+            y: rowRect.minY,
+            width: max(0, rowRect.maxX - cueX),
+            height: rowRect.height
+        )
+        guard showsMarker else {
+            return PlaybackCueTimelineRowLayout(
+                markerRect: .zero,
+                cueRect: cueRect
+            )
+        }
         let resolvedMarkerCenterY = markerCenterY
             ?? rowRect.minY
             + PlaybackSubtitleFocusMetrics.cueVerticalPadding
             + PlaybackSubtitleFocusMetrics.cueLineHeight / 2
         let markerY = resolvedMarkerCenterY - markerSize / 2
-        let cueX = rowRect.minX
-            + markerSize
-            + PlaybackCueTimelineMetrics.markerHorizontalGap
         return PlaybackCueTimelineRowLayout(
             markerRect: CGRect(
                 x: rowRect.minX,
@@ -679,12 +692,7 @@ enum PlaybackCueTimelineLayout {
                 width: markerSize,
                 height: markerSize
             ),
-            cueRect: CGRect(
-                x: cueX,
-                y: rowRect.minY,
-                width: max(0, rowRect.maxX - cueX),
-                height: rowRect.height
-            )
+            cueRect: cueRect
         )
     }
 
@@ -721,12 +729,11 @@ enum PlaybackCueTimelineLayout {
 enum PlaybackCollageCheckboxDrawing {
     static func draw(
         isSelected: Bool,
-        isEnabled: Bool,
         in rect: CGRect
     ) {
         WorkbenchCheckboxStyle.drawAppKitGlyph(
             for: isSelected ? .checked : .unchecked,
-            isEnabled: isEnabled,
+            isEnabled: true,
             size: PlaybackCollageSelectionMetrics.checkboxSize,
             in: rect
         )

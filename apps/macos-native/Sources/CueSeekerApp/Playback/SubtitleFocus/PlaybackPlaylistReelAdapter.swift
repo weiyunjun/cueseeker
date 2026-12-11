@@ -239,7 +239,6 @@ final class PlaybackCueResultReelAdapter {
         at ordinal: Int,
         isSelected: Bool,
         selectionProgress: CGFloat,
-        isEnabled: Bool,
         selectedTextRange: NSRange?,
         in rect: CGRect
     ) {
@@ -256,15 +255,13 @@ final class PlaybackCueResultReelAdapter {
             showsCueGroup: showsCueGroup,
             isSelected: isSelected,
             selectionProgress: selectionProgress,
-            isEnabled: isEnabled,
             updatesColors: true,
             width: rect.width,
             viewportHeight: rect.height
         )
         itemLayout.drawPreparedPlan(
             in: rect,
-            selectedTextRange: selectedTextRange,
-            isEnabled: isEnabled
+            selectedTextRange: selectedTextRange
         )
     }
 

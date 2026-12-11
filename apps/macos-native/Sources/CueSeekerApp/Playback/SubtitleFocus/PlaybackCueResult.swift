@@ -224,8 +224,7 @@ enum PlaybackCueMetadataLayout {
         _ plan: PlaybackCueMetadataPlan?,
         in metadataRect: CGRect,
         isSelected: Bool = false,
-        selectionProgress: CGFloat? = nil,
-        isEnabled: Bool = true
+        selectionProgress: CGFloat? = nil
     ) {
         guard let plan, metadataRect.width > 0, metadataRect.height > 0 else {
             return
@@ -235,11 +234,9 @@ enum PlaybackCueMetadataLayout {
         paragraphStyle.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: isEnabled
-                ? PlaybackTheme.cueMetadataNative(
-                    selectionProgress: resolvedProgress
-                )
-                : WorkbenchRedesignColors.NS.textDisabled,
+            .foregroundColor: PlaybackTheme.cueMetadataNative(
+                selectionProgress: resolvedProgress
+            ),
             .paragraphStyle: paragraphStyle,
         ]
         draw(
@@ -385,7 +382,6 @@ final class PlaybackCueResultLayout {
         showsCueGroup: Bool,
         isSelected: Bool,
         selectionProgress: CGFloat? = nil,
-        isEnabled: Bool = true,
         updatesColors: Bool = true,
         width: CGFloat,
         viewportHeight: CGFloat
@@ -410,9 +406,7 @@ final class PlaybackCueResultLayout {
             PlaybackVisualLineStackSegment(
                 text: text,
                 font: style.font,
-                color: isEnabled
-                    ? style.color(selectionProgress: resolvedSelectionProgress)
-                    : WorkbenchRedesignColors.NS.textDisabled,
+                color: style.color(selectionProgress: resolvedSelectionProgress),
                 nominalLineHeight: style.nominalLineHeight
             )
         }
@@ -430,9 +424,7 @@ final class PlaybackCueResultLayout {
             return PlaybackCueResultVisualLine(
                 role: roles[segmentIndex],
                 style: style,
-                color: isEnabled
-                    ? style.color(selectionProgress: resolvedSelectionProgress)
-                    : WorkbenchRedesignColors.NS.textDisabled,
+                color: style.color(selectionProgress: resolvedSelectionProgress),
                 line: line
             )
         }
@@ -481,8 +473,7 @@ final class PlaybackCueResultLayout {
 
     func drawPreparedPlan(
         in resultRect: CGRect,
-        selectedTextRange: NSRange? = nil,
-        isEnabled: Bool = true
+        selectedTextRange: NSRange? = nil
     ) {
         guard let plan else {
             return
@@ -521,8 +512,7 @@ final class PlaybackCueResultLayout {
                 metadataPlan,
                 in: metadataRect,
                 isSelected: plan.isSelected,
-                selectionProgress: plan.selectionProgress,
-                isEnabled: isEnabled
+                selectionProgress: plan.selectionProgress
             )
         }
     }

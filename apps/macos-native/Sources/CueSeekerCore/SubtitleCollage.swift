@@ -39,7 +39,7 @@ public enum SubtitleCollageSelectionError: Error, Equatable, Sendable {
 }
 
 public struct SubtitleCollageSelectionPlan: Equatable, Sendable {
-    public static let maximumSelectedCueCount = 50
+    public static let maximumSelectedCueCount = 100
     public static let minimumGroupOverlapMilliseconds = 100
 
     public private(set) var groups: [SubtitleCollageGroup]

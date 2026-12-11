@@ -128,7 +128,7 @@ func subtitleCollageIncrementalSplitMatchesCompleteRebuild() throws {
 }
 
 @Test
-func subtitleCollageEnforcesFiftyCueSelectionLimit() throws {
+func subtitleCollageEnforcesOneHundredCueSelectionLimit() throws {
     let cues = (0..<SubtitleCollageSelectionPlan.maximumSelectedCueCount).map {
         collageCue(
             id: Int64($0),
@@ -139,11 +139,11 @@ func subtitleCollageEnforcesFiftyCueSelectionLimit() throws {
     var plan = try SubtitleCollageSelectionPlan(selectedCues: cues)
     let extra = collageCue(
         id: 100,
-        startMilliseconds: 60_000,
-        endMilliseconds: 61_000
+        startMilliseconds: 101_000,
+        endMilliseconds: 102_000
     )
 
-    #expect(plan.selectedCueCount == 50)
+    #expect(plan.selectedCueCount == 100)
     #expect(!plan.canSelectAnotherCue)
     #expect(plan.select(extra) == .selectionLimitReached)
     #expect(plan.deselect(cueID: cues[0].id) != .unchanged)

@@ -31,11 +31,13 @@ private struct PlaybackCollageImageActionWorkItem: @unchecked Sendable {
 }
 
 /// One group's strip of the published preview: its height in image pixels,
-/// and the reel ordinal of the first cue of the group actually drawn there —
-/// for a stand-in, the group whose old image is on screen.
+/// the reel ordinal of the first cue of the group actually drawn there, and
+/// the IDs of the cues actually drawn there — for a stand-in, the group whose
+/// old image is on screen.
 struct PlaybackCollagePreviewSegment: Equatable {
     let height: Int
     let firstCueOrdinal: Int
+    let cueIDs: Set<Int64>
 }
 
 struct PlaybackCollagePerformanceLogger: Sendable {
@@ -347,7 +349,8 @@ final class PlaybackCollagePreviewStore: ObservableObject {
         segments = zip(composition.groupHeights, groups).map { height, group in
             PlaybackCollagePreviewSegment(
                 height: height,
-                firstCueOrdinal: group.cues.map(\.ordinal).min() ?? 0
+                firstCueOrdinal: group.cues.map(\.ordinal).min() ?? 0,
+                cueIDs: Set(group.cues.map(\.id))
             )
         }
     }
