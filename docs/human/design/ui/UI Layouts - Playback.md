@@ -306,7 +306,7 @@
 | 所在界面 | Status | 动作 |
 | --- | --- | --- |
 | Playback Current | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
-| Playback Collage | 已选台词条数 / 总台词数（总数为 `1` 时英文 `x / 1 cue selected`，否则 `xx / yy cues selected`） | Copy Collage `P`、Export Collage `S`、Select `Return` |
+| Playback Collage | 已选台词条数 / 选择上限 `100`（英文 `xx / 100 cues selected`，简中 `已选 xx / 100 条台词`，繁中 `已選 xx / 100 條台詞`） | Copy Collage `P`、Export Collage `S`、Select `Return` |
 | Playback Playlist / Subtitle Playlist | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
 | Playback Playlist / Video Playlist | 视频数 | Play `Return` |
 | Command Panel Root | None | Close `Esc`、Open `Return`（选中 Paste Current Cue 时为 Paste `Return`） |
@@ -400,6 +400,7 @@
 #### Collage Preview Region
 
 1. Collage Image Viewport
+2. Vertical Scrollbar
 
 #### Subtitle Selection Region
 
@@ -419,7 +420,7 @@
 
 - Region Width：1fr / 1fr
 - Region Padding Inline：`--spacing-8`
-- Content Scroll Viewport & Vertical Padding：左右两栏滚动视口与垂直滚动条均 100% 撑满顶栏横线至底栏横线（零外缩进，中间滚动时预览图与字幕均直达上下横线裁切）；左栏长截图滚动文档内部顶/底内边距与右栏字幕卷轴首/尾内边距均为 `--spacing-5`（`20px`）
+- Content Scroll Viewport & Vertical Padding：左右两栏滚动视口与垂直滚动条均 100% 撑满顶栏横线至底栏横线（零外缩进，中间滚动时预览图与字幕均直达上下横线裁切），且两栏垂直滚动条均贴齐各自半栏父容器右边缘内侧（左栏滚动条位于右侧 `--spacing-8` 留白区外沿，不与截图画面及悬停放大边缘重合）；左栏长截图滚动文档内部顶/底内边距与右栏字幕卷轴首/尾内边距均为 `--spacing-5`（`20px`）；右侧新勾选台词（取消勾选、初始默认勾选、切换标签页与窗口缩放除外）且对应截图组合成上屏后，若该组未完整位于左侧视口上下各 `--spacing-5`（`20px`）留白范围内，按无障碍同款最小幅度规则沿用 `--duration-subtitle-focus-scroll` 与 `--easing-subtitle-focus-scroll` 平滑滚入可视区（左侧手动滚轮或拖拽滚动条立即打断接管）
 
 #### Cue Timeline
 
@@ -433,7 +434,7 @@
 - Empty Selection：未勾选任何字幕（已选条数为 0）时，左侧预览区容器内居中显示 Empty State（图标 `collage-hint`），文案 `Select subtitles to build a collage.`
 - Empty：当前字幕不在数据库中时，居中显示 Empty State（图标 `subtitle-question`），文案 `This subtitle is no longer in the library.`
 - Rendering
-- Selection Limit Reached
+- Selection Limit Reached：已选满 `100` 条上限时，未勾选台词隐藏左侧圆形 `Checkbox` 且不绘制与未勾选台词相邻的垂直连接线（仅紧邻上下两条均已勾选的 `Checkbox` 之间保留连接线；左侧勾选框槽位水平留空宽度保持不变），所有台词正文与元数据维持常规焦点/非焦点颜色不变，焦点移动与滚动导航完整保留（点击未勾选行或对其按 `Return` / 点 `Select` 不新增勾选，对已勾选行照常取消勾选）
 - Exporting
 - Group Hovered
   - 指针所在的截图组整体放大：Scale `--scale-collage-group-hover`，Duration `--duration-collage-group-hover`，easeOut

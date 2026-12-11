@@ -10,7 +10,7 @@
 
 # 2. 摘录保存、跨列表移动与复制去重规则
 # 3. Playback Collage 长截图拼接与导出规则
-1. 每次进入 Playback Overlay 时，Collage 以打开浮层时的初始焦点字幕作为默认焦点并默认勾选该条字幕；Current 与 Collage 的字幕焦点彼此独立、互不影响。在 Playback Overlay 关闭前，切换顶栏标签页（`Current / Playlist / Collage`）或开关 Command Panel 均保留当前的长截图勾选草稿与焦点位置；关闭 Playback Overlay 返回播放或退出视频时清空。
+1. 每次进入 Playback Overlay 时，Collage 以打开浮层时的初始焦点字幕作为默认焦点并默认勾选该条字幕（单次会话最多同时勾选 `100` 条台词）；Current 与 Collage 的字幕焦点彼此独立、互不影响。在 Playback Overlay 关闭前，切换顶栏标签页（`Current / Playlist / Collage`）或开关 Command Panel 均保留当前的长截图勾选草稿、字幕焦点位置与左侧长截图纵向滚动位置（取消全部勾选变为空状态时左侧滚动位置归零）；关闭 Playback Overlay 返回播放或退出视频时清空。
 2. 每个截图组取该组已选字幕公共交集区间的中点时刻截取原始视频画面帧并按转正后的实际显示比例与朝向输出（忽略视频内封字幕、内封字体附件与非视频轨道）；同一 Collage 会话内若分组更新后交集中点时刻不变，直接复用该时刻已截取的原始视频画面。
 3. 每组仅在原始视频画面上渲染当前分组选中的外挂字幕台词（含被索引去重的多层渐变同源事件），剔除未选中台词、注释及无关段落；首组保留完整画面，后续分组仅裁切保留含字幕的横向条带并按时间顺序纵向拼接。
 4. 导出长截图打开保存面板时的默认文件名为 `<Display Title> - yyyy-MM-dd HH-mm-ss.png`（本地时间精确到秒；`Display Title` 中的 `/`、`:` 与不可见控制字符替换为 `-`，去除前导 `.` 与首尾空白后为空则回退为 `CueSeeker`）。
