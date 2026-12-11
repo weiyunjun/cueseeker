@@ -218,9 +218,7 @@ class CueSeekerWindow: NSWindow {
         } else {
             isPerformingWindowDrag = true
         }
-        if TooltipCenter.shared.activeItem != nil || TooltipCenter.shared.hoveredTarget != nil {
-            TooltipCenter.shared.dismissFromUserInteraction()
-        }
+        TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface)
         WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
         onWindowChromeDragChanged?(true, isResize)
     }
@@ -495,7 +493,7 @@ class CueSeekerWindow: NSWindow {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         if let onPerformKeyEquivalent, MainActor.assumeIsolated({ onPerformKeyEquivalent(event) }) {
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface) }
             return true
         }
         // Bare/Shift Esc routes exclusively through sendEvent's modal barrier so
@@ -508,11 +506,11 @@ class CueSeekerWindow: NSWindow {
         if flags == .command,
            event.keyCode == UInt16(kVK_ANSI_Period) || event.charactersIgnoringModifiers == "."
         {
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface) }
             return true
         }
         if flags.contains(.command) {
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface) }
         }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" || event.keyCode == 0 {
             guard MainActor.assumeIsolated({ Self.isEditableTextInputFocused(in: self) }) else { return false }
@@ -654,8 +652,12 @@ class CueSeekerWindow: NSWindow {
             PointerHoverSession.evaluateWindowIfNeededForExit(self)
             SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: self)
             AppPointerShape.reset(in: self)
+            if TooltipCenter.shared.activeItem(for: tooltipSurface) != nil
+                || TooltipCenter.shared.hoveredTarget(for: tooltipSurface) != nil
+            {
+                TooltipCenter.shared.dismiss(for: tooltipSurface)
+            }
         }
-        TooltipCenter.shared.dismissIfSurfaceMatches(tooltipSurface)
     }
 
     @MainActor
@@ -666,7 +668,7 @@ class CueSeekerWindow: NSWindow {
         AppPointerShape.pointerMoved(in: self, at: windowPoint)
         onPointerMoved?()
         if !PointerHoverScrollState.shared.isHoverSuppressed(in: self) {
-            TooltipCenter.shared.notePointerMoved()
+            TooltipCenter.shared.notePointerMoved(for: tooltipSurface)
         }
     }
 
@@ -699,18 +701,25 @@ class CueSeekerWindow: NSWindow {
         if event.type == .keyDown {
             var preservesTooltip = false
             defer {
-                if !preservesTooltip { TooltipCenter.shared.dismissFromUserInteraction() }
+                if !preservesTooltip {
+                    TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface)
+                }
             }
             if hasUncoveredMarkedText() { return true }
+            let openLayersBefore = interfaceLayers?.openLayers ?? []
+            let openMenusBefore = interfaceLayers?.openMenuCounts.values.reduce(0, +) ?? 0
             let outcome = onKeyDown?(event) ?? .unhandled
-            preservesTooltip = outcome.preservesTooltip
+            let closedLocalOverlay = !(openLayersBefore.subtracting(interfaceLayers?.openLayers ?? [])
+                .intersection([.commandPanel, .dialog, .stackedDialog]).isEmpty)
+                || (interfaceLayers?.openMenuCounts.values.reduce(0, +) ?? 0) < openMenusBefore
+            preservesTooltip = outcome.preservesTooltip || closedLocalOverlay
             return !outcome.handled
         }
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             if !isSizeTransitionFrozen() {
                 onPreDispatchMouseDown?(event)
             }
-            TooltipCenter.shared.dismissFromUserInteraction()
+            TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface)
         }
         let pressState = PointerHoverSession.pressState(in: self)
         let pointerDidWake: Bool = switch event.type {
@@ -738,10 +747,10 @@ class CueSeekerWindow: NSWindow {
         switch event.type {
         case .scrollWheel:
             guard menuOutcome.shouldForward else {
-                TooltipCenter.shared.dismissFromUserInteraction()
+                TooltipCenter.shared.dismissFromUserInteraction(for: tooltipSurface)
                 return false
             }
-            PointerHoverScrollState.shared.noteScrolled()
+            PointerHoverScrollState.shared.noteScrolled(for: tooltipSurface)
             return true
 
         case .leftMouseDown:
@@ -760,7 +769,6 @@ class CueSeekerWindow: NSWindow {
             let point = event.locationInWindow
             if case .consumedByDismiss = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
-                TooltipCenter.shared.dismissFromUserInteraction()
                 AppPointerShape.pointerMoved(in: self, at: point)
                 cancelFocusedTextInputIfOutside(at: point)
                 onMouseDownClearAccessibility?(false)

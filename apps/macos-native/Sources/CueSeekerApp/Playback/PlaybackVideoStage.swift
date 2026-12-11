@@ -228,7 +228,7 @@ struct PlaybackVideoStage: View {
                 playback.closeSpeedMenu()
                 playback.closeSubtitleMenu()
                 playback.closeMoreMenu()
-                TooltipCenter.shared.dismiss()
+                TooltipCenter.shared.dismiss(for: .main)
             }
         }
         .onChange(of: chrome.isPointerVisible) { isVisible in

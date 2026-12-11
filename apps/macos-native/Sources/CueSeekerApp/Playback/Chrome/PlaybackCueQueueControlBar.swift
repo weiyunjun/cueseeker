@@ -193,17 +193,19 @@ struct PlaybackCueQueueControlBar: View {
             )
             .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
 
-            Text(verbatim: source.displayText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .workbenchTruncatedTextTooltip(
-                    scenarioID: "truncated.player.cue_queue_source",
-                    text: source.displayText,
-                    font: .systemFont(
-                        ofSize: PlaybackChromeMetrics.cueQueueSourceFontSize,
-                        weight: .medium
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: source.displayText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Text(verbatim: source.displayText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .workbenchTooltip(
+                        scenarioID: "truncated.player.cue_queue_source",
+                        label: source.displayText
                     )
-                )
+            }
         }
         .font(
             .system(

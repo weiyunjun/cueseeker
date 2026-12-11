@@ -239,7 +239,7 @@ enum AppPointerShape {
                     SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
                 }
                 controller.releaseToOtherWindow()
-                TooltipCenter.shared.dismissIfSurfaceMatches(window.tooltipSurface)
+                TooltipCenter.shared.dismiss(for: window.tooltipSurface)
             } else if !isAppActive {
                 controller.releaseToOtherWindow()
             } else {

@@ -116,24 +116,20 @@ struct WorkbenchSelectableText: View {
         }
     }
 
-    private var isEffectivelySelectable: Bool {
-        isSelectable && !text.isEmpty
-    }
-
     var body: some View {
+        let hasText = !text.isEmpty
         let resolvedLineHeight: CGFloat? = (lineHeight ?? 0) > 0 ? lineHeight : nil
-        let verticalBleed = Self.selectionVerticalBleed(
-            fontSize: fontSize,
-            lineHeight: resolvedLineHeight
-        )
-        let sizedContent = WorkbenchSelectableTextSizingLayout(
+        let verticalBleed = isSelectable
+            ? Self.selectionVerticalBleed(fontSize: fontSize, lineHeight: resolvedLineHeight)
+            : 0
+        WorkbenchSelectableTextSizingLayout(
             text: text,
             font: nsFont,
             lineLimit: lineLimit,
             lineHeight: resolvedLineHeight,
             truncationMode: truncationMode,
             truncatesTail: truncationMode == .tail,
-            isEffectivelySelectable: isEffectivelySelectable
+            usesNativeTextView: hasText
         ) {
             Text(text)
                 .font(swiftUIFont)
@@ -141,28 +137,10 @@ struct WorkbenchSelectableText: View {
                 .lineLimit(lineLimit)
                 .truncationMode(truncationMode)
                 .multilineTextAlignment(alignment)
-                .opacity(isEffectivelySelectable ? 0 : 1)
-        }
-        Group {
-            if !isEffectivelySelectable,
-               lineLimit == 1,
-               let scenarioID = truncationTooltipScenarioID,
-               !scenarioID.isEmpty
-            {
-                sizedContent
-                    .workbenchTruncatedTextTooltip(
-                        scenarioID: scenarioID,
-                        surface: truncationTooltipSurface,
-                        text: text,
-                        fullText: fullCopyText,
-                        font: nsFont
-                    )
-            } else {
-                sizedContent
-            }
+                .opacity(hasText ? 0 : 1)
         }
         .overlay {
-            if isEffectivelySelectable {
+            if hasText {
                 WorkbenchSelectableTextRepresentable(
                     text: text,
                     fullCopyText: fullCopyText,
@@ -174,7 +152,7 @@ struct WorkbenchSelectableText: View {
                     verticalBleed: verticalBleed,
                     truncatesTail: truncationMode == .tail,
                     truncationMode: truncationMode,
-                    isSelectable: isEffectivelySelectable,
+                    isSelectable: isSelectable,
                     preferredPointerShape: preferredPointerShape,
                     showsUnderline: showsUnderline,
                     allowsMenuModalInteraction: allowsMenuModalInteraction,
@@ -240,7 +218,7 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let lineHeight: CGFloat?
     let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
-    let isEffectivelySelectable: Bool
+    let usesNativeTextView: Bool
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -248,7 +226,7 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
         cache: inout ()
     ) -> CGSize {
         guard let subview = subviews.first else { return .zero }
-        if isEffectivelySelectable, lineLimit == 1 {
+        if usesNativeTextView, lineLimit == 1 {
             let resolvedWidth = WorkbenchSelectableTextNSView.measuredSingleLineWidth(
                 for: text,
                 font: font,
@@ -734,8 +712,13 @@ final class WorkbenchSelectableTextNSView:
         return true
     }
 
-    var canInteract: Bool {
-        guard canRetainSelection, !isFrozenOrCovered else {
+    private var isVisibleAndInteractiveLayer: Bool {
+        guard !text.isEmpty, !isHiddenOrHasHiddenAncestor, !isFrozenOrCovered else {
+            return false
+        }
+        if interfaceLayerContext.layer == .workbenchPage,
+           effectiveInterfaceLayers?.isOpen(.playbackPage) == true
+        {
             return false
         }
         if let mainWindow = window as? CueSeekerMainWindow {
@@ -747,6 +730,10 @@ final class WorkbenchSelectableTextNSView:
             }
         }
         return true
+    }
+
+    var canInteract: Bool {
+        isSelectable && isVisibleAndInteractiveLayer
     }
 
     override init(frame frameRect: NSRect) {
@@ -941,8 +928,10 @@ final class WorkbenchSelectableTextNSView:
             created.isTooltip = true
             created.windowHitRect = { [weak self] in self?.visibleWindowClipRect() }
             created.action = { [weak self] _ in self?.syncTruncationTooltip() }
-            created.onDisappear = { [targetID = created.id] in
-                TooltipCenter.shared.hoverEnded(targetID: targetID, allowSkipWindow: false)
+            created.onDisappear = { [weak self, targetID = created.id] in
+                let surface = (self?.window as? CueSeekerWindow)?.tooltipSurface
+                    ?? self?.truncationTooltipSurface
+                TooltipCenter.shared.hoverEnded(targetID: targetID, surface: surface, allowSkipWindow: false)
             }
             created.onBoundsChanged = { [weak self] in
                 self?.syncTruncationTooltip(allowSkipWindow: false)
@@ -969,8 +958,8 @@ final class WorkbenchSelectableTextNSView:
 
     private func syncTruncationTooltip(allowSkipWindow: Bool = true) {
         guard let session = tooltipSession else { return }
-        let isEligible = (isTextTruncated || hasSyntheticTruncation) && isPlayerUIVisible && canInteract
-        if isTrackingMouse && isEligible { return }
+        let isEligible = (isTextTruncated || hasSyntheticTruncation) && isPlayerUIVisible && isVisibleAndInteractiveLayer
+        if isTrackingMouse && session.gate.deliveredIsHovered && isEligible { return }
         let resolvedSurface = (window as? CueSeekerWindow)?.tooltipSurface ?? truncationTooltipSurface
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
@@ -990,6 +979,7 @@ final class WorkbenchSelectableTextNSView:
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isSelectable || onTap != nil else { return nil }
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         guard layoutBounds.contains(localPoint) else { return nil }
         if window != nil {

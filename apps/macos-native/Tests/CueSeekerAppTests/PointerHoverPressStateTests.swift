@@ -284,28 +284,171 @@ struct PointerHoverPressStateTests {
         let lowerAnchor = CGRect(x: 200, y: 120, width: 32, height: 32)
         let lowerFrame = TooltipGeometry.frame(anchor: lowerAnchor, size: bubbleSize, visibleRect: visibleRect)
         #expect(lowerFrame.minY == lowerAnchor.minY - TooltipGeometry.gap - bubbleSize.height)
+    }
 
-        // Wrapping display text breaks long paths and oversized spaceless tokens without touching normal prose.
-        let shortText = "Play"
-        #expect(TooltipGeometry.wrappingDisplayText(for: shortText) == shortText)
+    @Test
+    func tooltipDelayGroupStateSuppressesStationaryInPlaceActivationAndClearsOnOverlayClose() {
+        var group = TooltipDelayGroupState()
+        let disabledID = UUID()
+        let uncoveredID = UUID()
+        let disabledTarget = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: disabledID,
+                surface: .main,
+                scenarioID: "disabled.filter.reset",
+                anchorRect: CGRect(x: 24, y: 200, width: 84, height: 32),
+                content: .standard(label: "No active filters to reset.", shortcut: .none)
+            ),
+            hoverDelay: TooltipCenter.defaultHoverDelay
+        )
+        let uncoveredTarget = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: uncoveredID,
+                surface: .main,
+                scenarioID: "topbar.entry.settings",
+                anchorRect: CGRect(x: 920, y: 6.5, width: 32, height: 32),
+                content: .standard(label: "Settings", shortcut: .fixed("⌘,"))
+            ),
+            hoverDelay: TooltipCenter.defaultHoverDelay
+        )
 
-        let englishProse = "Composed of the folder name and video number, such as “Folder - 01”."
-        #expect(TooltipGeometry.wrappingDisplayText(for: englishProse, maxWidth: 160) == englishProse)
+        // Clicking an enabled control with no active tooltip records a targetless interaction checkpoint.
+        group.hideImmediately(moveGenerationCheckpoint: 12, reason: .interaction)
+        #expect(group.hoveredTarget == nil)
+        #expect(group.suppressionReason == .interaction)
+        #expect(group.suppressedAtMoveGeneration == 12)
 
-        let chineseProse = "由文件夹名称与视频序号组成，格式如“文件夹 - 01”。"
-        #expect(TooltipGeometry.wrappingDisplayText(for: chineseProse, maxWidth: 160) == chineseProse)
+        // A stray scroll event does not weaken the pending interaction checkpoint.
+        group.hideImmediately(moveGenerationCheckpoint: 12, reason: .scroll)
+        #expect(group.suppressionReason == .interaction)
+        #expect(group.suppressedAtMoveGeneration == 12)
 
-        let longLocalPath = "/Users/weiyunjun/Movies/Subtitles/VeryLongAnimeSeriesName/Episode01_1080p_BluRay_x265_FLAC.ja.ass"
-        #expect(TooltipGeometry.wrappingDisplayText(for: longLocalPath).contains("\u{200B}"))
+        // Transient blocked evaluation while the click completes preserves the interaction checkpoint.
+        #expect(group.hoverBegan(disabledTarget, isBlocked: true, isSuppressed: false, currentMoveGeneration: 12) == false)
+        #expect(group.suppressionReason == .interaction)
+        #expect(group.suppressedAtMoveGeneration == 12)
 
-        let longRemotePath = "https://webdav.example.com/media/Anime/VeryLongSeries/Episode01_1080p_BluRay.ja.srt"
-        #expect(TooltipGeometry.wrappingDisplayText(for: longRemotePath).contains("\u{200B}"))
+        // In-place activation of the disabled-reason tooltip while stationary stays suppressed.
+        #expect(group.hoverBegan(disabledTarget, isBlocked: false, isSuppressed: false, currentMoveGeneration: 12) == false)
+        #expect(group.activeItem == nil)
+        #expect(group.hoveredTarget == disabledTarget)
+        #expect(group.suppressedTargetID == disabledID)
+        #expect(group.pointerMoved(currentMoveGeneration: 12, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == nil)
 
-        let longToken = "ShowTitle_S01E01_1080p_BluRay_x265_10bit_FLAC_DualAudio_ReleaseGroup.mkv"
-        #expect(TooltipGeometry.wrappingDisplayText(for: longToken).contains("\u{200B}"))
+        // Real pointer movement inside the target clears suppression and schedules delayed show.
+        #expect(group.pointerMoved(currentMoveGeneration: 13, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == disabledTarget)
+        #expect(group.suppressedTargetID == nil)
+        #expect(group.suppressionReason == nil)
+        group.completeScheduledShow(for: disabledID, isBlocked: false, isSuppressed: false)
+        #expect(group.activeItem?.targetID == disabledID)
 
-        let multilineText = "Line 1\nLine 2"
-        #expect(TooltipGeometry.wrappingDisplayText(for: multilineText) == multilineText)
+        // Closing a menu/overlay clears interaction suppression so an uncovered target can schedule without moving.
+        var overlayGroup = TooltipDelayGroupState()
+        overlayGroup.hideImmediately(moveGenerationCheckpoint: 20, reason: .interaction)
+        overlayGroup.clearInteractionSuppression()
+        #expect(overlayGroup.hoverBegan(uncoveredTarget, isBlocked: false, isSuppressed: false, currentMoveGeneration: 20) == true)
+        #expect(overlayGroup.suppressedTargetID == nil)
+
+        // Scroll suppression is unaffected by clearInteractionSuppression.
+        overlayGroup.hideImmediately(moveGenerationCheckpoint: 20, reason: .scroll)
+        overlayGroup.clearInteractionSuppression()
+        #expect(overlayGroup.suppressionReason == .scroll)
+        #expect(overlayGroup.suppressedTargetID == uncoveredID)
+    }
+
+    @MainActor
+    @Test
+    func tooltipCenterIsolatesMainAndSettingsSurfacesAndSkipWindows() async {
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        let center = TooltipCenter()
+        defer {
+            center.dismiss(for: .main)
+            center.dismiss(for: .settings)
+            PointerHoverScrollState.shared.settleScroll(recalculate: false)
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let mainID1 = UUID()
+        let mainID2 = UUID()
+        let settingsID = UUID()
+        let anchor = CGRect(x: 100, y: 120, width: 32, height: 32)
+
+        center.hoverBegan(
+            targetID: mainID1,
+            surface: .main,
+            scenarioID: "main.first",
+            anchorRect: anchor,
+            content: .standard(label: "Main First", shortcut: .none),
+            hoverDelay: 0
+        )
+        await Task.yield()
+        #expect(center.activeItem(for: .main)?.targetID == mainID1)
+        #expect(center.activeItem(for: .settings) == nil)
+
+        // Leaving main records a skip window strictly for .main; entering .settings must not skip delay.
+        center.hoverEnded(targetID: mainID1, surface: .main, allowSkipWindow: true)
+        #expect(center.activeItem(for: .main) == nil)
+        center.hoverBegan(
+            targetID: settingsID,
+            surface: .settings,
+            scenarioID: "settings.first",
+            anchorRect: anchor,
+            content: .standard(label: "Settings First", shortcut: .none),
+            hoverDelay: TooltipCenter.defaultHoverDelay
+        )
+        #expect(center.activeItem(for: .settings) == nil)
+        #expect(center.hoveredTarget(for: .settings)?.targetID == settingsID)
+
+        // Another target in .main still benefits from .main's skip window without disturbing .settings.
+        center.hoverBegan(
+            targetID: mainID2,
+            surface: .main,
+            scenarioID: "main.second",
+            anchorRect: anchor,
+            content: .standard(label: "Main Second", shortcut: .none),
+            hoverDelay: TooltipCenter.defaultHoverDelay
+        )
+        #expect(center.activeItem(for: .main)?.targetID == mainID2)
+        #expect(center.hoveredTarget(for: .settings)?.targetID == settingsID)
+
+        // Showing a tooltip in .settings survives .main dismissal and .main user-interaction interrupts.
+        let settingsID2 = UUID()
+        center.hoverEnded(targetID: settingsID, surface: .settings, allowSkipWindow: false)
+        center.hoverBegan(
+            targetID: settingsID2,
+            surface: .settings,
+            scenarioID: "settings.second",
+            anchorRect: anchor,
+            content: .standard(label: "Settings Second", shortcut: .none),
+            hoverDelay: 0
+        )
+        await Task.yield()
+        #expect(center.activeItem(for: .settings)?.targetID == settingsID2)
+
+        center.dismiss(for: .main)
+        center.dismissFromUserInteraction(for: .main)
+        #expect(center.activeItem(for: .main) == nil)
+        #expect(center.hoveredTarget(for: .main) == nil)
+        #expect(center.activeItem(for: .settings)?.targetID == settingsID2)
+        #expect(center.hoveredTarget(for: .settings)?.targetID == settingsID2)
+
+        // Clearing interaction suppression on .main leaves .settings stationary click suppression intact.
+        let settingsDisabledID = UUID()
+        center.dismiss(for: .settings)
+        center.dismissFromUserInteraction(for: .settings)
+        center.clearInteractionSuppression(for: .main)
+        center.hoverBegan(
+            targetID: settingsDisabledID,
+            surface: .settings,
+            scenarioID: "disabled.settings.subtitle.restore_defaults",
+            anchorRect: anchor,
+            content: .standard(label: "All subtitle settings are already at default values.", shortcut: .none),
+            hoverDelay: 0
+        )
+        await Task.yield()
+        #expect(center.suppressedTargetID(for: .settings) == settingsDisabledID)
+        #expect(center.activeItem(for: .settings) == nil)
     }
 
     @Test

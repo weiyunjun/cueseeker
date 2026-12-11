@@ -821,8 +821,7 @@ final class SettingsStore: ObservableObject {
     }
 
     private func performSettingsCategorySwitchCleanup() {
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-        TooltipCenter.shared.dismissFromUserInteraction()
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .settings)
         shortcutRecorder.stop()
         activeSubtitleColorPopover = nil
         onCategorySwitchCleanup()
@@ -839,7 +838,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func navigateSettingsCategory(to category: SettingsCategory) -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
+        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
         guard selectedSettingsCategory != category else {
             return false
         }
@@ -850,7 +849,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func goBackInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
+        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
         guard canGoBackInSettings else {
             return false
         }
@@ -864,7 +863,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func goForwardInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
+        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
         guard canGoForwardInSettings else {
             return false
         }

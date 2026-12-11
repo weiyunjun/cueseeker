@@ -826,7 +826,7 @@ extension SubtitleTableView.Coordinator {
             bodyTooltipTarget = .cueState(row: cueStateRow)
         } else if rowActionRow == nil,
                   let row,
-                  displayTitleCellVisibleDocumentRect(row: row)?.contains(point) == true
+                  displayTitleTextVisibleDocumentRect(row: row)?.contains(point) == true
         {
             bodyTooltipTarget = .displayTitleCell(row: row)
         } else {
@@ -872,19 +872,23 @@ extension SubtitleTableView.Coordinator {
         invalidateRows([row])
     }
 
-    private func displayTitleCellVisibleDocumentRect(row: Int) -> CGRect? {
+    private func displayTitleTextVisibleDocumentRect(row: Int) -> CGRect? {
         guard columns.showsDisplayTitleColumn,
               let documentView,
-              row >= 0,
-              row < rowCount
+              let fragments = resolvedRowLayout(
+                  for: row,
+                  documentWidth: documentView.bounds.width
+              )?.columnFragments["display"]
         else {
             return nil
         }
-        let rowRect = rectForRow(row, width: documentView.bounds.width)
-        guard let cellRect = dataCellRect(columnID: "display", rowRect: rowRect) else {
+        guard let textRect = fragments.compactMap(\.unionUsedRect).reduce(nil, { partial, rect in
+            partial?.union(rect) ?? rect
+        }) else {
             return nil
         }
-        let clipped = cellRect.intersection(currentTableBodyVisibleRect)
+        let rowY = rectForRow(row, width: documentView.bounds.width).minY
+        let clipped = textRect.offsetBy(dx: 0, dy: rowY).intersection(currentTableBodyVisibleRect)
         guard !clipped.isNull, clipped.width > 0, clipped.height > 0 else {
             return nil
         }
@@ -933,6 +937,7 @@ extension SubtitleTableView.Coordinator {
             if hadPreviousTarget {
                 TooltipCenter.shared.hoverEnded(
                     targetID: bodyTooltipTargetID,
+                    surface: .main,
                     allowSkipWindow: allowSkipWindow
                 )
             }
@@ -986,7 +991,7 @@ extension SubtitleTableView.Coordinator {
 
         case .displayTitleCell(let row):
             guard let model = rowProvider(row),
-                  let cellRect = displayTitleCellVisibleDocumentRect(row: row)
+                  let textRect = displayTitleTextVisibleDocumentRect(row: row)
             else {
                 hideBodyTooltip(allowSkipWindow: false)
                 return
@@ -998,7 +1003,7 @@ extension SubtitleTableView.Coordinator {
             }
             scenarioID = "table.cell.display_title"
             content = .standard(label: decodedPath, shortcut: .none)
-            documentRect = cellRect
+            documentRect = textRect
         }
 
         guard let anchor = tooltipAnchorRect(
@@ -1009,9 +1014,10 @@ extension SubtitleTableView.Coordinator {
             return
         }
 
-        if isSameTarget, TooltipCenter.shared.hoveredTarget?.targetID == bodyTooltipTargetID {
+        if isSameTarget, TooltipCenter.shared.hoveredTarget(for: .main)?.targetID == bodyTooltipTargetID {
             TooltipCenter.shared.updateAnchor(
                 targetID: bodyTooltipTargetID,
+                surface: .main,
                 anchorRect: anchor,
                 content: content
             )
@@ -1029,6 +1035,7 @@ extension SubtitleTableView.Coordinator {
     func hideBodyTooltip(allowSkipWindow: Bool = false) {
         TooltipCenter.shared.hoverEnded(
             targetID: bodyTooltipTargetID,
+            surface: .main,
             allowSkipWindow: allowSkipWindow
         )
     }

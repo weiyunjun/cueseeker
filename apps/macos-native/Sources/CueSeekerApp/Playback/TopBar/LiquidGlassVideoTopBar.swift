@@ -6,11 +6,6 @@ import SwiftUI
 // video title over the topbar gradient, and the App's Task and Settings
 // entries at the trailing edge. Player UI. Maps prototype v6 `.video-topbar`.
 struct LiquidGlassVideoTopBar: View {
-    private static let titleNSFont = NSFont.systemFont(
-        ofSize: WorkbenchControlMetrics.redesignFontSizeBody,
-        weight: .semibold
-    )
-
     let title: String
     let titleBaseName: String
     let titlePreservedSuffix: String
@@ -81,22 +76,11 @@ struct LiquidGlassVideoTopBar: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
 
-            if !titlePreservedSuffix.isEmpty && !titleBaseName.isEmpty {
-                HStack(spacing: 0) {
-                    Text(verbatim: titleBaseName)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(0)
-                    Text(verbatim: titlePreservedSuffix)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(1)
-                }
-            } else {
-                Text(verbatim: title)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
+            truncatedTitleView
+                .workbenchTooltip(
+                    scenarioID: "truncated.player.title",
+                    label: title
+                )
         }
         .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
         .foregroundStyle(PlaybackTheme.textPrimary)
@@ -105,11 +89,26 @@ struct LiquidGlassVideoTopBar: View {
             radius: PlaybackTheme.topbarTitleShadowRadius,
             y: PlaybackTheme.topbarTitleShadowYOffset
         )
-        .workbenchTruncatedTextTooltip(
-            scenarioID: "truncated.player.title",
-            text: title,
-            font: Self.titleNSFont
-        )
         .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var truncatedTitleView: some View {
+        if !titlePreservedSuffix.isEmpty && !titleBaseName.isEmpty {
+            HStack(spacing: 0) {
+                Text(verbatim: titleBaseName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(0)
+                Text(verbatim: titlePreservedSuffix)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+            }
+        } else {
+            Text(verbatim: title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
     }
 }

@@ -87,6 +87,10 @@ final class InterfaceLayerRegistry: ObservableObject {
         openLayers.contains { $0.isDialog }
     }
 
+    private var tooltipSurface: TooltipSurface? {
+        (window as? CueSeekerWindow)?.tooltipSurface
+    }
+
     func setWindowOcclusionRegion(_ region: WindowOcclusionRegion?, forKey key: String) {
         let normalized = region.flatMap { !$0.windowRect.isNull && !$0.windowRect.isEmpty ? $0 : nil }
         guard windowOcclusionRegions[key] != normalized else { return }
@@ -140,12 +144,13 @@ final class InterfaceLayerRegistry: ObservableObject {
             }
             if isFullWindowSwitch {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
+                    for: tooltipSurface,
                     clearsFrozenHover: true
                 )
             }
             syncHoverFreezeStates()
             if !isFullWindowSwitch {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: tooltipSurface)
             }
             AppPointerShape.reevaluateAfterInterfaceChange()
         } else {
@@ -161,18 +166,27 @@ final class InterfaceLayerRegistry: ObservableObject {
             }
             if isFullWindowSwitch {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
+                    for: tooltipSurface,
                     clearsFrozenHover: true
                 )
                 AppPointerShape.reevaluateAfterInterfaceChange()
                 syncHoverFreezeStates()
             } else {
-                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+                for surface in tooltipSurface.map({ [$0] }) ?? TooltipSurface.allCases {
+                    TooltipCenter.shared.dismiss(for: surface)
+                }
+                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
+                    for: tooltipSurface,
+                    recalculate: false
+                )
                 AppPointerShape.reevaluateAfterInterfaceChange()
                 syncHoverFreezeStates()
-                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
+                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
+                    for: tooltipSurface,
+                    recalculate: true
+                )
             }
         }
-        TooltipCenter.shared.dismissFromUserInteraction()
     }
 
     /// The page gives its focus up as a dialog opens, the way it does for a
@@ -247,8 +261,7 @@ final class InterfaceLayerRegistry: ObservableObject {
     func registerOpenMenu(ownedBy owner: InterfaceLayer) -> OpenMenuToken {
         openMenuCounts[owner, default: 0] += 1
         syncHoverFreezeStates()
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-        TooltipCenter.shared.dismissFromUserInteraction()
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: tooltipSurface)
         return OpenMenuToken(registry: self, owner: owner)
     }
 
@@ -263,11 +276,17 @@ final class InterfaceLayerRegistry: ObservableObject {
         }
         let shouldUnsuppressOwner = isOpen(owner) && !isFrozen(owner)
         if shouldUnsuppressOwner {
-            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
+                for: tooltipSurface,
+                recalculate: false
+            )
         }
         syncHoverFreezeStates()
         if shouldUnsuppressOwner {
-            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
+                for: tooltipSurface,
+                recalculate: true
+            )
         }
     }
 

@@ -129,24 +129,26 @@ struct SettingsView: View {
                         forwardButton
                     }
 
-                    Text(selectedCategory.title)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeSectionTitle,
-                            weight: .semibold
-                        ))
-                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .workbenchTruncatedTextTooltip(
-                            scenarioID: "truncated.settings.topbar.title",
-                            surface: .settings,
-                            text: selectedCategory.title,
-                            font: .systemFont(
-                                ofSize: WorkbenchControlMetrics.redesignFontSizeSectionTitle,
-                                weight: .semibold
+                    ViewThatFits(in: .horizontal) {
+                        Text(selectedCategory.title)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text(selectedCategory.title)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .workbenchTooltip(
+                                scenarioID: "truncated.settings.topbar.title",
+                                surface: .settings,
+                                label: selectedCategory.title
                             )
-                        )
-                        .allowsHitTesting(false)
+                    }
+                    .font(.system(
+                        size: WorkbenchControlMetrics.redesignFontSizeSectionTitle,
+                        weight: .semibold
+                    ))
+                    .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+                    .allowsHitTesting(false)
 
                     Spacer(minLength: 0)
                 }

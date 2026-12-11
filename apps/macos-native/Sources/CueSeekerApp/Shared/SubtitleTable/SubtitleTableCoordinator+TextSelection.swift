@@ -2,7 +2,7 @@ import AppKit
 import CueSeekerCore
 
 extension SubtitleTableView.Coordinator {
-    private struct HeaderTextFragmentLayout {
+    struct HeaderTextFragmentLayout {
         let columnID: String
         let columnIndex: Int
         let cellRect: CGRect
@@ -224,7 +224,7 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    private func headerTextFragments() -> [HeaderTextFragmentLayout] {
+    func headerTextFragments() -> [HeaderTextFragmentLayout] {
         guard let headerView else { return [] }
         let columnIDs = visibleTextColumnOrder()
         let layout = headerColumnLayoutForRendering(

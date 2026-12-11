@@ -68,7 +68,7 @@ final class PointerHoverScrollState {
                             clearsHover: true
                         )
                         if name == NSWindow.willCloseNotification, let cueWindow = window as? CueSeekerWindow {
-                            TooltipCenter.shared.dismissIfSurfaceMatches(cueWindow.tooltipSurface)
+                            TooltipCenter.shared.dismiss(for: cueWindow.tooltipSurface)
                         }
                         return
                     }
@@ -120,7 +120,7 @@ final class PointerHoverScrollState {
             for case let cueWindow as CueSeekerWindow in NSApp?.windows ?? [] where cueWindow.tooltipSurface == surface {
                 cueWindow.pointerController.noteKeyboardOrControllerSuppressedHover()
             }
-            TooltipCenter.shared.dismissIfSurfaceMatches(surface)
+            TooltipCenter.shared.dismiss(for: surface)
             NotificationCenter.default.post(
                 name: .cueSeekerHoverSuppressed,
                 object: nil,
@@ -149,7 +149,7 @@ final class PointerHoverScrollState {
 
     @discardableResult
     func beginWorkbenchTransitionSuppression() -> UInt64 {
-        suppressHoverUntilMouseMoves(clearsFrozenHover: true)
+        suppressHoverUntilMouseMoves(for: .main, clearsFrozenHover: true)
         guard isWorkbenchTransitionTrackingActive else {
             return completedWorkbenchTransitionRevision
         }
@@ -177,12 +177,12 @@ final class PointerHoverScrollState {
         return pointerMoveGeneration
     }
 
-    func noteScrolled() {
+    func noteScrolled(for surface: TooltipSurface? = nil) {
         if !isScrolling {
             isScrolling = true
             scrollWakeOriginScreenLocation = NSEvent.mouseLocation
         }
-        TooltipCenter.shared.hideImmediately(reason: .scroll)
+        TooltipCenter.shared.hideImmediately(for: surface, reason: .scroll)
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounceNanoseconds)
@@ -193,7 +193,10 @@ final class PointerHoverScrollState {
         }
     }
 
-    func suppressHoverUntilMouseMoves(clearsFrozenHover: Bool = false) {
+    func suppressHoverUntilMouseMoves(
+        for surface: TooltipSurface? = nil,
+        clearsFrozenHover: Bool = false
+    ) {
         wakeOriginScreenLocation = NSEvent.mouseLocation
         let didChange = !isSuppressedByKeyboardOrController
         if didChange {
@@ -206,7 +209,7 @@ final class PointerHoverScrollState {
         }
         CardHighlightModel.syncAllForPointerStateChange(clearsFrozenHover: clearsFrozenHover)
         AppPointerShape.noteKeyboardOrControllerSuppressedHover()
-        TooltipCenter.shared.hideImmediately()
+        TooltipCenter.shared.hideImmediately(for: surface)
         NotificationCenter.default.post(
             name: .cueSeekerHoverSuppressed,
             object: nil,
@@ -214,12 +217,23 @@ final class PointerHoverScrollState {
         )
     }
 
-    func clearSuppressionForOverlayClose(recalculate: Bool = true) {
+    func clearSuppressionForOverlayClose(
+        for surface: TooltipSurface? = nil,
+        recalculate: Bool = true
+    ) {
         wakeOriginScreenLocation = nil
-        transitionSuppressedSurfaces.formIntersection(activeDiscreteTransitionSurfaces)
-        transitionWakeOrigins = transitionWakeOrigins.filter { activeDiscreteTransitionSurfaces.contains($0.key) }
+        if let surface {
+            if !activeDiscreteTransitionSurfaces.contains(surface) {
+                transitionSuppressedSurfaces.remove(surface)
+                transitionWakeOrigins.removeValue(forKey: surface)
+            }
+        } else {
+            transitionSuppressedSurfaces.formIntersection(activeDiscreteTransitionSurfaces)
+            transitionWakeOrigins = transitionWakeOrigins.filter { activeDiscreteTransitionSurfaces.contains($0.key) }
+        }
         completedWorkbenchTransitionRevision = pendingWorkbenchTransitionRevision
         isSuppressedByKeyboardOrController = false
+        TooltipCenter.shared.clearInteractionSuppression(for: surface)
         let didUnsuppressMenus = MenuHighlightModel.clearInitialHoverCheckpoints()
         if recalculate, !isScrolling, !AppCursorVisibility.isCursorHidden {
             recalculateHoverState(
@@ -338,8 +352,8 @@ final class PointerHoverScrollState {
         recheckCards: Bool = false
     ) {
         guard !AppCursorVisibility.isCursorHidden else { return }
+        let surface = (window as? CueSeekerWindow)?.tooltipSurface
         if isHoverSuppressed(in: window) {
-            let surface = (window as? CueSeekerWindow)?.tooltipSurface
             guard !isScrolling,
                   !isAwaitingWorkbenchTransitionPresentation,
                   surface.map({ !activeDiscreteTransitionSurfaces.contains($0) }) ?? !isDiscreteSizeTransitionActive
@@ -349,12 +363,12 @@ final class PointerHoverScrollState {
                   PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
             else { return }
             _ = notePointerMoved(atScreenLocation: screenLocation)
-            TooltipCenter.shared.notePointerMoved()
+            TooltipCenter.shared.notePointerMoved(for: surface)
             return
         }
         _ = notePointerMoved(atScreenLocation: screenLocation, deferWindowEvaluation: true)
         recalculateHoverState(in: window, postNotification: true, recheckCards: recheckCards)
-        TooltipCenter.shared.notePointerMoved()
+        TooltipCenter.shared.notePointerMoved(for: surface)
     }
 }
 
@@ -1343,8 +1357,8 @@ final class PointerHoverSession: ObservableObject {
         }
     }
 
-    private func currentVisibleWindowRect() -> CGRect? {
-        guard let probeView, probeView.window != nil, !probeView.isHiddenOrHasHiddenAncestor,
+    func currentVisibleWindowRect() -> CGRect? {
+        guard let probeView, let window = probeView.window, !probeView.isHiddenOrHasHiddenAncestor,
               probeView.bounds.width > 0, probeView.bounds.height > 0
         else { return nil }
         var resolvedRect: CGRect
@@ -1359,6 +1373,12 @@ final class PointerHoverSession: ObservableObject {
         if let clipRect = viewportClipWindowRect?() {
             resolvedRect = resolvedRect.intersection(clipRect)
             guard !resolvedRect.isNull, !resolvedRect.isEmpty else { return nil }
+        }
+        if let layers = registry ?? (window as? CueSeekerWindow)?.interfaceLayers {
+            guard let unoccluded = layers.unoccludedWindowRect(resolvedRect, on: layer, sublayer: sublayer) else {
+                return nil
+            }
+            resolvedRect = unoccluded
         }
         return resolvedRect
     }

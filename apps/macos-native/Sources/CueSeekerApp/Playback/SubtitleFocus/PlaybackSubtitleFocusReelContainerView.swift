@@ -818,7 +818,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             guard output.shouldConsume else {
                 return event
             }
-            PointerHoverScrollState.shared.noteScrolled()
+            PointerHoverScrollState.shared.noteScrolled(for: .main)
             self.handleWheelOutput(output)
             return nil
         }

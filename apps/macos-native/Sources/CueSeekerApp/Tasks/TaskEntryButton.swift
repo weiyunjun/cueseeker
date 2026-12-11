@@ -93,11 +93,6 @@ struct TaskEntryButton: View {
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
             .onPointerHover { isHovered = $0 }
-            .workbenchTooltip(
-                scenarioID: "topbar.entry.tasks",
-                label: L("task.entry"),
-                shortcut: .action(.openTasks)
-            )
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
@@ -106,6 +101,11 @@ struct TaskEntryButton: View {
             isPressed = false
         }
         .frame(height: boxSize, alignment: .top)
+        .workbenchTooltip(
+            scenarioID: "topbar.entry.tasks",
+            label: L("task.entry"),
+            shortcut: .action(.openTasks)
+        )
         .accessibilityLabel(L("task.entry"))
         .accessibilityIdentifier("task-entry-button")
     }

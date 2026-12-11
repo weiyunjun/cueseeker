@@ -709,7 +709,6 @@ enum WorkbenchControlMetrics {
     static let redesignFontSizePageTitle: CGFloat = 20
     /// --font-weight-page-title: 600
     static let redesignFontWeightPageTitle: Font.Weight = .semibold
-    static let redesignNSFontWeightPageTitle: NSFont.Weight = .semibold
     /// --font-size-library-title: 14px
     static let redesignFontSizeLibraryTitle: CGFloat = 14
     /// --font-size-library-meta: 12px
@@ -972,22 +971,24 @@ struct WorkbenchPageTitle: View {
     }
 
     var body: some View {
-        Text(title)
-            .font(.system(
-                size: WorkbenchControlMetrics.redesignFontSizePageTitle,
-                weight: WorkbenchControlMetrics.redesignFontWeightPageTitle
-            ))
-            .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .workbenchTruncatedTextTooltip(
-                scenarioID: "truncated.topbar.page_title",
-                text: title,
-                font: .systemFont(
-                    ofSize: WorkbenchControlMetrics.redesignFontSizePageTitle,
-                    weight: WorkbenchControlMetrics.redesignNSFontWeightPageTitle
+        ViewThatFits(in: .horizontal) {
+            Text(title)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text(title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .workbenchTooltip(
+                    scenarioID: "truncated.topbar.page_title",
+                    label: title
                 )
-            )
-            .allowsHitTesting(false)
+        }
+        .font(.system(
+            size: WorkbenchControlMetrics.redesignFontSizePageTitle,
+            weight: WorkbenchControlMetrics.redesignFontWeightPageTitle
+        ))
+        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+        .allowsHitTesting(false)
     }
 }

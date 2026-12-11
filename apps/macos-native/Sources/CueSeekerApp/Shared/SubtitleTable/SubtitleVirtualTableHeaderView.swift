@@ -155,6 +155,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         isDisplayTitleTooltipHovered = false
         TooltipCenter.shared.hoverEnded(
             targetID: displayTitleTooltipTargetID,
+            surface: .main,
             allowSkipWindow: allowSkipWindow
         )
     }
@@ -289,22 +290,24 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             hideDisplayTitleTooltip(allowSkipWindow: allowSkip)
             return
         }
-        let layout = currentHeaderLayout()
-        guard let cellRect = layout.rect(for: "display") else {
+        guard let textRect = coordinator.headerTextFragments()
+            .first(where: { $0.columnID == "display" })?
+            .fragment.unionUsedRect
+        else {
             hideDisplayTitleTooltip(allowSkipWindow: true)
             return
         }
-        let visibleCellRect = cellRect.intersection(visibleBounds)
-        guard !visibleCellRect.isNull,
-              visibleCellRect.width > 0,
-              visibleCellRect.height > 0,
-              visibleCellRect.contains(localLocation)
+        let visibleTextRect = textRect.intersection(visibleBounds)
+        guard !visibleTextRect.isNull,
+              visibleTextRect.width > 0,
+              visibleTextRect.height > 0,
+              visibleTextRect.contains(localLocation)
         else {
             hideDisplayTitleTooltip(allowSkipWindow: true)
             return
         }
         guard let anchor = coordinator.tooltipAnchorRect(
-            for: convert(visibleCellRect, to: nil),
+            for: convert(visibleTextRect, to: nil),
             in: window
         ) else {
             hideDisplayTitleTooltip()
@@ -315,10 +318,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             shortcut: .none
         )
         if isDisplayTitleTooltipHovered,
-           TooltipCenter.shared.hoveredTarget?.targetID == displayTitleTooltipTargetID
+           TooltipCenter.shared.hoveredTarget(for: .main)?.targetID == displayTitleTooltipTargetID
         {
             TooltipCenter.shared.updateAnchor(
                 targetID: displayTitleTooltipTargetID,
+                surface: .main,
                 anchorRect: anchor,
                 content: content
             )

@@ -340,7 +340,7 @@ final class TaskQueueStore: ObservableObject {
     @Published var selectedTab: TaskQueueTab = .current {
         didSet {
             if selectedTab != oldValue {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
                 AppPointerShape.reevaluateAfterInterfaceChange()
             }
             if isPanelOpen {

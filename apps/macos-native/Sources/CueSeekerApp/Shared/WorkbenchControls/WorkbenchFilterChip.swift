@@ -11,33 +11,40 @@ struct WorkbenchFilterChip: View {
 
     @State private var isHovered = false
     @State private var isPressed = false
-    @State private var titleRenderedWidth: CGFloat = 0
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        let isTitleTruncated = TooltipGeometry.isTextTruncated(
-            text: title,
-            font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular),
-            renderedWidth: titleRenderedWidth
-        )
         Button(action: action) {
-            label
+            ViewThatFits(in: .horizontal) {
+                chipCapsule(isTruncated: false)
+
+                chipCapsule(isTruncated: true)
+                    .workbenchTooltip(
+                        scenarioID: "truncated.filter.chip_label",
+                        label: title
+                    )
+            }
+            .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                onActivate: {
+                    action()
+                    return true
+                }
+            )
+            .contentShape(shape)
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
         .onPointerHover { isHovered = $0 }
-        .workbenchTooltip(
-            scenarioID: "truncated.filter.chip_label",
-            isActive: isTitleTruncated,
-            label: title
-        )
         .accessibilityLabel(title)
         .accessibilityValue(accessibilityValue)
     }
 
-    private var label: some View {
+    private func chipCapsule(isTruncated: Bool) -> some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             // The name gives way to the chip's width; the count never does.
             Text(title)
@@ -45,24 +52,14 @@ struct WorkbenchFilterChip: View {
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .readingRenderedWidth($titleRenderedWidth)
+                .fixedSize(horizontal: !isTruncated, vertical: false)
 
             countView
         }
         .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
-        .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
         .frame(height: WorkbenchControlMetrics.redesignFilterChipHeight)
         .background(shape.fill(backgroundColor))
         .overlay(shape.strokeBorder(borderColor, lineWidth: 1))
-        .workbenchControlAccessibility(
-            nodeID: accessibilityNodeID,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            onActivate: {
-                action()
-                return true
-            }
-        )
-        .contentShape(shape)
     }
 
     private var shape: RoundedRectangle {
