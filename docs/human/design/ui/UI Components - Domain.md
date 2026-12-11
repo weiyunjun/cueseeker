@@ -1135,7 +1135,7 @@
   - Queue Progress：只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），分子、斜杠与分母等大字号 Font Size `--font-size-player-cue-progress`，Font Weight `600`，不接受点击、选词或聚焦
   - Source Display（左起紧跟在 `Queue Progress` 右侧固定间距处，不右对齐；只读，不接受点击、选词或聚焦）：`<来源标签>` + `<类别图标>` + `<单行来源内容>`，整行三部分统一使用颜色 `--color-player-text-secondary`
     - 标签：英文 `Source:`（后接 `--spacing-1` 间距）、简体中文 `来源：`、繁体中文 `來源：`（均保持完整全角冒号字宽渲染不被半角压缩，冒号后不额外加间距）；Font Size `--font-size-caption`，Font Weight `500`
-    - 类别图标：Icon Size `--size-player-cue-source-icon`，与来源内容间距 `--spacing-1`（搜索结果 `magnifying-glass`、摘录集 `bookmark-simple`、单条台词 Deep Link `link-simple`）
+    - 类别图标：Icon Size `--size-player-cue-source-icon`，与来源内容间距 `--spacing-1`（搜索结果 `magnifying-glass` Regular、摘录集 `bookmark-simple` Fill、单条台词 Deep Link `link-simple` Regular）
     - 来源内容：Font Size `--font-size-caption`，Font Weight `500`，单行尾部省略（`…`）
 - Row 2 — Controls Row（高度 `--height-player-cue-control`）
   - Toggle Button（`Auto Pause`、`Auto Switch`，前置圆形勾选图标 + 右侧文字的无常驻外框轻量开关）

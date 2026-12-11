@@ -476,7 +476,7 @@
 
 - Page Layout：Workbench Titled Page Layout
 - Action Bar（含折为两行时）在页面顶部固定置顶并以不透明页面底色遮挡下方滚入内容，保持 `--spacing-8` 水平边距与底部 `--spacing-4` 内边距；下方文件夹网格滚动视口紧贴置顶容器下沿直通窗口底边，滚动内容使用 `--padding-workbench-media-card-grid-inline`、顶部内边距 `0px`、底部内边距 `--spacing-5` 并独立纵向滚动（初始与滚动裁切上边界均距 Action Bar `--spacing-4`）。
-- Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
+- Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `arrows-down-up`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
 - 搜索框宽度与换行规则：单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与右侧统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，统计文本自动换至第二行靠左显示（行间距 `--spacing-2`），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
 - 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为默认排序、最晚入库、最早入库。
 - 排序规则：默认排序按扁平化文件夹默认排序排列；最早入库按文件夹首次入库时间正序（同批按默认排序兜底），最晚入库为最早入库的严格倒序（详见 `/docs/human/design/workbench/Library and File.md`）。排序选择持久化保存。
@@ -686,7 +686,7 @@
 #### Layout
 
 - Page Layout：Workbench Titled Page Layout
-- Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标，文案 `New Excerpt List`），右侧靠右对齐统计文本（`xx excerpt lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
+- Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `arrows-down-up`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标，文案 `New Excerpt List`），右侧靠右对齐统计文本（`xx excerpt lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
 - Action Bar 顶部固定置顶、下方卡片网格独立纵向滚动及搜索框宽度与统计文本换行规则同 `L-04.1 Library Overview Layout`。
 - 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New Excerpt List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to save cues.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
@@ -786,11 +786,11 @@
 #### Structure
 
 1. Default：
-   - Row 1：从左到右依次为 Search Field（占位提示 `Search cues`；自适应撑满整行剩余宽度）、Filter Trigger（带 18px 图标与 `Filter` / `筛选` 文本）、Sort Trigger（图标为 `funnel-simple`，文字为当前选中的排序方式；点击展开与按钮左边缘对齐的 Radio Menu）
+   - Row 1：从左到右依次为 Search Field（占位提示 `Search cues`；自适应撑满整行剩余宽度）、Filter Trigger（带 18px 图标与 `Filter` / `筛选` 文本）、Sort Trigger（图标为 `arrows-down-up`，文字为当前选中的排序方式；点击展开与按钮左边缘对齐的 Radio Menu）
    - Row 2（与下方表格左外框左对齐）：Result Count（Search 为 `xx results`，未输入搜索词时不显示；Excerpt 为 `yy cues`，仅统计当前搜索与筛选下的有效台词）
 2. Select Mode：
    - Row 1（与下方表格等宽，左侧与表格左外框对齐）：从左到右依次为 Selected Count（按总可选行数是否为 `1` 显示 `x / 1 row selected` 或 `xx / yy rows selected`，可选行数不含 Unavailable 行，样式同 Result Count 且保持完整显示不截断）、Selection Banner 文案（`点击行选择，Shift+点击连选` / `Click a row to select, Shift+click for a range`，宽度不足时优先缩减并尾部省略 `...`）、靠右对齐表格右外框的 `Exit Selection` 按钮（Button / Neutral，带 18px `sign-out` 图标）
-   - Row 2（与下方表格左外框左对齐，单行空间不足时自动换行）：前 3 个通用 Neutral 按钮从左到右固定为 `Export to Anki`（图标 `export`）、`Copy Deep Links`（图标 `link-simple`）、`Copy Table`（图标 `copy`）；Search 表格其后接 `Save to Excerpt List`（Neutral，图标 `arrow-right`），Excerpt 表格其后依次接 `Move to`（Neutral，图标 `arrow-right`）、`Duplicate to`（Neutral，图标 `arrow-right`）、`Remove Cue`（Destructive，图标 `bookmark-simple`）；上述 7 个批量操作按钮不设快捷键与 Tooltip
+   - Row 2（与下方表格左外框左对齐，单行空间不足时自动换行）：前 3 个通用 Neutral 按钮从左到右固定为 `Export to Anki`（图标 `export`）、`Copy Deep Links`（图标 `link-simple`）、`Copy Table`（图标 `copy`）；Search 表格其后接 `Save to Excerpt List`（Neutral，图标 `arrow-right`），Excerpt 表格其后依次接 `Move to`（Neutral，图标 `arrow-right`）、`Duplicate to`（Neutral，图标 `arrow-right`）、`Remove Cue`（Destructive，图标 `bookmark-simple-slash`）；上述 7 个批量操作按钮不设快捷键与 Tooltip
 
 #### Components
 

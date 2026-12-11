@@ -11,6 +11,7 @@
 - 实心圆点：半径 4 的圆，加同宽描边，随线宽变化
 - Fill：实心状态变体，不含线条，不参与线宽表
 - 自制图标遵循同一规格；本身即实心的自制图标以填充加同宽描边绘制，随线宽变化
+- 系统原色图标（`finder`）直接取用 macOS 系统原生图标原色渲染，不参与描边线宽表与单色着色
 
 # 2. 尺寸与线宽
 
@@ -30,7 +31,7 @@
 
 # 3. 图标名录
 
-字重：Regular 为描边图标，线宽按尺寸取值；Fill 为实心状态变体；实心为没有描边字重的实心图标。
+字重：Regular 为描边图标，线宽按尺寸取值；Fill 为实心状态变体；实心为没有描边字重的实心图标；原色为系统原生多色图标。
 
 ## 3.1 结构与导航
 
@@ -47,7 +48,7 @@
 | `check` | Regular | 已选 | Radio Menu Item |
 | `magnifying-glass` | Regular | 搜索 | Search Field；Sidebar Item / Search；Player Topbar、Playback Topbar / Command Panel Entry；Command Panel Root / Search Action；Playback Overlay 选中文字菜单 / Search Selected Text；Player Cue Queue Control Bar / Search Source，14px |
 | `funnel` | Regular | 筛选 | Search / Excerpt Toolbar / Filter Trigger；Command Panel Secondary / Filter Trigger |
-| `funnel-simple` | Regular | 排序 | Library Overview / Sort Trigger；Excerpt List Overview / Sort Trigger；Search / Excerpt Toolbar / Sort Trigger；Command Panel Secondary / Sort Trigger |
+| `arrows-down-up` | Regular | 排序 | Library Overview / Sort Trigger；Excerpt List Overview / Sort Trigger；Search / Excerpt Toolbar / Sort Trigger；Command Panel Secondary / Sort Trigger |
 | `arrow-elbow-down-left` | Regular | 回车键 | Keycap / `Return`，16px |
 
 ## 3.2 页面与入口
@@ -55,9 +56,11 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单与媒体/File 卡片菜单 / Reveal in Finder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
-| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Cue；Player Cue Queue Control Bar / Excerpt Source，14px |
-| `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
+| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
+| `finder` | 原色 | 在访达中显示（macOS 系统原生访达图标） | 表格行菜单与媒体/File 卡片菜单 / Reveal in Finder |
+| `bookmark-simple` | Regular | Excerpt（圆角顶边与圆润燕尾书签，对齐默认封面造型） | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists |
+| `bookmark-simple` | Fill | 已存入 Excerpt、摘录来源 | Toast 与 Playback Feedback（Save to Excerpt List / Move / Duplicate）；Player Cue Queue Control Bar / Excerpt Source，14px |
+| `bookmark-simple-slash` | Regular | 从摘录集移除台词（完整圆角 `bookmark-simple` 底图直接叠加左上至右下斜杠） | Excerpt 表格行菜单 / Remove Cue；Search / Excerpt Toolbar / Remove Cue |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
 | `task-list` | Regular | 任务（圆角正方形外框 + 3 根左对齐圆头横线，上长、中长、下短） | Task Entry |
@@ -76,8 +79,9 @@
 | `minus-circle` | Regular | 移除 | Task Card 菜单 / Remove Task |
 | `minus-circle` | Fill | 半选 | Checkbox / Indeterminate |
 | `stack` | Regular | 剧集 | Library File Tree / Display Title |
-| `video` | Regular | 视频 | Library File Tree / Video；Command Panel Root / Recent Videos；File Info / 配对文件菜单 |
-| `subtitles` | Regular | 字幕 | Library File Tree / Subtitle；播放控制条 / 字幕；Playback Feedback（字幕开关）；Settings / Subtitle；File Info / 配对文件菜单 |
+| `video` | Regular | 视频（无底横线圆角矩形外框 + 居中播放三角，外框与 `subtitles` 等大对齐） | Library File Tree / Video；Command Panel Root / Recent Videos；File Info / 配对文件菜单 |
+| `subtitles` | Regular | 字幕（圆角矩形外框 + 两排四段字幕横线） | Library File Tree / Subtitle；播放控制条 / 字幕（开启态）；Playback Feedback（字幕开启、切换）；Settings / Subtitle；File Info / 配对文件菜单 |
+| `subtitles-slash` | Regular | 关闭字幕（完整圆角 `subtitles` 底图直接叠加左上至右下斜杠） | 播放控制条 / 字幕（关闭态）；Playback Feedback（字幕关闭） |
 
 ## 3.4 状态与提示
 
