@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import CueSeekerCore
 import SwiftUI
 
 enum TooltipSurface: Equatable, Hashable, CaseIterable, Sendable {
@@ -48,26 +47,13 @@ enum TooltipShortcut: Equatable, Sendable {
     }
 }
 
-enum TooltipContent: Equatable {
-    case standard(label: String, shortcut: TooltipShortcut)
-    case cueState(SubtitleTableCueState)
-
-    var isEmpty: Bool {
-        switch self {
-        case .standard(let label, _):
-            return label.isEmpty
-        case .cueState(let state):
-            return state == .normal
-        }
-    }
-}
-
 struct TooltipActiveItem: Equatable {
     let targetID: UUID
     let surface: TooltipSurface
     let scenarioID: String
     var anchorRect: CGRect
-    var content: TooltipContent
+    var label: String
+    var shortcut: TooltipShortcut = .none
     var isPlayerChrome: Bool = false
 }
 
@@ -79,10 +65,6 @@ enum TooltipGeometry {
         WorkbenchControlMetrics.redesignAppTopbarHeight
     )
     static let maxWidth: CGFloat = WorkbenchControlMetrics.redesignTooltipMaxWidth
-    static let truncatedTextMaxWidth: CGFloat = max(
-        0,
-        maxWidth - WorkbenchControlMetrics.redesignControlPaddingX * 2
-    )
     static let inlineShortcutSpacing: CGFloat = 6
     static let keycapTrailingPadding: CGFloat =
         (WorkbenchControlMetrics.redesignHeight - WorkbenchControlMetrics.redesignKeycapHeight) / 2
@@ -153,7 +135,7 @@ struct TooltipDelayGroupState: Equatable {
         now: Date = Date(),
         skipWindowDelay: TimeInterval = TooltipCenter.defaultSkipWindowDelay
     ) -> Bool? {
-        guard !target.item.content.isEmpty,
+        guard !target.item.label.isEmpty,
               target.item.anchorRect.width > 0, target.item.anchorRect.height > 0
         else {
             _ = hoverEnded(targetID: target.targetID, allowSkipWindow: false, now: now)
@@ -203,15 +185,20 @@ struct TooltipDelayGroupState: Equatable {
 
     @discardableResult
     mutating func updateAnchor(
-        targetID: UUID, anchorRect: CGRect, content: TooltipContent? = nil, now: Date = Date()
+        targetID: UUID,
+        anchorRect: CGRect,
+        label: String? = nil,
+        shortcut: TooltipShortcut? = nil,
+        now: Date = Date()
     ) -> Bool {
         guard var current = hoveredTarget, current.targetID == targetID else { return false }
-        let nextContent = content ?? current.item.content
-        guard !nextContent.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else {
+        let nextLabel = label ?? current.item.label
+        guard !nextLabel.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else {
             return hoverEnded(targetID: targetID, allowSkipWindow: false, now: now)
         }
         current.item.anchorRect = anchorRect
-        current.item.content = nextContent
+        current.item.label = nextLabel
+        if let shortcut { current.item.shortcut = shortcut }
         hoveredTarget = current
         if activeItem?.targetID == targetID { activeItem = current.item }
         return false
@@ -371,35 +358,39 @@ final class TooltipCenter: ObservableObject {
 
     func syncHover(
         targetID: UUID, isHovered: Bool, isActive: Bool,
-        surface: TooltipSurface = .main, scenarioID: String?,
+        surface: TooltipSurface? = nil, scenarioID: String?,
         window: NSWindow?, windowRect: CGRect?,
-        content: TooltipContent, hoverDelay: TimeInterval = TooltipCenter.defaultHoverDelay,
+        label: String, shortcut: TooltipShortcut = .none,
+        hoverDelay: TimeInterval = TooltipCenter.defaultHoverDelay,
         isPlayerChrome: Bool = false, allowSkipWindow: Bool = true
     ) {
+        let resolvedSurface = surface ?? (window as? CueSeekerWindow)?.tooltipSurface
         guard isHovered, isActive, let scenarioID, !scenarioID.isEmpty,
+              let resolvedSurface,
               let anchorRect = Self.anchorRect(in: window, windowRect: windowRect) else {
             hoverEnded(
                 targetID: targetID,
-                surface: surface,
+                surface: resolvedSurface,
                 allowSkipWindow: allowSkipWindow && isActive && !isHovered
             )
             return
         }
         hoverBegan(
-            targetID: targetID, surface: surface, scenarioID: scenarioID,
-            anchorRect: anchorRect, content: content, hoverDelay: hoverDelay, isPlayerChrome: isPlayerChrome
+            targetID: targetID, surface: resolvedSurface, scenarioID: scenarioID,
+            anchorRect: anchorRect, label: label, shortcut: shortcut,
+            hoverDelay: hoverDelay, isPlayerChrome: isPlayerChrome
         )
     }
 
     func hoverBegan(
         targetID: UUID, surface: TooltipSurface = .main, scenarioID: String,
-        anchorRect: CGRect, content: TooltipContent,
+        anchorRect: CGRect, label: String, shortcut: TooltipShortcut = .none,
         hoverDelay: TimeInterval = TooltipCenter.defaultHoverDelay, isPlayerChrome: Bool = false
     ) {
         let target = HoveredTarget(
             item: TooltipActiveItem(
                 targetID: targetID, surface: surface, scenarioID: scenarioID,
-                anchorRect: anchorRect, content: content, isPlayerChrome: isPlayerChrome
+                anchorRect: anchorRect, label: label, shortcut: shortcut, isPlayerChrome: isPlayerChrome
             ),
             hoverDelay: hoverDelay
         )
@@ -420,13 +411,15 @@ final class TooltipCenter: ObservableObject {
         targetID: UUID,
         surface: TooltipSurface? = nil,
         anchorRect: CGRect,
-        content: TooltipContent? = nil
+        label: String? = nil,
+        shortcut: TooltipShortcut? = nil
     ) {
         for targetSurface in targetSurfaces(for: surface) {
             if states[targetSurface]?.updateAnchor(
                 targetID: targetID,
                 anchorRect: anchorRect,
-                content: content
+                label: label,
+                shortcut: shortcut
             ) == true {
                 cancelHoverTask(for: targetSurface)
             }
@@ -497,14 +490,12 @@ final class TooltipCenter: ObservableObject {
         }
     }
 
-    func dismissFromUserInteraction(for surface: TooltipSurface? = nil) {
-        hideImmediately(for: surface)
-    }
-
-    func dismiss(for surface: TooltipSurface) {
-        cancelHoverTask(for: surface)
-        states[surface, default: TooltipDelayGroupState()].dismiss()
-        syncActiveItem(for: surface)
+    func dismiss(for surface: TooltipSurface? = nil) {
+        for targetSurface in targetSurfaces(for: surface) {
+            cancelHoverTask(for: targetSurface)
+            states[targetSurface, default: TooltipDelayGroupState()].dismiss()
+            syncActiveItem(for: targetSurface)
+        }
     }
 
     private func cancelHoverTask(for surface: TooltipSurface) {
@@ -551,6 +542,7 @@ extension EnvironmentValues {
 
 private struct TooltipOverlayLayout: Layout {
     let anchorRect: CGRect
+    let maxWidth: CGFloat?
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -567,7 +559,8 @@ private struct TooltipOverlayLayout: Layout {
         cache: inout ()
     ) {
         guard let subview = subviews.first else { return }
-        let bubbleSize = subview.sizeThatFits(.unspecified)
+        let measured = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        let bubbleSize = CGSize(width: ceil(measured.width), height: ceil(measured.height))
         let frame = TooltipGeometry.frame(
             anchor: anchorRect,
             size: bubbleSize,
@@ -590,90 +583,28 @@ struct TooltipOverlayView: View {
     var body: some View {
         let _ = localization.language
         if let item = center.activeItem(for: surface) {
-            TooltipOverlayLayout(anchorRect: item.anchorRect) {
-                tooltipContent(for: item)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("workbench-tooltip-\(item.scenarioID)")
+            let keycaps = item.shortcut.resolvedKeycaps(keymap: shortcuts.keymap)
+            TooltipOverlayLayout(
+                anchorRect: item.anchorRect,
+                maxWidth: keycaps.isEmpty ? TooltipGeometry.maxWidth : nil
+            ) {
+                TooltipStandardBubbleView(
+                    label: item.label,
+                    keycaps: keycaps,
+                    isPlayerChrome: item.isPlayerChrome
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("workbench-tooltip-\(item.scenarioID)")
             }
             .allowsHitTesting(false)
         }
-    }
-
-    @ViewBuilder
-    private func tooltipContent(for item: TooltipActiveItem) -> some View {
-        switch item.content {
-        case .standard(let label, let shortcut):
-            TooltipStandardBubbleView(
-                label: label,
-                keycaps: shortcut.resolvedKeycaps(keymap: shortcuts.keymap),
-                isPlayerChrome: item.isPlayerChrome
-            )
-        case .cueState(let state):
-            TooltipStandardBubbleView(
-                label: state.tooltipMessage ?? "",
-                keycaps: [],
-                isPlayerChrome: item.isPlayerChrome
-            )
-        }
-    }
-}
-
-private struct TooltipWrappingTextLayout: Layout {
-    let maxWidth: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard let subview = subviews.first else {
-            return .zero
-        }
-        let naturalSize = subview.sizeThatFits(.unspecified)
-        let allowedWidth = min(maxWidth, proposal.width ?? maxWidth)
-        guard naturalSize.width > allowedWidth, allowedWidth > 0 else {
-            return naturalSize
-        }
-        let wrappedSize = subview.sizeThatFits(
-            ProposedViewSize(width: allowedWidth, height: nil)
-        )
-        return CGSize(
-            width: min(allowedWidth, ceil(wrappedSize.width)),
-            height: wrappedSize.height
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard let subview = subviews.first else {
-            return
-        }
-        subview.place(
-            at: bounds.origin,
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
-        )
     }
 }
 
 struct TooltipStandardBubbleView: View {
     let label: String
-    let keycaps: [PlaybackCueFooterKeycap]
-    let isPlayerChrome: Bool
-
-    init(
-        label: String,
-        keycaps: [PlaybackCueFooterKeycap] = [],
-        isPlayerChrome: Bool = false
-    ) {
-        self.label = label
-        self.keycaps = keycaps
-        self.isPlayerChrome = isPlayerChrome
-    }
+    var keycaps: [PlaybackCueFooterKeycap] = []
+    var isPlayerChrome: Bool = false
 
     var resolvedLabelColor: Color {
         isPlayerChrome ? PlaybackTheme.textPrimary : WorkbenchRedesignColors.tooltipText
@@ -687,25 +618,19 @@ struct TooltipStandardBubbleView: View {
         isPlayerChrome ? PlaybackTheme.textPrimary : WorkbenchRedesignColors.textMuted
     }
 
-    var showsSurfaceBorder: Bool {
-        !isPlayerChrome
-    }
-
     var body: some View {
         Group {
             if keycaps.isEmpty {
-                TooltipWrappingTextLayout(maxWidth: TooltipGeometry.truncatedTextMaxWidth) {
-                    Text(label)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeControl,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl
-                        ))
-                        .foregroundStyle(resolvedLabelColor)
-                        .multilineTextAlignment(.leading)
-                }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
-                .padding(.vertical, WorkbenchControlMetrics.redesignTooltipVerticalPadding)
-                .frame(minHeight: WorkbenchControlMetrics.redesignHeight)
+                Text(label)
+                    .font(.system(
+                        size: WorkbenchControlMetrics.redesignFontSizeControl,
+                        weight: WorkbenchControlMetrics.redesignFontWeightControl
+                    ))
+                    .foregroundStyle(resolvedLabelColor)
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
+                    .padding(.vertical, WorkbenchControlMetrics.redesignTooltipVerticalPadding)
+                    .frame(minHeight: WorkbenchControlMetrics.redesignHeight)
             } else {
                 HStack(spacing: TooltipGeometry.inlineShortcutSpacing) {
                     Text(label)
@@ -777,9 +702,9 @@ struct TooltipSurfaceBackground: View {
 private struct TooltipModifier: ViewModifier {
     private struct Spec: Equatable {
         let isActive: Bool
-        let surface: TooltipSurface
         let scenarioID: String
-        let content: TooltipContent
+        let label: String
+        let shortcut: TooltipShortcut
         let hoverDelay: TimeInterval
         let isPlayerChrome: Bool
     }
@@ -789,9 +714,9 @@ private struct TooltipModifier: ViewModifier {
     }
 
     let scenarioID: String
-    let surface: TooltipSurface
     let isActive: Bool
-    let content: TooltipContent
+    let label: String
+    let shortcut: TooltipShortcut
     let hoverDelay: TimeInterval
 
     @Environment(\.interfaceLayerContext) private var layerContext
@@ -801,10 +726,10 @@ private struct TooltipModifier: ViewModifier {
 
     private var spec: Spec {
         Spec(
-            isActive: isActive && !content.isEmpty && !layerContext.isFrozen && isPlayerUIVisible,
-            surface: surface,
+            isActive: isActive && !label.isEmpty && !layerContext.isFrozen && isPlayerUIVisible,
             scenarioID: scenarioID,
-            content: content,
+            label: label,
+            shortcut: shortcut,
             hoverDelay: hoverDelay,
             isPlayerChrome: layerContext.layer == .playbackPage
         )
@@ -852,13 +777,11 @@ private struct TooltipModifier: ViewModifier {
     }
 
     private static func sync(session: PointerHoverSession, spec: Spec, allowSkipWindow: Bool) {
-        let window = session.probeView?.window
-        let resolvedSurface = (window as? CueSeekerWindow)?.tooltipSurface ?? spec.surface
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
-            isActive: spec.isActive, surface: resolvedSurface, scenarioID: spec.scenarioID,
-            window: window, windowRect: session.currentVisibleWindowRect(),
-            content: spec.content, hoverDelay: spec.hoverDelay,
+            isActive: spec.isActive, scenarioID: spec.scenarioID,
+            window: session.probeView?.window, windowRect: session.currentVisibleWindowRect(),
+            label: spec.label, shortcut: spec.shortcut, hoverDelay: spec.hoverDelay,
             isPlayerChrome: spec.isPlayerChrome, allowSkipWindow: allowSkipWindow
         )
     }
@@ -867,7 +790,6 @@ private struct TooltipModifier: ViewModifier {
 extension View {
     func workbenchTooltip(
         scenarioID: String,
-        surface: TooltipSurface = .main,
         isActive: Bool = true,
         label: String,
         shortcut: TooltipShortcut = .none,
@@ -876,14 +798,25 @@ extension View {
         modifier(
             TooltipModifier(
                 scenarioID: scenarioID,
-                surface: surface,
                 isActive: isActive,
-                content: .standard(
-                    label: label,
-                    shortcut: shortcut
-                ),
+                label: label,
+                shortcut: shortcut,
                 hoverDelay: hoverDelay
             )
         )
+    }
+
+    func workbenchTruncatedTooltip(
+        scenarioID: String,
+        label: String
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            fixedSize(horizontal: true, vertical: false)
+
+            workbenchTooltip(
+                scenarioID: scenarioID,
+                label: label
+            )
+        }
     }
 }

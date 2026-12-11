@@ -971,24 +971,18 @@ struct WorkbenchPageTitle: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(title)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Text(title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .workbenchTooltip(
-                    scenarioID: "truncated.topbar.page_title",
-                    label: title
-                )
-        }
-        .font(.system(
-            size: WorkbenchControlMetrics.redesignFontSizePageTitle,
-            weight: WorkbenchControlMetrics.redesignFontWeightPageTitle
-        ))
-        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-        .allowsHitTesting(false)
+        Text(title)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .workbenchTruncatedTooltip(
+                scenarioID: "truncated.topbar.page_title",
+                label: title
+            )
+            .font(.system(
+                size: WorkbenchControlMetrics.redesignFontSizePageTitle,
+                weight: WorkbenchControlMetrics.redesignFontWeightPageTitle
+            ))
+            .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+            .allowsHitTesting(false)
     }
 }

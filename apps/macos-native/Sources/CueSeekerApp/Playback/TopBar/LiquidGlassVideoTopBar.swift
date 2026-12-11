@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // Custom video-page top bar: the return button after the native window
@@ -71,25 +70,19 @@ struct LiquidGlassVideoTopBar: View {
     }
 
     private var titleView: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(verbatim: title)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            truncatedTitleView
-                .workbenchTooltip(
-                    scenarioID: "truncated.player.title",
-                    label: title
-                )
-        }
-        .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
-        .foregroundStyle(PlaybackTheme.textPrimary)
-        .shadow(
-            color: PlaybackTheme.topbarTitleShadowColor,
-            radius: PlaybackTheme.topbarTitleShadowRadius,
-            y: PlaybackTheme.topbarTitleShadowYOffset
-        )
-        .allowsHitTesting(false)
+        truncatedTitleView
+            .workbenchTruncatedTooltip(
+                scenarioID: "truncated.player.title",
+                label: title
+            )
+            .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
+            .foregroundStyle(PlaybackTheme.textPrimary)
+            .shadow(
+                color: PlaybackTheme.topbarTitleShadowColor,
+                radius: PlaybackTheme.topbarTitleShadowRadius,
+                y: PlaybackTheme.topbarTitleShadowYOffset
+            )
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder

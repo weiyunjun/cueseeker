@@ -194,7 +194,6 @@ struct SettingsSubtitleCategory: View {
                 .disabled(style == SRTSubtitleStyle())
                 .workbenchTooltip(
                     scenarioID: "disabled.settings.subtitle.restore_defaults",
-                    surface: .settings,
                     isActive: style == SRTSubtitleStyle(),
                     label: L("tooltip.disabled.settings.subtitle.restore_defaults")
                 )

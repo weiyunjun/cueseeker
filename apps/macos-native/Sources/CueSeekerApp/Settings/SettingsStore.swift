@@ -838,7 +838,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func navigateSettingsCategory(to category: SettingsCategory) -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
+        TooltipCenter.shared.hideImmediately(for: .settings)
         guard selectedSettingsCategory != category else {
             return false
         }
@@ -849,7 +849,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func goBackInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
+        TooltipCenter.shared.hideImmediately(for: .settings)
         guard canGoBackInSettings else {
             return false
         }
@@ -863,7 +863,7 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     func goForwardInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction(for: .settings)
+        TooltipCenter.shared.hideImmediately(for: .settings)
         guard canGoForwardInSettings else {
             return false
         }

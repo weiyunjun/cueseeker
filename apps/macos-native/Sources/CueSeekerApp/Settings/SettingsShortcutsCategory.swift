@@ -73,7 +73,6 @@ struct SettingsShortcutsCategory: View {
                         )
                         .workbenchTooltip(
                             scenarioID: "settings.shortcuts.restore_default",
-                            surface: .settings,
                             label: L("tooltip.settings.shortcuts.restore_default")
                         )
                     }
@@ -256,7 +255,6 @@ struct PlaybackShortcutField: View {
                 WorkbenchInlineClearButton(action: onClear)
                     .workbenchTooltip(
                         scenarioID: "input.shortcut.clear",
-                        surface: .settings,
                         label: L("tooltip.input.shortcut.clear")
                     )
                     .padding(

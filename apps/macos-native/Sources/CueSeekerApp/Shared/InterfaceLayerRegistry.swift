@@ -172,9 +172,7 @@ final class InterfaceLayerRegistry: ObservableObject {
                 AppPointerShape.reevaluateAfterInterfaceChange()
                 syncHoverFreezeStates()
             } else {
-                for surface in tooltipSurface.map({ [$0] }) ?? TooltipSurface.allCases {
-                    TooltipCenter.shared.dismiss(for: surface)
-                }
+                TooltipCenter.shared.dismiss(for: tooltipSurface)
                 PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
                     for: tooltipSurface,
                     recalculate: false

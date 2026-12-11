@@ -17,25 +17,21 @@ struct WorkbenchFilterChip: View {
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                chipCapsule(isTruncated: false)
-
-                chipCapsule(isTruncated: true)
-                    .workbenchTooltip(
-                        scenarioID: "truncated.filter.chip_label",
-                        label: title
-                    )
-            }
-            .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
-            .workbenchControlAccessibility(
-                nodeID: accessibilityNodeID,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                onActivate: {
-                    action()
-                    return true
-                }
-            )
-            .contentShape(shape)
+            chipCapsule
+                .workbenchTruncatedTooltip(
+                    scenarioID: "truncated.filter.chip_label",
+                    label: title
+                )
+                .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    onActivate: {
+                        action()
+                        return true
+                    }
+                )
+                .contentShape(shape)
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
@@ -44,7 +40,7 @@ struct WorkbenchFilterChip: View {
         .accessibilityValue(accessibilityValue)
     }
 
-    private func chipCapsule(isTruncated: Bool) -> some View {
+    private var chipCapsule: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             // The name gives way to the chip's width; the count never does.
             Text(title)
@@ -52,7 +48,6 @@ struct WorkbenchFilterChip: View {
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .fixedSize(horizontal: !isTruncated, vertical: false)
 
             countView
         }

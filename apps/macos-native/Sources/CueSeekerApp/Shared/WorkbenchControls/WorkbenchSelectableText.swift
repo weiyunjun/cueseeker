@@ -40,7 +40,6 @@ struct WorkbenchSelectableText: View {
     var onTap: (() -> Void)? = nil
     var tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil
     var truncationTooltipScenarioID: String? = nil
-    var truncationTooltipSurface: TooltipSurface = .main
     var lazyLineIndex: Int = 0
     var prefersNewlineHorizontalCopySeparator: Bool = false
 
@@ -66,7 +65,6 @@ struct WorkbenchSelectableText: View {
         onTap: (() -> Void)? = nil,
         tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
-        truncationTooltipSurface: TooltipSurface = .main,
         lazyLineIndex: Int = 0,
         prefersNewlineHorizontalCopySeparator: Bool = false
     ) {
@@ -87,7 +85,6 @@ struct WorkbenchSelectableText: View {
         self.onTap = onTap
         self.tapContainsWindowPoint = tapContainsWindowPoint
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
-        self.truncationTooltipSurface = truncationTooltipSurface
         self.lazyLineIndex = lazyLineIndex
         self.prefersNewlineHorizontalCopySeparator = prefersNewlineHorizontalCopySeparator
     }
@@ -116,20 +113,24 @@ struct WorkbenchSelectableText: View {
         }
     }
 
+    private var usesNativeTextView: Bool {
+        (isSelectable || onTap != nil) && !text.isEmpty
+    }
+
     var body: some View {
-        let hasText = !text.isEmpty
         let resolvedLineHeight: CGFloat? = (lineHeight ?? 0) > 0 ? lineHeight : nil
-        let verticalBleed = isSelectable
-            ? Self.selectionVerticalBleed(fontSize: fontSize, lineHeight: resolvedLineHeight)
-            : 0
-        WorkbenchSelectableTextSizingLayout(
+        let verticalBleed = Self.selectionVerticalBleed(
+            fontSize: fontSize,
+            lineHeight: resolvedLineHeight
+        )
+        let sizedContent = WorkbenchSelectableTextSizingLayout(
             text: text,
             font: nsFont,
             lineLimit: lineLimit,
             lineHeight: resolvedLineHeight,
             truncationMode: truncationMode,
             truncatesTail: truncationMode == .tail,
-            usesNativeTextView: hasText
+            usesNativeTextView: usesNativeTextView
         ) {
             Text(text)
                 .font(swiftUIFont)
@@ -137,10 +138,24 @@ struct WorkbenchSelectableText: View {
                 .lineLimit(lineLimit)
                 .truncationMode(truncationMode)
                 .multilineTextAlignment(alignment)
-                .opacity(hasText ? 0 : 1)
+                .opacity(usesNativeTextView ? 0 : 1)
+        }
+        Group {
+            if !usesNativeTextView,
+               lineLimit == 1,
+               let scenarioID = truncationTooltipScenarioID,
+               !scenarioID.isEmpty
+            {
+                sizedContent.workbenchTruncatedTooltip(
+                    scenarioID: scenarioID,
+                    label: fullCopyText ?? text
+                )
+            } else {
+                sizedContent
+            }
         }
         .overlay {
-            if hasText {
+            if usesNativeTextView {
                 WorkbenchSelectableTextRepresentable(
                     text: text,
                     fullCopyText: fullCopyText,
@@ -159,7 +174,6 @@ struct WorkbenchSelectableText: View {
                     onTap: onTap,
                     tapContainsWindowPoint: tapContainsWindowPoint,
                     truncationTooltipScenarioID: truncationTooltipScenarioID,
-                    truncationTooltipSurface: truncationTooltipSurface,
                     interfaceLayerContext: interfaceLayerContext,
                     dialogID: dialogID,
                     lazyItemID: lazyItemID,
@@ -322,7 +336,6 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let onTap: (() -> Void)?
     let tapContainsWindowPoint: ((CGPoint) -> Bool)?
     let truncationTooltipScenarioID: String?
-    let truncationTooltipSurface: TooltipSurface
     let interfaceLayerContext: InterfaceLayerContext
     let dialogID: WorkbenchDialogAccessibilityID?
     let lazyItemID: AnyHashable?
@@ -365,7 +378,6 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             onTap: onTap,
             tapContainsWindowPoint: tapContainsWindowPoint,
             truncationTooltipScenarioID: truncationTooltipScenarioID,
-            truncationTooltipSurface: truncationTooltipSurface,
             isPlayerUIVisible: environment.isPlayerUIVisible,
             interfaceLayers: environment.interfaceLayers,
             interfaceLayerContext: interfaceLayerContext,
@@ -599,7 +611,6 @@ final class WorkbenchSelectableTextNSView:
     var onTap: (() -> Void)?
     var tapContainsWindowPoint: ((CGPoint) -> Bool)?
     private(set) var truncationTooltipScenarioID: String? = nil
-    private(set) var truncationTooltipSurface: TooltipSurface = .main
     private(set) var isPlayerUIVisible: Bool = true
     private(set) var isTextTruncated: Bool = false
     private weak var interfaceLayers: InterfaceLayerRegistry?
@@ -712,13 +723,8 @@ final class WorkbenchSelectableTextNSView:
         return true
     }
 
-    private var isVisibleAndInteractiveLayer: Bool {
-        guard !text.isEmpty, !isHiddenOrHasHiddenAncestor, !isFrozenOrCovered else {
-            return false
-        }
-        if interfaceLayerContext.layer == .workbenchPage,
-           effectiveInterfaceLayers?.isOpen(.playbackPage) == true
-        {
+    var canInteract: Bool {
+        guard canRetainSelection, !isFrozenOrCovered else {
             return false
         }
         if let mainWindow = window as? CueSeekerMainWindow {
@@ -730,10 +736,6 @@ final class WorkbenchSelectableTextNSView:
             }
         }
         return true
-    }
-
-    var canInteract: Bool {
-        isSelectable && isVisibleAndInteractiveLayer
     }
 
     override init(frame frameRect: NSRect) {
@@ -775,7 +777,6 @@ final class WorkbenchSelectableTextNSView:
         onTap: (() -> Void)?,
         tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
-        truncationTooltipSurface: TooltipSurface = .main,
         isPlayerUIVisible: Bool = true,
         interfaceLayers: InterfaceLayerRegistry? = nil,
         interfaceLayerContext: InterfaceLayerContext,
@@ -809,7 +810,6 @@ final class WorkbenchSelectableTextNSView:
             || self.pageChromeRole != pageChromeRole
             || self.pageScrollbar !== pageScrollbar
         let tooltipChanged = self.truncationTooltipScenarioID != truncationTooltipScenarioID
-            || self.truncationTooltipSurface != truncationTooltipSurface
             || self.isPlayerUIVisible != isPlayerUIVisible
 
         self.text = text
@@ -829,7 +829,6 @@ final class WorkbenchSelectableTextNSView:
         self.onTap = onTap
         self.tapContainsWindowPoint = tapContainsWindowPoint
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
-        self.truncationTooltipSurface = truncationTooltipSurface
         self.isPlayerUIVisible = isPlayerUIVisible
         self.interfaceLayers = interfaceLayers
         self.interfaceLayerContext = interfaceLayerContext
@@ -930,7 +929,6 @@ final class WorkbenchSelectableTextNSView:
             created.action = { [weak self] _ in self?.syncTruncationTooltip() }
             created.onDisappear = { [weak self, targetID = created.id] in
                 let surface = (self?.window as? CueSeekerWindow)?.tooltipSurface
-                    ?? self?.truncationTooltipSurface
                 TooltipCenter.shared.hoverEnded(targetID: targetID, surface: surface, allowSkipWindow: false)
             }
             created.onBoundsChanged = { [weak self] in
@@ -958,15 +956,13 @@ final class WorkbenchSelectableTextNSView:
 
     private func syncTruncationTooltip(allowSkipWindow: Bool = true) {
         guard let session = tooltipSession else { return }
-        let isEligible = (isTextTruncated || hasSyntheticTruncation) && isPlayerUIVisible && isVisibleAndInteractiveLayer
+        let isEligible = (isTextTruncated || hasSyntheticTruncation) && isPlayerUIVisible && canInteract
         if isTrackingMouse && session.gate.deliveredIsHovered && isEligible { return }
-        let resolvedSurface = (window as? CueSeekerWindow)?.tooltipSurface ?? truncationTooltipSurface
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
-            isActive: isEligible, surface: resolvedSurface,
-            scenarioID: truncationTooltipScenarioID, window: window,
-            windowRect: visibleWindowClipRect(),
-            content: .standard(label: fullCopyText ?? text, shortcut: .none),
+            isActive: isEligible, scenarioID: truncationTooltipScenarioID,
+            window: window, windowRect: visibleWindowClipRect(),
+            label: fullCopyText ?? text,
             isPlayerChrome: interfaceLayerContext.layer == .playbackPage,
             allowSkipWindow: allowSkipWindow
         )
@@ -979,7 +975,6 @@ final class WorkbenchSelectableTextNSView:
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard isSelectable || onTap != nil else { return nil }
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         guard layoutBounds.contains(localPoint) else { return nil }
         if window != nil {

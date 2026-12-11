@@ -313,10 +313,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             hideDisplayTitleTooltip()
             return
         }
-        let content = TooltipContent.standard(
-            label: L("tooltip.table.header.display_title"),
-            shortcut: .none
-        )
+        let label = L("tooltip.table.header.display_title")
         if isDisplayTitleTooltipHovered,
            TooltipCenter.shared.hoveredTarget(for: .main)?.targetID == displayTitleTooltipTargetID
         {
@@ -324,7 +321,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 targetID: displayTitleTooltipTargetID,
                 surface: .main,
                 anchorRect: anchor,
-                content: content
+                label: label
             )
         } else {
             isDisplayTitleTooltipHovered = true
@@ -333,7 +330,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 surface: .main,
                 scenarioID: "table.header.display_title",
                 anchorRect: anchor,
-                content: content
+                label: label
             )
         }
     }

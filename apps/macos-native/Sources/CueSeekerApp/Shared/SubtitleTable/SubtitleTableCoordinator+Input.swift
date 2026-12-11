@@ -966,12 +966,13 @@ extension SubtitleTableView.Coordinator {
         }
 
         let scenarioID: String
-        let content: TooltipContent
+        let label: String
         let documentRect: CGRect
         switch target {
         case .cueState(let row):
             guard let model = rowProvider(row),
-                  model.cueState != .normal,
+                  let message = model.cueState.tooltipMessage,
+                  !message.isEmpty,
                   let indicatorRect = cueStateIndicatorRectInDocument(row: row)
             else {
                 hideBodyTooltip(allowSkipWindow: false)
@@ -986,7 +987,7 @@ extension SubtitleTableView.Coordinator {
                 hideBodyTooltip(allowSkipWindow: false)
                 return
             }
-            content = .cueState(model.cueState)
+            label = message
             documentRect = indicatorRect
 
         case .displayTitleCell(let row):
@@ -1002,7 +1003,7 @@ extension SubtitleTableView.Coordinator {
                 return
             }
             scenarioID = "table.cell.display_title"
-            content = .standard(label: decodedPath, shortcut: .none)
+            label = decodedPath
             documentRect = textRect
         }
 
@@ -1019,7 +1020,7 @@ extension SubtitleTableView.Coordinator {
                 targetID: bodyTooltipTargetID,
                 surface: .main,
                 anchorRect: anchor,
-                content: content
+                label: label
             )
         } else {
             TooltipCenter.shared.hoverBegan(
@@ -1027,7 +1028,7 @@ extension SubtitleTableView.Coordinator {
                 surface: .main,
                 scenarioID: scenarioID,
                 anchorRect: anchor,
-                content: content
+                label: label
             )
         }
     }

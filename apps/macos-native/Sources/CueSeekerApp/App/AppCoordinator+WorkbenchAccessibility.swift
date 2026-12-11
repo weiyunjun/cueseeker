@@ -174,7 +174,7 @@ extension AppCoordinator {
         }
         (window ?? interfaceLayers.window)?.makeFirstResponder(nil)
         _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: false)
-        TooltipCenter.shared.dismissFromUserInteraction(for: .main)
+        TooltipCenter.shared.hideImmediately(for: .main)
         performUserInitiatedAppCommand {
             if isForward {
                 goForwardInWorkbench()
@@ -370,7 +370,7 @@ extension AppCoordinator {
                 return false
             }
             if !isRepeat {
-                TooltipCenter.shared.dismissFromUserInteraction(for: .main)
+                TooltipCenter.shared.hideImmediately(for: .main)
                 _ = cycleTaskPanelTab(forward: button == .rightTrigger)
             }
             return true
@@ -560,7 +560,7 @@ extension AppCoordinator {
                     return false
                 }
                 if !isRepeat {
-                    TooltipCenter.shared.dismissFromUserInteraction(for: .main)
+                    TooltipCenter.shared.hideImmediately(for: .main)
                     _ = cycleWorkbenchRecentSection(forward: button == .rightTrigger)
                 }
                 return true

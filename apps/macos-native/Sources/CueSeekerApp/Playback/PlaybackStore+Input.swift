@@ -180,7 +180,7 @@ extension PlaybackStore {
                 return false
             }
             if !isRepeat {
-                TooltipCenter.shared.dismissFromUserInteraction(for: .main)
+                TooltipCenter.shared.hideImmediately(for: .main)
                 cycleOverlayModule(session, forward: button == .rightTrigger)
             }
             return true

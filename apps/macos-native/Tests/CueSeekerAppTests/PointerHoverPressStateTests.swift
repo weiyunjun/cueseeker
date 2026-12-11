@@ -182,7 +182,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "a",
                 anchorRect: rectA,
-                content: .standard(label: "A", shortcut: .none)
+                label: "A"
             ),
             hoverDelay: 0.5
         )
@@ -192,7 +192,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "b",
                 anchorRect: rectB,
-                content: .standard(label: "B", shortcut: .none)
+                label: "B"
             ),
             hoverDelay: 0.5
         )
@@ -202,7 +202,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "c",
                 anchorRect: rectC,
-                content: .standard(label: "C", shortcut: .none)
+                label: "C"
             ),
             hoverDelay: 0.5
         )
@@ -297,7 +297,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "disabled.filter.reset",
                 anchorRect: CGRect(x: 24, y: 200, width: 84, height: 32),
-                content: .standard(label: "No active filters to reset.", shortcut: .none)
+                label: "No active filters to reset."
             ),
             hoverDelay: TooltipCenter.defaultHoverDelay
         )
@@ -307,7 +307,8 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "topbar.entry.settings",
                 anchorRect: CGRect(x: 920, y: 6.5, width: 32, height: 32),
-                content: .standard(label: "Settings", shortcut: .fixed("⌘,"))
+                label: "Settings",
+                shortcut: .fixed("⌘,")
             ),
             hoverDelay: TooltipCenter.defaultHoverDelay
         )
@@ -379,7 +380,7 @@ struct PointerHoverPressStateTests {
             surface: .main,
             scenarioID: "main.first",
             anchorRect: anchor,
-            content: .standard(label: "Main First", shortcut: .none),
+            label: "Main First",
             hoverDelay: 0
         )
         await Task.yield()
@@ -394,7 +395,7 @@ struct PointerHoverPressStateTests {
             surface: .settings,
             scenarioID: "settings.first",
             anchorRect: anchor,
-            content: .standard(label: "Settings First", shortcut: .none),
+            label: "Settings First",
             hoverDelay: TooltipCenter.defaultHoverDelay
         )
         #expect(center.activeItem(for: .settings) == nil)
@@ -406,7 +407,7 @@ struct PointerHoverPressStateTests {
             surface: .main,
             scenarioID: "main.second",
             anchorRect: anchor,
-            content: .standard(label: "Main Second", shortcut: .none),
+            label: "Main Second",
             hoverDelay: TooltipCenter.defaultHoverDelay
         )
         #expect(center.activeItem(for: .main)?.targetID == mainID2)
@@ -420,14 +421,14 @@ struct PointerHoverPressStateTests {
             surface: .settings,
             scenarioID: "settings.second",
             anchorRect: anchor,
-            content: .standard(label: "Settings Second", shortcut: .none),
+            label: "Settings Second",
             hoverDelay: 0
         )
         await Task.yield()
         #expect(center.activeItem(for: .settings)?.targetID == settingsID2)
 
         center.dismiss(for: .main)
-        center.dismissFromUserInteraction(for: .main)
+        center.hideImmediately(for: .main)
         #expect(center.activeItem(for: .main) == nil)
         #expect(center.hoveredTarget(for: .main) == nil)
         #expect(center.activeItem(for: .settings)?.targetID == settingsID2)
@@ -436,14 +437,14 @@ struct PointerHoverPressStateTests {
         // Clearing interaction suppression on .main leaves .settings stationary click suppression intact.
         let settingsDisabledID = UUID()
         center.dismiss(for: .settings)
-        center.dismissFromUserInteraction(for: .settings)
+        center.hideImmediately(for: .settings)
         center.clearInteractionSuppression(for: .main)
         center.hoverBegan(
             targetID: settingsDisabledID,
             surface: .settings,
             scenarioID: "disabled.settings.subtitle.restore_defaults",
             anchorRect: anchor,
-            content: .standard(label: "All subtitle settings are already at default values.", shortcut: .none),
+            label: "All subtitle settings are already at default values.",
             hoverDelay: 0
         )
         await Task.yield()
@@ -461,7 +462,7 @@ struct PointerHoverPressStateTests {
                 surface: .main,
                 scenarioID: "table.cell.display_title",
                 anchorRect: CGRect(x: 40, y: 120, width: 160, height: 48),
-                content: .standard(label: "/Media/Show - 01.srt", shortcut: .none)
+                label: "/Media/Show - 01.srt"
             ),
             hoverDelay: TooltipCenter.defaultHoverDelay
         )

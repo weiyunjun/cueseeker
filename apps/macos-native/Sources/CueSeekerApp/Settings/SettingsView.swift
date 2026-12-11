@@ -129,26 +129,19 @@ struct SettingsView: View {
                         forwardButton
                     }
 
-                    ViewThatFits(in: .horizontal) {
-                        Text(selectedCategory.title)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-
-                        Text(selectedCategory.title)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .workbenchTooltip(
-                                scenarioID: "truncated.settings.topbar.title",
-                                surface: .settings,
-                                label: selectedCategory.title
-                            )
-                    }
-                    .font(.system(
-                        size: WorkbenchControlMetrics.redesignFontSizeSectionTitle,
-                        weight: .semibold
-                    ))
-                    .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                    .allowsHitTesting(false)
+                    Text(selectedCategory.title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .workbenchTruncatedTooltip(
+                            scenarioID: "truncated.settings.topbar.title",
+                            label: selectedCategory.title
+                        )
+                        .font(.system(
+                            size: WorkbenchControlMetrics.redesignFontSizeSectionTitle,
+                            weight: .semibold
+                        ))
+                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+                        .allowsHitTesting(false)
 
                     Spacer(minLength: 0)
                 }
@@ -195,7 +188,6 @@ struct SettingsView: View {
         .disabled(!settingsStore.canGoBackInSettings)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.back",
-            surface: .settings,
             label: settingsStore.canGoBackInSettings
                 ? L("topbar.back")
                 : L("tooltip.topbar.back.disabled")
@@ -227,7 +219,6 @@ struct SettingsView: View {
         .disabled(!settingsStore.canGoForwardInSettings)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.forward",
-            surface: .settings,
             label: settingsStore.canGoForwardInSettings
                 ? L("topbar.forward")
                 : L("tooltip.topbar.forward.disabled")

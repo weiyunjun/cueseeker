@@ -47,7 +47,6 @@ struct SettingsPlayCategory: View {
                     .disabled(!settingsStore.autoPauseAfterCueFinishesEnabled)
                     .workbenchTooltip(
                         scenarioID: "disabled.settings.play.auto_switch",
-                        surface: .settings,
                         isActive: !settingsStore.autoPauseAfterCueFinishesEnabled,
                         label: L("tooltip.disabled.settings.play.auto_switch")
                     )
@@ -71,7 +70,6 @@ struct SettingsPlayCategory: View {
                 .disabled(!settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
                 .workbenchTooltip(
                     scenarioID: "disabled.settings.play.auto_switch_gap",
-                    surface: .settings,
                     isActive: !settingsStore.autoSwitchToNextCuesInPlaylistEnabled,
                     label: L("tooltip.player.auto_switch_gap.disabled")
                 )
