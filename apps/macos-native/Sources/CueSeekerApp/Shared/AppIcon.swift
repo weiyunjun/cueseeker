@@ -217,9 +217,6 @@ enum AppIconStore {
         guard let base = image(icon, size: size, weight: weight) else {
             return nil
         }
-        guard base.isTemplate else {
-            return base
-        }
 
         let bounds = NSRect(x: 0, y: 0, width: size, height: size)
         let tinted = NSImage(size: bounds.size)
@@ -270,7 +267,6 @@ enum AppIconStore {
 
 /// One icon drawn at a fixed size, tinted by the surrounding foreground style.
 struct AppIconImage: View {
-    @Environment(\.isEnabled) private var isEnabled
     let icon: AppIcon
     let size: CGFloat
     var weight: AppIconWeight?
@@ -291,7 +287,6 @@ struct AppIconImage: View {
                 .renderingMode(image.isTemplate ? .template : .original)
                 .interpolation(.high)
                 .frame(width: size, height: size)
-                .opacity(!image.isTemplate && !isEnabled ? 0.42 : 1)
         }
     }
 }

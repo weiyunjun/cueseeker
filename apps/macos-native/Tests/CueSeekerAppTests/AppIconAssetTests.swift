@@ -12,6 +12,10 @@ struct AppIconAssetTests {
                 Bundle.appResources.url(forResource: icon.rawValue, withExtension: "svg") != nil,
                 "missing SVG asset for \(icon.rawValue)"
             )
+            #expect(
+                AppIconStore.image(icon, size: WorkbenchControlMetrics.redesignControlIconSize) != nil,
+                "failed to load regular image for \(icon.rawValue)"
+            )
         }
 
         let filled: [AppIcon] = [
@@ -23,27 +27,12 @@ struct AppIconAssetTests {
                 Bundle.appResources.url(forResource: "\(icon.rawValue)-fill", withExtension: "svg") != nil,
                 "missing fill SVG asset for \(icon.rawValue)"
             )
+            #expect(
+                AppIconStore.image(icon, size: WorkbenchControlMetrics.redesignControlIconSize, weight: .fill) != nil,
+                "failed to load fill image for \(icon.rawValue)"
+            )
         }
 
-        #expect(!AppIcon.allCases.map(\.rawValue).contains("push-pin"))
-        #expect(AppIconStore.image(.circle, size: PlaybackChromeMetrics.cueQueueToggleIconSize, weight: .regular) != nil)
-        #expect(AppIconStore.image(.checkCircle, size: PlaybackChromeMetrics.cueQueueToggleIconSize, weight: .fill) != nil)
-        #expect(AppIcon.allCases.contains(.taskList))
-        #expect(!AppIcon.allCases.map(\.rawValue).contains("tray"))
-        #expect(Bundle.appResources.url(forResource: "task-list", withExtension: "svg") != nil)
-        #expect(AppIconStore.image(.taskList, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
-        #expect(!AppIcon.allCases.map(\.rawValue).contains("folder-open"))
-        #expect(!AppIcon.allCases.map(\.rawValue).contains("folders"))
-        #expect(AppIconStore.image(.folder, size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS) != nil)
-        #expect(AppIconStore.image(.play, size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS, weight: .fill) != nil)
-        #expect(AppIcon.allCases.contains(.copy))
-        #expect(AppIcon.allCases.contains(.clipboard))
-        #expect(AppIcon.allCases.contains(.arrowUUpLeft))
-        #expect(AppIcon.allCases.contains(.power))
-        #expect(AppIconStore.image(.clipboard, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
-        #expect(AppIconStore.image(.arrowUUpLeft, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
-        #expect(AppIconStore.image(.power, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
-        #expect(AppIcon.allCases.contains(.finder))
         #expect(Bundle.appResources.url(forResource: "finder", withExtension: "svg") == nil)
         let finderIcon = AppIconStore.image(
             .finder,
@@ -52,35 +41,10 @@ struct AppIconAssetTests {
         #expect(finderIcon != nil)
         #expect(finderIcon?.isTemplate == false)
 
-        #expect(AppIcon.allCases.contains(.bookmarkSimpleSlash))
-        #expect(AppIcon.allCases.contains(.subtitlesSlash))
-        #expect(AppIcon.allCases.contains(.arrowsDownUp))
-        #expect(!AppIcon.allCases.map(\.rawValue).contains("funnel-simple"))
-        #expect(
-            AppIconStore.image(
-                .bookmarkSimpleSlash,
-                size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
-            ) != nil
-        )
-        #expect(
-            AppIconStore.image(
-                .bookmarkSimple,
-                size: PlaybackChromeMetrics.cueQueueSourceIconSize,
-                weight: .fill
-            ) != nil
-        )
-        #expect(
-            AppIconStore.image(
-                .subtitlesSlash,
-                size: WorkbenchControlMetrics.redesignControlIconSize
-            ) != nil
-        )
-        #expect(
-            AppIconStore.image(
-                .arrowsDownUp,
-                size: WorkbenchControlMetrics.redesignButtonIconSize
-            ) != nil
-        )
+        let rawValues = Set(AppIcon.allCases.map(\.rawValue))
+        for retired in ["push-pin", "tray", "folder-open", "folders", "funnel-simple"] {
+            #expect(!rawValues.contains(retired))
+        }
 
         #expect(AppEmptyStateIcon.allCases.contains(.taskCheck))
         #expect(AppEmptyStateIcon.allCases.contains(.taskCross))
