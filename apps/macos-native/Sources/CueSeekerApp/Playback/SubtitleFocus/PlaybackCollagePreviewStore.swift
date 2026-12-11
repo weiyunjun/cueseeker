@@ -126,6 +126,10 @@ final class PlaybackCollagePreviewStore: ObservableObject {
     @Published private(set) var segments: [PlaybackCollagePreviewSegment] = []
     @Published private(set) var isRendering = false
     @Published private(set) var errorDescription: String?
+    // Session-scoped scroll & reveal state kept off `@Published` so scrolling
+    // never triggers SwiftUI re-renders.
+    var scrollOffsetY: CGFloat = 0
+    var pendingRevealCueID: Int64?
 
     private let renderGroup: RenderGroup
     private let compose: Compose
@@ -202,6 +206,8 @@ final class PlaybackCollagePreviewStore: ObservableObject {
             publishedGroups = []
             newlyRenderedGroupsSinceLastCommit = []
             planUpdateStartNanoseconds = nil
+            scrollOffsetY = 0
+            pendingRevealCueID = nil
             clearImage()
             isRendering = false
             return
@@ -426,6 +432,8 @@ final class PlaybackCollagePreviewStore: ObservableObject {
         newlyRenderedGroupsSinceLastCommit = []
         planUpdateStartNanoseconds = nil
         hasLoggedInitialCommit = false
+        scrollOffsetY = 0
+        pendingRevealCueID = nil
         clearImage()
         isRendering = false
         errorDescription = nil

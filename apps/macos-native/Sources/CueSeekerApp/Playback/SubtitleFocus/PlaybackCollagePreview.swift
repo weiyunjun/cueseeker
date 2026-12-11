@@ -10,10 +10,8 @@ struct PlaybackCollagePreviewPane: View {
     // its hover where it is and takes no click.
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject var store: PlaybackCollagePreviewStore
+    let store: PlaybackCollagePreviewStore
     var isEmpty: Bool = false
-    var revealRequest: PlaybackCollagePreviewRevealRequest? = nil
-    var onConsumeRevealRequest: (Int) -> Void = { _ in }
     /// A click on a group's strip, with the reel ordinal of the first cue of
     /// the group drawn there.
     var onJumpToCue: (Int) -> Void = { _ in }
@@ -21,13 +19,10 @@ struct PlaybackCollagePreviewPane: View {
     var body: some View {
         ZStack {
             PlaybackCollagePreviewImageScrollView(
-                image: store.image,
-                segments: store.segments,
+                store: store,
                 isEmpty: isEmpty,
-                revealRequest: revealRequest,
                 reducesMotion: reduceMotion,
                 layerContext: layerContext,
-                onConsumeRevealRequest: onConsumeRevealRequest,
                 onJumpToCue: onJumpToCue
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,13 +42,10 @@ struct PlaybackCollagePreviewPane: View {
 }
 
 struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
-    let image: CGImage?
-    let segments: [PlaybackCollagePreviewSegment]
+    @ObservedObject var store: PlaybackCollagePreviewStore
     let isEmpty: Bool
-    let revealRequest: PlaybackCollagePreviewRevealRequest?
     let reducesMotion: Bool
     var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
-    let onConsumeRevealRequest: (Int) -> Void
     let onJumpToCue: (Int) -> Void
 
     func makeNSView(context: Context) -> PlaybackCollagePreviewScrollContainerView {
@@ -79,12 +71,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     private func configure(_ view: PlaybackCollagePreviewScrollContainerView) {
         view.updateInteraction(isEmpty: isEmpty, layerContext: layerContext)
         view.onJumpToCue = onJumpToCue
-        view.updateImage(image, segments: segments)
-        view.updateRevealRequest(
-            revealRequest,
-            reducesMotion: reducesMotion,
-            onConsume: onConsumeRevealRequest
-        )
+        view.updatePreview(store: store, reducesMotion: reducesMotion)
     }
 }
 
@@ -118,9 +105,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     private var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     private var isEmpty = false
     private var reducesMotion = false
-    private var pendingRevealRequest: PlaybackCollagePreviewRevealRequest?
-    private var lastConsumedRevealSequence = 0
-    private var onConsumeRevealRequest: (Int) -> Void = { _ in }
+    private weak var previewStore: PlaybackCollagePreviewStore?
+    private var hasRestoredScrollOffset = false
     private lazy var scrollAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
         let animator = PlaybackSubtitleFocusReelPositionAnimator(
             onUpdate: { [weak self] offsetY in
@@ -441,25 +427,22 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollAnimator.cancel()
     }
 
-    func updateRevealRequest(
-        _ request: PlaybackCollagePreviewRevealRequest?,
-        reducesMotion: Bool,
-        onConsume: @escaping (Int) -> Void
+    func updatePreview(
+        store: PlaybackCollagePreviewStore,
+        reducesMotion: Bool
     ) {
         self.reducesMotion = reducesMotion
-        onConsumeRevealRequest = onConsume
-        guard let request else {
-            pendingRevealRequest = nil
-            return
+        if previewStore !== store {
+            previewStore = store
+            hasRestoredScrollOffset = false
         }
-        if request.sequence > lastConsumedRevealSequence {
-            pendingRevealRequest = request
-        }
+        updateImage(store.image, segments: store.segments)
         revealPendingSegmentIfReady()
     }
 
     private func revealPendingSegmentIfReady() {
-        guard let request = pendingRevealRequest,
+        guard let store = previewStore,
+              let cueID = store.pendingRevealCueID,
               let image
         else {
             return
@@ -467,7 +450,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let viewportHeight = scrollView.contentView.bounds.height
         let currentOffset = scrollView.contentView.bounds.origin.y
         let result = Self.revealVerticalOffset(
-            forCueID: request.cueID,
+            forCueID: cueID,
             segments: segments,
             imageSize: imageView.frame.size,
             imagePixelWidth: image.width,
@@ -477,9 +460,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         guard result.matched else {
             return
         }
-        pendingRevealRequest = nil
-        lastConsumedRevealSequence = request.sequence
-        onConsumeRevealRequest(request.sequence)
+        store.pendingRevealCueID = nil
         guard let targetOffset = result.targetOffset,
               abs(targetOffset - currentOffset) > 0.01
         else {
@@ -528,12 +509,18 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         return (true, targetOffset)
     }
 
+    private func clampedVerticalScrollOffset(_ offsetY: CGFloat) -> CGFloat {
+        let maximumOffset = max(
+            0,
+            imageDocumentView.frame.height - scrollView.contentView.bounds.height
+        )
+        return min(max(0, offsetY), maximumOffset)
+    }
+
     private func applyVerticalScrollOffset(_ offsetY: CGFloat) {
-        let viewportHeight = scrollView.contentView.bounds.height
-        let maximumOffset = max(0, imageDocumentView.frame.height - viewportHeight)
         var origin = scrollView.contentView.bounds.origin
         origin.x = 0
-        origin.y = min(max(0, offsetY), maximumOffset)
+        origin.y = clampedVerticalScrollOffset(offsetY)
         scrollView.contentView.scroll(to: origin)
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
@@ -908,7 +895,17 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             size: imageSize
         )
 
-        applyVerticalScrollOffset(scrollView.contentView.bounds.origin.y)
+        let targetOffsetY: CGFloat
+        if !hasRestoredScrollOffset, imageSize.height > 0 {
+            hasRestoredScrollOffset = true
+            targetOffsetY = previewStore?.scrollOffsetY ?? 0
+        } else {
+            targetOffsetY = scrollView.contentView.bounds.origin.y
+        }
+        applyVerticalScrollOffset(targetOffsetY)
+        if hasRestoredScrollOffset, imageSize.height > 0 {
+            previewStore?.scrollOffsetY = scrollView.contentView.bounds.origin.y
+        }
         positionStrips()
 
         scrollbarView.isPresented = paddedContentHeight > viewportSize.height + 0.5
@@ -917,6 +914,11 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     @objc
     private func scrollBoundsDidChange() {
+        if hasRestoredScrollOffset, image != nil {
+            previewStore?.scrollOffsetY = clampedVerticalScrollOffset(
+                scrollView.contentView.bounds.origin.y
+            )
+        }
         positionStrips()
         scrollbarView.scrollbarMetricsDidChange()
     }

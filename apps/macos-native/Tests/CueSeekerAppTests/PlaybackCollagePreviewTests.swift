@@ -822,7 +822,7 @@ func playbackCollagePerformanceLoggerRecordsInitialAndIncrementalCommitsAndTrims
 
 @MainActor
 @Test
-func playbackCollageRevealRequestTracksOnlyNewSelectionsAndComputesMinimalPaddingOffsets() throws {
+func playbackCollageStoreTracksPendingRevealScrollOffsetAcrossTabsAndComputesMinimalPaddingOffsets() throws {
     let cues: [SubtitleFocusCue] = (0..<3).map { index in
         let start = (index + 1) * 2_000
         return collagePreviewCue(
@@ -855,40 +855,55 @@ func playbackCollageRevealRequestTracksOnlyNewSelectionsAndComputesMinimalPaddin
     }
 
     #expect(session.publishInitialSnapshot(snapshot, token: session.token))
-    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(session.collagePreviewStore == nil)
     #expect(session.selectModule(.collage))
-    #expect(session.collagePreviewRevealRequest == nil)
+    let previewStore = try #require(session.collagePreviewStore)
+    #expect(previewStore.pendingRevealCueID == nil)
+    #expect(previewStore.scrollOffsetY == 0)
 
-    // Newly selecting cues sets and supersedes the reveal request with increasing sequence.
+    // Newly selecting cues sets and supersedes pendingRevealCueID.
     #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
-    let firstRequest = try #require(session.collagePreviewRevealRequest)
-    #expect(firstRequest.cueID == 101)
+    #expect(previewStore.pendingRevealCueID == 101)
     #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
-    let secondRequest = try #require(session.collagePreviewRevealRequest)
-    #expect(secondRequest.cueID == 102)
-    #expect(secondRequest.sequence > firstRequest.sequence)
+    #expect(previewStore.pendingRevealCueID == 102)
 
-    // Deselecting the pending cue clears the request; deselecting another cue emits no request.
+    // Deselecting the pending cue clears it; deselecting another cue sets no reveal.
     #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
-    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(previewStore.pendingRevealCueID == nil)
     #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
-    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(previewStore.pendingRevealCueID == nil)
 
-    // Module switch clears any unconsumed request so returning to Collage does not auto-scroll.
+    // Switching tabs clears pendingRevealCueID while preserving scrollOffsetY.
     #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
-    #expect(session.collagePreviewRevealRequest?.cueID == 101)
+    previewStore.scrollOffsetY = 240
+    #expect(previewStore.pendingRevealCueID == 101)
     #expect(session.selectModule(.current))
-    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(previewStore.pendingRevealCueID == nil)
+    #expect(previewStore.scrollOffsetY == 240)
     #expect(session.selectModule(.collage))
-    #expect(session.collagePreviewRevealRequest == nil)
+    #expect(previewStore.pendingRevealCueID == nil)
+    #expect(previewStore.scrollOffsetY == 240)
 
-    // Consuming clears only the matching sequence.
-    #expect(session.toggleCollageCueSelection(at: 2) != .unchanged)
-    let thirdRequest = try #require(session.collagePreviewRevealRequest)
-    session.consumeCollagePreviewRevealRequest(sequence: thirdRequest.sequence - 1)
-    #expect(session.collagePreviewRevealRequest == thirdRequest)
-    session.consumeCollagePreviewRevealRequest(sequence: thirdRequest.sequence)
-    #expect(session.collagePreviewRevealRequest == nil)
+    // Refreshing the collage preview carries scrollOffsetY to the new store and resets the invalidated one.
+    session.refreshCollagePreview()
+    let refreshedStore = try #require(session.collagePreviewStore)
+    #expect(refreshedStore !== previewStore)
+    #expect(refreshedStore.scrollOffsetY == 240)
+    #expect(refreshedStore.pendingRevealCueID == nil)
+    #expect(previewStore.scrollOffsetY == 0)
+
+    // Clearing all selections resets scrollOffsetY and pendingRevealCueID to initial state.
+    #expect(session.toggleCollageCueSelection(at: 1) != .unchanged)
+    #expect(session.toggleCollageCueSelection(at: 0) != .unchanged)
+    #expect(session.collageSelectionPlan.selectedCueCount == 0)
+    #expect(refreshedStore.scrollOffsetY == 0)
+    #expect(refreshedStore.pendingRevealCueID == nil)
+
+    // Dismissing the overlay invalidates and resets scrollOffsetY.
+    refreshedStore.scrollOffsetY = 180
+    #expect(session.dismissByUser() == false)
+    #expect(refreshedStore.scrollOffsetY == 0)
+    #expect(refreshedStore.pendingRevealCueID == nil)
 
     // Pure geometry reveal offset math: 1000pt tall image (300 + 300 + 300 + 100) + 40pt padding = 1040pt.
     let segments = [

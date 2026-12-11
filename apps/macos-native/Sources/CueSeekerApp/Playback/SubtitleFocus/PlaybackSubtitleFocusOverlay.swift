@@ -173,20 +173,10 @@ struct PlaybackOverlay: View {
         } else if presentedModule == .collage {
             if let collageSnapshot = session.collageSnapshot,
                let previewStore = session.collagePreviewStore ?? session.ensureCollagePreviewStoreIfNeeded() {
-                PlaybackCollageEditor(
-                    plan: session.collageSelectionPlan,
-                    previewStore: previewStore,
-                    revealRequest: session.collagePreviewRevealRequest,
-                    onConsumeRevealRequest: {
-                        session.consumeCollagePreviewRevealRequest(sequence: $0)
-                    },
-                    onCopy: { _ = session.copyCurrentCollage() },
-                    onExport: { _ = session.exportCurrentCollage() },
-                    onSelect: { _ = session.toggleFocusedCollageCueSelection() },
-                    onJumpToCue: { _ = session.jumpToCollageCue(ordinal: $0) }
-                ) {
-                    collageSubtitleOverlay(snapshot: collageSnapshot)
-                }
+                collageOverlay(
+                    snapshot: collageSnapshot,
+                    previewStore: previewStore
+                )
             } else {
                 WorkbenchEmptyHint(
                     icon: .subtitleQuestion,
@@ -249,7 +239,7 @@ struct PlaybackOverlay: View {
                 source: .cueSlice(
                     cues: cues,
                     totalCount: snapshot.totalCount,
-                    displayTitle: currentDisplayTitle,
+                    displayTitle: session.displayTitle,
                     videoDuration: session.openSnapshot.videoDuration,
                     datasetID: PlaybackOverlayModule.current.rawValue,
                     contentGeneration: UInt64(
@@ -270,104 +260,58 @@ struct PlaybackOverlay: View {
         }
     }
 
-    private func collageSubtitleOverlay(
-        snapshot: SubtitleFocusSnapshot
+    private func collageOverlay(
+        snapshot: SubtitleFocusSnapshot,
+        previewStore: PlaybackCollagePreviewStore
     ) -> some View {
-        PlaybackCueReelOverlay(
-            session: session,
-            module: .collage,
-            source: .cueSlice(
-                cues: session.completeCueBatch?.cues ?? snapshot.cues,
-                totalCount: snapshot.totalCount,
-                displayTitle: currentDisplayTitle,
-                videoDuration: session.openSnapshot.videoDuration,
-                datasetID: PlaybackOverlayModule.collage.rawValue,
-                contentGeneration: UInt64(
-                    max(0, session.token.sessionGeneration)
-                )
-            ),
-            selectedOrdinal: snapshot.selectedOrdinal,
-            collageSelectionPlan: session.collageSelectionPlan,
-            onCopySelectedText: onCopySelectedText,
-            onSearchSelectedText: onSearchSelectedText,
-            onExecuteAction: onExecuteAction
-        )
-    }
-
-    private var currentDisplayTitle: String {
-        session.openSnapshot.videoPresentation?.displayTitle
-            ?? URL.fromMediaPath(session.openSnapshot.source.videoPath)
-                .deletingPathExtension()
-                .lastPathComponent
-    }
-}
-
-private struct PlaybackCollageEditor<SubtitleContent: View>: View {
-    @EnvironmentObject private var localization: AppLocalizationStore
-    let plan: SubtitleCollageSelectionPlan
-    @ObservedObject var previewStore: PlaybackCollagePreviewStore
-    let revealRequest: PlaybackCollagePreviewRevealRequest?
-    let onConsumeRevealRequest: (Int) -> Void
-    let onCopy: () -> Void
-    let onExport: () -> Void
-    let onSelect: () -> Void
-    let onJumpToCue: (Int) -> Void
-    let subtitleContent: SubtitleContent
-
-    init(
-        plan: SubtitleCollageSelectionPlan,
-        previewStore: PlaybackCollagePreviewStore,
-        revealRequest: PlaybackCollagePreviewRevealRequest?,
-        onConsumeRevealRequest: @escaping (Int) -> Void,
-        onCopy: @escaping () -> Void,
-        onExport: @escaping () -> Void,
-        onSelect: @escaping () -> Void,
-        onJumpToCue: @escaping (Int) -> Void,
-        @ViewBuilder subtitleContent: () -> SubtitleContent
-    ) {
-        self.plan = plan
-        self.previewStore = previewStore
-        self.revealRequest = revealRequest
-        self.onConsumeRevealRequest = onConsumeRevealRequest
-        self.onCopy = onCopy
-        self.onExport = onExport
-        self.onSelect = onSelect
-        self.onJumpToCue = onJumpToCue
-        self.subtitleContent = subtitleContent()
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
+        let selectedCount = session.collageSelectionPlan.selectedCueCount
+        return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 PlaybackCollagePreviewPane(
                     store: previewStore,
-                    isEmpty: plan.selectedCueCount == 0,
-                    revealRequest: revealRequest,
-                    onConsumeRevealRequest: onConsumeRevealRequest,
-                    onJumpToCue: onJumpToCue
+                    isEmpty: selectedCount == 0,
+                    onJumpToCue: { _ = session.jumpToCollageCue(ordinal: $0) }
                 )
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 // On the Overlay's layer, like the top bar: the preview asks
                 // whether it is frozen from where it actually is.
                 .interfaceLayer(.playbackOverlay)
-                .cueSeekerInteractiveControl(isActive: plan.selectedCueCount > 0)
+                .cueSeekerInteractiveControl(isActive: selectedCount > 0)
                 .zIndex(1)
 
-                subtitleContent
-                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                    .cueSeekerInteractiveControl()
+                PlaybackCueReelOverlay(
+                    session: session,
+                    module: .collage,
+                    source: .cueSlice(
+                        cues: session.completeCueBatch?.cues ?? snapshot.cues,
+                        totalCount: snapshot.totalCount,
+                        displayTitle: session.displayTitle,
+                        videoDuration: session.openSnapshot.videoDuration,
+                        datasetID: PlaybackOverlayModule.collage.rawValue,
+                        contentGeneration: UInt64(
+                            max(0, session.token.sessionGeneration)
+                        )
+                    ),
+                    selectedOrdinal: snapshot.selectedOrdinal,
+                    collageSelectionPlan: session.collageSelectionPlan,
+                    onCopySelectedText: onCopySelectedText,
+                    onSearchSelectedText: onSearchSelectedText,
+                    onExecuteAction: onExecuteAction
+                )
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .cueSeekerInteractiveControl()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             PlaybackCueFooter(
                 surface: .playbackOverlay,
                 status: PlaybackCueFooterStatus.collageCues(
-                    selectedCount: plan.selectedCueCount
+                    selectedCount: selectedCount
                 ),
                 actions: PlaybackCueFooterAction.collageActions(
-                    onCopy: onCopy,
-                    onExport: onExport,
-                    onSelect: onSelect
+                    onCopy: { _ = session.copyCurrentCollage() },
+                    onExport: { _ = session.exportCurrentCollage() },
+                    onSelect: { _ = session.toggleFocusedCollageCueSelection() }
                 )
             )
             .padding(

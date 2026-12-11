@@ -86,11 +86,6 @@ struct PlaybackSubtitleFocusKeyboardNavigationRequest: Equatable, Sendable {
     let contentGeneration: UInt64
 }
 
-struct PlaybackCollagePreviewRevealRequest: Equatable, Sendable {
-    let sequence: Int
-    let cueID: Int64
-}
-
 private struct PlaybackCueResultObservedSnapshot {
     var datasetID: AnyHashable
     var generation: UInt64
@@ -128,11 +123,6 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     var collageSelectionPlan: SubtitleCollageSelectionPlan {
         _collageSelectionPlan
     }
-    private var _collagePreviewRevealSequence = 0
-    private var _collagePreviewRevealRequest: PlaybackCollagePreviewRevealRequest?
-    var collagePreviewRevealRequest: PlaybackCollagePreviewRevealRequest? {
-        _collagePreviewRevealRequest
-    }
     private var _collagePreviewStore: PlaybackCollagePreviewStore?
     var collagePreviewStore: PlaybackCollagePreviewStore? {
         _collagePreviewStore
@@ -142,16 +132,11 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     var srtSubtitleStyle = SRTSubtitleStyle() {
         didSet {
             guard srtSubtitleStyle != oldValue,
-                  let oldPreviewStore = _collagePreviewStore,
                   collageSubtitleSource.format == .srt
             else {
                 return
             }
-            let previewStore = makeCollagePreviewStore()
-            previewStore.update(plan: _collageSelectionPlan)
-            oldPreviewStore.invalidate()
-            objectWillChange.send()
-            _collagePreviewStore = previewStore
+            refreshCollagePreview()
         }
     }
 
@@ -160,6 +145,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             return
         }
         let previewStore = makeCollagePreviewStore()
+        previewStore.scrollOffsetY = oldPreviewStore.scrollOffsetY
         previewStore.update(plan: _collageSelectionPlan)
         oldPreviewStore.invalidate()
         objectWillChange.send()
@@ -419,28 +405,17 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             ? selectionPlan.select(cue)
             : selectionPlan.deselect(cueID: cue.id)
         if case .changed = mutation {
-            if isSelecting {
-                _collagePreviewRevealSequence += 1
-                _collagePreviewRevealRequest = PlaybackCollagePreviewRevealRequest(
-                    sequence: _collagePreviewRevealSequence,
-                    cueID: cue.id
-                )
-            } else if _collagePreviewRevealRequest?.cueID == cue.id {
-                _collagePreviewRevealRequest = nil
-            }
             let previewStore = ensureCollagePreviewStoreIfNeeded()
+            if isSelecting {
+                previewStore?.pendingRevealCueID = cue.id
+            } else if previewStore?.pendingRevealCueID == cue.id {
+                previewStore?.pendingRevealCueID = nil
+            }
             objectWillChange.send()
             _collageSelectionPlan = selectionPlan
             previewStore?.update(plan: selectionPlan)
         }
         return mutation
-    }
-
-    func consumeCollagePreviewRevealRequest(sequence: Int) {
-        guard _collagePreviewRevealRequest?.sequence == sequence else {
-            return
-        }
-        _collagePreviewRevealRequest = nil
     }
 
     // Collage Copy and Export actions route all readiness and completion states
@@ -497,7 +472,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             presentCollageFeedback?(.exportFailed)
         case .ready:
             _ = collagePreviewStore.exportCurrentResult(
-                displayTitle: collageDisplayTitle
+                displayTitle: displayTitle
             ) { [weak self] succeeded in
                 self?.presentCollageFeedback?(
                     succeeded ? .exportSucceeded : .exportFailed
@@ -1087,7 +1062,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     }
 
     private func prepareReelForModuleTransition() {
-        _collagePreviewRevealRequest = nil
+        _collagePreviewStore?.pendingRevealCueID = nil
         pendingKeyboardAction = nil
         isScrollbarDragging = false
         isCueReelMotionActive = false
@@ -1117,7 +1092,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         return wasPlaying
     }
 
-    private var collageDisplayTitle: String {
+    var displayTitle: String {
         openSnapshot.videoPresentation?.displayTitle
             ?? URL.fromMediaPath(openSnapshot.source.videoPath)
                 .deletingPathExtension()
@@ -1154,6 +1129,5 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         _collagePreviewStore = nil
         _collageSnapshot = nil
         _collageSelectionPlan = SubtitleCollageSelectionPlan()
-        _collagePreviewRevealRequest = nil
     }
 }
