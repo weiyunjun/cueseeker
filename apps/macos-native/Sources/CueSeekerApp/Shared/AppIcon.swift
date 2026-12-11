@@ -19,16 +19,18 @@ enum AppIcon: String, CaseIterable, Sendable {
     case check = "check"
     case magnifyingGlass = "magnifying-glass"
     case funnel = "funnel"
-    case funnelSimple = "funnel-simple"
+    case arrowsDownUp = "arrows-down-up"
     case arrowElbowDownLeft = "arrow-elbow-down-left"
     case squaresFour = "squares-four"
     case folder = "folder"
+    case finder = "finder"
     case folderWebdav = "folder-webdav"
     case folderSmb = "folder-smb"
     case folderFtp = "folder-ftp"
     case folderNfs = "folder-nfs"
     case cloud = "cloud"
     case bookmarkSimple = "bookmark-simple"
+    case bookmarkSimpleSlash = "bookmark-simple-slash"
     case clock = "clock"
     case gear = "gear"
     case gearFine = "gear-fine"
@@ -45,6 +47,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case stack = "stack"
     case video = "video"
     case subtitles = "subtitles"
+    case subtitlesSlash = "subtitles-slash"
     case warning = "warning"
     case warningCircle = "warning-circle"
     case checkCircle = "check-circle"
@@ -155,6 +158,16 @@ enum AppIconStore {
         size: CGFloat,
         weight: AppIconWeight = .regular
     ) -> NSImage? {
+        if icon == .finder {
+            if let cached = cache[icon.rawValue] {
+                return cached
+            }
+            let image = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
+            image.isTemplate = false
+            cache[icon.rawValue] = image
+            return image
+        }
+
         let name = assetName(icon, weight: weight)
         let key = "\(name)-\(size)"
 
@@ -203,6 +216,9 @@ enum AppIconStore {
 
         guard let base = image(icon, size: size, weight: weight) else {
             return nil
+        }
+        guard base.isTemplate else {
+            return base
         }
 
         let bounds = NSRect(x: 0, y: 0, width: size, height: size)
@@ -254,6 +270,7 @@ enum AppIconStore {
 
 /// One icon drawn at a fixed size, tinted by the surrounding foreground style.
 struct AppIconImage: View {
+    @Environment(\.isEnabled) private var isEnabled
     let icon: AppIcon
     let size: CGFloat
     var weight: AppIconWeight?
@@ -271,9 +288,10 @@ struct AppIconImage: View {
         } else if let image = AppIconStore.image(icon, size: size, weight: weight ?? .regular) {
             Image(nsImage: image)
                 .resizable()
-                .renderingMode(.template)
+                .renderingMode(image.isTemplate ? .template : .original)
                 .interpolation(.high)
                 .frame(width: size, height: size)
+                .opacity(!image.isTemplate && !isEnabled ? 0.42 : 1)
         }
     }
 }

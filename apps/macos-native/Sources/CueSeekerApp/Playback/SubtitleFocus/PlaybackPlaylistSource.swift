@@ -23,6 +23,15 @@ enum PlaybackCueQueueSource: Hashable, Sendable {
         }
     }
 
+    var iconWeight: AppIconWeight {
+        switch self {
+        case .excerpt:
+            .fill
+        case .search, .deepLink:
+            .regular
+        }
+    }
+
     var displayText: String {
         switch self {
         case .search(let query):

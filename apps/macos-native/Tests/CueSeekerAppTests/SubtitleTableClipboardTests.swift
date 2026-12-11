@@ -687,6 +687,8 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
 
 @Test
 func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
+    #expect(SubtitleTableRowAction.openSubtitleFolder.icon == .finder)
+    #expect(SubtitleTableRowAction.removeExcerpt.icon == .bookmarkSimpleSlash)
     #expect(SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: "/Volumes/Media/Show/EP01.srt"))
     #expect(!SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: ""))
     #expect(!SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: "   "))

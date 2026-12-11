@@ -983,7 +983,7 @@ struct SchemaWorkbenchFilterAndSortControls: View {
 
             WorkbenchButton(
                 title: sortTitle,
-                icon: .funnelSimple,
+                icon: .arrowsDownUp,
                 isOpen: isSortMenuOpen,
                 accessibilityNodeID: sortNodeID,
                 action: onSort

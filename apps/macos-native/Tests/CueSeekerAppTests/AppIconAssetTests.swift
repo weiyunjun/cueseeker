@@ -7,7 +7,7 @@ struct AppIconAssetTests {
     @MainActor
     @Test
     func everyIconAssetExistsInAppResources() {
-        for icon in AppIcon.allCases {
+        for icon in AppIcon.allCases where icon != .finder {
             #expect(
                 Bundle.appResources.url(forResource: icon.rawValue, withExtension: "svg") != nil,
                 "missing SVG asset for \(icon.rawValue)"
@@ -43,6 +43,45 @@ struct AppIconAssetTests {
         #expect(AppIconStore.image(.clipboard, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
         #expect(AppIconStore.image(.arrowUUpLeft, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
         #expect(AppIconStore.image(.power, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
+        #expect(AppIcon.allCases.contains(.finder))
+        #expect(Bundle.appResources.url(forResource: "finder", withExtension: "svg") == nil)
+        let finderIcon = AppIconStore.image(
+            .finder,
+            size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
+        )
+        #expect(finderIcon != nil)
+        #expect(finderIcon?.isTemplate == false)
+
+        #expect(AppIcon.allCases.contains(.bookmarkSimpleSlash))
+        #expect(AppIcon.allCases.contains(.subtitlesSlash))
+        #expect(AppIcon.allCases.contains(.arrowsDownUp))
+        #expect(!AppIcon.allCases.map(\.rawValue).contains("funnel-simple"))
+        #expect(
+            AppIconStore.image(
+                .bookmarkSimpleSlash,
+                size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
+            ) != nil
+        )
+        #expect(
+            AppIconStore.image(
+                .bookmarkSimple,
+                size: PlaybackChromeMetrics.cueQueueSourceIconSize,
+                weight: .fill
+            ) != nil
+        )
+        #expect(
+            AppIconStore.image(
+                .subtitlesSlash,
+                size: WorkbenchControlMetrics.redesignControlIconSize
+            ) != nil
+        )
+        #expect(
+            AppIconStore.image(
+                .arrowsDownUp,
+                size: WorkbenchControlMetrics.redesignButtonIconSize
+            ) != nil
+        )
+
         #expect(AppEmptyStateIcon.allCases.contains(.taskCheck))
         #expect(AppEmptyStateIcon.allCases.contains(.taskCross))
         #expect(!AppEmptyStateIcon.allCases.map(\.rawValue).contains("task-tray"))

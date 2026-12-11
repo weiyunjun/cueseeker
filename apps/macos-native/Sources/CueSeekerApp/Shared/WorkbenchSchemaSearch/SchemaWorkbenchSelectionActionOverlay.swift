@@ -135,7 +135,7 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
             Self(
                 id: SchemaWorkbenchSelectionActionID.removeExcerpt.rawValue,
                 title: L("row_menu.remove_excerpt"),
-                icon: .bookmarkSimple,
+                icon: .bookmarkSimpleSlash,
                 style: .destructive,
                 perform: removeExcerpts
             ),

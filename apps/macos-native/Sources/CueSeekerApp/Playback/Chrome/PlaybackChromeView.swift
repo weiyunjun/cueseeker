@@ -275,10 +275,9 @@ struct PlaybackChromeView: View {
                 shortcut: .action(.copyScreenshot)
             )
 
-            PlaybackChromeIconButton(
-                icon: .subtitles,
+            PlaybackSubtitlesChromeButton(
+                viewModel: viewModel,
                 isOpen: playback.subtitleMenu != nil,
-                accessibilityNodeID: AccessibilityNodeID.playerSubtitlesMenu,
                 accessibilityLabel: L("playback.subtitles"),
                 action: controls.toggleSubtitleMenu
             )
@@ -348,6 +347,23 @@ private struct PlaybackPlayPauseChromeButton: View {
             scenarioID: "player.control.play_pause",
             label: label,
             shortcut: .action(.playPause)
+        )
+    }
+}
+
+private struct PlaybackSubtitlesChromeButton: View {
+    @ObservedObject var viewModel: PlaybackViewModel
+    let isOpen: Bool
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    var body: some View {
+        PlaybackChromeIconButton(
+            icon: viewModel.areSubtitlesVisible ? .subtitles : .subtitlesSlash,
+            isOpen: isOpen,
+            accessibilityNodeID: AccessibilityNodeID.playerSubtitlesMenu,
+            accessibilityLabel: accessibilityLabel,
+            action: action
         )
     }
 }

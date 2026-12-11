@@ -381,6 +381,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     let offMenu = openAndDismissMenu(currentSubtitleID: sub1.subtitleFileID, areVisible: true)
     app.playback.selectPlaybackSubtitleMenuItem(offMenu.offPosition, in: offMenu)
     #expect(!viewModel.areSubtitlesVisible)
+    #expect(viewModel.feedback?.icon == .subtitlesSlash)
     #expect(viewModel.feedback?.text == L("playback.hud.subtitles_off"))
 
     // 2. Hidden -> Off (already checked) is a no-op with no new HUD.
@@ -395,6 +396,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     app.playback.selectPlaybackSubtitleMenuItem(0, in: restoreMenu)
     #expect(viewModel.areSubtitlesVisible)
     #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
+    #expect(viewModel.feedback?.icon == .subtitles)
     #expect(viewModel.feedback?.text == L("playback.hud.subtitles_on"))
 
     // 4. Visible -> Same subtitle (already checked) is a no-op with no new HUD.
@@ -410,6 +412,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     app.playback.selectPlaybackSubtitleMenuItem(1, in: switchVisibleMenu)
     #expect(viewModel.areSubtitlesVisible)
     #expect(app.playback.playbackSubtitle?.subtitleFileID == sub2.subtitleFileID)
+    #expect(viewModel.feedback?.icon == .subtitles)
     #expect(viewModel.feedback?.text == L("playback.hud.subtitle_switched"))
 
     // 6. Hidden -> Different subtitle switches track, enables subtitles, and shows Subtitle Switched HUD.
@@ -418,6 +421,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     app.playback.selectPlaybackSubtitleMenuItem(0, in: switchHiddenMenu)
     #expect(viewModel.areSubtitlesVisible)
     #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
+    #expect(viewModel.feedback?.icon == .subtitles)
     #expect(viewModel.feedback?.text == L("playback.hud.subtitle_switched"))
 }
 

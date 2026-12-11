@@ -817,7 +817,7 @@ struct WorkbenchFileView: View {
     private func revealInFinderMenuItem(for path: String) -> [WorkbenchCardMenuItem] {
         guard !path.isRemoteMediaPath else { return [] }
         return [
-            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
+            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .finder) {
                 library.revealFile(atPath: path)
             }
         ]

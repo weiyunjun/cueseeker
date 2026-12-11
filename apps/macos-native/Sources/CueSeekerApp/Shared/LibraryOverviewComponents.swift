@@ -300,7 +300,7 @@ struct LibraryOverviewLayout<Content: View>: View {
 
                     WorkbenchButton(
                         title: sortMenu.sortTitle,
-                        icon: .funnelSimple,
+                        icon: .arrowsDownUp,
                         isOpen: sortMenu.isSortMenuOpen,
                         accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
                         action: sortMenu.toggleSortMenu

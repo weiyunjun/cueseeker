@@ -189,7 +189,8 @@ struct PlaybackCueQueueControlBar: View {
 
             AppIconImage(
                 source.icon,
-                size: PlaybackChromeMetrics.cueQueueSourceIconSize
+                size: PlaybackChromeMetrics.cueQueueSourceIconSize,
+                weight: source.iconWeight
             )
             .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
 

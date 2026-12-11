@@ -40,7 +40,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
         case .play:
             return .play
         case .openSubtitleFolder:
-            return .folder
+            return .finder
         case .saveToExcerpt:
             return .arrowRight
         case .copyCueText, .copyCueGroupText:
@@ -52,7 +52,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
         case .duplicateToList:
             return .arrowRight
         case .removeExcerpt:
-            return .bookmarkSimple
+            return .bookmarkSimpleSlash
         }
     }
 

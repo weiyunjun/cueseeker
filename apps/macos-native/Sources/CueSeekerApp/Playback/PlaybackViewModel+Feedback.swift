@@ -339,7 +339,7 @@ extension PlaybackViewModel {
     func showSubtitleFeedback(isVisible: Bool) {
         showFeedback(
             PlaybackFeedback(
-                icon: .subtitles,
+                icon: isVisible ? .subtitles : .subtitlesSlash,
                 text: isVisible ? L("playback.hud.subtitles_on") : L("playback.hud.subtitles_off")
             ),
             durationMilliseconds: 1_000

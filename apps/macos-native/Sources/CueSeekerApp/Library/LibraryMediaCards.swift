@@ -286,7 +286,7 @@ private struct LibraryVideoCard: View {
         ]
         if !content.videoPath.isRemoteMediaPath {
             items.append(
-                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
+                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .finder) {
                     actions.revealFile(content.videoPath)
                 }
             )
@@ -485,7 +485,7 @@ struct LibraryFolderCard: View {
         }
         if includesOpenFolder && !folder.folderPath.isRemoteMediaPath {
             items.append(
-                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
+                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .finder) {
                     actions.revealFile(folder.folderPath)
                 }
             )
