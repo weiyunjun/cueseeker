@@ -289,35 +289,41 @@
 
 - Shortcut Action Button
 - Keycap
+- Menu / Dropdown Menu
 
 #### Sizes
 
 - Minimum Height：`--min-height-playback-footer`
-- Action Gap：`--spacing-2`
+- Padding Block：`--spacing-2`
+- Padding Inline：`Playback Overlay` 各界面跟随各自上方内容区水平边界对齐；`Command Panel` 一级界面左右均为 `--spacing-5`（`20px`）；`Command Panel` 三个二级界面（`Search Results`、`Recent Videos`、`Recent Excerpt Lists`）左边距为 `--spacing-8`（`32px`，使左侧状态文字与上方内容区域最左侧文字严格左对齐）、右边距为 `--spacing-5`（`20px`）
+- Status to Action Minimum Gap：`--spacing-3`
+- Action Gap：`--spacing-2`（多排折行时的行间距为 `--spacing-1`）
 
 #### Layout
 
-- 上沿贯通容器左右绘制 `--border-width-control`（`1px`）`--color-border-divider` 分隔线（Playback Overlay 无底栏的整页空状态不绘制底线）
-- Status 靠左，动作按钮靠右
-- 一行放不下时动作按钮换行并右对齐，区域随之增高，内容不省略
+- 上沿贯通容器左右绘制 `--border-width-control`（`1px`）`--color-border-divider` 分隔线（`Playback Overlay` 各界面处于整页空状态时不显示底栏及顶部分割线）
+- 单行完整宽度可容纳时，`Status` 在左侧左对齐，动作按钮组在右侧右对齐（`Command Panel Root` 无 `Status`，动作按钮组直接靠右对齐）
+- 单行可用宽度不足时不拆左右双列，按整行折行：第一排左侧保留 `Status`（左对齐），右侧在剩余宽度内按从左到右顺序放入可容纳的前几个动作按钮并靠右对齐（极端窄度下第一排容不下首个按钮时仅保留 `Status`）；超出按钮按顺序折入占满底栏完整可用宽度的后续排且每排均靠右对齐，底栏高度随排数自动增高，所有文字与按钮完整展示不省略
 
 #### Actions
 
-| 所在界面 | Status | 动作 |
-| --- | --- | --- |
-| Playback Current | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
-| Playback Collage | 已选台词条数 / 选择上限 `100`（英文 `xx / 100 cues selected`，简中 `已选 xx / 100 条台词`，繁中 `已選 xx / 100 條台詞`） | Copy Collage `P`、Export Collage `S`、Select `Return` |
-| Playback Playlist / Subtitle Playlist | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
-| Playback Playlist / Video Playlist | 视频数 | Play `Return` |
-| Command Panel Root | None | Close `Esc`、Open `Return`（选中 Paste Current Cue 时为 Paste `Return`） |
-| Command Panel / Recent Videos | 视频数 | Open `Return` |
-| Command Panel / Recent Excerpt Lists | 摘录集数 | Open `Return` |
-| Command Panel / Search Results | 结果数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
+| 所在界面 | Status | 有可选中条目时的右侧动作（从左到右） | 空状态 / 无可选中条目表现 |
+| --- | --- | --- | --- |
+| Playback Current | 字幕条数 | Play `Return` → Save to Excerpt List `S` → More `M` | 整页空状态隐藏底栏与顶部分割线 |
+| Playback Playlist / Subtitle Playlist | 字幕条数 | Play `Return` → Save to Excerpt List `S` → More `M` | 整页空状态隐藏底栏与顶部分割线 |
+| Command Panel / Search Results | 结果数 | Play `Return` → Save to Excerpt List `S` → More `M` | `0` 条结果或加载中尚未产出结果时仅显示左侧状态计数（未产出计数时留空），隐藏全部动作按钮且不响应动作快捷键 |
+| Playback Playlist / Video Playlist | 视频数 | Play / Resume `Return` → More `M` | 整页空状态隐藏底栏与顶部分割线 |
+| Command Panel / Recent Videos | 视频数 | Play / Resume `Return` → More `M` | `0` 条记录（含无文件夹引导空状态）时仅显示左侧 `0 videos`，隐藏全部动作按钮且不响应动作快捷键 |
+| Command Panel / Recent Excerpt Lists | 摘录集数 | Play / Resume `Return` → More `M` | `0` 条记录（含无文件夹引导空状态）时仅显示左侧 `0 excerpt lists`，隐藏全部动作按钮且不响应动作快捷键 |
+| Playback Collage | 已选台词条数 / 选择上限 `100`（英文 `xx / 100 cues selected`，简中 `已选 xx / 100 条台词`，繁中 `已選 xx / 100 條台詞`） | Select `Return` → Copy Collage `P` → Export Collage `S` | 字幕不在库中的整页空状态隐藏底栏与顶部分割线；已选 `0` 条属正常编辑态，完整显示底栏 |
+| Command Panel Root | None | Close `Esc` → Open `Return`（选中 Paste Current Cue 时为 Paste `Return`） | 常驻完整显示 |
 
-- Save to Excerpt List 打开 Excerpt Destination Submenu 选择目标列表，不直接保存；结果由主窗口右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
-- 对不在数据库中的项执行 Save to Excerpt List 或 Copy Deep Link 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 Play 时关闭浮层，进入黑屏播放界面并由 Player Error Banner 报错；从 Playback Overlay 正常执行 Play 进入播放时不显示 `Play` Playback Feedback
-- 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效台词的摘录集时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Cues`，面板保持打开
-- `S`、`C`、`X`、`P` 为默认键位，Keycap 显示 Settings / Shortcuts 中的当前键位，修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap；快捷键已清空或冲突时不显示 Keycap
+- 视频与摘录集 `3` 个卡片网格界面（`Video Playlist`、`Recent Videos`、`Recent Excerpt Lists`）首按钮随当前选中卡片状态在 `Play` 与 `Resume` 间实时切换（判定规则与工作台卡片菜单一致；选中 `0` 条有效台词的摘录集时显示 `Play`）
+- `Save to Excerpt List` 打开 `Excerpt Destination Submenu` 选择目标列表，不直接保存；结果由主窗口右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
+- `More` 以该按钮为锚点展开 `Dropdown Menu`（打开期间按钮呈 `Open` 态，各界面菜单项定义详见 [`UI Components - Controls.md` `C-04.1`](UI%20Components%20-%20Controls.md)，双菜单互切与子项全态快捷键规则详见 [`UI Interaction Rules.md` §3.1 & §7](UI%20Interaction%20Rules.md)）；底栏 `More` 或 `Save to Excerpt List` 菜单打开期间，在独立 `Settings` 窗口切换 `Show Cue Group` 或 `Application Language` 时菜单保持打开，原地增删 `Copy Cue Group Text`、刷新多语言文案，并同步更新菜单可选范围、宽高与挂靠在对应底栏按钮最新位置上的弹出坐标
+- 对不在数据库中的项执行 `Save to Excerpt List` 或 `Copy Deep Link` 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 `Play` 时关闭浮层，进入黑屏播放界面并由 `Player Error Banner` 报错；从 `Playback Overlay` 正常执行 `Play` 进入播放时不显示 `Play` `Playback Feedback`
+- 在 `Command Panel` 的 `Recent Excerpt Lists` 中打开在当前搜索与筛选下没有有效台词的摘录集时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Cues`，面板保持打开
+- 表中字母为默认键位，Keycap 显示 `Settings -> Shortcuts` 中的当前生效键位，修饰键（`⌃ → ⌥ → ⇧ → ⌘`）与主键各占一个 Keycap；快捷键已清空或处于同界面冲突时不显示 Keycap
 
 #### States
 

@@ -290,7 +290,7 @@
 
 - Default
 - Hover
-  - 跟随所属 Shortcut Action Button 或 Shortcut Field
+  - 跟随所属 Shortcut Action Button、Shortcut Field 或 Menu Item
 - Pressed
   - 跟随所属 Shortcut Action Button 或 Shortcut Field
 
@@ -674,7 +674,7 @@
 - More Action Slot
   - Component：Icon Button / Default（Icon `dots-three`（Fill））
   - Placement：右下角，距右、下边缘各 `--spacing-2`（与 Badge Slot 同一水平高度）
-  - Presence：仅在所属卡片指针 Hover 或通过该按钮打开菜单期间显示；Disabled 态不显示
+  - Presence：仅工作台封面卡片（`Recent`、`Library` 一/二级、`Excerpt` 一级）配备，在所属卡片指针 Hover、无障碍直接选中该按钮或通过该按钮打开菜单期间显示，Disabled 态不显示；播放侧 `3` 个媒体卡片网格界面（`Playback Overlay -> Video Playlist`、`Command Panel -> Recent Videos`、`Command Panel -> Recent Excerpt Lists`）不配备该按钮且禁用卡片右键菜单（操作统一由底栏 `L-08.3 Playback Footer` 承载）
 - Progress Slot
   - Presence：Optional
 

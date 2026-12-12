@@ -26,7 +26,7 @@
 4. **受 `Presence` 控制的按需显现子控件 vs 布局层 `Hidden` vs 结构层 `Collapsed / Closed` 的区分规则**：
    - **受 `Presence` 控制的按需显现子控件（个体按需显现）**：
      - **定义与范围**：所属父组件当前已在界面中展开可见，仅子控件自身受插槽 `Presence` 条件控制、常规下只在鼠标 `Hover` 父组件或打开挂靠菜单期间才显现的子控件。全应用包含以下 4 类：
-       1. 封面卡片（`Media Card`：含 `Recent` 视频与摘录集卡片、`Library` 一级可用文件夹卡片与二级剧集卡片、`Excerpt` 一级摘录集卡片、`Playback Video Playlist` 卡片、`Command Panel` 最近视频与最近摘录集卡片）右下角的 `dots-three`（`...`）按钮；
+       1. 工作台封面卡片（`Media Card`：含 `Recent` 视频与摘录集卡片、`Library` 一级可用文件夹卡片与二级剧集卡片、`Excerpt` 一级摘录集卡片；播放侧 `Playback Video Playlist` 与 `Command Panel` 最近视频/最近摘录集卡片无此按钮）右下角的 `dots-three`（`...`）按钮；
        2. File 页面卡片（`File Card`：含一级根目录卡片、二级子文件夹卡片、单集容器内的视频/字幕文件行）右侧的 `dots-three`（`...`）按钮；
        3. 任务面板卡片（`Task Card`）右侧的 `dots-three`（`...`）按钮；
        4. 表格（`Table` 普通模式 `Normal Mode`）表头首列 `#` 槽位的全选 `Checkbox`（当存在有效行时）、有效数据行首列序号槽位的 `Checkbox`、以及数据行 `Cues` 列右侧的 `dots-three`（`...`）按钮。
@@ -213,7 +213,7 @@
 4. **`C-11.5 Media Card`（媒体封面卡片）**：
    - **Workbench 与 Playback 封面卡片规则对齐与唯一区别**：Workbench 封面卡片与 Playback 封面卡片共用同一套 `Select` + `Hover` 状态机（无障碍进入或在卡片网格内移动时联动触发 `Select`，立即取消已有鼠标 `Hover` 效果并将鼠标 `Hover` 状态机置为抑制态，直至鼠标再次实际移动；同一卡片同时处于 `Select` 与 `Hover` 时只显示无动画的 `Select` 底色，不叠加 `Hover` 底色）。唯一区别在于 Playback 封面卡片网格强制常驻保持一张卡片处于 `Select`，而 Workbench 封面卡片网格没有强制常驻 `Select`，当无障碍光圈移出网格或退出无障碍后，Workbench 封面卡片的 `Select` 状态立即取消；
    - **Select 承载规则**：在封面卡片网格中，`Select` 状态的最小承载单位为封面卡片整体，卡片内部的 `dots-three` 按钮自身无法被单独 `Select`；
-   - **封面卡片与右下角 `dots-three` 按钮遍历顺序**（含 `Recent` 视频与摘录集卡片、`Library` 一级文件夹卡片与二级剧集卡片、`Excerpt` 一级摘录集卡片、`Playback Video Playlist` 卡片、`Command Panel` 最近视频与最近摘录集卡片）：按「先整体、再部分」顺序：
+   - **封面卡片遍历顺序**：播放侧 `3` 个媒体卡片网格界面（`Playback Video Playlist`、`Command Panel` 最近视频与最近摘录集）不配备右下角 `dots-three` 按钮，每张卡片仅选中**卡片整体**；工作台配备 `dots-three` 按钮的封面卡片（`Recent` 视频与摘录集卡片、`Library` 一级文件夹卡片与二级剧集卡片、`Excerpt` 一级摘录集卡片）按「先整体、再部分」顺序：
      1. **先选中卡片整体**：卡片呈现 `Select` 底色并套上无障碍光圈（此时因触发 `Select` 联动取消并抑制了鼠标 `Hover`，右下角 `dots-three` 按钮保持隐藏，直至无障碍移至该按钮或鼠标再次实际移动悬停于该卡片）；
      2. **再选中右下角 `dots-three` 按钮**：该 `dots-three` 按钮显现并套上无障碍光圈；同时因无障碍仍处于该卡片网格（`Select` 区域）内且无法单独 `Select` 按钮，`Select` 底色继续挂在该按钮所属的封面卡片上；
    - **方向键默认选中卡片整体**：当无障碍已处于封面卡片网格内（位于某张卡片整体或其 `dots-three` 按钮上）时，按下方向键（或手柄十字键/左摇杆）默认选中目标卡片的**卡片整体**。
@@ -328,14 +328,14 @@
    - **底栏（`L-08.3`）**：右侧动作区各 `Shortcut Action Button`（从左到右）。
 2. **`Video Playlist` 视图**：
    - **顶栏（`L-08.2`）**：返回按钮 → 顶栏 `Tabs`（`Current` → `Playlist` → `Collage`） → `Command Panel` 入口 → `Task` 入口 → `Settings` 入口；
-   - **内容区（`L-08.5`）**：视频封面卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮，在卡片网格内与 `Select` 双向跟随）；
-   - **底栏（`L-08.3`）**：右侧 `Play` 按钮。
+   - **内容区（`L-08.5`）**：视频封面卡片网格（从上到下、从左到右，每张卡片仅选中卡片整体，在卡片网格内与 `Select` 双向跟随）；
+   - **底栏（`L-08.3`，仅非空状态显示时）**：右侧 `Play` / `Resume` 按钮 → `More` 按钮。
 
 ### 3.4.3 命令面板（`L-09 Command Panel`）
 1. **一级根视图（`L-09.1 Root`）**：
    - 打开（含从二级视图返回）时默认聚焦顶部搜索框并全选已有文字（无外圈光圈）；
    - 按 `Tab` 开启无障碍时从第 1 个组件（顶部搜索框整体，自动全选已有文字）开始依次遍历：顶部搜索框（及有文字时的内部 `✕`） → 中间选项列表（`Search Action`［Filled Query 时］ → `Paste Current Cue`［存在可用台词时］ → `Recent Videos` → `Recent Excerpt Lists` → `Return to Workbench` → `Quit CueSeeker`；无障碍位于该选项列表内时与 `Select` 双向跟随） → 底栏 `Close` 按钮 → `Open` / `Paste` 按钮；无论退出前光圈停留在首页哪个组件，只要退出无障碍后仍停在一级首页，均自动将普通输入焦点交还顶部搜索框（按 `Esc` / 手柄 `◯` 或鼠标左键点击面板空白处/外侧遮罩等留页非输入区退出时全选已有文字；触发 `✕` 时清空文字；触发 `Paste Current Cue` 或底栏 `Paste` 按钮时将光标停在刚粘贴台词之后、不全选；鼠标直接点击框内某位置时保持点击光标位置）。
 2. **二级视图 — `Recent Videos` / `Recent Excerpt Lists`（`L-09.2`）**：
-   - 顶部返回按钮 → 中间区域（展示无文件夹引导空状态时为居中 `Go to File` 按钮；有卡片时按分组从上到下、从左到右遍历封面卡片网格，在网格内与 `Select` 双向跟随，每张卡片先选整体再选右下角 `dots-three` 按钮） → 底栏 `Open` 按钮。
+   - 顶部返回按钮 → 中间区域（展示无文件夹引导空状态时为居中 `Go to File` 按钮；有卡片时按分组从上到下、从左到右遍历封面卡片网格，在网格内与 `Select` 双向跟随，每张卡片仅选中卡片整体） →（仅存在卡片时）底栏 `Play` / `Resume` 按钮 → `More` 按钮。
 3. **二级视图 — `Search Results`（`L-09.2` / `L-09.3`）**：
    - 顶部返回按钮 → `Filter` 按钮 → `Sort` 按钮 →（中间搜索结果字幕流 `Reel` 跳过） → 底栏各 `Shortcut Action Button`（从左到右）。

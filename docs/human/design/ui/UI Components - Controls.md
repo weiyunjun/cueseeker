@@ -808,7 +808,7 @@
 - Closed
 - Open
   - Hover（合并键盘/手柄选中）：打开时无默认高亮项，指针悬停与键盘/手柄方向移动共用同一高亮状态并统一呈现 Hover 样式（滚动期间按 `300ms` 防抖，键盘/手柄移动高亮后抑制指针 Hover 直至鼠标实际移动）；无高亮项时按上高亮末项、按下高亮首项、按回车不响应；包含 Radio Menu Item 的菜单内容超出可用高度出现滚动条且存在 Checked 项时，打开瞬间无动画将该项尽量置于菜单可视区垂直居中位置（靠近首尾时贴顶或贴底钳制，不带动外部页面滚动）；仅当菜单内容超出可用高度出现滚动条且键盘/手柄导航后的高亮项未完整位于上下 `--padding-menu` 安全内边距以内时，菜单最小滚动使其完整可见并距菜单上下边缘保留 `--padding-menu` 间距（行高接近或超出视口高度时按剩余空间对称夹紧，不带动画；未出现滚动条或高亮项已满足该安全间距时菜单保持静止）；指针悬停不触发自动滚动；菜单项按住左键滑动时高亮实时跟随落点切换、移出清空，仅拖回起手项松手执行并关闭，在非起手项或菜单外松手不执行且保持打开（拖菜单滚动条滑块或 `Open` 态挂靠触发按钮均不联动菜单高亮，详见 [`UI Interaction Rules.md` §3](UI%20Interaction%20Rules.md)）
-  - Modality：同一层级同一时刻最多只能有一个打开的菜单；打开期间挂靠对象处于 `Open` 态（菜单与挂靠对象高亮底色共同构成 `Open` 态表现），下层不出现任何 Hover 或选中的视觉变化；下层原有的焦点与已选中的文字在菜单打开时一并取消；菜单之外的 App 内快捷键不响应，⌘ 组合键除外；菜单关闭后挂靠对象立即退出 `Open` 态（收起菜单并清除高亮底色），同时解除冻结并重算下层 Hover；右键点中同一层另一个带右键菜单的对象时，先关闭旧菜单（原挂靠对象同步退出 `Open` 态并清除高亮）、解除冻结并重算 Hover，再弹出新菜单
+  - Modality：同一层级同一时刻最多只能有一个打开的菜单；打开期间挂靠对象处于 `Open` 态（菜单与挂靠对象高亮底色共同构成 `Open` 态表现），下层不出现任何 Hover 或选中的视觉变化；下层原有的焦点在菜单打开时取消（普通下拉菜单与右键菜单保留已有只读文字选区；按键与快捷键模态拦截及 `Playback Footer` 双菜单互切规则详见 [`UI Interaction Rules.md` §3](UI%20Interaction%20Rules.md)）；菜单关闭后挂靠对象立即退出 `Open` 态（收起菜单并清除高亮底色），同时解除冻结并重算下层 Hover；右键点中同一层另一个带右键菜单的对象时，先关闭旧菜单（原挂靠对象同步退出 `Open` 态并清除高亮）、解除冻结并重算 Hover，再弹出新菜单
 
 #### Variants
 
@@ -816,23 +816,25 @@
 
 - Direction：严格在触发按钮正下方或正上方展开（距按钮 `--spacing-1`，距所属可视边界四周保留 `--spacing-2` 安全内距；特殊固定朝下布局按所属页面规则）；默认朝下，下方可用高度不足以容纳完整高度（自然高度与 `--max-height-menu` 取小）且上方空间充足时朝上，上下单侧均不足时取可用空间较大的一侧展开（相等时朝下）并将 Max Height 收缩为该侧可用高度，不纵向覆盖触发按钮，也不水平避让至按钮左右侧
 
-##### Context Menu
+##### Context Menu & Action More Menus
 
 - Item：Menu Item / Action Menu Item、Destructive Menu Item、Submenu Trigger
 - 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引或移除任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in File`、`View in Library`、`Go to Excerpt List`）均保持可用
 - Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
-- `Command Panel -> Recent -> Videos` 与 `Playback Overlay -> Playlist` 视频卡片菜单：Play / Resume、Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Library` 二级 `Cover Summary` `More` 菜单：Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）、Go to Excerpt List；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
-- Workbench `Excerpt` 一级与 `Command Panel -> Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
+- Workbench `Excerpt` 一级卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 二级 `Cover Summary` `More` 菜单：Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `File` 一级根目录卡片菜单：Reveal in Finder、View in Library（仅根目录自身直属含已配对入库视频时显示）、Get Info；Menu Divider；Index Folder、Rename Folder；Menu Divider；Remove Folder（Destructive）
 - Workbench `File` 二级子文件夹卡片菜单：Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Folder
 - Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Files
 - Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text
 - Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Deep Link、Copy Cue Group Text；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
-- Reveal in Finder 只在本地项目的菜单中出现（远程项目隐藏该项；Excerpt 表格本地失效行同样保持可用）；Copy Cue Group Text 只在显示 Cue Group 时出现
+- `Playback Footer` 台词界面（`Playback Current`、`Playback Subtitle Playlist`、`Command Panel -> Search Results`）`More` 菜单（右侧均带快捷键键帽）：Reveal in Finder；Menu Divider（随 Reveal in Finder 一并显隐）；Copy Cue Text、Copy Cue Group Text（`Playback Current` 固定不显示）、Copy Deep Link
+- `Playback Footer` 视频界面（`Playback Video Playlist`、`Command Panel -> Recent Videos`）`More` 菜单（卡片自身无 `...` 按钮与右键菜单，菜单项右侧均带快捷键键帽）：Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
+- `Playback Footer` `Command Panel -> Recent Excerpt Lists` `More` 菜单（卡片自身无 `...` 按钮与右键菜单）：Edit Excerpt List（带快捷键键帽）；Menu Divider；Delete Excerpt List（Destructive，不设快捷键）
+- Reveal in Finder 只在本地项目的菜单中出现（远程项目隐藏该项；Excerpt 表格本地失效行同样保持可用）；Copy Cue Group Text 只在开启 `Show Cue Group` 时出现（`Playback Current` 除外）
 
 ##### Player Subtitle Menu
 
@@ -923,7 +925,7 @@
   - Label Color：`--color-text-primary`；在 Player Chrome 上为 `--color-player-text-primary`
   - Icon Color：`--color-text-primary`；在 Player Chrome 上为 `--color-player-text-primary`
 - Hover
-  - Background：`--color-bg-hover`（Player Chrome 表面为 `--color-player-menu-item-hover-bg`；弹出菜单与二级菜单中鼠标悬停与键盘/手柄高亮统一使用此状态）
+  - Background：`--color-bg-hover`（Player Chrome 表面为 `--color-player-menu-item-hover-bg`；弹出菜单与二级菜单中鼠标悬停与键盘/手柄高亮统一使用此状态，右侧 Shortcut Keycap 同步切换为 Hover 背景）
 - Selected（仅 Command Panel Root 选项使用）
   - Background：`--color-menu-item-selected-bg`
   - 与 Hover 同时落在该项时只显示 Selected 背景，不叠加
@@ -939,7 +941,7 @@
 ##### Action Menu Item
 
 - Leading Slot：Icon / Empty
-- Trailing Slot：Shortcut / Empty
+- Trailing Slot：Shortcut（`Keycap / Popover Surface`，修饰键按 `⌃ → ⌥ → ⇧ → ⌘` 顺序与主键各占一个独立 Keycap，间距 `--spacing-1`；快捷键已清空、同界面冲突失效或不设快捷键时不显示） / Empty
 - Height：`--height-action-menu-item`
 - Radius：`--radius-action-menu-item`
 
@@ -956,12 +958,12 @@
 ##### Destructive Menu Item
 
 - Leading Slot：Icon / Empty
-- Trailing Slot：Shortcut / Empty
+- Trailing Slot：Shortcut（同 `Action Menu Item`） / Empty
 - Default
   - Label Color：`--color-danger-text`
   - Icon Color：`--color-danger-text`
 - Hover
-  - Background：`--color-danger-bg-hover`
+  - Background：`--color-danger-bg-hover`（右侧 Shortcut Keycap 同步切换为 Hover 背景）
 - Disabled
   - Label Color：`--color-text-disabled`
   - Icon Color：`--color-text-disabled`
