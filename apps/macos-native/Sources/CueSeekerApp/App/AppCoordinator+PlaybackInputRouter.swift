@@ -12,7 +12,6 @@ extension AppCoordinator {
         modifierFlagsRawValue: UInt,
         isRepeat: Bool = false,
         reconcilesAccessibilityFocus: Bool = true,
-        allowsShortcutActivation: Bool = true,
         window: NSWindow? = nil
     ) -> Bool {
         handlePlaybackKeyDown(
@@ -24,7 +23,6 @@ extension AppCoordinator {
                 hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
             ),
             reconcilesAccessibilityFocus: reconcilesAccessibilityFocus,
-            allowsShortcutActivation: allowsShortcutActivation,
             window: window
         )
     }
@@ -42,7 +40,6 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState,
         shortcuts: PlaybackShortcutKeymap? = nil,
         reconcilesAccessibilityFocus: Bool = true,
-        allowsShortcutActivation: Bool = true,
         window: NSWindow? = nil,
         controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
@@ -71,8 +68,7 @@ extension AppCoordinator {
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: keyCode,
             modifierFlags: flags,
-            isRepeat: isRepeat,
-            allowsShortcutActivation: allowsShortcutActivation
+            isRepeat: isRepeat
         ) {
             return true
         }
@@ -93,12 +89,7 @@ extension AppCoordinator {
             playback.reconcileAccessibilityFocus()
         }
 
-        let effectiveShortcutKey: PlaybackShortcutKey? = allowsShortcutActivation
-            ? shortcutKey
-            : nil
-
-        if let effectiveShortcutKey,
-           shortcuts.effectiveKey(for: .openCommandPanel) == effectiveShortcutKey,
+        if shortcuts.effectiveKey(for: .openCommandPanel) == shortcutKey,
            !textInputState.isEditableFocused,
            !(playback.commandPanelPresentation != nil
                && workbenchAccessibility.isScopedNodeFocused(
@@ -116,7 +107,7 @@ extension AppCoordinator {
 
         if let commandPanel = playback.commandPanelPresentation {
             let cueShortcut: PlaybackShortcutAction? = commandPanel.page == .searchResults
-                ? effectiveShortcutKey.flatMap { shortcuts.action(for: $0, in: .commandPanelSearch) }
+                ? shortcuts.action(for: shortcutKey, in: .commandPanelSearch)
                 : nil
             return playback.handlePlaybackCommandPanelKeyDown(
                 commandPanel,
@@ -136,7 +127,7 @@ extension AppCoordinator {
                 modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                shortcutKey: effectiveShortcutKey,
+                shortcutKey: shortcutKey,
                 shortcuts: shortcuts
             )
         }
@@ -148,7 +139,7 @@ extension AppCoordinator {
                 modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                shortcutKey: effectiveShortcutKey,
+                shortcutKey: shortcutKey,
                 shortcuts: shortcuts
             )
         }
@@ -159,7 +150,7 @@ extension AppCoordinator {
             modifierFlags: flags,
             isRepeat: isRepeat,
             textInputState: textInputState,
-            shortcutKey: effectiveShortcutKey,
+            shortcutKey: shortcutKey,
             shortcuts: shortcuts,
             controllerHoldInput: controllerHoldInput
         )

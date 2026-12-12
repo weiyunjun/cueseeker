@@ -328,6 +328,7 @@ final class PlaybackShortcutRecorder: ObservableObject {
         anchor: MenuAnchorHandle,
         accessibility: WorkbenchAccessibilityCoordinator? = nil,
         settingsStore: SettingsStore? = nil,
+        initialModifierFlags: NSEvent.ModifierFlags? = nil,
         record: @escaping (PlaybackShortcutKey) -> Void
     ) {
         stop()
@@ -335,7 +336,9 @@ final class PlaybackShortcutRecorder: ObservableObject {
         _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
         settingsStore?.activeSubtitleColorPopover = nil
         recordingAction = action
-        previewModifiers = []
+        previewModifiers = PlaybackShortcutKey.normalizedModifiers(
+            initialModifierFlags ?? (anchor.view?.window != nil ? NSEvent.modifierFlags : [])
+        )
         self.anchor = anchor
         self.record = record
 

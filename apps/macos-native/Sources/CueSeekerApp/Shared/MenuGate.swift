@@ -270,31 +270,18 @@ final class MenuGate {
     func handleKeyDown(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
-        isRepeat: Bool,
-        allowsShortcutActivation: Bool = true
+        isRepeat: Bool
     ) -> Bool {
         guard hasBlockingOpenMenu else {
             return false
         }
         let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
-        if MenuInputBarrier.passesKey(isShortcut: flags.contains(.command)) {
-            guard allowsShortcutActivation else {
-                return false
-            }
-            return dispatchMenuKey(
-                keyCode,
-                modifierFlags: flags,
-                isRepeat: isRepeat
-            )
-        }
-        if allowsShortcutActivation || flags.isEmpty {
-            _ = dispatchMenuKey(
-                keyCode,
-                modifierFlags: flags,
-                isRepeat: isRepeat
-            )
-        }
-        return true
+        let handled = dispatchMenuKey(
+            keyCode,
+            modifierFlags: flags,
+            isRepeat: isRepeat
+        )
+        return handled || !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command))
     }
 
     /// Routes game controller inputs to any uncovered blocking menu.

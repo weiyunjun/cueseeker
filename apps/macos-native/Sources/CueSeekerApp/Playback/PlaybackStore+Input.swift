@@ -457,7 +457,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey?,
+        shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
@@ -471,8 +471,7 @@ extension PlaybackStore {
             return handled
         }
 
-        if let shortcutKey,
-           let overlayShortcut = shortcuts.action(for: shortcutKey, in: .playbackOverlayCollage) {
+        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: .playbackOverlayCollage) {
             guard !isRepeat || overlayShortcut.allowsKeyRepeat else {
                 return true
             }
@@ -671,7 +670,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey?,
+        shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
@@ -696,8 +695,7 @@ extension PlaybackStore {
             ? .playbackOverlayVideoPlaylist
             : .playbackOverlayCue
 
-        if let shortcutKey,
-           let overlayShortcut = shortcuts.action(for: shortcutKey, in: overlaySurface) {
+        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: overlaySurface) {
             guard !isRepeat || overlayShortcut.allowsKeyRepeat else {
                 return true
             }
@@ -791,7 +789,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey?,
+        shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap,
         controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
@@ -811,9 +809,7 @@ extension PlaybackStore {
             return false
         }
 
-        guard let playbackShortcut = shortcutKey.flatMap({
-            shortcuts.action(for: $0, in: .playbackStage)
-        }) else {
+        guard let playbackShortcut = shortcuts.action(for: shortcutKey, in: .playbackStage) else {
             return false
         }
 

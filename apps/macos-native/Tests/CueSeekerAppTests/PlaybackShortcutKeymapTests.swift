@@ -492,6 +492,26 @@ func shortcutRecorderLiveModifierPreviewTracksOrderReservedKeysAndCancel() {
     let recorder = PlaybackShortcutRecorder()
     var recorded: [PlaybackShortcutKey] = []
 
+    // Entering recording while modifiers are already held immediately previews them
+    recorder.start(
+        .toggleSidebar,
+        anchor: MenuAnchorHandle(),
+        initialModifierFlags: [.command, .shift, .capsLock]
+    ) { recorded.append($0) }
+    #expect(recorder.isRecording)
+    #expect(recorder.recordingAction == .toggleSidebar)
+    #expect(recorder.previewKeycaps == [.text("⇧"), .text("⌘")])
+
+    // Switching to another shortcut field while holding a modifier updates initial preview immediately
+    recorder.start(
+        .openTasks,
+        anchor: MenuAnchorHandle(),
+        initialModifierFlags: [.option, .function]
+    ) { recorded.append($0) }
+    #expect(recorder.recordingAction == .openTasks)
+    #expect(recorder.previewKeycaps == [.text("⌥")])
+
+    // Starting without a mounted window defaults deterministically to empty preview
     recorder.start(.toggleSidebar, anchor: MenuAnchorHandle()) { recorded.append($0) }
     #expect(recorder.isRecording)
     #expect(recorder.previewKeycaps.isEmpty)

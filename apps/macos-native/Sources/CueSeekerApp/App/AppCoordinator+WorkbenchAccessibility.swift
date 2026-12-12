@@ -269,20 +269,20 @@ extension AppCoordinator {
         guard !shortcutKey.isSystemOrWindowKey else {
             return false
         }
-        let allowsShortcut = (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
-            keyCode: event.keyCode,
-            modifierFlags: flags,
-            isRepeat: event.isARepeat
-        ) ?? true
         if interfaceLayers.menuGate.hasBlockingOpenMenu {
             return interfaceLayers.menuGate.handleKeyDown(
                 keyCode: event.keyCode,
                 modifierFlags: flags,
-                isRepeat: event.isARepeat,
-                allowsShortcutActivation: allowsShortcut
+                isRepeat: event.isARepeat
             )
         }
-        guard !interfaceLayers.hasUncoveredOpenMenu, allowsShortcut else {
+        guard !interfaceLayers.hasUncoveredOpenMenu,
+              (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
+                  keyCode: event.keyCode,
+                  modifierFlags: flags,
+                  isRepeat: event.isARepeat
+              ) ?? true
+        else {
             return false
         }
         if let dialogID = activeDialogAccessibilityID() {
@@ -306,7 +306,6 @@ extension AppCoordinator {
                 keyCode: event.keyCode,
                 modifierFlagsRawValue: flags.rawValue,
                 isRepeat: event.isARepeat,
-                allowsShortcutActivation: true,
                 window: window
             )
         }
@@ -386,20 +385,23 @@ extension AppCoordinator {
             return .consumed()
         }
         let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
-        let allowsShortcut = (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
-            keyCode: event.keyCode,
-            modifierFlags: flags,
-            isRepeat: event.isARepeat
-        ) ?? true
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
             modifierFlags: flags,
-            isRepeat: event.isARepeat,
-            allowsShortcutActivation: allowsShortcut
+            isRepeat: event.isARepeat
         ) {
             return .consumed()
         }
         guard !interfaceLayers.menuGate.hasBlockingOpenMenu else {
+            return .unhandled
+        }
+        guard (event.keyCode == MenuGate.tabKeyCode && flags == .shift)
+                || (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
+                    keyCode: event.keyCode,
+                    modifierFlags: flags,
+                    isRepeat: event.isARepeat
+                ) ?? true
+        else {
             return .unhandled
         }
         let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
@@ -418,7 +420,6 @@ extension AppCoordinator {
                 )
             }
             if dialogID == .taskPanel,
-               allowsShortcut,
                !flags.contains(.command),
                handleTaskPanelShortcutKey(
                    keyCode: event.keyCode,
@@ -442,7 +443,6 @@ extension AppCoordinator {
                 modifierFlagsRawValue: flags.rawValue,
                 isRepeat: event.isARepeat,
                 reconcilesAccessibilityFocus: !isBareEsc,
-                allowsShortcutActivation: allowsShortcut,
                 window: window
             )
             return AccessibilityKeyDownTooltipDecision.outcome(
@@ -475,8 +475,7 @@ extension AppCoordinator {
             )
         }
 
-        if allowsShortcut,
-           !flags.contains(.command),
+        if !flags.contains(.command),
            handleWorkbenchShortcutKey(
                keyCode: event.keyCode,
                modifierFlags: flags,

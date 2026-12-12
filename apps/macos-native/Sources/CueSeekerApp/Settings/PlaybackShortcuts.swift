@@ -99,10 +99,6 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         return flags
     }
 
-    var hasModifiers: Bool {
-        command || option || control || shift
-    }
-
     /// Return and the arrows, which confirm and move in the Playback Overlay
     /// and the Command Panel.
     var isNavigationKey: Bool {
@@ -504,7 +500,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             return nil
         }
 
-        if group != .playback, key.isNavigationKey, !key.hasModifiers {
+        if group != .playback, key.isNavigationKey, key.modifierFlags.isEmpty {
             return nil
         }
 

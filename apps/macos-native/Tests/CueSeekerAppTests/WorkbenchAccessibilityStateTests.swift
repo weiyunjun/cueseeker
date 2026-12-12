@@ -518,7 +518,7 @@ struct WorkbenchAccessibilityStateTests {
         colorSession.close()
 
         let highlight = MenuHighlightModel()
-        highlight.open(selectablePositions: [0, 1])
+        highlight.open(selectablePositions: [0, 1, 2])
         var activatedCount = 0
         var dismissCount = 0
         let toggleShortcut = PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S), command: true)
@@ -546,10 +546,17 @@ struct WorkbenchAccessibilityStateTests {
             )
         )
         #expect(layers.menuGate.hasBlockingOpenMenu)
-        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.shift], isRepeat: false))
+        // Holding Tab and pressing/releasing Shift switches traversal direction in real time
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [], isRepeat: false))
+        #expect(highlight.accessibilityPosition == 0)
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [], isRepeat: true))
+        #expect(highlight.accessibilityPosition == 1)
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.shift], isRepeat: true))
         #expect(receivedKeys.last?.keyCode == MenuGate.tabKeyCode)
         #expect(receivedKeys.last?.modifiers == [.shift])
-        #expect(highlight.accessibilityPosition == 1)
+        #expect(highlight.accessibilityPosition == 0)
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.shift], isRepeat: true))
+        #expect(highlight.accessibilityPosition == 2)
 
         // Modified navigation/confirm/escape keys are swallowed without moving, activating, or dismissing
         #expect(layers.menuGate.handleKeyDown(keyCode: 125, modifierFlags: [.option], isRepeat: false))
@@ -557,7 +564,7 @@ struct WorkbenchAccessibilityStateTests {
         #expect(layers.menuGate.handleKeyDown(keyCode: 49, modifierFlags: [.shift], isRepeat: false))
         #expect(layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [.option], isRepeat: false))
         #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.control], isRepeat: false))
-        #expect(highlight.accessibilityPosition == 1)
+        #expect(highlight.accessibilityPosition == 2)
         #expect(activatedCount == 0)
         #expect(dismissCount == 0)
 
@@ -565,15 +572,10 @@ struct WorkbenchAccessibilityStateTests {
         #expect(layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [], isRepeat: false))
         #expect(dismissCount == 0)
 
-        // Unmatched ⌘ keys pass the barrier so system menus still work, while exact ⌘S closes this menu
+        // Unmatched ⌘ keys pass the barrier; repeat ⌘S is consumed without dismissing; non-repeat ⌘S closes
         #expect(!layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_B), modifierFlags: [.command], isRepeat: false))
         #expect(!layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.command, .shift], isRepeat: false))
-        #expect(!layers.menuGate.handleKeyDown(
-            keyCode: UInt16(kVK_ANSI_S),
-            modifierFlags: [.command],
-            isRepeat: true,
-            allowsShortcutActivation: false
-        ))
+        #expect(layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.command], isRepeat: true))
         #expect(dismissCount == 0)
         #expect(layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.command], isRepeat: false))
         #expect(dismissCount == 1)
