@@ -1314,6 +1314,200 @@ private func keyboardActionPlaylistSearchResult(
         searchRank: 0
     )
 }
+@Test
+func playlistItemCueGroupCopyTextPreservesSourceOrder() {
+    let result = SubtitleSearchResult(
+        entryID: 55,
+        cueGroupID: 56,
+        cueEventIndex: 2,
+        cueDisplayOrder: 1,
+        primaryGroupIndex: 1,
+        subtitlePath: "/Media/Show.ass",
+        subtitleFormat: .ass,
+        videoPath: "/Media/Show.mkv",
+        videoName: "Show.mkv",
+        displayTitle: "Show",
+        startMilliseconds: 10_000,
+        endMilliseconds: 12_000,
+        content: "Second line",
+        cueLines: ["Second line"],
+        cueGroupLines: ["First line", "Second line", "Third line"],
+        searchRank: 0
+    )
+    let item = PlaybackPlaylistItem(searchResult: result, ordinal: 0)
+    #expect(item.primaryCueText == "Second line")
+    #expect(item.additionalCueTexts == ["First line", "Third line"])
+    #expect(item.cueGroupCopyText == "First line\nSecond line\nThird line")
+}
+
+@MainActor
+@Test
+func playbackFooterMoreMenuDualMenuShortcutsCueGroupToggleAndEmptyStates() async throws {
+    try await withKeyboardActionApp { app, _ in
+        let source = keyboardActionSource()
+        let libraryDatabase = try #require(app.library.libraryDatabase)
+        let recordedSubtitle = try #require(
+            try libraryDatabase.videoSubtitles(
+                forVideoFile: URL(fileURLWithPath: source.videoPath)
+            )?.subtitles.first
+        )
+        app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]
+        app.playback.playbackSubtitle = recordedSubtitle
+        app.playback.isPlaybackSurfaceExpanded = true
+
+        // 1. Current (local): More menu includes Reveal + divider + Copy Cue + Copy Deep Link, never Copy Cue Group Text.
+        let currentSession = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+                source: SubtitleFocusSourceIdentity(
+                    subtitleFileID: recordedSubtitle.subtitleFileID,
+                    videoPath: source.videoPath,
+                    subtitlePath: source.subtitlePath,
+                    subtitleFormat: source.subtitleFormat
+                ),
+                timestampMilliseconds: 12_500,
+                wasPlaying: false
+            )
+        ))
+        #expect(currentSession.publishInitialSnapshot(
+            keyboardActionSnapshot(lines: ["Current cue text"]),
+            token: currentSession.token
+        ))
+        // Copy Cue Group Text (G = keyCode 5) is unbound on Current
+        #expect(!app.handlePlaybackKeyDown(keyCode: 5, modifierFlagsRawValue: 0))
+        // Press M (keyCode 46) opens More menu
+        #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
+        let currentMore = try #require(app.playback.footerMoreMenu)
+        #expect(currentMore.surface == .playbackOverlay)
+        #expect(currentMore.shortcutSurface == .playbackOverlayCurrent)
+        #expect(!currentMore.closesOnCueGroupToggle)
+        #expect(currentMore.items.compactMap(\.shortcutAction) == [
+            .revealInFinder, .copyCueText, .copyDeepLink,
+        ])
+        #expect(currentMore.items[1].isDivider)
+
+        // While More is open, pressing S (keyCode 1) closes More and opens Save to Excerpt List
+        #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
+        #expect(app.playback.footerMoreMenu == nil)
+        #expect(app.playback.excerptDestinationMenu?.surface == .playbackOverlay)
+
+        // While Save to Excerpt List is open, pressing M switches back to More
+        #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
+        #expect(app.playback.excerptDestinationMenu == nil)
+        #expect(app.playback.footerMoreMenu?.surface == .playbackOverlay)
+
+        // While More is open, pressing G (hidden on Current) keeps More open
+        #expect(app.handlePlaybackKeyDown(keyCode: 5, modifierFlagsRawValue: 0))
+        #expect(app.playback.footerMoreMenu != nil)
+
+        // While More is open, DS5 West (☐ -> default C) closes More and copies cue text
+        NSPasteboard.general.clearContents()
+        #expect(app.playback.handlePlaybackControllerInput(.button(.west, isRepeat: false)))
+        #expect(app.playback.footerMoreMenu == nil)
+        #expect(NSPasteboard.general.string(forType: .string) == "Current cue text")
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
+
+        // 2. Subtitle Playlist (remote + Show Cue Group toggle):
+        let remoteItem = PlaybackPlaylistItem(
+            searchResult: keyboardActionPlaylistSearchResult(
+                id: 9_001,
+                videoPath: "https://example.com/dav/Show.mkv",
+                subtitlePath: "https://example.com/dav/Show.ass",
+                startMilliseconds: 12_000,
+                content: "Line B",
+                cueGroupLines: ["Line A", "Line B", "Line C"]
+            ),
+            ordinal: 0
+        )
+        let (_, _) = try await beginKeyboardActionPlaylistSession(app: app, item: remoteItem)
+
+        // Remote subtitle: Reveal in Finder (F = keyCode 3) returns false when closed
+        #expect(!app.handlePlaybackKeyDown(keyCode: 3, modifierFlagsRawValue: 0))
+
+        // Show Cue Group OFF: Copy Cue Group Text (G) returns false when closed
+        app.settings.cueGroupPresentation.set(false)
+        #expect(!app.handlePlaybackKeyDown(keyCode: 5, modifierFlagsRawValue: 0))
+
+        // Open More menu with Show Cue Group ON: omits Reveal + divider, includes Copy Cue Group Text before Copy Deep Link
+        app.settings.cueGroupPresentation.set(true)
+        #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
+        let playlistMore = try #require(app.playback.footerMoreMenu)
+        #expect(playlistMore.closesOnCueGroupToggle)
+        #expect(playlistMore.items.compactMap(\.shortcutAction) == [
+            .copyCueText, .copyCueGroupText, .copyDeepLink,
+        ])
+        #expect(playlistMore.items.allSatisfy { !$0.isDivider })
+
+        // Toggling Show Cue Group immediately closes open More menu on Subtitle Playlist
+        app.settings.cueGroupPresentation.set(false)
+        #expect(app.playback.footerMoreMenu == nil)
+
+        // Open Save to Excerpt List via shortcut, then toggle Show Cue Group -> stays open
+        app.settings.cueGroupPresentation.set(true)
+        let localItem = PlaybackPlaylistItem(
+            searchResult: keyboardActionPlaylistSearchResult(
+                id: 1,
+                videoPath: source.videoPath,
+                subtitlePath: source.subtitlePath,
+                startMilliseconds: 12_000,
+                content: "Line B",
+                cueGroupLines: ["Line A", "Line B", "Line C"]
+            ),
+            ordinal: 0
+        )
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
+        let (_, _) = try await beginKeyboardActionPlaylistSession(app: app, item: localItem)
+        #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
+        #expect(app.playback.excerptDestinationMenu?.surface == .playbackOverlay)
+        app.settings.cueGroupPresentation.set(false)
+        #expect(app.playback.excerptDestinationMenu?.surface == .playbackOverlay)
+
+        // With Show Cue Group ON while Save to Excerpt List is open, pressing G closes menu and copies full group in source order
+        app.settings.cueGroupPresentation.set(true)
+        NSPasteboard.general.clearContents()
+        #expect(app.handlePlaybackKeyDown(keyCode: 5, modifierFlagsRawValue: 0))
+        #expect(app.playback.excerptDestinationMenu == nil)
+        #expect(NSPasteboard.general.string(forType: .string) == "Line A\nLine B\nLine C")
+        #expect(app.toast.visibleItems.last?.request.message == L("toast.table.cue_group_text_copied"))
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
+
+        // 3. Empty Command Panel secondary pages reject action shortcuts & Return
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(app.presentPlaybackCommandPanelPage(.recentVideos))
+        #expect(app.playback.playbackCommandPanelItemCount(for: .recentVideos) == 0)
+        for keyCode: UInt16 in [46, 1, 8, 3, 36] {
+            #expect(!app.handlePlaybackKeyDown(keyCode: keyCode, modifierFlagsRawValue: 0))
+        }
+        #expect(app.playback.footerMoreMenu == nil)
+
+        #expect(app.returnPlaybackCommandPanelToRoot())
+        #expect(app.presentPlaybackCommandPanelPage(.recentExcerpts))
+        // Non-empty Recent Excerpt Lists: More menu has Edit Excerpt List (E) + divider + Delete (no shortcut)
+        if let firstListID = app.excerpt.commandPanelRecentExcerpts(heldPage: nil).first?.id {
+            #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
+            let excerptMore = try #require(app.playback.footerMoreMenu)
+            #expect(excerptMore.shortcutSurface == .commandPanelRecentExcerpts)
+            #expect(excerptMore.items.count == 3)
+            #expect(excerptMore.items[0].shortcutAction == .editExcerptList)
+            #expect(excerptMore.items[1].isDivider)
+            #expect(excerptMore.items[2].isDestructive)
+            #expect(excerptMore.items[2].shortcutAction == nil)
+            // Pressing M again closes More menu
+            #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
+            #expect(app.playback.footerMoreMenu == nil)
+
+            // Remove all excerpt lists to verify 0-item empty state rejects M, E, Return
+            #expect(app.deleteExcerptList(id: firstListID))
+            #expect(app.returnPlaybackCommandPanelToRoot())
+            #expect(app.presentPlaybackCommandPanelPage(.recentExcerpts))
+        }
+        #expect(app.playback.playbackCommandPanelItemCount(for: .recentExcerpts) == 0)
+        for keyCode: UInt16 in [46, 14, 36] {
+            #expect(!app.handlePlaybackKeyDown(keyCode: keyCode, modifierFlagsRawValue: 0))
+        }
+        #expect(app.playback.footerMoreMenu == nil)
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+    }
+}
 }
 
 private extension PlaybackPlaylistItemTarget {

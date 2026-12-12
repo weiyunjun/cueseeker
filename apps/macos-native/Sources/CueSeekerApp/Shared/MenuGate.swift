@@ -31,6 +31,7 @@ final class MenuGate {
         case playerSubtitleMenu
         case playerMoreMenu
         case excerptDestinationMenu
+        case playbackFooterMoreMenu
         case coverSummaryDescriptionPopover
         case colorPicker
 
@@ -39,7 +40,9 @@ final class MenuGate {
         /// it.
         var takesWheel: Bool {
             switch self {
-            case .cardMenu, .tableRowMenu, .selectedTextMenu, .excerptDestinationMenu, .playerSubtitleMenu, .playerMoreMenu, .coverSummaryDescriptionPopover:
+            case .cardMenu, .tableRowMenu, .selectedTextMenu, .excerptDestinationMenu,
+                 .playbackFooterMoreMenu, .playerSubtitleMenu, .playerMoreMenu,
+                 .coverSummaryDescriptionPopover:
                 true
             case .playerSpeedMenu, .colorPicker:
                 false
@@ -242,7 +245,16 @@ final class MenuGate {
     /// Whether any uncovered blocking menu (excluding Color Well popovers)
     /// currently owns non-⌘ keyboard input for this window.
     var hasBlockingOpenMenu: Bool {
-        clients.contains { $0.client.kind != .colorPicker && !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner) }
+        topUncoveredBlockingMenu != nil
+    }
+
+    var topUncoveredBlockingMenu: (owner: InterfaceLayer, kind: Kind)? {
+        guard let entry = clients.last(where: {
+            $0.client.kind != .colorPicker && !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner)
+        }) else {
+            return nil
+        }
+        return (entry.client.owner, entry.client.kind)
     }
 
     @discardableResult

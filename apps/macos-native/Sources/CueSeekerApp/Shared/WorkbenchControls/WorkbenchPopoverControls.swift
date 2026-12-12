@@ -216,6 +216,7 @@ struct WorkbenchPopoverRow: View {
     var isDestructive = false
     var action: (() -> Void)? = nil
     var trailingIcon: AppIcon?
+    var shortcutKeycaps: [PlaybackCueFooterKeycap] = []
     var onHoverChange: ((Bool) -> Void)?
     @State private var isHovered = false
 
@@ -284,6 +285,23 @@ struct WorkbenchPopoverRow: View {
                     // wider slot would leave the space after it reading wider
                     // than the space before the leading icon.
                     .frame(height: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS)
+            } else if !shortcutKeycaps.isEmpty {
+                HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                    ForEach(shortcutKeycaps.indices, id: \.self) { index in
+                        PlaybackCueFooterKeycapView(
+                            keycap: shortcutKeycaps[index],
+                            background: isRowHighlighted
+                                ? WorkbenchRedesignColors.popoverSurfaceKeycapHoverBg
+                                : WorkbenchRedesignColors.popoverSurfaceKeycapBg
+                        )
+                    }
+                }
+                .foregroundStyle(
+                    isEnabled
+                        ? WorkbenchRedesignColors.textMuted
+                        : WorkbenchRedesignColors.textDisabled
+                )
+                .fixedSize()
             }
         }
         .foregroundStyle(labelColor)
@@ -313,14 +331,15 @@ struct WorkbenchPopoverRow: View {
             : WorkbenchControlMetrics.redesignMenuItemTrailingIconPadding
     }
 
+    private var isRowHighlighted: Bool {
+        isEnabled && (isHighlighted || isRowHovered)
+    }
+
     private var rowBackground: Color {
-        guard isEnabled else { return .clear }
-        if isHighlighted || isRowHovered {
-            return isDestructive
-                ? WorkbenchRedesignColors.dangerBgHover
-                : WorkbenchRedesignColors.bgHover
-        }
-        return .clear
+        guard isRowHighlighted else { return .clear }
+        return isDestructive
+            ? WorkbenchRedesignColors.dangerBgHover
+            : WorkbenchRedesignColors.bgHover
     }
 
     private var labelColor: Color {
@@ -534,6 +553,7 @@ struct WorkbenchCardMenuItem: Identifiable {
     let title: String
     var icon: AppIcon?
     var iconWeight: AppIconWeight?
+    var shortcutAction: PlaybackShortcutAction?
     var isEnabled: Bool
     var isDestructive: Bool
     let isDivider: Bool
@@ -547,6 +567,7 @@ struct WorkbenchCardMenuItem: Identifiable {
         title: String,
         icon: AppIcon? = nil,
         iconWeight: AppIconWeight? = nil,
+        shortcutAction: PlaybackShortcutAction? = nil,
         isEnabled: Bool = true,
         isDestructive: Bool = false,
         action: @escaping () -> Void
@@ -555,6 +576,7 @@ struct WorkbenchCardMenuItem: Identifiable {
         self.title = title
         self.icon = icon
         self.iconWeight = iconWeight
+        self.shortcutAction = shortcutAction
         self.isEnabled = isEnabled
         self.isDestructive = isDestructive
         self.isDivider = false
@@ -566,6 +588,7 @@ struct WorkbenchCardMenuItem: Identifiable {
         self.title = ""
         self.icon = nil
         self.iconWeight = nil
+        self.shortcutAction = nil
         self.isEnabled = false
         self.isDestructive = false
         self.isDivider = true
@@ -603,6 +626,7 @@ struct WorkbenchCardMenuPopover: View {
     @ObservedObject var highlight: MenuHighlightModel
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     var minWidth: CGFloat = 160
+    var shortcuts: PlaybackShortcutKeymap? = nil
     let onDismiss: () -> Void
 
     var body: some View {
@@ -629,6 +653,9 @@ struct WorkbenchCardMenuPopover: View {
                                 onDismiss()
                                 item.action()
                             },
+                            shortcutKeycaps: item.shortcutAction.flatMap {
+                                shortcuts?.effectiveKey(for: $0)?.keycaps
+                            } ?? [],
                             onHoverChange: { isHovered in
                                 highlight.noteHover(isHovered, at: position)
                             }

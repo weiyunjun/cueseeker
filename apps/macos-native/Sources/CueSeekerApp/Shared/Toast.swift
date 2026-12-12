@@ -233,6 +233,10 @@ enum PlaybackToastRequest {
         copy("playback.feedback.cue_text_copied", L("playback.hud.cue_text_copied"))
     }
 
+    static var cueGroupTextCopied: ToastRequest {
+        copy("playback.feedback.cue_group_text_copied", L("toast.table.cue_group_text_copied"))
+    }
+
     static var deepLinkCopied: ToastRequest {
         copy("playback.feedback.deep_link_copied", L("playback.hud.deep_link_copied"))
     }
@@ -296,6 +300,10 @@ enum PlaybackToastRequest {
 
     static func subtitleCopy(copied: Bool) -> ToastRequest {
         copied ? cueTextCopied : noSubtitle
+    }
+
+    static func subtitleGroupCopy(copied: Bool) -> ToastRequest {
+        copied ? cueGroupTextCopied : noSubtitle
     }
 
     static func subtitleMarkdownLinkCopy(copied: Bool) -> ToastRequest {

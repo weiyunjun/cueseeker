@@ -1235,11 +1235,15 @@ extension PlaybackStore {
     func executeSharedPlaybackCueAction(
         _ action: PlaybackSubtitleFocusAction,
         surface: PlaybackCueFooterSurface,
+        shortcutSurface: PlaybackShortcutSurface,
         cueText: String,
+        cueGroupCopyText: String?,
+        subtitlePath: String,
         cueID: Int64?,
         actionContext: PlaybackSubtitleFocusActionContext?,
-        isTargetInLibrary: () -> Bool
+        isTargetInLibrary: @escaping () -> Bool
     ) -> Bool {
+        let trimmedSubtitlePath = subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
         switch action {
         case .excerpt:
             // A cue already saved somewhere still opens the menu: the point of
@@ -1248,6 +1252,9 @@ extension PlaybackStore {
             if excerptDestinationMenu?.surface != surface,
                cueID != nil,
                !isTargetInLibrary() {
+                if footerMoreMenu?.surface == surface {
+                    closeFooterMoreMenu()
+                }
                 toast.show(PlaybackToastRequest.cueNotInLibrary)
             } else {
                 togglePlaybackExcerptDestinationMenu(
@@ -1256,30 +1263,151 @@ extension PlaybackStore {
                 )
             }
             return true
+        case .openMoreMenu:
+            togglePlaybackCueFooterMoreMenu(
+                surface: surface,
+                shortcutSurface: shortcutSurface,
+                cueText: cueText,
+                cueGroupCopyText: cueGroupCopyText,
+                subtitlePath: trimmedSubtitlePath,
+                cueID: cueID,
+                isTargetInLibrary: isTargetInLibrary
+            )
+            return true
+        case .revealInFinder:
+            guard SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: trimmedSubtitlePath) else {
+                return false
+            }
+            coordinator?.library.revealFile(atPath: trimmedSubtitlePath)
+            return true
         case .copyCueText:
-            let copied = CueClipboard.copy(cueText, to: .general)
-            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+            copySharedPlaybackCueText(cueText)
+            return true
+        case .copyCueGroupText:
+            guard shortcutSurface != .playbackOverlayCurrent,
+                  settings?.cueGroupPresentation.isEnabled == true,
+                  let cueGroupCopyText
+            else {
+                return false
+            }
+            copySharedPlaybackCueGroupText(cueGroupCopyText)
             return true
         case .copyCueMarkdownLink:
-            if cueID != nil, !isTargetInLibrary() {
-                // A link to a cue the library no longer holds leads nowhere.
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-                return true
-            }
-            let copied = cueID.map {
-                CueClipboard.copyDeepLink(
-                    cueText: cueText,
-                    cueID: $0,
-                    to: .general
-                )
-            } ?? false
-            toast.show(
-                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
+            copySharedPlaybackCueDeepLink(
+                cueText: cueText,
+                cueID: cueID,
+                isTargetInLibrary: isTargetInLibrary
             )
             return true
         case .playFromThisCue:
             return false
         }
+    }
+
+    private func copySharedPlaybackCueText(_ cueText: String) {
+        let copied = CueClipboard.copy(cueText, to: .general)
+        toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+    }
+
+    private func copySharedPlaybackCueGroupText(_ cueGroupCopyText: String) {
+        let copied = CueClipboard.copy(cueGroupCopyText, to: .general)
+        toast.show(PlaybackToastRequest.subtitleGroupCopy(copied: copied))
+    }
+
+    private func copySharedPlaybackCueDeepLink(
+        cueText: String,
+        cueID: Int64?,
+        isTargetInLibrary: () -> Bool
+    ) {
+        if cueID != nil, !isTargetInLibrary() {
+            // A link to a cue the library no longer holds leads nowhere.
+            toast.show(PlaybackToastRequest.cueNotInLibrary)
+            return
+        }
+        let copied = cueID.map {
+            CueClipboard.copyDeepLink(
+                cueText: cueText,
+                cueID: $0,
+                to: .general
+            )
+        } ?? false
+        toast.show(
+            PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
+        )
+    }
+
+    private func togglePlaybackCueFooterMoreMenu(
+        surface: PlaybackCueFooterSurface,
+        shortcutSurface: PlaybackShortcutSurface,
+        cueText: String,
+        cueGroupCopyText: String?,
+        subtitlePath: String,
+        cueID: Int64?,
+        isTargetInLibrary: @escaping () -> Bool
+    ) {
+        guard footerMoreMenu?.surface != surface else {
+            closeFooterMoreMenu()
+            return
+        }
+        let includesReveal = SubtitleTableRowActionMenuModel.includesOpenFolder(
+            forSubtitlePath: subtitlePath
+        )
+        let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
+            && settings?.cueGroupPresentation.isEnabled == true
+        var items: [WorkbenchCardMenuItem] = []
+        if includesReveal {
+            items.append(
+                WorkbenchCardMenuItem(
+                    title: L("library.open_folder"),
+                    icon: .finder,
+                    shortcutAction: .revealInFinder
+                ) { [weak self] in
+                    self?.coordinator?.library.revealFile(atPath: subtitlePath)
+                }
+            )
+            items.append(.divider())
+        }
+        items.append(
+            WorkbenchCardMenuItem(
+                title: L("row_menu.copy_cue_text"),
+                icon: .copy,
+                shortcutAction: .copyCueText
+            ) { [weak self] in
+                self?.copySharedPlaybackCueText(cueText)
+            }
+        )
+        if showsCueGroup, let cueGroupCopyText {
+            items.append(
+                WorkbenchCardMenuItem(
+                    title: L("row_menu.copy_cue_group_text"),
+                    icon: .copy,
+                    shortcutAction: .copyCueGroupText
+                ) { [weak self] in
+                    self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
+                }
+            )
+        }
+        items.append(
+            WorkbenchCardMenuItem(
+                title: L("row_menu.copy_deep_link"),
+                icon: .linkSimple,
+                shortcutAction: .copyDeepLink
+            ) { [weak self] in
+                self?.copySharedPlaybackCueDeepLink(
+                    cueText: cueText,
+                    cueID: cueID,
+                    isTargetInLibrary: isTargetInLibrary
+                )
+            }
+        )
+        openFooterMoreMenu(
+            PlaybackFooterMoreMenu(
+                surface: surface,
+                shortcutSurface: shortcutSurface,
+                closesOnCueGroupToggle: shortcutSurface != .playbackOverlayCurrent,
+                items: items
+            )
+        )
     }
 
     /// Opens the destination menu the `Save to Excerpt` button hangs off, or

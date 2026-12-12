@@ -72,6 +72,7 @@ struct PlaybackSubtitleFocusLayer: View {
 struct PlaybackOverlay: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @EnvironmentObject private var playback: PlaybackStore
     @ObservedObject var session: PlaybackSubtitleFocusSessionStore
     /// Nil when the subtitle Current opened on is no longer in the library.
     let snapshot: SubtitleFocusSnapshot?
@@ -125,11 +126,12 @@ struct PlaybackOverlay: View {
         }
         .interfaceLayer(.playbackOverlay)
         .environment(\.workbenchAccessibilityScope, .playbackOverlay)
-        .playbackExcerptDestinationPopover(surface: .playbackOverlay)
+        .playbackFooterPopovers(surface: .playbackOverlay)
         .onAppear {
             scheduleModulePreparationIfNeeded(for: session.selectedModule)
         }
         .onChange(of: session.selectedModule) { newModule in
+            playback.closeFooterMenus(on: .playbackOverlay)
             scheduleModulePreparationIfNeeded(for: newModule)
         }
         .onDisappear {
@@ -477,12 +479,12 @@ private struct PlaybackSubtitlePlaylist: View {
                     "\(PlaybackOverlayModule.playlist.rawValue):\(windowStore.reelDatasetID ?? "empty")"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
 
-            PlaybackOverlayCueFooter(
-                totalCount: windowStore.snapshot.totalCount,
-                onRequestAction: onRequestAction
-            )
+                PlaybackOverlayCueFooter(
+                    totalCount: windowStore.snapshot.totalCount,
+                    onRequestAction: onRequestAction
+                )
+            }
         }
     }
 }

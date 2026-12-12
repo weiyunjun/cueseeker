@@ -52,6 +52,24 @@ extension AppCoordinator {
         }
     }
 
+    func requestExcerptListDeletion(of summary: ExcerptListSummary) {
+        confirmation.session = WorkbenchConfirmationSession(
+            title: L("excerpt.delete_list"),
+            message: L("excerpt.delete_list.message", summary.list.name),
+            destructiveTitle: L("excerpt.delete"),
+            cancelTitle: L("common.cancel"),
+            onDestructive: { [weak self] in
+                guard let self else { return }
+                if self.deleteExcerptList(id: summary.id) {
+                    self.confirmation.session = nil
+                }
+            },
+            onCancel: { [weak self] in
+                self?.confirmation.session = nil
+            }
+        )
+    }
+
     @discardableResult
     func deleteExcerptList(id: Int64) -> Bool {
         guard excerpt.database != nil else {

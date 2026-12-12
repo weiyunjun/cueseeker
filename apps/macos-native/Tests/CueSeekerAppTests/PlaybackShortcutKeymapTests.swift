@@ -38,7 +38,8 @@ func defaultShortcutsHaveNoConflictAcrossSharedDefaultKeys() {
     #expect(keymap.action(for: key(kVK_ANSI_B, command: true), in: .playbackStage) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .workbench) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackStage) == .openTasks)
-    #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCue) == .openTasks)
+    #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCurrent) == .openTasks)
+    #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCuePlaylist) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCollage) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .taskPanel) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .commandPanelSearch) == nil)
@@ -47,22 +48,31 @@ func defaultShortcutsHaveNoConflictAcrossSharedDefaultKeys() {
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackStage) == .toggleSubtitles)
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .workbenchRecent) == .previousTab)
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .taskPanel) == .previousTab)
-    #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackOverlayCue) == .previousTab)
+    #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackOverlayCurrent) == .previousTab)
+    #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackOverlayCuePlaylist) == .previousTab)
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackOverlayVideoPlaylist) == .previousTab)
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackOverlayCollage) == .previousTab)
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .workbench) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_E), in: .workbenchRecent) == .nextTab)
     #expect(keymap.action(for: key(kVK_ANSI_E), in: .taskPanel) == .nextTab)
     #expect(keymap.action(for: key(kVK_ANSI_E), in: .playbackOverlayCollage) == .nextTab)
+    #expect(keymap.action(for: key(kVK_ANSI_E), in: .commandPanelRecentExcerpts) == .editExcerptList)
 
-    // S is shared without conflict between Save to Excerpt List and Export Collage; P between Copy Screenshot and Copy Collage
-    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCue) == .saveToExcerpt)
+    // S is shared without conflict between Save to Excerpt List and Export Collage; P between Copy Screenshot and Copy Collage; C between Copy Cue Text and Edit Cover
+    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCurrent) == .saveToExcerpt)
+    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCuePlaylist) == .saveToExcerpt)
     #expect(keymap.action(for: key(kVK_ANSI_S), in: .commandPanelSearch) == .saveToExcerpt)
     #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCollage) == .exportCollage)
     #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayVideoPlaylist) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_P), in: .playbackStage) == .copyScreenshot)
     #expect(keymap.action(for: key(kVK_ANSI_P), in: .playbackOverlayCollage) == .copyCollage)
-    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCue) == .copyCueText)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCurrent) == .copyCueText)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCuePlaylist) == .copyCueText)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayVideoPlaylist) == .editCover)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .commandPanelRecentVideos) == .editCover)
+    #expect(keymap.action(for: key(kVK_ANSI_G), in: .playbackOverlayCurrent) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_G), in: .playbackOverlayCuePlaylist) == .copyCueGroupText)
+    #expect(keymap.action(for: key(kVK_ANSI_G), in: .commandPanelSearch) == .copyCueGroupText)
     #expect(keymap.action(for: key(kVK_ANSI_KeypadEnter), in: .playbackStage) == .openPlaybackOverlay)
     #expect(keymap.action(for: key(kVK_ANSI_P, shift: true), in: .playbackStage) == nil)
 }
@@ -103,7 +113,8 @@ func conflictsFollowActualOverlappingSurfacesRatherThanVisualGroups() {
     #expect(keymap.conflicts(for: .copyCollage).isEmpty)
     #expect(keymap.conflicts(for: .copyCueText).isEmpty)
     #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCollage) == .copyCollage)
-    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCue) == .copyCueText)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCurrent) == .copyCueText)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackOverlayCuePlaylist) == .copyCueText)
     keymap.reset(.copyCollage)
 
     // Rebinding Export Collage to E conflicts immediately with Next Tab on Collage
@@ -123,7 +134,8 @@ func conflictsFollowActualOverlappingSurfacesRatherThanVisualGroups() {
     #expect(keymap.conflicts(for: .saveToExcerpt) == [.openCommandPanel])
     #expect(keymap.conflicts(for: .exportCollage) == [.openCommandPanel])
     #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackStage) == nil)
-    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCue) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCurrent) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCuePlaylist) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCollage) == nil)
     keymap.reset(.copyScreenshot)
     keymap.reset(.openCommandPanel)
@@ -604,5 +616,55 @@ func changedAndClearedShortcutsSurviveARelaunch() throws {
     relaunched.reset(.previous)
     #expect(userDefaults.object(forKey: "playbackShortcutOverrides") == nil)
     #expect(PlaybackShortcutStore(userDefaults: userDefaults).keymap == .defaults)
+}
+
+@Test
+func overlayGroupDefinesFourteenActionsAndExactCrossSurfaceConflicts() {
+    let overlayActions = PlaybackShortcutAction.allCases.filter { $0.group == .overlay }
+    #expect(overlayActions == [
+        .saveToExcerpt,
+        .openMoreMenu,
+        .revealInFinder,
+        .copyCueText,
+        .copyCueGroupText,
+        .copyDeepLink,
+        .getInfo,
+        .editCover,
+        .markAsFinished,
+        .markAsUnwatched,
+        .markAsWatching,
+        .editExcerptList,
+        .copyCollage,
+        .exportCollage,
+    ])
+    for action in overlayActions {
+        #expect(!action.allowsKeyRepeat, "\(action)")
+    }
+
+    var keymap = PlaybackShortcutKeymap.defaults
+
+    // Edit Cover -> I conflicts bidirectionally with Get Info on Video surfaces
+    keymap.set(key(kVK_ANSI_I), for: .editCover)
+    #expect(keymap.conflicts(for: .editCover) == [.getInfo])
+    #expect(keymap.conflicts(for: .getInfo) == [.editCover])
+    #expect(keymap.effectiveKey(for: .editCover) == nil)
+    #expect(keymap.effectiveKey(for: .getInfo) == nil)
+    keymap.reset(.editCover)
+    #expect(keymap.conflicts(for: .getInfo).isEmpty)
+    #expect(keymap.effectiveKey(for: .editCover) == key(kVK_ANSI_C))
+
+    // Edit Excerpt List -> K conflicts bidirectionally with Open Command Panel
+    keymap.set(key(kVK_ANSI_K), for: .editExcerptList)
+    #expect(keymap.conflicts(for: .editExcerptList) == [.openCommandPanel])
+    #expect(keymap.conflicts(for: .openCommandPanel) == [.editExcerptList])
+    #expect(keymap.effectiveKey(for: .editExcerptList) == nil)
+    #expect(keymap.effectiveKey(for: .openCommandPanel) == nil)
+    keymap.reset(.editExcerptList)
+    #expect(keymap.conflicts(for: .openCommandPanel).isEmpty)
+
+    // Copy Cue Group Text does not share a surface with Current, only Cue Playlist & Search Results
+    #expect(PlaybackShortcutAction.copyCueGroupText.surfaces == [.playbackOverlayCuePlaylist, .commandPanelSearch])
+    #expect(PlaybackShortcutAction.openMoreMenu.surfaces == .allMoreMenuSurfaces)
+    #expect(PlaybackShortcutAction.revealInFinder.surfaces == [.allCueSurfaces, .allVideoSurfaces])
 }
 }

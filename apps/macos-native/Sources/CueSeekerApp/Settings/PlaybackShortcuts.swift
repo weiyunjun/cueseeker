@@ -329,16 +329,39 @@ struct PlaybackShortcutSurface: OptionSet, Hashable, Sendable {
     static let workbenchRecent = Self(rawValue: 1 << 1)
     static let taskPanel = Self(rawValue: 1 << 2)
     static let playbackStage = Self(rawValue: 1 << 3)
-    static let playbackOverlayCue = Self(rawValue: 1 << 4)
-    static let playbackOverlayVideoPlaylist = Self(rawValue: 1 << 5)
-    static let playbackOverlayCollage = Self(rawValue: 1 << 6)
-    static let commandPanelSearch = Self(rawValue: 1 << 7)
+    static let playbackOverlayCurrent = Self(rawValue: 1 << 4)
+    static let playbackOverlayCuePlaylist = Self(rawValue: 1 << 5)
+    static let playbackOverlayVideoPlaylist = Self(rawValue: 1 << 6)
+    static let playbackOverlayCollage = Self(rawValue: 1 << 7)
+    static let commandPanelSearch = Self(rawValue: 1 << 8)
+    static let commandPanelRecentVideos = Self(rawValue: 1 << 9)
+    static let commandPanelRecentExcerpts = Self(rawValue: 1 << 10)
 
     static let allWorkbench: Self = [.workbench, .workbenchRecent]
     static let allPlaybackOverlay: Self = [
-        .playbackOverlayCue,
+        .playbackOverlayCurrent,
+        .playbackOverlayCuePlaylist,
         .playbackOverlayVideoPlaylist,
         .playbackOverlayCollage,
+    ]
+    static let allCueSurfaces: Self = [
+        .playbackOverlayCurrent,
+        .playbackOverlayCuePlaylist,
+        .commandPanelSearch,
+    ]
+    static let allVideoSurfaces: Self = [
+        .playbackOverlayVideoPlaylist,
+        .commandPanelRecentVideos,
+    ]
+    static let allCommandPanelSecondary: Self = [
+        .commandPanelSearch,
+        .commandPanelRecentVideos,
+        .commandPanelRecentExcerpts,
+    ]
+    static let allMoreMenuSurfaces: Self = [
+        .allCueSurfaces,
+        .allVideoSurfaces,
+        .commandPanelRecentExcerpts,
     ]
 }
 
@@ -364,8 +387,17 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case toggleFullscreen
     case openPlaybackOverlay
     case saveToExcerpt
+    case openMoreMenu
+    case revealInFinder
     case copyCueText
+    case copyCueGroupText
     case copyDeepLink
+    case getInfo
+    case editCover
+    case markAsFinished
+    case markAsUnwatched
+    case markAsWatching
+    case editExcerptList
     case copyCollage
     case exportCollage
 
@@ -395,7 +427,10 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .toggleSidebar, .openTasks, .previousTab, .nextTab, .openCommandPanel:
             .general
-        case .saveToExcerpt, .copyCueText, .copyDeepLink, .copyCollage, .exportCollage:
+        case .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText,
+             .copyCueGroupText, .copyDeepLink, .getInfo, .editCover,
+             .markAsFinished, .markAsUnwatched, .markAsWatching,
+             .editExcerptList, .copyCollage, .exportCollage:
             .overlay
         default:
             .playback
@@ -412,13 +447,23 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .previousTab, .nextTab:
             [.workbenchRecent, .taskPanel, .allPlaybackOverlay]
         case .openCommandPanel:
-            [.playbackStage, .allPlaybackOverlay, .commandPanelSearch]
+            [.playbackStage, .allPlaybackOverlay, .allCommandPanelSecondary]
         case .playPause, .seekBackward, .seekForward, .volumeUp, .volumeDown,
              .speedDown, .speedUp, .previous, .next, .toggleSubtitles,
              .repeatCue, .copyScreenshot, .toggleFullscreen, .openPlaybackOverlay:
             .playbackStage
         case .saveToExcerpt, .copyCueText, .copyDeepLink:
-            [.playbackOverlayCue, .commandPanelSearch]
+            .allCueSurfaces
+        case .openMoreMenu:
+            .allMoreMenuSurfaces
+        case .revealInFinder:
+            [.allCueSurfaces, .allVideoSurfaces]
+        case .copyCueGroupText:
+            [.playbackOverlayCuePlaylist, .commandPanelSearch]
+        case .getInfo, .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching:
+            .allVideoSurfaces
+        case .editExcerptList:
+            .commandPanelRecentExcerpts
         case .copyCollage, .exportCollage:
             .playbackOverlayCollage
         }
@@ -466,10 +511,28 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             PlaybackShortcutKey(keyCode: UInt16(kVK_Return))
         case .saveToExcerpt:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S))
+        case .openMoreMenu:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_M))
+        case .revealInFinder:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_F))
         case .copyCueText:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_C))
+        case .copyCueGroupText:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_G))
         case .copyDeepLink:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_X))
+        case .getInfo:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_I))
+        case .editCover:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_C))
+        case .markAsFinished:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_1))
+        case .markAsUnwatched:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_2))
+        case .markAsWatching:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_3))
+        case .editExcerptList:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_E))
         case .copyCollage:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_P))
         case .exportCollage:

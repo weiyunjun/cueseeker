@@ -2920,6 +2920,7 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var scope
+    @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.workbenchMediaAccessibilitySelectHandler) private var mediaSelectHandler
     @State private var scrollCoordinator = LibraryGridScrollCoordinator()
@@ -2935,7 +2936,8 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
             availableCardIDs: availableCardIDs,
             columnCount: maxColumns,
             maxColumns: maxColumns,
-            sectionItemCounts: sectionItemCounts
+            sectionItemCounts: sectionItemCounts,
+            includesMoreButtons: layerContext.layer == .workbenchPage
         )
         let source: AccessibilityRangeSource = scope != nil ? .grid(descriptor) : .slots([])
 

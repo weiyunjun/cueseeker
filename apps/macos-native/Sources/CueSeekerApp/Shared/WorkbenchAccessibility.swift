@@ -302,6 +302,7 @@ struct WorkbenchMediaGridDescriptor: Equatable {
     let columnCount: Int
     let maxColumns: Int?
     let sectionItemCounts: [Int]?
+    let includesMoreButtons: Bool
     let slotIDs: [String]
 
     init(
@@ -309,17 +310,22 @@ struct WorkbenchMediaGridDescriptor: Equatable {
         availableCardIDs: Set<String>,
         columnCount: Int,
         maxColumns: Int? = nil,
-        sectionItemCounts: [Int]? = nil
+        sectionItemCounts: [Int]? = nil,
+        includesMoreButtons: Bool = true
     ) {
         self.orderedCardIDs = orderedCardIDs
         self.availableCardIDs = availableCardIDs
         self.columnCount = max(1, columnCount)
         self.maxColumns = maxColumns
         self.sectionItemCounts = sectionItemCounts
+        self.includesMoreButtons = includesMoreButtons
         self.slotIDs = orderedCardIDs.flatMap { cardID in
-            availableCardIDs.contains(cardID)
+            guard availableCardIDs.contains(cardID) else {
+                return [String]()
+            }
+            return includesMoreButtons
                 ? [AccessibilityNodeID.workbenchMediaCard(cardID), AccessibilityNodeID.workbenchMediaCardMore(cardID)]
-                : []
+                : [AccessibilityNodeID.workbenchMediaCard(cardID)]
         }
     }
 

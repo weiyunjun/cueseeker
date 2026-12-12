@@ -115,7 +115,7 @@ struct PlaybackCommandPanel: View {
             WorkbenchRedesignColors.shadowDialog,
             cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
         )
-        .playbackExcerptDestinationPopover(surface: .commandPanel)
+        .playbackFooterPopovers(surface: .commandPanel)
     }
 
     @ViewBuilder
@@ -224,7 +224,10 @@ struct PlaybackCommandPanel: View {
                         at: $0
                     )
                 },
-                onOpenSelectedItem: openSelectedItem
+                onOpenSelectedItem: openSelectedItem,
+                onMore: {
+                    appState.toggleCommandPanelRecentVideoMoreMenu()
+                }
             )
         case .recentExcerpts:
             PlaybackCommandPanelRecentExcerpts(
@@ -247,7 +250,10 @@ struct PlaybackCommandPanel: View {
                         at: $0
                     )
                 },
-                onOpenSelectedItem: openSelectedItem
+                onOpenSelectedItem: openSelectedItem,
+                onMore: {
+                    appState.toggleCommandPanelRecentExcerptMoreMenu()
+                }
             )
         }
     }
@@ -437,15 +443,28 @@ private struct PlaybackCommandPanelRoot: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            PlaybackCommandPanelFooter(
+            PlaybackCueFooter(
+                surface: .commandPanel,
                 status: nil,
-                primaryActionTitle: presentation.selectedRootOption
-                    == .pasteCurrentCue
-                    ? L("menu.edit.paste")
-                    : L("playback.open"),
-                onClose: onClose,
-                onOpenSelectedItem: onOpenSelectedItem
+                actions: [
+                    .close(perform: onClose),
+                    .primary(
+                        id: .open,
+                        title: presentation.selectedRootOption == .pasteCurrentCue
+                            ? L("menu.edit.paste")
+                            : L("playback.open"),
+                        perform: onOpenSelectedItem
+                    ),
+                ]
             )
+            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(WorkbenchRedesignColors.borderDivider)
+                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -738,10 +757,12 @@ private struct PlaybackCommandPanelSearchResults: View {
                 PlaybackCueFooter(
                     surface: .commandPanel,
                     status: resultStatus,
-                    actions: PlaybackCueFooterAction.cueActions(
-                        playTitle: L("playback.play"),
-                        request: onRequestAction
-                    )
+                    actions: (windowStore?.snapshot.totalCount ?? 0) > 0
+                        ? PlaybackCueFooterAction.cueActions(
+                            playTitle: L("playback.play"),
+                            request: onRequestAction
+                        )
+                        : []
                 )
                 .padding(
                     .horizontal,
@@ -866,70 +887,85 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     var emptyActionNodeID: String? = nil
     var onEmptyAction: (() -> Void)? = nil
     let footerStatus: String?
+    let primaryActionTitle: String
     let onBack: () -> Bool
     let onSynchronize: () -> Void
     let onOpenSelectedItem: () -> Void
+    let onMore: () -> Void
     @ViewBuilder let grid: (_ highlight: CardHighlightModel) -> Grid
 
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
 
-        LibraryCardContextMenuHost { _ in
-            VStack(spacing: 0) {
-                PlaybackCommandPanelSecondaryHeader(
-                    title: title,
-                    onBack: onBack
-                )
+        VStack(spacing: 0) {
+            PlaybackCommandPanelSecondaryHeader(
+                title: title,
+                onBack: onBack
+            )
 
-                Group {
-                    if itemIDs.isEmpty {
-                        if isLoading {
-                            Color.clear
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            WorkbenchEmptyHint(
-                                icon: emptyIcon,
-                                message: emptyMessage,
-                                actionTitle: emptyActionTitle,
-                                actionIcon: emptyActionIcon,
-                                actionNodeID: emptyActionNodeID,
-                                action: onEmptyAction
-                            )
-                            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-                        }
+            Group {
+                if itemIDs.isEmpty {
+                    if isLoading {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        WorkbenchScrollView(
-                            accessibilityRevealTopInset: PlaybackCommandPanelMetrics.contentInset,
-                            accessibilityRevealBottomInset: PlaybackCommandPanelMetrics.contentInset
-                        ) {
-                            grid(selection.highlight)
-                                .background(alignment: .topLeading) {
-                                    PlaybackMediaScrollPositionBridge(
-                                        selection: selection,
-                                        restoresScrollOffset: false,
-                                        horizontalPadding: PlaybackCommandPanelMetrics.contentInset
-                                    )
-                                    .frame(width: 0, height: 0)
-                                }
-                                .padding(
-                                    .horizontal,
-                                    PlaybackCommandPanelMetrics.contentInset
-                                )
-                                .padding(
-                                    .vertical,
-                                    PlaybackCommandPanelMetrics.contentInset
-                                )
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        WorkbenchEmptyHint(
+                            icon: emptyIcon,
+                            message: emptyMessage,
+                            actionTitle: emptyActionTitle,
+                            actionIcon: emptyActionIcon,
+                            actionNodeID: emptyActionNodeID,
+                            action: onEmptyAction
+                        )
+                        .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
                     }
+                } else {
+                    WorkbenchScrollView(
+                        accessibilityRevealTopInset: PlaybackCommandPanelMetrics.contentInset,
+                        accessibilityRevealBottomInset: PlaybackCommandPanelMetrics.contentInset
+                    ) {
+                        grid(selection.highlight)
+                            .background(alignment: .topLeading) {
+                                PlaybackMediaScrollPositionBridge(
+                                    selection: selection,
+                                    restoresScrollOffset: false,
+                                    horizontalPadding: PlaybackCommandPanelMetrics.contentInset
+                                )
+                                .frame(width: 0, height: 0)
+                            }
+                            .padding(
+                                .horizontal,
+                                PlaybackCommandPanelMetrics.contentInset
+                            )
+                            .padding(
+                                .vertical,
+                                PlaybackCommandPanelMetrics.contentInset
+                            )
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                PlaybackCommandPanelFooter(
-                    status: isLoading && itemIDs.isEmpty ? nil : footerStatus,
-                    onOpenSelectedItem: onOpenSelectedItem
-                )
+            PlaybackCueFooter(
+                surface: .commandPanel,
+                status: isLoading && itemIDs.isEmpty ? nil : footerStatus,
+                actions: itemIDs.isEmpty
+                    ? []
+                    : PlaybackCueFooterAction.mediaActions(
+                        playTitle: primaryActionTitle,
+                        onPlay: onOpenSelectedItem,
+                        onMore: onMore
+                    )
+            )
+            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(WorkbenchRedesignColors.borderDivider)
+                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                    .allowsHitTesting(false)
             }
         }
         .cardHighlightFreeze(selection.highlight)
@@ -953,9 +989,13 @@ private struct PlaybackCommandPanelRecentVideos: View {
     let onSynchronize: () -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
+    let onMore: () -> Void
 
     var body: some View {
         let items = libraryStore.commandPanelRecentVideos(heldPage: heldPage)
+        let selectedItem = selection.selectedItemID.flatMap { selectedID in
+            items.first { $0.id == selectedID }
+        } ?? items.first
         let isLoading = libraryStore.isCommandPanelRecentVideosLoading(
             heldPage: heldPage,
             hasSelectedFolders: !indexingStore.selectedFolders.isEmpty
@@ -982,9 +1022,13 @@ private struct PlaybackCommandPanelRecentVideos: View {
                 : nil,
             onEmptyAction: showsNoFolderOnboarding ? onGoToFile : nil,
             footerStatus: PlaybackCueFooterStatus.videos(totalCount: items.count),
+            primaryActionTitle: selectedItem?.hasPlaybackHistory == true
+                ? L("library.resume")
+                : L("library.play"),
             onBack: onBack,
             onSynchronize: onSynchronize,
-            onOpenSelectedItem: onOpenSelectedItem
+            onOpenSelectedItem: onOpenSelectedItem,
+            onMore: onMore
         ) { highlight in
             RecentWatchingGrid(
                 items: items,
@@ -1012,9 +1056,13 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
     let onSynchronize: () -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
+    let onMore: () -> Void
 
     var body: some View {
         let summaries = excerptStore.commandPanelRecentExcerpts(heldPage: heldPage)
+        let selectedSummary = selection.selectedItemID.flatMap { selectedID in
+            summaries.first { String($0.id) == selectedID }
+        } ?? summaries.first
         let isLoading = excerptStore.isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
         let showsNoFolderOnboarding = heldPage == nil
             && !isLoading
@@ -1038,9 +1086,13 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
                 : nil,
             onEmptyAction: showsNoFolderOnboarding ? onGoToFile : nil,
             footerStatus: PlaybackCueFooterStatus.excerptLists(totalCount: summaries.count),
+            primaryActionTitle: selectedSummary?.canResumePlayback == true
+                ? L("library.resume")
+                : L("library.play"),
             onBack: onBack,
             onSynchronize: onSynchronize,
-            onOpenSelectedItem: onOpenSelectedItem
+            onOpenSelectedItem: onOpenSelectedItem,
+            onMore: onMore
         ) { highlight in
             ExcerptListCardGrid(
                 summaries: summaries,
@@ -1056,48 +1108,6 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
             #if DEBUG
             .environment(\.workbenchDiagnosticSurfaceLabel, "command_panel_recent_excerpts")
             #endif
-        }
-    }
-}
-
-/// Footer for Command Panel pages with a primary Return action and an optional
-/// root Close (`Esc`) action. Everything else comes from the shared footer.
-private struct PlaybackCommandPanelFooter: View {
-    @EnvironmentObject private var localization: AppLocalizationStore
-    let status: String?
-    var primaryActionTitle: String? = nil
-    var onClose: (() -> Void)? = nil
-    let onOpenSelectedItem: () -> Void
-
-    private var footerActions: [PlaybackCueFooterAction] {
-        var actions: [PlaybackCueFooterAction] = []
-        if let onClose {
-            actions.append(.close(perform: onClose))
-        }
-        actions.append(
-            .primary(
-                id: .open,
-                title: primaryActionTitle ?? L("playback.open")
-            ) {
-                onOpenSelectedItem()
-            }
-        )
-        return actions
-    }
-
-    var body: some View {
-        PlaybackCueFooter(
-            surface: .commandPanel,
-            status: status,
-            actions: footerActions
-        )
-        .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(WorkbenchRedesignColors.borderDivider)
-                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                .allowsHitTesting(false)
         }
     }
 }

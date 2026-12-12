@@ -5,6 +5,7 @@ import SwiftUI
 struct RecentWatchingGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let items: [RecentLibraryWatchingPresentation]
     @ObservedObject var highlight: CardHighlightModel
@@ -12,7 +13,9 @@ struct RecentWatchingGrid: View {
 
     var body: some View {
         Group {
-            if let pageContextMenuOpen {
+            if layerContext.layer != .workbenchPage {
+                sectionedGrid(openContextMenu: { _, _, _ in })
+            } else if let pageContextMenuOpen {
                 sectionedGrid(openContextMenu: pageContextMenuOpen)
             } else {
                 LibraryCardContextMenuHost { sectionedGrid(openContextMenu: $0) }
@@ -58,6 +61,7 @@ struct RecentWatchingGrid: View {
 private struct LibraryVideoCardGrid<Item: Identifiable & Equatable>: View
 where Item.ID == String {
     @EnvironmentObject private var appState: AppCoordinator
+    @Environment(\.interfaceLayerContext) private var layerContext
     /// Set when the page already hosts the menu at its own root. The grid then
     /// uses that host, so the menu covers the whole page instead of only the
     /// grid it was opened from.
@@ -69,7 +73,9 @@ where Item.ID == String {
     let onOpen: (Item) -> Void
 
     var body: some View {
-        if let pageContextMenuOpen {
+        if layerContext.layer != .workbenchPage {
+            grid(openContextMenu: { _, _, _ in })
+        } else if let pageContextMenuOpen {
             grid(openContextMenu: pageContextMenuOpen)
         } else {
             LibraryCardContextMenuHost { grid(openContextMenu: $0) }
@@ -138,6 +144,18 @@ struct LibraryCardActionHandlers {
     }
 }
 
+extension RecentLibraryWatchingPresentation {
+    var hasPlaybackHistory: Bool {
+        !updatedAt.isEmpty
+    }
+}
+
+extension CompleteLibraryVideoPresentation {
+    var hasPlaybackHistory: Bool {
+        historyUpdatedAt.map { !$0.isEmpty } ?? false
+    }
+}
+
 private struct LibraryVideoCardContent {
     let videoPath: String
     let folderTitle: String
@@ -159,7 +177,7 @@ private struct LibraryVideoCardContent {
         coverPath = item.coverPath
         coverRevision = item.coverRevision
         watchStatus = LibraryWatchStatus(item.watchState)
-        hasPlaybackHistory = !item.updatedAt.isEmpty
+        hasPlaybackHistory = item.hasPlaybackHistory
         libraryVideo = item.libraryVideo
     }
 
@@ -175,8 +193,97 @@ private struct LibraryVideoCardContent {
         coverPath = video.coverPath
         coverRevision = video.coverRevision
         watchStatus = LibraryWatchStatus(video.watchState)
-        hasPlaybackHistory = video.historyUpdatedAt.map { !$0.isEmpty } ?? false
+        hasPlaybackHistory = video.hasPlaybackHistory
         libraryVideo = video.libraryVideo
+    }
+}
+
+enum LibraryVideoCardMenu {
+    @MainActor
+    static func items(
+        videoPath: String,
+        coverPath: String?,
+        coverRevision: String?,
+        libraryVideo: LibraryVideo,
+        hasPlaybackHistory: Bool,
+        actions: LibraryCardActionHandlers,
+        includesPlaybackAction: Bool = true,
+        includesViewInFile: Bool = true,
+        includesShortcutActions: Bool = false,
+        onOpen: @escaping () -> Void = {}
+    ) -> [LibraryCardContextMenuItem] {
+        var items: [LibraryCardContextMenuItem] = []
+        if includesPlaybackAction {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: hasPlaybackHistory ? L("library.resume") : L("library.play"),
+                    icon: .play,
+                    iconWeight: .fill,
+                    action: onOpen
+                )
+            )
+        }
+        if !videoPath.isRemoteMediaPath {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: L("library.open_folder"),
+                    icon: .finder,
+                    shortcutAction: includesShortcutActions ? .revealInFinder : nil
+                ) {
+                    actions.revealFile(videoPath)
+                }
+            )
+        }
+        if includesViewInFile {
+            items.append(
+                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
+                    actions.viewVideoInFile(videoPath)
+                }
+            )
+        }
+        items.append(contentsOf: [
+            LibraryCardContextMenuItem(
+                title: L("file_detail.get_info"),
+                icon: .info,
+                shortcutAction: includesShortcutActions ? .getInfo : nil
+            ) {
+                actions.showVideoInfo(videoPath)
+            },
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: LibraryCoverContextMenuItem.title,
+                icon: LibraryCoverContextMenuItem.icon,
+                shortcutAction: includesShortcutActions ? .editCover : nil
+            ) {
+                actions.changeCover(
+                    .video(path: videoPath),
+                    coverPath,
+                    coverRevision
+                )
+            },
+            LibraryCardContextMenuItem(
+                title: L("library.mark_finished"),
+                icon: .checkCircle,
+                shortcutAction: includesShortcutActions ? .markAsFinished : nil
+            ) {
+                actions.markVideo(libraryVideo, .finished)
+            },
+            LibraryCardContextMenuItem(
+                title: L("library.mark_unwatched"),
+                icon: .circle,
+                shortcutAction: includesShortcutActions ? .markAsUnwatched : nil
+            ) {
+                actions.markVideo(libraryVideo, .unwatched)
+            },
+            LibraryCardContextMenuItem(
+                title: L("library.mark_watching"),
+                icon: .playCircle,
+                shortcutAction: includesShortcutActions ? .markAsWatching : nil
+            ) {
+                actions.markVideo(libraryVideo, .watching)
+            }
+        ])
+        return items
     }
 }
 
@@ -199,8 +306,12 @@ private struct LibraryVideoCard: View {
         content.videoPath
     }
 
+    private var allowsCardMenu: Bool {
+        layerContext.layer == .workbenchPage
+    }
+
     private var isMoreMenuOpen: Bool {
-        anchorMenuOwnerID == cardID
+        allowsCardMenu && anchorMenuOwnerID == cardID
     }
 
     var body: some View {
@@ -211,11 +322,11 @@ private struct LibraryVideoCard: View {
                 animatesHover: highlight.animatesHoverBackground,
                 accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
                 onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: true) },
-                rightClickEnabled: true,
-                onRightClick: { point in
+                rightClickEnabled: allowsCardMenu,
+                onRightClick: allowsCardMenu ? { point in
                     highlight.notePress(id: cardID)
                     openContextMenu(contextMenuItems, point, cardID)
-                },
+                } : nil,
                 action: {
                     PointerHoverSession.resyncHoverForMenuRelay(
                         on: layerContext.layer,
@@ -229,7 +340,7 @@ private struct LibraryVideoCard: View {
                 }
             ) {
                 VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
-                    cover(isMoreButtonVisible: isPointerHovered || isMoreMenuOpen)
+                    cover(isMoreButtonVisible: allowsCardMenu && (isPointerHovered || isMoreMenuOpen))
 
                     LibraryMediaCardTitleSlot(title: content.folderTitle)
 
@@ -260,70 +371,34 @@ private struct LibraryVideoCard: View {
             showsMoreButton: isMoreButtonVisible,
             isMoreMenuOpen: isMoreMenuOpen,
             isCardSelected: isSelected,
-            moreButtonNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
-            moreMenuAnchor: moreMenuAnchor,
+            moreButtonNodeID: allowsCardMenu ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+            moreMenuAnchor: allowsCardMenu ? moreMenuAnchor : nil,
             onMoreHoverChange: { isButtonHovered in
                 highlight.noteActionButtonHover(isButtonHovered, id: cardID)
             },
-            onToggleMoreMenu: {
+            onToggleMoreMenu: allowsCardMenu ? {
                 highlight.notePress(id: cardID)
                 toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
-            },
-            onAccessibilityActivateMoreMenu: {
+            } : nil,
+            onAccessibilityActivateMoreMenu: allowsCardMenu ? {
                 toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
-            }
+            } : nil
         )
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        var items: [LibraryCardContextMenuItem] = [
-            LibraryCardContextMenuItem(
-                title: content.hasPlaybackHistory ? L("library.resume") : L("library.play"),
-                icon: .play,
-                iconWeight: .fill,
-                action: onOpen
-            )
-        ]
-        if !content.videoPath.isRemoteMediaPath {
-            items.append(
-                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .finder) {
-                    actions.revealFile(content.videoPath)
-                }
-            )
-        }
-        if layerContext.layer == .workbenchPage {
-            items.append(
-                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
-                    actions.viewVideoInFile(content.videoPath)
-                }
-            )
-        }
-        items.append(contentsOf: [
-            LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
-                actions.showVideoInfo(content.videoPath)
-            },
-            .divider(),
-            LibraryCardContextMenuItem(
-                title: LibraryCoverContextMenuItem.title,
-                icon: LibraryCoverContextMenuItem.icon
-            ) {
-                actions.changeCover(
-                    .video(path: content.videoPath),
-                    content.coverPath,
-                    content.coverRevision
-                )
-            },
-            LibraryCardContextMenuItem(title: L("library.mark_finished"), icon: .checkCircle) {
-                actions.markVideo(content.libraryVideo, .finished)
-            },
-            LibraryCardContextMenuItem(title: L("library.mark_unwatched"), icon: .circle) {
-                actions.markVideo(content.libraryVideo, .unwatched)
-            },
-            LibraryCardContextMenuItem(title: L("library.mark_watching"), icon: .playCircle) {
-                actions.markVideo(content.libraryVideo, .watching)
-            }
-        ])
-        return items
+        LibraryVideoCardMenu.items(
+            videoPath: content.videoPath,
+            coverPath: content.coverPath,
+            coverRevision: content.coverRevision,
+            libraryVideo: content.libraryVideo,
+            hasPlaybackHistory: content.hasPlaybackHistory,
+            actions: actions,
+            includesPlaybackAction: true,
+            includesViewInFile: true,
+            includesShortcutActions: false,
+            onOpen: onOpen
+        )
     }
 
     private var episodeLabel: String {

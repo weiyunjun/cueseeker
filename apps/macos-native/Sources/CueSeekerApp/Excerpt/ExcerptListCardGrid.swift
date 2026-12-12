@@ -25,7 +25,9 @@ struct ExcerptListCardGrid: View {
 
     var body: some View {
         Group {
-            if let pageContextMenuOpen {
+            if layerContext.layer != .workbenchPage {
+                grid(openContextMenu: { _, _, _ in })
+            } else if let pageContextMenuOpen {
                 grid(openContextMenu: pageContextMenuOpen)
             } else {
                 LibraryCardContextMenuHost { grid(openContextMenu: $0) }
@@ -61,7 +63,7 @@ struct ExcerptListCardGrid: View {
                 onPlay: { (onPlay ?? onOpen)(summary) },
                 onViewInExcerpt: onViewInExcerpt,
                 onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
-                onDelete: { requestDeletion(of: summary) },
+                onDelete: { appState.requestExcerptListDeletion(of: summary) },
                 openContextMenu: openContextMenu
             )
             .id(cardID)
@@ -74,21 +76,54 @@ struct ExcerptListCardGrid: View {
         )
     }
 
-    private func requestDeletion(of summary: ExcerptListSummary) {
-        appState.confirmation.session = WorkbenchConfirmationSession(
-            title: L("excerpt.delete_list"),
-            message: L("excerpt.delete_list.message", summary.list.name),
-            destructiveTitle: L("excerpt.delete"),
-            cancelTitle: L("common.cancel"),
-            onDestructive: {
-                if appState.deleteExcerptList(id: summary.id) {
-                    appState.confirmation.session = nil
-                }
-            },
-            onCancel: {
-                appState.confirmation.session = nil
+    @MainActor
+    static func menuItems(
+        for summary: ExcerptListSummary,
+        includesPlaybackAction: Bool = true,
+        includesShortcutActions: Bool = false,
+        onPlay: @escaping () -> Void = {},
+        onViewInExcerpt: (() -> Void)? = nil,
+        onEdit: @escaping () -> Void,
+        onDelete: @escaping () -> Void
+    ) -> [LibraryCardContextMenuItem] {
+        var items: [LibraryCardContextMenuItem] = []
+        if includesPlaybackAction {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: summary.canResumePlayback ? L("library.resume") : L("library.play"),
+                    icon: .play,
+                    iconWeight: .fill,
+                    isEnabled: summary.cueCount > 0,
+                    action: onPlay
+                )
+            )
+            if let onViewInExcerpt {
+                items.append(
+                    LibraryCardContextMenuItem(
+                        title: L("excerpt.view_in_excerpt"),
+                        icon: .bookmarkSimple,
+                        action: onViewInExcerpt
+                    )
+                )
             }
-        )
+            items.append(.divider())
+        }
+        items.append(contentsOf: [
+            LibraryCardContextMenuItem(
+                title: L("excerpt.edit_list"),
+                icon: .pencilSimple,
+                shortcutAction: includesShortcutActions ? .editExcerptList : nil,
+                action: onEdit
+            ),
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: L("excerpt.delete_list"),
+                icon: .trash,
+                isDestructive: true,
+                action: onDelete
+            ),
+        ])
+        return items
     }
 }
 
@@ -114,8 +149,12 @@ private struct ExcerptListCard: View {
         String(summary.id)
     }
 
+    private var allowsCardMenu: Bool {
+        layerContext.layer == .workbenchPage
+    }
+
     private var isMoreMenuOpen: Bool {
-        anchorMenuOwnerID == cardID
+        allowsCardMenu && anchorMenuOwnerID == cardID
     }
 
     var body: some View {
@@ -126,11 +165,11 @@ private struct ExcerptListCard: View {
                 animatesHover: highlight.animatesHoverBackground,
                 accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
                 onHoverChange: { highlight.noteHover($0, id: cardID) },
-                rightClickEnabled: true,
-                onRightClick: { point in
+                rightClickEnabled: allowsCardMenu,
+                onRightClick: allowsCardMenu ? { point in
                     highlight.notePress(id: cardID)
                     openContextMenu(contextMenuItems, point, cardID)
-                },
+                } : nil,
                 action: {
                     PointerHoverSession.resyncHoverForMenuRelay(
                         on: layerContext.layer,
@@ -147,7 +186,7 @@ private struct ExcerptListCard: View {
                     title: summary.list.name,
                     description: summary.list.description
                 ) {
-                    cover(isMoreButtonVisible: isPointerHovered || isMoreMenuOpen)
+                    cover(isMoreButtonVisible: allowsCardMenu && (isPointerHovered || isMoreMenuOpen))
                 }
             }
             .accessibilityLabel(summary.list.name)
@@ -167,48 +206,23 @@ private struct ExcerptListCard: View {
         }
         .libraryCoverMoreOverlay(
             isVisible: isMoreButtonVisible, isOpen: isMoreMenuOpen, isCardSelected: isSelected,
-            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
-            anchor: moreMenuAnchor,
+            accessibilityNodeID: allowsCardMenu ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+            anchor: allowsCardMenu ? moreMenuAnchor : nil,
             onHoverChange: { highlight.noteActionButtonHover($0, id: cardID) },
-            onAccessibilityActivate: { toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) },
-            action: { highlight.notePress(id: cardID); toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) }
+            onAccessibilityActivate: allowsCardMenu ? { toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) } : nil,
+            action: allowsCardMenu ? { highlight.notePress(id: cardID); toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) } : nil
         )
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        var items: [LibraryCardContextMenuItem] = [
-            LibraryCardContextMenuItem(
-                title: summary.canResumePlayback ? L("library.resume") : L("library.play"),
-                icon: .play,
-                iconWeight: .fill,
-                isEnabled: summary.cueCount > 0,
-                action: onPlay
-            )
-        ]
-        if let onViewInExcerpt {
-            items.append(
-                LibraryCardContextMenuItem(
-                    title: L("excerpt.view_in_excerpt"),
-                    icon: .bookmarkSimple,
-                    action: onViewInExcerpt
-                )
-            )
-        }
-        items.append(contentsOf: [
-            .divider(),
-            LibraryCardContextMenuItem(
-                title: L("excerpt.edit_list"),
-                icon: .pencilSimple,
-                action: onEdit
-            ),
-            .divider(),
-            LibraryCardContextMenuItem(
-                title: L("excerpt.delete_list"),
-                icon: .trash,
-                isDestructive: true,
-                action: onDelete
-            ),
-        ])
-        return items
+        ExcerptListCardGrid.menuItems(
+            for: summary,
+            includesPlaybackAction: true,
+            includesShortcutActions: false,
+            onPlay: onPlay,
+            onViewInExcerpt: onViewInExcerpt,
+            onEdit: onEdit,
+            onDelete: onDelete
+        )
     }
 }

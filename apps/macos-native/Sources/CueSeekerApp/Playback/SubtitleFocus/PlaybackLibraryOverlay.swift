@@ -4,7 +4,9 @@ import SwiftUI
 struct PlaybackLibraryOverlay: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @EnvironmentObject private var appState: AppCoordinator
     @ObservedObject var store: PlaybackLibrarySessionStore
+    @ObservedObject private var selection: PlaybackMediaSelectionStore
     @ObservedObject private var library: LibraryStore
     let onOpenEpisode: (CompleteLibraryVideoPresentation) -> Bool
 
@@ -13,33 +15,37 @@ struct PlaybackLibraryOverlay: View {
         onOpenEpisode: @escaping (CompleteLibraryVideoPresentation) -> Bool
     ) {
         self.store = store
+        _selection = ObservedObject(wrappedValue: store.selection)
         _library = ObservedObject(wrappedValue: store.libraryStore)
         self.onOpenEpisode = onOpenEpisode
         store.activate()
     }
 
     var body: some View {
-        LibraryCardContextMenuHost { _ in
-            VStack(spacing: 0) {
-                PlaybackLibraryEpisodeList(
-                    store: store,
-                    selection: store.selection,
-                    onOpenEpisode: onOpenEpisode
-                )
-                .environment(\.workbenchMediaAccessibilitySelectHandler) { cardID in
-                    _ = store.selectFromAccessibility(cardID)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let videos = store.detail?.videos ?? []
+        let selectedVideo = store.primaryActionVideo() ?? videos.first
+        VStack(spacing: 0) {
+            PlaybackLibraryEpisodeList(
+                store: store,
+                selection: selection,
+                onOpenEpisode: onOpenEpisode
+            )
+            .environment(\.workbenchMediaAccessibilitySelectHandler) { cardID in
+                _ = store.selectFromAccessibility(cardID)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if !videos.isEmpty {
                 PlaybackCueFooter(
                     surface: .playbackOverlay,
-                    status: store.isDetailResolved
-                        ? PlaybackCueFooterStatus.videos(
-                            totalCount: store.detail?.videos.count ?? 0
-                        )
-                        : nil,
-                    actions: [
-                        .primary(id: .play, title: L("playback.play")) {
+                    status: PlaybackCueFooterStatus.videos(
+                        totalCount: videos.count
+                    ),
+                    actions: PlaybackCueFooterAction.mediaActions(
+                        playTitle: selectedVideo?.hasPlaybackHistory == true
+                            ? L("library.resume")
+                            : L("library.play"),
+                        onPlay: {
                             // The same path Return takes: resolve the selected
                             // episode, then open it.
                             guard let video = store.primaryActionVideo() else {
@@ -47,7 +53,10 @@ struct PlaybackLibraryOverlay: View {
                             }
                             _ = onOpenEpisode(video)
                         },
-                    ]
+                        onMore: {
+                            appState.togglePlaybackOverlayVideoPlaylistMoreMenu()
+                        }
+                    )
                 )
                 .padding(
                     .horizontal,
@@ -63,8 +72,8 @@ struct PlaybackLibraryOverlay: View {
             }
         }
         // The overlay reuses the workbench episode grid; it must answer for
-        // this layer (including its card context menus) rather than for the page below.
-        .cardHighlightFreeze(store.selection.highlight)
+        // this layer rather than for the page below.
+        .cardHighlightFreeze(selection.highlight)
         .interfaceLayer(.playbackOverlay)
         .onAppear {
             store.activate()

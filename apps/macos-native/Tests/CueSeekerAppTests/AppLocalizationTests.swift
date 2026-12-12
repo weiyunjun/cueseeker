@@ -516,6 +516,25 @@ struct AppLocalizationTests {
         #expect(en["menu.window.close"] == "Close Window")
         #expect(zhHans["menu.window.close"] == "关闭窗口")
         #expect(zhHant["menu.window.close"] == "關閉視窗")
+
+        let expectedShortcutEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("settings.shortcuts.action.openMoreMenu", "Open More Menu", "打开更多菜单", "開啟更多選單"),
+            ("settings.shortcuts.action.revealInFinder", "Reveal in Finder", "在访达中显示", "在 Finder 中顯示"),
+            ("settings.shortcuts.action.copyCueGroupText", "Copy Cue Group Text", "复制台词组文本", "拷貝台詞組文字"),
+            ("settings.shortcuts.action.getInfo", "Get Info", "显示简介", "取得資訊"),
+            ("settings.shortcuts.action.editCover", "Edit Cover", "编辑封面", "編輯封面"),
+            ("settings.shortcuts.action.markAsFinished", "Mark as Finished", "标记为已看完", "標記為已看完"),
+            ("settings.shortcuts.action.markAsUnwatched", "Mark as Unwatched", "标记为未观看", "標記為未觀看"),
+            ("settings.shortcuts.action.markAsWatching", "Mark as Watching", "标记为在看", "標記為觀看中"),
+            ("settings.shortcuts.action.editExcerptList", "Edit Excerpt List", "编辑摘录集", "編輯摘錄集"),
+            ("playback.more", "More", "更多", "更多"),
+            ("playback.save_to_excerpt", "Save to Excerpt List", "保存到摘录集", "儲存到摘錄集"),
+        ]
+        for entry in expectedShortcutEntries {
+            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
+            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
+            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
+        }
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

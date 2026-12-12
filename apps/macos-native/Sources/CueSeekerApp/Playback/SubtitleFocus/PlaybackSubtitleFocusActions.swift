@@ -2,7 +2,10 @@ import CueSeekerCore
 
 enum PlaybackSubtitleFocusAction: Equatable, Sendable {
     case excerpt
+    case openMoreMenu
+    case revealInFinder
     case copyCueText
+    case copyCueGroupText
     case copyCueMarkdownLink
     case playFromThisCue
 }
@@ -17,6 +20,24 @@ enum PlaybackSubtitleFocusActionTarget: Equatable, Sendable {
             context.cue.text
         case .playlist(let item):
             item.primaryCueText
+        }
+    }
+
+    var subtitlePath: String {
+        switch self {
+        case .current(let context):
+            context.source.subtitlePath
+        case .playlist(let item):
+            item.subtitlePath
+        }
+    }
+
+    var cueGroupCopyText: String? {
+        switch self {
+        case .current:
+            nil
+        case .playlist(let item):
+            item.cueGroupCopyText
         }
     }
 

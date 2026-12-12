@@ -426,8 +426,17 @@
 "settings.shortcuts.action.toggleFullscreen" = "进入 / 退出全屏";
 "settings.shortcuts.action.openPlaybackOverlay" = "打开播放浮层";
 "settings.shortcuts.action.saveToExcerpt" = "保存到摘录集";
+"settings.shortcuts.action.openMoreMenu" = "打开更多菜单";
+"settings.shortcuts.action.revealInFinder" = "在访达中显示";
 "settings.shortcuts.action.copyCueText" = "复制台词文本";
+"settings.shortcuts.action.copyCueGroupText" = "复制台词组文本";
 "settings.shortcuts.action.copyDeepLink" = "复制 Deep Link";
+"settings.shortcuts.action.getInfo" = "显示简介";
+"settings.shortcuts.action.editCover" = "编辑封面";
+"settings.shortcuts.action.markAsFinished" = "标记为已看完";
+"settings.shortcuts.action.markAsUnwatched" = "标记为未观看";
+"settings.shortcuts.action.markAsWatching" = "标记为在看";
+"settings.shortcuts.action.editExcerptList" = "编辑摘录集";
 "settings.shortcuts.action.copyCollage" = "复制长截图";
 "settings.shortcuts.action.exportCollage" = "导出长截图";
 

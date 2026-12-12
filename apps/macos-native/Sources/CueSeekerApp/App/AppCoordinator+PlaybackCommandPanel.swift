@@ -365,15 +365,20 @@ extension AppCoordinator {
             return false
         }
 
-        if playback.executeSharedPlaybackCueAction(
-            action,
-            surface: .commandPanel,
-            cueText: result.content,
-            cueID: result.entryID,
-            actionContext: item.actionContext,
-            isTargetInLibrary: { isCueInLibrary(result.entryID) }
-        ) {
-            return true
+        if action != .playFromThisCue {
+            return playback.executeSharedPlaybackCueAction(
+                action,
+                surface: .commandPanel,
+                shortcutSurface: .commandPanelSearch,
+                cueText: result.content,
+                cueGroupCopyText: item.cueGroupCopyText,
+                subtitlePath: result.subtitlePath,
+                cueID: result.entryID,
+                actionContext: item.actionContext,
+                isTargetInLibrary: { [weak self] in
+                    self?.isCueInLibrary(result.entryID) ?? false
+                }
+            )
         }
         guard isCueInLibrary(result.entryID) else {
             showPlaybackItemNotInLibrary()
@@ -392,6 +397,153 @@ extension AppCoordinator {
             )
         )
         return true
+    }
+
+    func selectedCommandPanelRecentVideo() -> RecentLibraryWatchingPresentation? {
+        guard playback.commandPanelPresentation?.page == .recentVideos else {
+            return nil
+        }
+        let items = library.commandPanelRecentVideos(
+            heldPage: playback.commandPanelHeldPage
+        )
+        if let selectedID = playback.commandPanelRecentCardSelection.selectedItemID,
+           let item = items.first(where: { $0.id == selectedID }) {
+            return item
+        }
+        if let ordinal = playback.commandPanelPresentation?.selectedOrdinal,
+           items.indices.contains(ordinal) {
+            return items[ordinal]
+        }
+        return nil
+    }
+
+    func selectedCommandPanelRecentExcerpt() -> ExcerptListSummary? {
+        guard playback.commandPanelPresentation?.page == .recentExcerpts else {
+            return nil
+        }
+        let summaries = excerpt.commandPanelRecentExcerpts(
+            heldPage: playback.commandPanelHeldPage
+        )
+        if let selectedID = playback.commandPanelRecentCardSelection.selectedItemID,
+           let summary = summaries.first(where: { String($0.id) == selectedID }) {
+            return summary
+        }
+        if let ordinal = playback.commandPanelPresentation?.selectedOrdinal,
+           summaries.indices.contains(ordinal) {
+            return summaries[ordinal]
+        }
+        return nil
+    }
+
+    func toggleCommandPanelRecentVideoMoreMenu() {
+        guard let item = selectedCommandPanelRecentVideo() else {
+            return
+        }
+        toggleVideoFooterMoreMenu(
+            surface: .commandPanel,
+            shortcutSurface: .commandPanelRecentVideos,
+            videoPath: item.videoPath,
+            coverPath: item.coverPath,
+            coverRevision: item.coverRevision,
+            libraryVideo: item.libraryVideo,
+            hasPlaybackHistory: item.hasPlaybackHistory
+        )
+    }
+
+    func toggleCommandPanelRecentExcerptMoreMenu() {
+        guard playback.footerMoreMenu?.surface != .commandPanel else {
+            playback.closeFooterMoreMenu()
+            return
+        }
+        guard let summary = selectedCommandPanelRecentExcerpt() else {
+            return
+        }
+        let items = ExcerptListCardGrid.menuItems(
+            for: summary,
+            includesPlaybackAction: false,
+            includesShortcutActions: true,
+            onEdit: { [weak self] in
+                self?.excerpt.presentEditExcerptListEditor(summary.list)
+            },
+            onDelete: { [weak self] in
+                self?.requestExcerptListDeletion(of: summary)
+            }
+        )
+        playback.openFooterMoreMenu(
+            PlaybackFooterMoreMenu(
+                surface: .commandPanel,
+                shortcutSurface: .commandPanelRecentExcerpts,
+                closesOnCueGroupToggle: false,
+                items: items
+            )
+        )
+    }
+
+    @discardableResult
+    func performPlaybackCommandPanelSecondaryShortcut(
+        _ shortcut: PlaybackShortcutAction,
+        isRepeat: Bool
+    ) -> Bool {
+        guard let page = playback.commandPanelPresentation?.page else {
+            return false
+        }
+        switch page {
+        case .searchResults:
+            guard let cueAction = PlaybackStore.cueAction(for: shortcut),
+                  canPerformCueShortcut(
+                      shortcut,
+                      subtitlePath: activeCueSubtitlePath(on: .commandPanel),
+                      shortcutSurface: .commandPanelSearch
+                  )
+            else {
+                return false
+            }
+            guard !isRepeat || shortcut.allowsKeyRepeat else {
+                return true
+            }
+            _ = requestPlaybackCommandPanelSearchAction(cueAction)
+            playback.reconcileAccessibilityFocus()
+            return true
+        case .recentVideos:
+            guard let item = selectedCommandPanelRecentVideo() else {
+                return false
+            }
+            let handled = performVideoFooterShortcut(
+                shortcut,
+                surface: .commandPanel,
+                shortcutSurface: .commandPanelRecentVideos,
+                videoPath: item.videoPath,
+                coverPath: item.coverPath,
+                coverRevision: item.coverRevision,
+                libraryVideo: item.libraryVideo,
+                hasPlaybackHistory: item.hasPlaybackHistory,
+                isRepeat: isRepeat
+            )
+            if handled {
+                playback.reconcileAccessibilityFocus()
+            }
+            return handled
+        case .recentExcerpts:
+            guard let summary = selectedCommandPanelRecentExcerpt() else {
+                return false
+            }
+            switch shortcut {
+            case .openMoreMenu:
+                guard !isRepeat else { return true }
+                toggleCommandPanelRecentExcerptMoreMenu()
+                playback.reconcileAccessibilityFocus()
+                return true
+            case .editExcerptList:
+                guard !isRepeat else { return true }
+                excerpt.presentEditExcerptListEditor(summary.list)
+                playback.reconcileAccessibilityFocus()
+                return true
+            default:
+                return false
+            }
+        case .root:
+            return false
+        }
     }
 
     @discardableResult

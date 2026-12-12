@@ -426,8 +426,17 @@
 "settings.shortcuts.action.toggleFullscreen" = "進入 / 退出全螢幕";
 "settings.shortcuts.action.openPlaybackOverlay" = "開啟播放浮層";
 "settings.shortcuts.action.saveToExcerpt" = "儲存到摘錄集";
+"settings.shortcuts.action.openMoreMenu" = "開啟更多選單";
+"settings.shortcuts.action.revealInFinder" = "在 Finder 中顯示";
 "settings.shortcuts.action.copyCueText" = "拷貝台詞文字";
+"settings.shortcuts.action.copyCueGroupText" = "拷貝台詞組文字";
 "settings.shortcuts.action.copyDeepLink" = "拷貝 Deep Link";
+"settings.shortcuts.action.getInfo" = "取得資訊";
+"settings.shortcuts.action.editCover" = "編輯封面";
+"settings.shortcuts.action.markAsFinished" = "標記為已看完";
+"settings.shortcuts.action.markAsUnwatched" = "標記為未觀看";
+"settings.shortcuts.action.markAsWatching" = "標記為觀看中";
+"settings.shortcuts.action.editExcerptList" = "編輯摘錄集";
 "settings.shortcuts.action.copyCollage" = "拷貝長截圖";
 "settings.shortcuts.action.exportCollage" = "匯出長截圖";
 

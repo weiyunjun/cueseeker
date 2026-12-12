@@ -76,6 +76,28 @@ extension AppCoordinator {
             return false
         }
 
+        if let openFooterMenuSurface = activeOpenPlaybackFooterMenuSurface() {
+            if handleOpenPlaybackFooterMenuKey(
+                shortcutKey,
+                surface: openFooterMenuSurface,
+                isRepeat: isRepeat,
+                shortcuts: shortcuts,
+                dismiss: { [weak self] in
+                    self?.playback.closeFooterMenus(on: openFooterMenuSurface)
+                }
+            ) {
+                return true
+            }
+            if keyCode == 53, flags.isEmpty {
+                if !isRepeat {
+                    playback.closeFooterMenus(on: openFooterMenuSurface)
+                    playback.reconcileAccessibilityFocus()
+                }
+                return true
+            }
+            return !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command))
+        }
+
         // Plain `Cmd + C` prioritizes copying an active static or cue-reel
         // text selection (or focused editor) before any custom `⌘C` binding.
         if flags == .command,
@@ -106,16 +128,26 @@ extension AppCoordinator {
         }
 
         if let commandPanel = playback.commandPanelPresentation {
-            let cueShortcut: PlaybackShortcutAction? = commandPanel.page == .searchResults
-                ? shortcuts.action(for: shortcutKey, in: .commandPanelSearch)
-                : nil
+            let commandPanelSurface: PlaybackShortcutSurface? = switch commandPanel.page {
+            case .root:
+                nil
+            case .searchResults:
+                .commandPanelSearch
+            case .recentVideos:
+                .commandPanelRecentVideos
+            case .recentExcerpts:
+                .commandPanelRecentExcerpts
+            }
+            let secondaryShortcut = commandPanelSurface.flatMap {
+                shortcuts.action(for: shortcutKey, in: $0)
+            }
             return playback.handlePlaybackCommandPanelKeyDown(
                 commandPanel,
                 keyCode: keyCode,
                 modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                cueShortcut: cueShortcut
+                secondaryShortcut: secondaryShortcut
             )
         }
 
@@ -154,6 +186,25 @@ extension AppCoordinator {
             shortcuts: shortcuts,
             controllerHoldInput: controllerHoldInput
         )
+    }
+
+    private func activeOpenPlaybackFooterMenuSurface() -> PlaybackCueFooterSurface? {
+        if playback.commandPanelPresentation != nil {
+            if playback.footerMoreMenu?.surface == .commandPanel
+                || playback.excerptDestinationMenu?.surface == .commandPanel
+            {
+                return .commandPanel
+            }
+            return nil
+        }
+        if playback.subtitleFocusSession != nil {
+            if playback.footerMoreMenu?.surface == .playbackOverlay
+                || playback.excerptDestinationMenu?.surface == .playbackOverlay
+            {
+                return .playbackOverlay
+            }
+        }
+        return nil
     }
 
     func beginOrContinuePlaybackHoldFreeze(controllerInput: ControllerInput?) {

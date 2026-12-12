@@ -920,6 +920,35 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         }
     }
 
+    func pendingOrSelectedActionTarget() -> PlaybackSubtitleFocusActionTarget? {
+        guard isSessionActive, let selectedModule else {
+            return nil
+        }
+        switch selectedModule {
+        case .current:
+            let targetCue = pendingKeyboardNavigationTargetOrdinal.flatMap { cue(at: $0) }
+                ?? currentSnapshot?.selectedCue
+            guard let targetCue else {
+                return nil
+            }
+            return .current(PlaybackSubtitleFocusActionContext(
+                source: openSnapshot.source,
+                cue: targetCue
+            ))
+        case .playlist:
+            guard let playlistWindow,
+                  let targetOrdinal = pendingKeyboardNavigationTargetOrdinal
+                      ?? playlistWindow.selectedOrdinal,
+                  let item = playlistWindow.item(at: targetOrdinal)
+            else {
+                return nil
+            }
+            return .playlist(item)
+        case .collage:
+            return nil
+        }
+    }
+
     private func selectedActionTarget() -> PlaybackSubtitleFocusActionTarget? {
         guard let selectedModule else {
             return nil

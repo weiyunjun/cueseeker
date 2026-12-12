@@ -426,8 +426,17 @@
 "settings.shortcuts.action.toggleFullscreen" = "Enter / Exit Full Screen";
 "settings.shortcuts.action.openPlaybackOverlay" = "Open Playback Overlay";
 "settings.shortcuts.action.saveToExcerpt" = "Save to Excerpt List";
+"settings.shortcuts.action.openMoreMenu" = "Open More Menu";
+"settings.shortcuts.action.revealInFinder" = "Reveal in Finder";
 "settings.shortcuts.action.copyCueText" = "Copy Cue Text";
+"settings.shortcuts.action.copyCueGroupText" = "Copy Cue Group Text";
 "settings.shortcuts.action.copyDeepLink" = "Copy Deep Link";
+"settings.shortcuts.action.getInfo" = "Get Info";
+"settings.shortcuts.action.editCover" = "Edit Cover";
+"settings.shortcuts.action.markAsFinished" = "Mark as Finished";
+"settings.shortcuts.action.markAsUnwatched" = "Mark as Unwatched";
+"settings.shortcuts.action.markAsWatching" = "Mark as Watching";
+"settings.shortcuts.action.editExcerptList" = "Edit Excerpt List";
 "settings.shortcuts.action.copyCollage" = "Copy Collage";
 "settings.shortcuts.action.exportCollage" = "Export Collage";
 

@@ -345,7 +345,15 @@ final class PlaybackStore: ObservableObject {
         }
         return _playbackSubtitleDatabase
     }
-    weak var settings: SettingsStore?
+    weak var settings: SettingsStore? {
+        didSet {
+            cueGroupPresentationCancellable = settings?.cueGroupPresentation.$isEnabled
+                .dropFirst()
+                .sink { [weak self] _ in
+                    self?.handleCueGroupPresentationChanged()
+                }
+        }
+    }
     weak var workbenchLayout: WorkbenchLayoutState?
     weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
 
@@ -459,6 +467,7 @@ final class PlaybackStore: ObservableObject {
     private var errorMessageProviders: [PlaybackErrorLine: () -> String] = [:]
     private var errorExpiryTasks: [PlaybackErrorLine: Task<Void, Never>] = [:]
     private var languageChangeCancellable: AnyCancellable?
+    private var cueGroupPresentationCancellable: AnyCancellable?
 
     /// The player speed menu lives here rather than in the chrome view because
     /// The menu's keys arrive two ways: from the menu gate's monitor, which
@@ -496,6 +505,9 @@ final class PlaybackStore: ObservableObject {
     }
 
     func openExcerptDestinationMenu(_ menu: PlaybackExcerptDestinationMenu) {
+        if footerMoreMenu?.surface == menu.surface {
+            footerMoreMenu = nil
+        }
         excerptDestinationMenu = menu
     }
 
@@ -504,6 +516,47 @@ final class PlaybackStore: ObservableObject {
             return
         }
         excerptDestinationMenu = nil
+    }
+
+    /// The open footer `More` menu, and which footer it hangs off.
+    @Published private(set) var footerMoreMenu: PlaybackFooterMoreMenu?
+    let overlayFooterMoreMenuAnchor = MenuAnchorHandle()
+    let commandPanelFooterMoreMenuAnchor = MenuAnchorHandle()
+
+    func footerMoreMenuAnchor(for surface: PlaybackCueFooterSurface) -> MenuAnchorHandle {
+        switch surface {
+        case .playbackOverlay: overlayFooterMoreMenuAnchor
+        case .commandPanel: commandPanelFooterMoreMenuAnchor
+        }
+    }
+
+    func openFooterMoreMenu(_ menu: PlaybackFooterMoreMenu) {
+        if excerptDestinationMenu?.surface == menu.surface {
+            excerptDestinationMenu = nil
+        }
+        footerMoreMenu = menu
+    }
+
+    func closeFooterMoreMenu() {
+        guard footerMoreMenu != nil else {
+            return
+        }
+        footerMoreMenu = nil
+    }
+
+    func closeFooterMenus(on surface: PlaybackCueFooterSurface) {
+        if excerptDestinationMenu?.surface == surface {
+            excerptDestinationMenu = nil
+        }
+        if footerMoreMenu?.surface == surface {
+            footerMoreMenu = nil
+        }
+    }
+
+    private func handleCueGroupPresentationChanged() {
+        if footerMoreMenu?.closesOnCueGroupToggle == true {
+            closeFooterMoreMenu()
+        }
     }
 
     /// The open Player Subtitle Menu and what it lists; nil while closed.
@@ -653,12 +706,14 @@ final class PlaybackStore: ObservableObject {
             return
         }
 
+        closeFooterMenus(on: .playbackOverlay)
         session.invalidateForSourceReplacement()
         subtitleFocusSession = nil
     }
 
     func presentCommandPanel(_ presentation: PlaybackCommandPanelPresentation) {
         if presentation.page != commandPanelPresentation?.page {
+            closeFooterMenus(on: .commandPanel)
             commandPanelHeldPage = nil
             commandPanelRecentCardSelection.reset()
             if commandPanelPresentation != nil {
@@ -890,6 +945,7 @@ final class PlaybackStore: ObservableObject {
     @discardableResult
     func dismissCommandPanel() -> PlaybackCommandPanelPresentation? {
         defer {
+            closeFooterMenus(on: .commandPanel)
             commandPanelHeldPage = nil
             commandPanelPresentation = nil
             commandPanelRecentCardSelection.reset()

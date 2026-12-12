@@ -723,6 +723,20 @@ struct WorkbenchAccessibilityStateTests {
         #expect(libraryDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCard("emptyFolder")) == nil)
         #expect(libraryDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("f1"), direction: .right)
             == AccessibilityNodeID.workbenchMediaCard("f3"))
+
+        // Playback-side card grids omit card-level More button slots completely
+        let playbackGridDescriptor = WorkbenchMediaGridDescriptor(
+            orderedCardIDs: ["v1", "v2"],
+            availableCardIDs: ["v1", "v2"],
+            columnCount: 2,
+            includesMoreButtons: false
+        )
+        let playbackRange = AccessibilityRangeSource.grid(playbackGridDescriptor)
+        #expect(playbackRange.contains(AccessibilityNodeID.workbenchMediaCard("v1")))
+        #expect(!playbackRange.contains(AccessibilityNodeID.workbenchMediaCardMore("v1")))
+        #expect(playbackRange.step(from: AccessibilityNodeID.workbenchMediaCard("v1"), forward: true)
+            == AccessibilityNodeID.workbenchMediaCard("v2"))
+        #expect(playbackRange.step(from: AccessibilityNodeID.workbenchMediaCard("v2"), forward: true) == nil)
     }
 
     @Test

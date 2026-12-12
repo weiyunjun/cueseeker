@@ -87,10 +87,9 @@ enum PlaybackCueFooterKeys: Equatable {
 }
 
 enum PlaybackCueFooterActionID: String, Hashable, CaseIterable {
-    case excerpt
-    case copyCueText = "copy-cue-text"
-    case copyDeepLink = "copy-deep-link"
     case play
+    case excerpt
+    case more
     case copyCollage = "copy-collage"
     case exportCollage = "export-collage"
     case select
@@ -99,18 +98,21 @@ enum PlaybackCueFooterActionID: String, Hashable, CaseIterable {
 
     var subtitleFocusAction: PlaybackSubtitleFocusAction? {
         switch self {
-        case .excerpt:
-            return .excerpt
-        case .copyCueText:
-            return .copyCueText
-        case .copyDeepLink:
-            return .copyCueMarkdownLink
         case .play:
             return .playFromThisCue
+        case .excerpt:
+            return .excerpt
+        case .more:
+            return .openMoreMenu
         case .copyCollage, .exportCollage, .select, .close, .open:
             return nil
         }
     }
+}
+
+enum PlaybackCueFooterMenuKind: Equatable {
+    case excerptDestination
+    case more
 }
 
 /// One footer action: what it says, which key does the same thing, and the
@@ -119,20 +121,19 @@ struct PlaybackCueFooterAction: Identifiable {
     let id: PlaybackCueFooterActionID
     let title: String
     let keys: PlaybackCueFooterKeys
-    /// Whether the action hangs the Excerpt destination menu off its button
-    /// rather than finishing on its own. The button then takes its Open
-    /// appearance while the menu is up.
-    var opensExcerptDestinationMenu = false
+    /// Which footer dropdown menu hangs off this button, if any. While that
+    /// menu is up, the button wears its Open appearance and provides the
+    /// placement anchor.
+    var menuKind: PlaybackCueFooterMenuKind? = nil
     let perform: () -> Void
 
     static let cueActionIDs: [PlaybackCueFooterActionID] = [
-        .excerpt,
-        .copyCueText,
-        .copyDeepLink,
         .play,
+        .excerpt,
+        .more,
     ]
 
-    /// The four cue actions shared by Current, the subtitle Playlist and the
+    /// The three cue actions shared by Current, the subtitle Playlist and the
     /// Command Panel's search results.
     static func cueActions(
         playTitle: String,
@@ -144,19 +145,20 @@ struct PlaybackCueFooterAction: Identifiable {
             }
             let title: String
             let keys: PlaybackCueFooterKeys
+            let menuKind: PlaybackCueFooterMenuKind?
             switch actionID {
-            case .excerpt:
-                title = L("playback.save_to_excerpt")
-                keys = .shortcut(.saveToExcerpt)
-            case .copyCueText:
-                title = L("row_menu.copy_cue_text")
-                keys = .shortcut(.copyCueText)
-            case .copyDeepLink:
-                title = L("row_menu.copy_deep_link")
-                keys = .shortcut(.copyDeepLink)
             case .play:
                 title = playTitle
                 keys = .returnKey
+                menuKind = nil
+            case .excerpt:
+                title = L("playback.save_to_excerpt")
+                keys = .shortcut(.saveToExcerpt)
+                menuKind = .excerptDestination
+            case .more:
+                title = L("playback.more")
+                keys = .shortcut(.openMoreMenu)
+                menuKind = .more
             case .copyCollage, .exportCollage, .select, .close, .open:
                 return nil
             }
@@ -164,10 +166,29 @@ struct PlaybackCueFooterAction: Identifiable {
                 id: actionID,
                 title: title,
                 keys: keys,
-                opensExcerptDestinationMenu: actionID == .excerpt,
+                menuKind: menuKind,
                 perform: { request(subtitleAction) }
             )
         }
+    }
+
+    /// The two media-card actions shared by the video Playlist and the
+    /// Command Panel's Recent Videos / Recent Excerpt Lists pages.
+    static func mediaActions(
+        playTitle: String,
+        onPlay: @escaping () -> Void,
+        onMore: @escaping () -> Void
+    ) -> [Self] {
+        [
+            .primary(id: .play, title: playTitle, perform: onPlay),
+            Self(
+                id: .more,
+                title: L("playback.more"),
+                keys: .shortcut(.openMoreMenu),
+                menuKind: .more,
+                perform: onMore
+            ),
+        ]
     }
 
     /// The single action of a footer whose only key is Return.
@@ -202,6 +223,12 @@ struct PlaybackCueFooterAction: Identifiable {
     ) -> [Self] {
         [
             Self(
+                id: .select,
+                title: L("playback.select"),
+                keys: .returnKey,
+                perform: onSelect
+            ),
+            Self(
                 id: .copyCollage,
                 title: L("playback.collage.copy"),
                 keys: .shortcut(.copyCollage),
@@ -212,12 +239,6 @@ struct PlaybackCueFooterAction: Identifiable {
                 title: L("playback.collage.export"),
                 keys: .shortcut(.exportCollage),
                 perform: onExport
-            ),
-            Self(
-                id: .select,
-                title: L("playback.select"),
-                keys: .returnKey,
-                perform: onSelect
             ),
         ]
     }
@@ -267,6 +288,27 @@ struct PlaybackExcerptDestinationMenu: Identifiable, Equatable {
     }
 }
 
+/// The open footer `More` menu: which footer it hangs off, which shortcut
+/// surface it represents, whether toggling `Show Cue Group` closes it, and
+/// the exact menu items currently visible.
+struct PlaybackFooterMoreMenu: Identifiable, Equatable {
+    let openID = UUID()
+    let surface: PlaybackCueFooterSurface
+    let shortcutSurface: PlaybackShortcutSurface
+    let closesOnCueGroupToggle: Bool
+    let items: [WorkbenchCardMenuItem]
+
+    var id: PlaybackCueFooterSurface {
+        surface
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.openID == rhs.openID
+            && lhs.surface == rhs.surface
+            && lhs.shortcutSurface == rhs.shortcutSurface
+    }
+}
+
 struct PlaybackCueFooter: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
@@ -278,42 +320,38 @@ struct PlaybackCueFooter: View {
     let actions: [PlaybackCueFooterAction]
 
     var body: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-            if let status {
+        WrappingFlowLayout(
+            alignment: .leading,
+            horizontalSpacing: WorkbenchControlMetrics.redesignSpacing2,
+            verticalSpacing: WorkbenchControlMetrics.redesignSpacing1
+        ) {
+            if let status, !status.isEmpty {
                 WorkbenchSelectableText(
                     status,
                     fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
                     weight: .regular,
-                    color: WorkbenchRedesignColors.textMuted
+                    color: WorkbenchRedesignColors.textMuted,
+                    lineLimit: 1
                 )
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize()
                 .accessibilityIdentifier("playback-cue-footer-status")
             }
 
-            WrappingFlowLayout(
-                alignment: .trailing,
-                horizontalSpacing: WorkbenchControlMetrics.redesignSpacing2,
-                verticalSpacing: WorkbenchControlMetrics.redesignSpacing1
-            ) {
-                ForEach(actions) { action in
-                    PlaybackCueFooterActionButton(
+            ForEach(actions) { action in
+                PlaybackCueFooterActionButton(
+                    surface: surface,
+                    action: action,
+                    shortcuts: playbackShortcuts,
+                    accessibilityNodeID: AccessibilityNodeID.playbackFooterAction(
                         surface: surface,
-                        action: action,
-                        shortcuts: playbackShortcuts,
-                        accessibilityNodeID: AccessibilityNodeID.playbackFooterAction(
-                            surface: surface,
-                            actionID: action.id
-                        ),
-                        isOpen: action.opensExcerptDestinationMenu
-                            && openMenu != nil,
-                        excerptAnchorHandle: action.opensExcerptDestinationMenu
-                            ? playback.excerptDestinationAnchor(for: surface)
-                            : nil
-                    )
-                }
+                        actionID: action.id
+                    ),
+                    isOpen: isMenuOpen(for: action),
+                    anchorHandle: menuAnchorHandle(for: action)
+                )
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(WorkbenchRedesignColors.textMuted)
         .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
         .frame(minHeight: PlaybackCueFooterMetrics.minimumHeight)
@@ -329,58 +367,96 @@ struct PlaybackCueFooter: View {
         }
         .onDisappear {
             // A menu belongs to the surface that opened it: switching modules
-            // or closing the surface takes the footer away, and the menu with
+            // or closing the surface takes the footer away, and its menus with
             // it.
-            if openMenu != nil {
-                playback.closeExcerptDestinationMenu()
-            }
+            playback.closeFooterMenus(on: surface)
         }
         .interfaceLayer(surface.interfaceLayer)
         .accessibilityIdentifier("playback-cue-footer")
     }
 
-    /// The destination menu, but only while it belongs to this footer: the
-    /// Command Panel's footer and the Overlay's are both mounted when the panel
-    /// is stacked above the Overlay.
-    private var openMenu: PlaybackExcerptDestinationMenu? {
-        guard let menu = playback.excerptDestinationMenu,
-              menu.surface == surface
-        else {
-            return nil
+    private func isMenuOpen(for action: PlaybackCueFooterAction) -> Bool {
+        switch action.menuKind {
+        case .excerptDestination:
+            playback.excerptDestinationMenu?.surface == surface
+        case .more:
+            playback.footerMoreMenu?.surface == surface
+        case nil:
+            false
         }
-        return menu
+    }
+
+    private func menuAnchorHandle(for action: PlaybackCueFooterAction) -> MenuAnchorHandle? {
+        switch action.menuKind {
+        case .excerptDestination:
+            playback.excerptDestinationAnchor(for: surface)
+        case .more:
+            playback.footerMoreMenuAnchor(for: surface)
+        case nil:
+            nil
+        }
     }
 }
 
 extension View {
-    /// Hosts `PlaybackCueFooter`'s `Save to Excerpt List` destination menu on
+    /// Hosts `PlaybackCueFooter`'s `Save to Excerpt List` and `More` menus on
     /// the outer layer container (`PlaybackOverlay` or `PlaybackCommandPanel`).
-    func playbackExcerptDestinationPopover(
+    func playbackFooterPopovers(
         surface: PlaybackCueFooterSurface
     ) -> some View {
-        modifier(PlaybackExcerptDestinationPopoverModifier(surface: surface))
+        modifier(PlaybackFooterPopoversModifier(surface: surface))
     }
 }
 
-private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
+private struct PlaybackFooterPresentedMenu: Identifiable, Equatable {
+    enum Content: Equatable {
+        case excerptDestination(PlaybackExcerptDestinationMenu)
+        case more(PlaybackFooterMoreMenu)
+    }
+
+    let content: Content
+    let keymap: PlaybackShortcutKeymap
+    let language: AppLanguage
+
+    var id: String {
+        switch content {
+        case .excerptDestination(let menu):
+            "excerpt:\(menu.surface)"
+        case .more(let menu):
+            "more:\(menu.openID.uuidString)"
+        }
+    }
+}
+
+private struct PlaybackFooterPopoversModifier: ViewModifier {
     let surface: PlaybackCueFooterSurface
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var playback: PlaybackStore
     @EnvironmentObject private var playbackShortcuts: PlaybackShortcutStore
+    @EnvironmentObject private var localization: AppLocalizationStore
 
     func body(content: Content) -> some View {
-        let menuBinding = Binding<PlaybackExcerptDestinationMenu?>(
+        let menuBinding = Binding<PlaybackFooterPresentedMenu?>(
             get: {
-                guard let menu = playback.excerptDestinationMenu,
-                      menu.surface == surface
-                else {
-                    return nil
+                if let menu = playback.footerMoreMenu, menu.surface == surface {
+                    return PlaybackFooterPresentedMenu(
+                        content: .more(menu),
+                        keymap: playbackShortcuts.keymap,
+                        language: localization.language
+                    )
                 }
-                return menu
+                if let menu = playback.excerptDestinationMenu, menu.surface == surface {
+                    return PlaybackFooterPresentedMenu(
+                        content: .excerptDestination(menu),
+                        keymap: playbackShortcuts.keymap,
+                        language: localization.language
+                    )
+                }
+                return nil
             },
             set: { next in
-                if next == nil, playback.excerptDestinationMenu?.surface == surface {
-                    playback.closeExcerptDestinationMenu()
+                if next == nil {
+                    playback.closeFooterMenus(on: surface)
                 }
             }
         )
@@ -388,67 +464,132 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
             item: menuBinding,
             owner: surface.interfaceLayer,
             menuGate: playback.interfaceLayers.menuGate,
-            configuration: { menu in
-                WorkbenchPopoverConfiguration(
-                    anchor: .handle(playback.excerptDestinationAnchor(for: surface)),
-                    kind: .excerptDestinationMenu,
-                    gap: WorkbenchControlMetrics.redesignSpacing1,
-                    boundary: .dropdown(),
-                    selectablePositions: ExcerptDestinationMenu.selectablePositions(
-                        destinationCount: menu.destinations.count
-                    ),
-                    initiallySuppressed: true,
-                    telemetry: ("footer_excerpt_destination_menu", "footer_save_to_excerpt"),
-                    handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
-                        handleKey(
-                            keyCode,
-                            modifierFlags: modifierFlags,
-                            isRepeat: isRepeat,
-                            menu: menu,
-                            highlight: highlight,
-                            dismiss: dismiss
-                        )
-                    },
-                    onDismiss: {
-                        if playback.excerptDestinationMenu?.surface == surface {
-                            playback.closeExcerptDestinationMenu()
-                        }
-                    }
-                )
+            configuration: { presented in
+                popoverConfiguration(for: presented)
             },
-            content: { menu, layout, highlight, dismiss in
-                ExcerptDestinationMenu(
-                    destinations: menu.destinations,
-                    highlight: highlight,
-                    maximumHeight: layout.maximumHeight,
-                    onSelect: { destination in
-                        dismiss()
-                        saveToDestination(destination, menu: menu)
-                    },
-                    onCreateList: {
-                        dismiss()
-                        createDestinationList(menu: menu)
-                    }
-                )
+            content: { presented, layout, highlight, dismiss in
+                switch presented.content {
+                case .excerptDestination(let menu):
+                    ExcerptDestinationMenu(
+                        destinations: menu.destinations,
+                        highlight: highlight,
+                        maximumHeight: layout.maximumHeight,
+                        onSelect: { destination in
+                            dismiss()
+                            saveToDestination(destination, menu: menu)
+                        },
+                        onCreateList: {
+                            dismiss()
+                            createDestinationList(menu: menu)
+                        }
+                    )
+                case .more(let menu):
+                    WorkbenchCardMenuPopover(
+                        items: menu.items,
+                        highlight: highlight,
+                        maximumHeight: layout.maximumHeight,
+                        shortcuts: presented.keymap,
+                        onDismiss: dismiss
+                    )
+                }
             }
         )
+    }
+
+    private func popoverConfiguration(
+        for presented: PlaybackFooterPresentedMenu
+    ) -> WorkbenchPopoverConfiguration {
+        switch presented.content {
+        case .excerptDestination(let menu):
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(playback.excerptDestinationAnchor(for: surface)),
+                kind: .excerptDestinationMenu,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                boundary: .dropdown(),
+                selectablePositions: ExcerptDestinationMenu.selectablePositions(
+                    destinationCount: menu.destinations.count
+                ),
+                initiallySuppressed: true,
+                telemetry: ("footer_excerpt_destination_menu", "footer_save_to_excerpt"),
+                handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
+                    handleKey(
+                        keyCode,
+                        modifierFlags: modifierFlags,
+                        isRepeat: isRepeat,
+                        highlight: highlight,
+                        dismiss: dismiss
+                    ) { position in
+                        if menu.destinations.indices.contains(position) {
+                            let destination = menu.destinations[position]
+                            dismiss()
+                            saveToDestination(destination, menu: menu)
+                        } else if position == menu.destinations.count {
+                            dismiss()
+                            createDestinationList(menu: menu)
+                        }
+                    }
+                },
+                onDismiss: {
+                    if playback.excerptDestinationMenu?.surface == surface {
+                        playback.closeExcerptDestinationMenu()
+                    }
+                }
+            )
+        case .more(let menu):
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(playback.footerMoreMenuAnchor(for: surface)),
+                kind: .playbackFooterMoreMenu,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                boundary: .dropdown(),
+                selectablePositions: menu.items.enumerated().compactMap { offset, item in
+                    (!item.isDivider && item.isEnabled) ? offset : nil
+                },
+                initiallySuppressed: true,
+                telemetry: ("footer_more_menu", "footer_more"),
+                handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
+                    handleKey(
+                        keyCode,
+                        modifierFlags: modifierFlags,
+                        isRepeat: isRepeat,
+                        highlight: highlight,
+                        dismiss: dismiss
+                    ) { position in
+                        guard menu.items.indices.contains(position) else {
+                            return
+                        }
+                        let item = menu.items[position]
+                        guard !item.isDivider, item.isEnabled else {
+                            return
+                        }
+                        dismiss()
+                        item.action()
+                    }
+                },
+                onDismiss: {
+                    if playback.footerMoreMenu?.openID == menu.openID {
+                        playback.closeFooterMoreMenu()
+                    }
+                }
+            )
+        }
     }
 
     private func handleKey(
         _ keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
-        menu: PlaybackExcerptDestinationMenu,
         highlight: MenuHighlightModel,
-        dismiss: @escaping () -> Void
+        dismiss: @escaping () -> Void,
+        onActivatePosition: @escaping (Int) -> Void
     ) -> Bool {
         let pressedKey = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
-        if let saveToExcerptKey = playbackShortcuts.keymap.effectiveKey(for: .saveToExcerpt),
-           pressedKey == saveToExcerptKey
-        {
-            if !isRepeat {
-                dismiss()
-            }
+        if appState.handleOpenPlaybackFooterMenuKey(
+            pressedKey,
+            surface: surface,
+            isRepeat: isRepeat,
+            shortcuts: playbackShortcuts.keymap,
+            dismiss: dismiss
+        ) {
             return true
         }
         return highlight.handleStandardMenuKey(
@@ -460,14 +601,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
                 else {
                     return
                 }
-                if menu.destinations.indices.contains(position) {
-                    let destination = menu.destinations[position]
-                    dismiss()
-                    saveToDestination(destination, menu: menu)
-                } else if position == menu.destinations.count {
-                    dismiss()
-                    createDestinationList(menu: menu)
-                }
+                onActivatePosition(position)
             },
             onDismiss: {
                 if !isRepeat {
@@ -509,7 +643,7 @@ private struct PlaybackCueFooterActionButton: View {
     /// The menu this button opened is up. It wears the same background it wears
     /// on hover for as long as that menu stays open.
     var isOpen = false
-    var excerptAnchorHandle: MenuAnchorHandle? = nil
+    var anchorHandle: MenuAnchorHandle? = nil
 
     @State private var isHovered = false
     @State private var isPressed = false
@@ -585,8 +719,8 @@ private struct PlaybackCueFooterActionButton: View {
         .focusable(false)
         .onPointerHover { isHovered = $0 }
         .background {
-            if let excerptAnchorHandle {
-                MenuAnchorProbe(handle: excerptAnchorHandle)
+            if let anchorHandle {
+                MenuAnchorProbe(handle: anchorHandle)
             }
         }
         .accessibilityIdentifier("playback-cue-footer-action-\(action.id.rawValue)")

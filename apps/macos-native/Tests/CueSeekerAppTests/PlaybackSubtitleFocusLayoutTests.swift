@@ -33,6 +33,36 @@ struct PlaybackSubtitleFocusLayoutTests {
             selectedCount: -1
         ) == "0 / 100 cues selected")
 
+        var requestedCueActions: [PlaybackSubtitleFocusAction] = []
+        let cueActions = PlaybackCueFooterAction.cueActions(playTitle: "Play") {
+            requestedCueActions.append($0)
+        }
+        #expect(cueActions.map(\.id) == [.play, .excerpt, .more])
+        #expect(cueActions.map(\.keys) == [
+            .returnKey,
+            .shortcut(.saveToExcerpt),
+            .shortcut(.openMoreMenu),
+        ])
+        #expect(cueActions.map(\.menuKind) == [nil, .excerptDestination, .more])
+        cueActions.forEach { $0.perform() }
+        #expect(requestedCueActions == [.playFromThisCue, .excerpt, .openMoreMenu])
+
+        var mediaPlayed = 0
+        var mediaMore = 0
+        let mediaActions = PlaybackCueFooterAction.mediaActions(
+            playTitle: "Resume",
+            onPlay: { mediaPlayed += 1 },
+            onMore: { mediaMore += 1 }
+        )
+        #expect(mediaActions.map(\.id) == [.play, .more])
+        #expect(mediaActions.map(\.title) == ["Resume", L("playback.more")])
+        #expect(mediaActions.map(\.keys) == [.returnKey, .shortcut(.openMoreMenu)])
+        #expect(mediaActions.map(\.menuKind) == [nil, .more])
+        mediaActions[0].perform()
+        mediaActions[1].perform()
+        #expect(mediaPlayed == 1)
+        #expect(mediaMore == 1)
+
         var copied = 0
         var exported = 0
         var selected = 0
@@ -41,19 +71,19 @@ struct PlaybackSubtitleFocusLayoutTests {
             onExport: { exported += 1 },
             onSelect: { selected += 1 }
         )
-        #expect(collageActions.map(\.id) == [.copyCollage, .exportCollage, .select])
-        #expect(collageActions.map(\.title) == ["Copy Collage", "Export Collage", "Select"])
+        #expect(collageActions.map(\.id) == [.select, .copyCollage, .exportCollage])
+        #expect(collageActions.map(\.title) == ["Select", "Copy Collage", "Export Collage"])
         #expect(collageActions.map(\.keys) == [
+            .returnKey,
             .shortcut(.copyCollage),
             .shortcut(.exportCollage),
-            .returnKey,
         ])
         collageActions[0].perform()
         collageActions[1].perform()
         collageActions[2].perform()
+        #expect(selected == 1)
         #expect(copied == 1)
         #expect(exported == 1)
-        #expect(selected == 1)
 
         var closed = 0
         let closeAction = PlaybackCueFooterAction.close { closed += 1 }
