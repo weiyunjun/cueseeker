@@ -1,6 +1,6 @@
 import CueSeekerCore
 
-enum PlaybackSubtitleFocusAction: Equatable, Sendable {
+enum PlaybackSubtitleFocusAction: CaseIterable, Equatable, Sendable {
     case excerpt
     case openMoreMenu
     case revealInFinder
@@ -8,6 +8,18 @@ enum PlaybackSubtitleFocusAction: Equatable, Sendable {
     case copyCueGroupText
     case copyCueMarkdownLink
     case playFromThisCue
+
+    var shortcutAction: PlaybackShortcutAction? {
+        switch self {
+        case .excerpt: .saveToExcerpt
+        case .openMoreMenu: .openMoreMenu
+        case .revealInFinder: .revealInFinder
+        case .copyCueText: .copyCueText
+        case .copyCueGroupText: .copyCueGroupText
+        case .copyCueMarkdownLink: .copyDeepLink
+        case .playFromThisCue: nil
+        }
+    }
 }
 
 enum PlaybackSubtitleFocusActionTarget: Equatable, Sendable {

@@ -226,7 +226,7 @@ struct PlaybackCommandPanel: View {
                 },
                 onOpenSelectedItem: openSelectedItem,
                 onMore: {
-                    appState.toggleCommandPanelRecentVideoMoreMenu()
+                    playback.toggleFooterMoreMenu(on: .commandPanel)
                 }
             )
         case .recentExcerpts:
@@ -252,7 +252,7 @@ struct PlaybackCommandPanel: View {
                 },
                 onOpenSelectedItem: openSelectedItem,
                 onMore: {
-                    appState.toggleCommandPanelRecentExcerptMoreMenu()
+                    playback.toggleFooterMoreMenu(on: .commandPanel)
                 }
             )
         }
@@ -455,16 +455,10 @@ private struct PlaybackCommandPanelRoot: View {
                             : L("playback.open"),
                         perform: onOpenSelectedItem
                     ),
-                ]
+                ],
+                leadingInset: PlaybackCommandPanelMetrics.contentInset,
+                trailingInset: PlaybackCommandPanelMetrics.contentInset
             )
-            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.borderDivider)
-                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                    .allowsHitTesting(false)
-            }
         }
     }
 
@@ -762,17 +756,9 @@ private struct PlaybackCommandPanelSearchResults: View {
                             playTitle: L("playback.play"),
                             request: onRequestAction
                         )
-                        : []
+                        : [],
+                    trailingInset: PlaybackCommandPanelMetrics.contentInset
                 )
-                .padding(.leading, PlaybackSubtitleFocusMetrics.contentInset)
-                .padding(.trailing, PlaybackCommandPanelMetrics.contentInset)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.borderDivider)
-                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                        .allowsHitTesting(false)
-                }
             }
         }
         .onDisappear {
@@ -955,17 +941,9 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                         playTitle: primaryActionTitle,
                         onPlay: onOpenSelectedItem,
                         onMore: onMore
-                    )
+                    ),
+                trailingInset: PlaybackCommandPanelMetrics.contentInset
             )
-            .padding(.leading, PlaybackSubtitleFocusMetrics.contentInset)
-            .padding(.trailing, PlaybackCommandPanelMetrics.contentInset)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.borderDivider)
-                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                    .allowsHitTesting(false)
-            }
         }
         .cardHighlightFreeze(selection.highlight)
         .onAppear {

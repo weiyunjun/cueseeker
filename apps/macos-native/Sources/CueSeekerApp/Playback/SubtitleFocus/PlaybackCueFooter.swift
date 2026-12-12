@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CueSeekerCore
 import SwiftUI
 
@@ -398,6 +399,9 @@ struct PlaybackCueFooter: View {
     let surface: PlaybackCueFooterSurface
     let status: String?
     let actions: [PlaybackCueFooterAction]
+    var leadingInset: CGFloat = PlaybackSubtitleFocusMetrics.contentInset
+    var trailingInset: CGFloat = PlaybackSubtitleFocusMetrics.contentInset
+    var contentMaxWidth: CGFloat? = nil
 
     var body: some View {
         PlaybackFooterLayout(hasStatus: status?.isEmpty == false) {
@@ -431,6 +435,16 @@ struct PlaybackCueFooter: View {
         .foregroundStyle(WorkbenchRedesignColors.textMuted)
         .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
         .frame(minHeight: PlaybackCueFooterMetrics.minimumHeight)
+        .frame(maxWidth: contentMaxWidth ?? .infinity)
+        .padding(.leading, leadingInset)
+        .padding(.trailing, trailingInset)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
         .environment(\.workbenchAccessibilitySection, 2)
         .background {
             if surface == .playbackOverlay {
@@ -604,6 +618,9 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                         }
                     }
                 },
+                handleControllerButton: { button, isRepeat, dismiss in
+                    handleControllerButton(button, isRepeat: isRepeat, dismiss: dismiss)
+                },
                 onDismiss: {
                     if playback.excerptDestinationMenu?.surface == surface {
                         playback.closeExcerptDestinationMenu()
@@ -612,6 +629,7 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
             )
         case .more(let menu):
             let items = menu.items
+            let isCueSurface = !menu.shortcutSurface.isDisjoint(with: .allCueSurfaces)
             return WorkbenchPopoverConfiguration(
                 anchor: .handle(playback.footerMoreMenuAnchor(for: surface)),
                 kind: .playbackFooterMoreMenu,
@@ -640,6 +658,9 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                         item.action()
                     }
                 },
+                handleControllerButton: isCueSurface ? { button, isRepeat, dismiss in
+                    handleControllerButton(button, isRepeat: isRepeat, dismiss: dismiss)
+                } : nil,
                 onDismiss: {
                     if playback.footerMoreMenu?.openID == menu.openID {
                         playback.closeFooterMoreMenu()
@@ -647,6 +668,29 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                 }
             )
         }
+    }
+
+    private func handleControllerButton(
+        _ button: ControllerButton,
+        isRepeat: Bool,
+        dismiss: @escaping () -> Void
+    ) -> Bool {
+        let keyCode: UInt16
+        switch button {
+        case .west:
+            keyCode = UInt16(kVK_ANSI_C)
+        case .north:
+            keyCode = UInt16(kVK_ANSI_S)
+        default:
+            return false
+        }
+        return playback.handleOpenFooterMenuKey(
+            PlaybackShortcutKey(keyCode: keyCode, modifierFlags: []),
+            surface: surface,
+            isRepeat: isRepeat,
+            shortcuts: .defaults,
+            dismiss: dismiss
+        )
     }
 
     private func handleKey(
@@ -658,7 +702,7 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
         onActivatePosition: @escaping (Int) -> Void
     ) -> Bool {
         let pressedKey = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
-        if appState.handleOpenPlaybackFooterMenuKey(
+        if playback.handleOpenFooterMenuKey(
             pressedKey,
             surface: surface,
             isRepeat: isRepeat,

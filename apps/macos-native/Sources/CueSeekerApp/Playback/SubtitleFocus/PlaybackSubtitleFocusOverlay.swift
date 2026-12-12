@@ -316,17 +316,6 @@ struct PlaybackOverlay: View {
                     onSelect: { _ = session.toggleFocusedCollageCueSelection() }
                 )
             )
-            .padding(
-                .horizontal,
-                PlaybackSubtitleFocusMetrics.contentInset
-            )
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.borderDivider)
-                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                    .allowsHitTesting(false)
-            }
         }
     }
 }
@@ -428,17 +417,9 @@ private struct PlaybackOverlayCueFooter: View {
             actions: PlaybackCueFooterAction.cueActions(
                 playTitle: L("playback.play"),
                 request: onRequestAction
-            )
+            ),
+            contentMaxWidth: PlaybackSubtitleFocusMetrics.contentMaxWidth
         )
-        .frame(maxWidth: PlaybackSubtitleFocusMetrics.contentMaxWidth)
-        .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(WorkbenchRedesignColors.borderDivider)
-                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                .allowsHitTesting(false)
-        }
     }
 }
 

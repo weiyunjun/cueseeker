@@ -4,7 +4,7 @@ import SwiftUI
 struct PlaybackLibraryOverlay: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
-    @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var playback: PlaybackStore
     @ObservedObject var store: PlaybackLibrarySessionStore
     @ObservedObject private var selection: PlaybackMediaSelectionStore
     @ObservedObject private var library: LibraryStore
@@ -54,21 +54,10 @@ struct PlaybackLibraryOverlay: View {
                             _ = onOpenEpisode(video)
                         },
                         onMore: {
-                            appState.togglePlaybackOverlayVideoPlaylistMoreMenu()
+                            playback.toggleFooterMoreMenu(on: .playbackOverlay)
                         }
                     )
                 )
-                .padding(
-                    .horizontal,
-                    PlaybackSubtitleFocusMetrics.contentInset
-                )
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.borderDivider)
-                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                        .allowsHitTesting(false)
-                }
             }
         }
         // The overlay reuses the workbench episode grid; it must answer for

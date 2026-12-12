@@ -97,9 +97,6 @@ extension PlaybackStore {
             return false
         }
         if interfaceLayers.menuGate.hasBlockingOpenMenu {
-            if let handled = handleOpenPlaybackFooterMenuControllerInput(input) {
-                return handled
-            }
             return interfaceLayers.menuGate.routeControllerInput(input)
         }
         let resolvedTextInputState = textInputState
@@ -207,52 +204,6 @@ extension PlaybackStore {
                 keyboardEquivalent(keyCode, isRepeat: isRepeat, nativeTextAction: nativeTextAction)
             }
         )
-    }
-
-    private func handleOpenPlaybackFooterMenuControllerInput(
-        _ input: ControllerInput
-    ) -> Bool? {
-        guard case .button(let button, let isRepeat) = input,
-              button == .west || button == .north,
-              let topMenu = interfaceLayers.menuGate.topUncoveredBlockingMenu,
-              topMenu.kind == .excerptDestinationMenu
-                  || topMenu.kind == .playbackFooterMoreMenu
-        else {
-            return nil
-        }
-        let surface: PlaybackCueFooterSurface
-        switch topMenu.owner {
-        case .playbackOverlay:
-            surface = .playbackOverlay
-        case .commandPanel:
-            surface = .commandPanel
-        default:
-            return nil
-        }
-        let isCategory1Menu: Bool
-        if let menu = footerMoreMenu, menu.surface == surface {
-            isCategory1Menu = !menu.shortcutSurface.isDisjoint(with: .allCueSurfaces)
-        } else if let menu = excerptDestinationMenu, menu.surface == surface {
-            isCategory1Menu = true
-        } else {
-            isCategory1Menu = false
-        }
-        guard isCategory1Menu else {
-            return nil
-        }
-        let keyCode: UInt16 = button == .west
-            ? UInt16(kVK_ANSI_C)
-            : UInt16(kVK_ANSI_S)
-        _ = coordinator?.handleOpenPlaybackFooterMenuKey(
-            PlaybackShortcutKey(keyCode: keyCode, modifierFlags: []),
-            surface: surface,
-            isRepeat: isRepeat,
-            shortcuts: .defaults,
-            dismiss: { [weak self] in
-                self?.closeFooterMenus(on: surface)
-            }
-        )
-        return true
     }
 
     private func handlePlaybackCollageControllerButton(
@@ -428,29 +379,6 @@ extension PlaybackStore {
     }
 
     // MARK: - Playback Keyboard Branches & Helpers
-
-    /// The cue action behind an Overlay shortcut, shared by Current, the
-    /// subtitle Playlist and the Command Panel's search results.
-    static func cueAction(
-        for shortcut: PlaybackShortcutAction
-    ) -> PlaybackSubtitleFocusAction? {
-        switch shortcut {
-        case .saveToExcerpt:
-            .excerpt
-        case .openMoreMenu:
-            .openMoreMenu
-        case .revealInFinder:
-            .revealInFinder
-        case .copyCueText:
-            .copyCueText
-        case .copyCueGroupText:
-            .copyCueGroupText
-        case .copyDeepLink:
-            .copyCueMarkdownLink
-        default:
-            nil
-        }
-    }
 
     static func mediaSelectionDirection(
         for keyCode: UInt16
@@ -631,10 +559,11 @@ extension PlaybackStore {
             }
 
             if let secondaryShortcut,
-               coordinator?.performPlaybackCommandPanelSecondaryShortcut(
+               performFooterShortcut(
                    secondaryShortcut,
+                   on: .commandPanel,
                    isRepeat: isRepeat
-               ) == true
+               )
             {
                 return true
             }
@@ -689,10 +618,11 @@ extension PlaybackStore {
             }
         }
         if let secondaryShortcut,
-           coordinator?.performPlaybackCommandPanelSecondaryShortcut(
+           performFooterShortcut(
                secondaryShortcut,
+               on: .commandPanel,
                isRepeat: isRepeat
-           ) == true
+           )
         {
             return true
         }
@@ -795,28 +725,11 @@ extension PlaybackStore {
                 return true
             case .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink,
                  .getInfo, .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching:
-                if usesMediaPlaylist {
-                    return coordinator?.performPlaybackOverlayVideoPlaylistShortcut(
-                        overlayShortcut,
-                        isRepeat: isRepeat
-                    ) == true
-                }
-                guard subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true,
-                      let cueAction = Self.cueAction(for: overlayShortcut),
-                      coordinator?.canPerformCueShortcut(
-                          overlayShortcut,
-                          subtitlePath: coordinator?.activeCueSubtitlePath(on: .playbackOverlay),
-                          shortcutSurface: overlaySurface
-                      ) == true
-                else {
-                    return false
-                }
-                guard !isRepeat || overlayShortcut.allowsKeyRepeat else {
-                    return true
-                }
-                _ = coordinator?.requestPlaybackSubtitleFocusAction(cueAction)
-                reconcileAccessibilityFocus()
-                return true
+                return performFooterShortcut(
+                    overlayShortcut,
+                    on: .playbackOverlay,
+                    isRepeat: isRepeat
+                )
             default:
                 break
             }

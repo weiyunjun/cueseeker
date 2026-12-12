@@ -6,32 +6,33 @@ import Testing
 
 @Suite
 struct PlaybackSubtitleFocusLayoutTests {
+    @MainActor
     @Test
     func playbackCueFooterFormatsCompleteAndPreviewLimitedCounts() {
-        #expect(PlaybackCueFooterStatus.cues(totalCount: 6) == "6 cues")
-        #expect(PlaybackCueFooterStatus.cues(totalCount: -1) == "0 cues")
-        #expect(PlaybackCueFooterStatus.videos(totalCount: 4) == "4 videos")
-        #expect(PlaybackCueFooterStatus.videos(totalCount: -1) == "0 videos")
-        #expect(PlaybackCueFooterStatus.cues(totalCount: 1) == "1 cue")
-        #expect(PlaybackCueFooterStatus.videos(totalCount: 1) == "1 video")
-        #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 1) == "1 excerpt list")
-        #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 0) == "0 excerpt lists")
-        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 1) == "1 result")
-        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 6) == "6 results")
-        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 250) == "250 results")
-        #expect(PlaybackCueFooterStatus.searchResults(totalCount: -1) == "0 results")
+        #expect(PlaybackCueFooterStatus.cues(totalCount: 6) == L("playback.cue_count.other", 6))
+        #expect(PlaybackCueFooterStatus.cues(totalCount: -1) == L("playback.cue_count.other", 0))
+        #expect(PlaybackCueFooterStatus.videos(totalCount: 4) == L("playback.video_count.other", 4))
+        #expect(PlaybackCueFooterStatus.videos(totalCount: -1) == L("playback.video_count.other", 0))
+        #expect(PlaybackCueFooterStatus.cues(totalCount: 1) == L("playback.cue_count.one"))
+        #expect(PlaybackCueFooterStatus.videos(totalCount: 1) == L("playback.video_count.one"))
+        #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 1) == L("playback.excerpt_list_count.one"))
+        #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 0) == L("playback.excerpt_list_count.other", 0))
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 1) == L("playback.result_count.one"))
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 6) == L("playback.result_count.other", 6))
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 250) == L("playback.result_count.other", 250))
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: -1) == L("playback.result_count.other", 0))
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: 1
-        ) == "1 / 100 cues selected")
+        ) == L("playback.collage.selected_cue_count", 1, 100))
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: 0
-        ) == "0 / 100 cues selected")
+        ) == L("playback.collage.selected_cue_count", 0, 100))
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: 100
-        ) == "100 / 100 cues selected")
+        ) == L("playback.collage.selected_cue_count", 100, 100))
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: -1
-        ) == "0 / 100 cues selected")
+        ) == L("playback.collage.selected_cue_count", 0, 100))
 
         var requestedCueActions: [PlaybackSubtitleFocusAction] = []
         let cueActions = PlaybackCueFooterAction.cueActions(playTitle: "Play") {
@@ -72,7 +73,11 @@ struct PlaybackSubtitleFocusLayoutTests {
             onSelect: { selected += 1 }
         )
         #expect(collageActions.map(\.id) == [.select, .copyCollage, .exportCollage])
-        #expect(collageActions.map(\.title) == ["Select", "Copy Collage", "Export Collage"])
+        #expect(collageActions.map(\.title) == [
+            L("playback.select"),
+            L("playback.collage.copy"),
+            L("playback.collage.export"),
+        ])
         #expect(collageActions.map(\.keys) == [
             .returnKey,
             .shortcut(.copyCollage),

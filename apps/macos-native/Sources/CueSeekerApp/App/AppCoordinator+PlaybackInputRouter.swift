@@ -85,28 +85,6 @@ extension AppCoordinator {
             return false
         }
 
-        if let openFooterMenuSurface = activeOpenPlaybackFooterMenuSurface() {
-            if handleOpenPlaybackFooterMenuKey(
-                shortcutKey,
-                surface: openFooterMenuSurface,
-                isRepeat: isRepeat,
-                shortcuts: shortcuts,
-                dismiss: { [weak self] in
-                    self?.playback.closeFooterMenus(on: openFooterMenuSurface)
-                }
-            ) {
-                return true
-            }
-            if keyCode == 53, flags.isEmpty {
-                if !isRepeat {
-                    playback.closeFooterMenus(on: openFooterMenuSurface)
-                    playback.reconcileAccessibilityFocus()
-                }
-                return true
-            }
-            return !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command))
-        }
-
         if reconcilesAccessibilityFocus {
             playback.reconcileAccessibilityFocus()
         }
@@ -186,25 +164,6 @@ extension AppCoordinator {
             shortcuts: shortcuts,
             controllerHoldInput: controllerHoldInput
         )
-    }
-
-    private func activeOpenPlaybackFooterMenuSurface() -> PlaybackCueFooterSurface? {
-        if playback.commandPanelPresentation != nil {
-            if playback.footerMoreMenu?.surface == .commandPanel
-                || playback.excerptDestinationMenu?.surface == .commandPanel
-            {
-                return .commandPanel
-            }
-            return nil
-        }
-        if playback.subtitleFocusSession != nil {
-            if playback.footerMoreMenu?.surface == .playbackOverlay
-                || playback.excerptDestinationMenu?.surface == .playbackOverlay
-            {
-                return .playbackOverlay
-            }
-        }
-        return nil
     }
 
     func beginOrContinuePlaybackHoldFreeze(controllerInput: ControllerInput?) {

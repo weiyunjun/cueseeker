@@ -223,14 +223,15 @@ enum LibraryVideoCardMenu {
                 )
             )
         }
-        if !videoPath.isRemoteMediaPath {
+        let trimmedVideoPath = videoPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedVideoPath.isEmpty && !trimmedVideoPath.isRemoteMediaPath {
             items.append(
                 LibraryCardContextMenuItem(
                     title: L("library.open_folder"),
                     icon: .finder,
                     shortcutAction: includesShortcutActions ? .revealInFinder : nil
                 ) {
-                    actions.revealFile(videoPath)
+                    actions.revealFile(trimmedVideoPath)
                 }
             )
         }

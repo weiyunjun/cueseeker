@@ -785,6 +785,7 @@ struct WorkbenchPopoverConfiguration {
     var resolveWrappedSizeAndLayout: ((_ roomWidth: CGFloat, _ boundsHeight: CGFloat, _ anchorWidth: CGFloat) -> (size: CGSize, layout: WorkbenchPopoverLayout))? = nil
     var onActivate: ((Int) -> Void)? = nil
     var handleKey: ((_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
+    var handleControllerButton: ((_ button: ControllerButton, _ isRepeat: Bool, _ dismiss: @escaping () -> Void) -> Bool)? = nil
     var onDismiss: (() -> Void)? = nil
 }
 
@@ -943,7 +944,11 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, SubmenuP
         }
 
         base
-            .background(MenuAnchorProbe(handle: coordinator.hostAnchor))
+            .background(MenuAnchorProbe(handle: coordinator.hostAnchor) {
+                if coordinator.needsAnchorResolution {
+                    coordinator.scheduleGeometrySyncIfNeeded()
+                }
+            })
             .overlay(alignment: .topLeading) {
                 if let active, active.hasResolvedAnchor {
                     let closingOpenID = active.openID
@@ -1065,6 +1070,14 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                         dismiss: dismiss
                     )
                 },
+                handleControllerButton: { button, isRepeat in
+                    coordinator.handleControllerButton(
+                        openID: active.openID,
+                        button: button,
+                        isRepeat: isRepeat,
+                        dismiss: dismiss
+                    )
+                },
                 clearAccessibility: {
                     _ = active.highlight.clearAccessibility()
                     _ = coordinator.submenuHighlight.clearAccessibility()
@@ -1124,9 +1137,9 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     let submenuHighlight = MenuHighlightModel()
     let inertSubmenuState = MenuSubmenuState<SubmenuParent>()
     private var active: Active?
-    private weak var observedAnchorHandle: MenuAnchorHandle?
-    private var isObservingGeometry = false
     private var hasPendingGeometrySync = false
+
+    var needsAnchorResolution: Bool { active?.hasResolvedAnchor == false }
 
     func prepare(
         item: Item?,
@@ -1138,7 +1151,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) -> Active? {
         guard let item else {
             active = nil
-            syncGeometryObservation(for: nil)
+            hasPendingGeometrySync = false
             return nil
         }
 
@@ -1207,8 +1220,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             )
         }
 
-        syncGeometryObservation(for: config.anchor)
-
         if let submenuState, let subConfig = next.submenuConfig {
             submenuState.parentHighlight = next.highlight
             let openID = next.openID
@@ -1249,32 +1260,14 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         return next
     }
 
-    private func syncGeometryObservation(for anchor: WorkbenchPopoverAnchor?) {
-        let shouldObserve = anchor != nil
-        let targetHandle: MenuAnchorHandle? = if case .handle(let handle) = anchor { handle } else { nil }
-        guard isObservingGeometry != shouldObserve || observedAnchorHandle !== targetHandle else { return }
-        if observedAnchorHandle !== targetHandle {
-            observedAnchorHandle?.observeGeometryChanges(nil)
-            observedAnchorHandle = targetHandle
-        }
-        isObservingGeometry = shouldObserve
-        guard shouldObserve else {
-            hostAnchor.observeGeometryChanges(nil)
-            hasPendingGeometrySync = false
-            return
-        }
-        let handler: () -> Void = { [weak self] in self?.scheduleGeometrySyncIfNeeded() }
-        hostAnchor.observeGeometryChanges(handler)
-        targetHandle?.observeGeometryChanges(handler)
-    }
-
-    private func scheduleGeometrySyncIfNeeded() {
+    func scheduleGeometrySyncIfNeeded() {
         guard active != nil, !hasPendingGeometrySync else { return }
         hasPendingGeometrySync = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.hasPendingGeometrySync = false
             guard let current = self.active else { return }
+            self.hostAnchor.window?.layoutIfNeeded()
             if !current.hasResolvedAnchor || self.handleGeometryDiffers(for: current.config.anchor, active: current) {
                 self.geometrySyncRevision &+= 1
             }
@@ -1411,6 +1404,16 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         )
     }
 
+    func handleControllerButton(
+        openID: UUID,
+        button: ControllerButton,
+        isRepeat: Bool,
+        dismiss: @escaping () -> Void
+    ) -> Bool {
+        guard let current = active, current.openID == openID else { return false }
+        return current.config.handleControllerButton?(button, isRepeat, dismiss) ?? false
+    }
+
     func dismiss(
         openID: UUID,
         submenuState: MenuSubmenuState<SubmenuParent>?,
@@ -1418,7 +1421,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         guard let current = active, current.openID == openID else { return }
         active = nil
-        syncGeometryObservation(for: nil)
+        hasPendingGeometrySync = false
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1433,7 +1436,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         highlight.close()
         guard active == nil || active?.openID == openID else { return }
-        syncGeometryObservation(for: nil)
+        hasPendingGeometrySync = false
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1446,7 +1449,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         guard let current = active else { return }
         active = nil
-        syncGeometryObservation(for: nil)
+        hasPendingGeometrySync = false
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()

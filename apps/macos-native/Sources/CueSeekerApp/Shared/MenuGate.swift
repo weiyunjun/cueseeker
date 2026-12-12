@@ -71,6 +71,10 @@ final class MenuGate {
         var notePointer: ((NSEvent) -> Void)?
         /// Returns whether the key was spent on the menu.
         let handleKey: (_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool) -> Bool
+        /// Optional handler for menu-specific controller buttons (such as `.west` / `.north`
+        /// on Category 1 playback footer menus). Returning `false` or omitting keeps
+        /// the button modally blocked.
+        var handleControllerButton: ((_ button: ControllerButton, _ isRepeat: Bool) -> Bool)? = nil
         /// Clears accessibility focus on this menu surface when a non-scrollbar
         /// left press or dismissing outside press occurs in its own window.
         var clearAccessibility: (() -> Void)? = nil
@@ -245,16 +249,7 @@ final class MenuGate {
     /// Whether any uncovered blocking menu (excluding Color Well popovers)
     /// currently owns non-⌘ keyboard input for this window.
     var hasBlockingOpenMenu: Bool {
-        topUncoveredBlockingMenu != nil
-    }
-
-    var topUncoveredBlockingMenu: (owner: InterfaceLayer, kind: Kind)? {
-        guard let entry = clients.last(where: {
-            $0.client.kind != .colorPicker && !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner)
-        }) else {
-            return nil
-        }
-        return (entry.client.owner, entry.client.kind)
+        clients.contains { $0.client.kind != .colorPicker && !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner) }
     }
 
     @discardableResult
@@ -310,6 +305,25 @@ final class MenuGate {
     }
 
     @discardableResult
+    private func dispatchControllerButton(
+        _ button: ControllerButton,
+        isRepeat: Bool
+    ) -> Bool {
+        for entry in clients {
+            let client = entry.client
+            guard client.kind != .colorPicker,
+                  !interfaceLayers.isMenuCovered(ownedBy: client.owner)
+            else {
+                continue
+            }
+            if client.handleControllerButton?(button, isRepeat) == true {
+                return true
+            }
+        }
+        return false
+    }
+
+    @discardableResult
     func routeControllerInput(_ input: ControllerInput) -> Bool {
         guard hasBlockingOpenMenu else {
             return false
@@ -335,6 +349,8 @@ final class MenuGate {
                 _ = routeControllerKey(36, isRepeat: isRepeat)
             case .east:
                 _ = routeControllerKey(53, isRepeat: isRepeat)
+            case .west, .north:
+                _ = dispatchControllerButton(button, isRepeat: isRepeat)
             default:
                 break
             }
@@ -477,6 +493,7 @@ struct MenuGateClientView: NSViewRepresentable {
     var handleKey: (_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool) -> Bool = { _, _, _ in
         false
     }
+    var handleControllerButton: ((_ button: ControllerButton, _ isRepeat: Bool) -> Bool)? = nil
     var clearAccessibility: (() -> Void)? = nil
     let dismiss: (_ forwarding: Bool) -> Void
 
@@ -502,6 +519,7 @@ struct MenuGateClientView: NSViewRepresentable {
         private var anchorFrame: CGRect?
         private var notePointer: ((CGPoint) -> Void)?
         private var handleKey: (UInt16, NSEvent.ModifierFlags, Bool) -> Bool = { _, _, _ in false }
+        private var handleControllerButton: ((ControllerButton, Bool) -> Bool)?
         private var clearAccessibility: (() -> Void)?
         private var dismiss: (Bool) -> Void = { _ in }
 
@@ -534,6 +552,7 @@ struct MenuGateClientView: NSViewRepresentable {
             anchorFrame = representable.anchorFrame
             notePointer = representable.notePointer
             handleKey = representable.handleKey
+            handleControllerButton = representable.handleControllerButton
             clearAccessibility = representable.clearAccessibility
             dismiss = representable.dismiss
             guard session == nil, !isDismissed else {
@@ -571,6 +590,9 @@ struct MenuGateClientView: NSViewRepresentable {
                     },
                     handleKey: { [weak self] keyCode, modifierFlags, isRepeat in
                         self?.handleKey(keyCode, modifierFlags, isRepeat) ?? false
+                    },
+                    handleControllerButton: { [weak self] button, isRepeat in
+                        self?.handleControllerButton?(button, isRepeat) ?? false
                     },
                     clearAccessibility: { [weak self] in
                         self?.clearAccessibility?()

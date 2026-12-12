@@ -1243,7 +1243,6 @@ extension PlaybackStore {
         actionContext: PlaybackSubtitleFocusActionContext?,
         isTargetInLibrary: @escaping () -> Bool
     ) -> Bool {
-        let trimmedSubtitlePath = subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
         switch action {
         case .excerpt:
             // A cue already saved somewhere still opens the menu: the point of
@@ -1264,40 +1263,40 @@ extension PlaybackStore {
             }
             return true
         case .openMoreMenu:
-            togglePlaybackCueFooterMoreMenu(
-                surface: surface,
-                shortcutSurface: shortcutSurface,
-                cueText: cueText,
-                cueGroupCopyText: cueGroupCopyText,
-                subtitlePath: trimmedSubtitlePath,
-                cueID: cueID,
-                isTargetInLibrary: isTargetInLibrary
+            guard footerMoreMenu?.surface != surface else {
+                closeFooterMoreMenu()
+                return true
+            }
+            openFooterMoreMenu(
+                PlaybackFooterMoreMenu(
+                    surface: surface,
+                    shortcutSurface: shortcutSurface
+                ) { [weak self] in
+                    self?.cueFooterMoreMenuItems(
+                        shortcutSurface: shortcutSurface,
+                        cueText: cueText,
+                        cueGroupCopyText: cueGroupCopyText,
+                        subtitlePath: subtitlePath,
+                        cueID: cueID,
+                        isTargetInLibrary: isTargetInLibrary
+                    ) ?? []
+                }
             )
             return true
-        case .revealInFinder:
-            guard SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: trimmedSubtitlePath) else {
-                return false
-            }
-            coordinator?.library.revealFile(atPath: trimmedSubtitlePath)
-            return true
-        case .copyCueText:
-            copySharedPlaybackCueText(cueText)
-            return true
-        case .copyCueGroupText:
-            guard shortcutSurface != .playbackOverlayCurrent,
-                  settings?.cueGroupPresentation.isEnabled == true,
-                  let cueGroupCopyText
+        case .revealInFinder, .copyCueText, .copyCueGroupText, .copyCueMarkdownLink:
+            guard let shortcut = action.shortcutAction,
+                  let item = cueFooterMoreMenuItems(
+                      shortcutSurface: shortcutSurface,
+                      cueText: cueText,
+                      cueGroupCopyText: cueGroupCopyText,
+                      subtitlePath: subtitlePath,
+                      cueID: cueID,
+                      isTargetInLibrary: isTargetInLibrary
+                  ).first(where: { $0.isSelectable && $0.shortcutAction == shortcut })
             else {
                 return false
             }
-            copySharedPlaybackCueGroupText(cueGroupCopyText)
-            return true
-        case .copyCueMarkdownLink:
-            copySharedPlaybackCueDeepLink(
-                cueText: cueText,
-                cueID: cueID,
-                isTargetInLibrary: isTargetInLibrary
-            )
+            item.action()
             return true
         case .playFromThisCue:
             return false
@@ -1336,67 +1335,344 @@ extension PlaybackStore {
         )
     }
 
-    private func togglePlaybackCueFooterMoreMenu(
-        surface: PlaybackCueFooterSurface,
+    private func cueFooterMoreMenuItems(
         shortcutSurface: PlaybackShortcutSurface,
         cueText: String,
         cueGroupCopyText: String?,
         subtitlePath: String,
         cueID: Int64?,
         isTargetInLibrary: @escaping () -> Bool
-    ) {
+    ) -> [WorkbenchCardMenuItem] {
+        let trimmedSubtitlePath = subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
+            && settings?.cueGroupPresentation.isEnabled == true
+        var items: [WorkbenchCardMenuItem] = []
+        if SubtitleTableRowActionMenuModel.includesOpenFolder(forSubtitlePath: trimmedSubtitlePath) {
+            items.append(WorkbenchCardMenuItem(
+                title: L("library.open_folder"),
+                icon: .finder,
+                shortcutAction: .revealInFinder
+            ) { [weak self] in
+                self?.coordinator?.library.revealFile(atPath: trimmedSubtitlePath)
+            })
+            items.append(.divider())
+        }
+        items.append(WorkbenchCardMenuItem(
+            title: L("row_menu.copy_cue_text"),
+            icon: .copy,
+            shortcutAction: .copyCueText
+        ) { [weak self] in
+            self?.copySharedPlaybackCueText(cueText)
+        })
+        if showsCueGroup, let cueGroupCopyText {
+            items.append(WorkbenchCardMenuItem(
+                title: L("row_menu.copy_cue_group_text"),
+                icon: .copy,
+                shortcutAction: .copyCueGroupText
+            ) { [weak self] in
+                self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
+            })
+        }
+        items.append(WorkbenchCardMenuItem(
+            title: L("row_menu.copy_deep_link"),
+            icon: .linkSimple,
+            shortcutAction: .copyDeepLink
+        ) { [weak self] in
+            self?.copySharedPlaybackCueDeepLink(
+                cueText: cueText,
+                cueID: cueID,
+                isTargetInLibrary: isTargetInLibrary
+            )
+        })
+        return items
+    }
+
+    private func selectedCommandPanelRecentItem<Item>(
+        in items: [Item],
+        id: (Item) -> String
+    ) -> Item? {
+        if let selectedID = commandPanelRecentCardSelection.selectedItemID,
+           let item = items.first(where: { id($0) == selectedID }) {
+            return item
+        }
+        guard let ordinal = commandPanelPresentation?.selectedOrdinal,
+              items.indices.contains(ordinal)
+        else {
+            return nil
+        }
+        return items[ordinal]
+    }
+
+    private func videoFooterMoreMenuBuilder(
+        videoPath: String,
+        coverPath: String?,
+        coverRevision: String?,
+        libraryVideo: LibraryVideo,
+        hasPlaybackHistory: Bool
+    ) -> (@MainActor () -> [WorkbenchCardMenuItem])? {
+        guard let coordinator else { return nil }
+        return { [weak coordinator] in
+            guard let coordinator else { return [] }
+            return LibraryVideoCardMenu.items(
+                videoPath: videoPath,
+                coverPath: coverPath,
+                coverRevision: coverRevision,
+                libraryVideo: libraryVideo,
+                hasPlaybackHistory: hasPlaybackHistory,
+                actions: .appState(coordinator),
+                includesPlaybackAction: false,
+                includesViewInFile: false,
+                includesShortcutActions: true
+            )
+        }
+    }
+
+    private func activeFooterMoreMenuDescriptor(
+        on surface: PlaybackCueFooterSurface
+    ) -> (shortcutSurface: PlaybackShortcutSurface, buildItems: @MainActor () -> [WorkbenchCardMenuItem])? {
+        switch surface {
+        case .playbackOverlay:
+            guard let session = subtitleFocusSession,
+                  let selectedModule = session.selectedModule
+            else {
+                return nil
+            }
+            if selectedModule == .playlist, session.libraryStore != nil {
+                guard let video = session.selectedLibraryPrimaryActionVideo(),
+                      let buildItems = videoFooterMoreMenuBuilder(
+                          videoPath: video.videoPath,
+                          coverPath: video.coverPath,
+                          coverRevision: video.coverRevision,
+                          libraryVideo: video.libraryVideo,
+                          hasPlaybackHistory: video.hasPlaybackHistory
+                      )
+                else {
+                    return nil
+                }
+                return (.playbackOverlayVideoPlaylist, buildItems)
+            }
+            guard selectedModule == .current || selectedModule == .playlist,
+                  let target = session.pendingOrSelectedActionTarget()
+            else {
+                return nil
+            }
+            let shortcutSurface: PlaybackShortcutSurface = selectedModule == .current
+                ? .playbackOverlayCurrent
+                : .playbackOverlayCuePlaylist
+            return (shortcutSurface, { [weak self] in
+                self?.cueFooterMoreMenuItems(
+                    shortcutSurface: shortcutSurface,
+                    cueText: target.primaryCueText,
+                    cueGroupCopyText: target.cueGroupCopyText,
+                    subtitlePath: target.subtitlePath,
+                    cueID: target.cueID,
+                    isTargetInLibrary: { [weak self] in
+                        !(self?.coordinator?.overlayTargetLeftLibrary(target) ?? true)
+                    }
+                ) ?? []
+            })
+
+        case .commandPanel:
+            guard let page = commandPanelPresentation?.page else {
+                return nil
+            }
+            switch page {
+            case .searchResults:
+                guard let ordinal = commandPanelSearchWindow?.selectedOrdinal,
+                      let item = commandPanelSearchWindow?.item(at: ordinal),
+                      case .search(let result) = item.target
+                else {
+                    return nil
+                }
+                return (.commandPanelSearch, { [weak self] in
+                    self?.cueFooterMoreMenuItems(
+                        shortcutSurface: .commandPanelSearch,
+                        cueText: result.content,
+                        cueGroupCopyText: item.cueGroupCopyText,
+                        subtitlePath: result.subtitlePath,
+                        cueID: result.entryID,
+                        isTargetInLibrary: { [weak self] in
+                            self?.coordinator?.isCueInLibrary(result.entryID) ?? false
+                        }
+                    ) ?? []
+                })
+            case .recentVideos:
+                guard let items = coordinator?.library.commandPanelRecentVideos(heldPage: commandPanelHeldPage),
+                      let item = selectedCommandPanelRecentItem(in: items, id: \.id),
+                      let buildItems = videoFooterMoreMenuBuilder(
+                          videoPath: item.videoPath,
+                          coverPath: item.coverPath,
+                          coverRevision: item.coverRevision,
+                          libraryVideo: item.libraryVideo,
+                          hasPlaybackHistory: item.hasPlaybackHistory
+                      )
+                else {
+                    return nil
+                }
+                return (.commandPanelRecentVideos, buildItems)
+            case .recentExcerpts:
+                guard let summaries = coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: commandPanelHeldPage),
+                      let summary = selectedCommandPanelRecentItem(in: summaries, id: { String($0.id) }),
+                      let coordinator
+                else {
+                    return nil
+                }
+                return (.commandPanelRecentExcerpts, { [weak coordinator] in
+                    ExcerptListCardGrid.menuItems(
+                        for: summary,
+                        includesPlaybackAction: false,
+                        includesShortcutActions: true,
+                        onEdit: { [weak coordinator] in
+                            coordinator?.excerpt.presentEditExcerptListEditor(summary.list)
+                        },
+                        onDelete: { [weak coordinator] in
+                            coordinator?.requestExcerptListDeletion(of: summary)
+                        }
+                    )
+                })
+            case .root:
+                return nil
+            }
+        }
+    }
+
+    func toggleFooterMoreMenu(on surface: PlaybackCueFooterSurface) {
         guard footerMoreMenu?.surface != surface else {
             closeFooterMoreMenu()
             return
         }
-        let includesReveal = SubtitleTableRowActionMenuModel.includesOpenFolder(
-            forSubtitlePath: subtitlePath
-        )
+        guard let descriptor = activeFooterMoreMenuDescriptor(on: surface) else {
+            return
+        }
         openFooterMoreMenu(
-            PlaybackFooterMoreMenu(surface: surface, shortcutSurface: shortcutSurface) { [weak self] in
-                let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
-                    && self?.settings?.cueGroupPresentation.isEnabled == true
-                var items: [WorkbenchCardMenuItem] = []
-                if includesReveal {
-                    items.append(WorkbenchCardMenuItem(
-                        title: L("library.open_folder"),
-                        icon: .finder,
-                        shortcutAction: .revealInFinder
-                    ) { [weak self] in
-                        self?.coordinator?.library.revealFile(atPath: subtitlePath)
-                    })
-                    items.append(.divider())
-                }
-                items.append(WorkbenchCardMenuItem(
-                    title: L("row_menu.copy_cue_text"),
-                    icon: .copy,
-                    shortcutAction: .copyCueText
-                ) { [weak self] in
-                    self?.copySharedPlaybackCueText(cueText)
-                })
-                if showsCueGroup, let cueGroupCopyText {
-                    items.append(WorkbenchCardMenuItem(
-                        title: L("row_menu.copy_cue_group_text"),
-                        icon: .copy,
-                        shortcutAction: .copyCueGroupText
-                    ) { [weak self] in
-                        self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
-                    })
-                }
-                items.append(WorkbenchCardMenuItem(
-                    title: L("row_menu.copy_deep_link"),
-                    icon: .linkSimple,
-                    shortcutAction: .copyDeepLink
-                ) { [weak self] in
-                    self?.copySharedPlaybackCueDeepLink(
-                        cueText: cueText,
-                        cueID: cueID,
-                        isTargetInLibrary: isTargetInLibrary
-                    )
-                })
-                return items
-            }
+            PlaybackFooterMoreMenu(
+                surface: surface,
+                shortcutSurface: descriptor.shortcutSurface,
+                buildItems: descriptor.buildItems
+            )
         )
+    }
+
+    private func triggerCueAction(
+        _ action: PlaybackSubtitleFocusAction,
+        on surface: PlaybackCueFooterSurface
+    ) {
+        switch surface {
+        case .playbackOverlay:
+            _ = coordinator?.requestPlaybackSubtitleFocusAction(action)
+        case .commandPanel:
+            _ = coordinator?.requestPlaybackCommandPanelSearchAction(action)
+        }
+        reconcileAccessibilityFocus()
+    }
+
+    @discardableResult
+    func performFooterShortcut(
+        _ shortcut: PlaybackShortcutAction,
+        on surface: PlaybackCueFooterSurface,
+        isRepeat: Bool
+    ) -> Bool {
+        guard let descriptor = activeFooterMoreMenuDescriptor(on: surface) else {
+            return false
+        }
+        let isOverlayCueSurface = surface == .playbackOverlay
+            && !descriptor.shortcutSurface.isDisjoint(with: .allCueSurfaces)
+
+        if shortcut == .saveToExcerpt {
+            guard !descriptor.shortcutSurface.isDisjoint(with: .allCueSurfaces) else {
+                return false
+            }
+            guard !isRepeat else { return true }
+            triggerCueAction(.excerpt, on: surface)
+            return true
+        }
+
+        if shortcut == .openMoreMenu {
+            guard !isRepeat else { return true }
+            if isOverlayCueSurface {
+                triggerCueAction(.openMoreMenu, on: surface)
+            } else {
+                toggleFooterMoreMenu(on: surface)
+                reconcileAccessibilityFocus()
+            }
+            return true
+        }
+
+        guard let item = descriptor.buildItems().first(where: {
+            $0.isSelectable && $0.shortcutAction == shortcut
+        }) else {
+            return false
+        }
+        guard !isRepeat else { return true }
+        if isOverlayCueSurface,
+           let cueAction = PlaybackSubtitleFocusAction.allCases.first(where: { $0.shortcutAction == shortcut })
+        {
+            triggerCueAction(cueAction, on: surface)
+        } else {
+            item.action()
+            reconcileAccessibilityFocus()
+        }
+        return true
+    }
+
+    @discardableResult
+    func handleOpenFooterMenuKey(
+        _ pressedKey: PlaybackShortcutKey,
+        surface: PlaybackCueFooterSurface,
+        isRepeat: Bool,
+        shortcuts: PlaybackShortcutKeymap,
+        dismiss: @escaping () -> Void
+    ) -> Bool {
+        let items: [WorkbenchCardMenuItem]
+        if let menu = footerMoreMenu, menu.surface == surface {
+            if shortcuts.effectiveKey(for: .openMoreMenu) == pressedKey {
+                if !isRepeat {
+                    dismiss()
+                    reconcileAccessibilityFocus()
+                }
+                return true
+            }
+            if !menu.shortcutSurface.isDisjoint(with: .allCueSurfaces),
+               shortcuts.effectiveKey(for: .saveToExcerpt) == pressedKey {
+                if !isRepeat {
+                    dismiss()
+                    triggerCueAction(.excerpt, on: surface)
+                }
+                return true
+            }
+            items = menu.items
+        } else if excerptDestinationMenu?.surface == surface {
+            if shortcuts.effectiveKey(for: .saveToExcerpt) == pressedKey {
+                if !isRepeat {
+                    dismiss()
+                    reconcileAccessibilityFocus()
+                }
+                return true
+            }
+            if shortcuts.effectiveKey(for: .openMoreMenu) == pressedKey {
+                if !isRepeat {
+                    dismiss()
+                    triggerCueAction(.openMoreMenu, on: surface)
+                }
+                return true
+            }
+            items = activeFooterMoreMenuDescriptor(on: surface)?.buildItems() ?? []
+        } else {
+            return false
+        }
+
+        guard let matchingItem = items.first(where: { item in
+            item.isSelectable
+                && item.shortcutAction.flatMap { shortcuts.effectiveKey(for: $0) } == pressedKey
+        }) else {
+            return false
+        }
+        if !isRepeat {
+            dismiss()
+            matchingItem.action()
+            reconcileAccessibilityFocus()
+        }
+        return true
     }
 
     /// Opens the destination menu the `Save to Excerpt` button hangs off, or

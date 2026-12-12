@@ -983,4 +983,92 @@ struct MenuPlacementTests {
         )
         #expect(model.highlightedPosition == 2)
     }
+
+    @Test
+    @MainActor
+    func menuGateRoutesWestAndNorthControllerButtonsOnlyToUncoveredOptInMenuAndBlocksOthers() {
+        let layers = InterfaceLayerRegistry()
+        layers.setOpen(.playbackOverlay, true)
+        let gate = layers.menuGate
+
+        // 1. No open blocking menu: controller buttons pass through.
+        #expect(!gate.routeControllerInput(.button(.west, isRepeat: false)))
+        #expect(!gate.routeControllerInput(.button(.north, isRepeat: false)))
+
+        // 2. Color picker is non-blocking: still passes through.
+        let colorSession = gate.open(MenuGate.Client(
+            owner: .playbackOverlay,
+            kind: .colorPicker,
+            window: { nil },
+            isPointerOnMenu: { _ in false },
+            handleKey: { _, _, _ in false },
+            dismiss: { _ in }
+        ))
+        #expect(!gate.routeControllerInput(.button(.west, isRepeat: false)))
+        #expect(!gate.routeControllerInput(.button(.north, isRepeat: false)))
+        colorSession.close()
+
+        // 3. Opt-in Category 1 footer menu receives .west and .north with repeat state,
+        //    while non-forwarded buttons stay modally blocked.
+        var received: [(ControllerButton, Bool)] = []
+        var cueMenuDismissed = false
+        let cueMenuSession = gate.open(MenuGate.Client(
+            owner: .playbackOverlay,
+            kind: .playbackFooterMoreMenu,
+            window: { nil },
+            isPointerOnMenu: { _ in false },
+            handleKey: { _, _, _ in false },
+            handleControllerButton: { button, isRepeat in
+                received.append((button, isRepeat))
+                return true
+            },
+            dismiss: { _ in cueMenuDismissed = true }
+        ))
+        #expect(gate.routeControllerInput(.button(.west, isRepeat: false)))
+        #expect(gate.routeControllerInput(.button(.north, isRepeat: true)))
+        #expect(gate.routeControllerInput(.button(.auxiliaryLeft, isRepeat: false)))
+        #expect(gate.routeControllerInput(.button(.leftTrigger, isRepeat: false)))
+        #expect(received.count == 2)
+        #expect(received[0].0 == .west && received[0].1 == false)
+        #expect(received[1].0 == .north && received[1].1 == true)
+
+        // 4. Higher layer dismisses lower menu; a non-opt-in menu (e.g. Category 2 media menu)
+        //    keeps .west / .north modally blocked, and a covered lower opt-in menu never receives them.
+        layers.setOpen(.commandPanel, true)
+        #expect(cueMenuDismissed)
+        let coveredCueMenuSession = gate.open(MenuGate.Client(
+            owner: .playbackOverlay,
+            kind: .excerptDestinationMenu,
+            window: { nil },
+            isPointerOnMenu: { _ in false },
+            handleKey: { _, _, _ in false },
+            handleControllerButton: { button, isRepeat in
+                received.append((button, isRepeat))
+                return true
+            },
+            dismiss: { _ in }
+        ))
+        let mediaMenuSession = gate.open(MenuGate.Client(
+            owner: .commandPanel,
+            kind: .playbackFooterMoreMenu,
+            window: { nil },
+            isPointerOnMenu: { _ in false },
+            handleKey: { _, _, _ in false },
+            dismiss: { _ in }
+        ))
+        #expect(gate.routeControllerInput(.button(.west, isRepeat: false)))
+        #expect(gate.routeControllerInput(.button(.north, isRepeat: false)))
+        #expect(received.count == 2)
+
+        // 5. Closing higher layer uncovers lower opt-in menu again.
+        mediaMenuSession.close()
+        layers.setOpen(.commandPanel, false)
+        #expect(gate.routeControllerInput(.button(.north, isRepeat: false)))
+        #expect(received.count == 3)
+        #expect(received[2].0 == .north && received[2].1 == false)
+
+        coveredCueMenuSession.close()
+        cueMenuSession.close()
+        #expect(!gate.routeControllerInput(.button(.west, isRepeat: false)))
+    }
 }
