@@ -45,8 +45,8 @@
 | **第 2 类摘录集（`Recent Excerpt Lists`）** | 1. `Edit Excerpt List`<br>── 菜单分割横线 ──<br>2. `Delete Excerpt List`（危险操作红色样式） | 在原命令面板摘录集卡片菜单基础上去掉顶部的 `Play / Resume` 及首条横线，针对当前选中摘录集卡片执行编辑或弹出删除二次确认弹窗；**`Delete Excerpt List` 不设快捷键**。 |
 
 2. **底栏菜单打开期间切换 `Show Cue Group` 与切换应用语言的原地实时更新**：
-   - **切换 `Show Cue Group` 开关**：在台词 `Playlist` 或 `Command Panel -> Search Results` 打开底栏 `More` 菜单期间，当用户在独立 `Settings -> Search` 窗口开启或关闭 `Show Cue Group` 时，**已打开的 `More` 菜单保持打开不关闭，原地插入或移除 `Copy Cue Group Text`，并同步更新菜单高度与底边挂靠位置**；若切换前菜单内选中（高亮或无障碍聚焦）的是 `Copy Cue Group Text`，关闭开关移除该项后**取消选中（无任何项高亮）**；若切换前选中的是其它菜单项（如 `Reveal in Finder`、`Copy Cue Text`、`Copy Deep Link`），增删行后**继续保持该项选中**；若切换前未选中任何项，仍保持无选中。已打开的 `Save to Excerpt List` 菜单同样保持打开不关闭。
-   - **切换应用语言**：在 `Playback Overlay` 或 `Command Panel` 打开底栏 `More` 菜单或 `Save to Excerpt List` 菜单期间，当用户在独立 `Settings -> Language` 窗口切换应用语言时，**已打开的菜单保持打开，菜单内全部文案、菜单宽高以及挂靠在对应底栏按钮上的弹出位置均实时跟随对应按钮新语言排版后的最新位置同步更新**（菜单内已选中的项保持选中）。
+   - **切换 `Show Cue Group` 开关**：在台词 `Playlist` 或 `Command Panel -> Search Results` 打开底栏 `More` 菜单期间，当用户在独立 `Settings -> Search` 窗口开启或关闭 `Show Cue Group` 时，**已打开的 `More` 菜单保持打开不关闭，原地插入或移除 `Copy Cue Group Text`，同步更新菜单可选范围、菜单高度与底边挂靠位置**（菜单悬停高亮本身遵循既有鼠标移动规则，移动鼠标离开菜单即自然清除；若菜单当时处于 `Tab` 无障碍光圈聚焦某项状态，聚焦 `Copy Cue Group Text` 时随该项移除退出无障碍光圈，聚焦其余保留项时无障碍光圈继续跟随该项）。已打开的 `Save to Excerpt List` 菜单同样保持打开不关闭。
+   - **切换应用语言**：在 `Playback Overlay` 或 `Command Panel` 打开底栏 `More` 菜单或 `Save to Excerpt List` 菜单期间，当用户在独立 `Settings -> Language` 窗口切换应用语言时，**已打开的菜单保持打开，菜单内全部文案、菜单宽高以及挂靠在对应底栏按钮上的弹出位置均实时跟随对应按钮新语言排版后的最新位置同步更新**（若菜单当时处于 `Tab` 无障碍光圈聚焦某项状态，无障碍光圈继续保持在该项上）。
 3. **弹出菜单项右侧快捷键键帽样式（`C-04.3`、`C-08.9`）**：
    - 带有快捷键的动作菜单项在右侧尾部槽位使用浮层表面键帽样式（`Keycap / Popover Surface`）展示当前生效键位（修饰键按 `⌃ → ⌥ → ⇧ → ⌘` 顺序与主键各占一个独立键帽；当快捷键在设置中已清空、处于同界面冲突失效或该菜单项本身不设快捷键时，右侧不显示键帽）。
    - 当菜单项处于鼠标悬停或键盘/手柄高亮态时，其右侧键帽同步切换为对应的悬停态背景色。
@@ -86,7 +86,7 @@
 
 ## 4. 防退步边界
 
-1. 工作台（`Recent`、`Library`、`Excerpt`、`File`、`Search`）各界面封面卡片与表格行的 `...` 按钮、右键菜单及菜单项顺序保持不变。
+1. 工作台（`Recent`、`Library`、`Excerpt`、`File`、`Search`）各界面封面卡片与表格行的 `...` 按钮、右键菜单及菜单项顺序保持不变；弹出菜单方向键高亮后移动鼠标按当前指针位置实时更新或清空高亮的全局交互规则保持不变。
 2. 各界面左下角计数文案格式、多语言单复数及对已移出媒体库条目的操作拦截轻提示规则保持不变。
 3. DS5 手柄固定默认键位映射保持不变；在第 1 类界面打开 `More` 或 `Save to Excerpt List` 菜单期间，手柄 `☐`（对应默认 `C`）与 `△`（对应默认 `S`）与键盘默认键位保持一致的菜单关闭/互切与执行表现；无障碍 `Tab / ⇧ + Tab`（及手柄 `L1 / R1`）在底栏按从左到右按钮顺序遍历。
 
@@ -98,8 +98,8 @@
 2. **第 1 类与第 2 类 `More` 菜单、卡片去菜单及菜单打开态实时联动验证**：
    - 在视频 `Playlist`、`Command Panel -> Recent Videos` 与 `Command Panel -> Recent Excerpt Lists` 中悬停或右键点击封面卡片：确认卡片右下角不再出现 `...` 按钮、右键不弹出菜单（回到工作台 `Recent`、`Library`、`Excerpt` 验证卡片 `...` 按钮与右键菜单仍完好）；在卡片间切换有观看记录与未观看项，确认底栏 `Resume ↩` 与 `Play ↩` 实时切换。
    - 分别选中本地与远程项目点开第 1 类及第 2 类的底栏 `More` 菜单：确认菜单项顺序、分割线、左侧图标及右侧快捷键键帽显示正确（悬停菜单项时键帽底色同步高亮；`Delete Excerpt List` 右侧无键帽），远程项目的 `More` 菜单不出现 `Reveal in Finder` 及多余顶部横线；`Playback Overlay -> Current` 的 `More` 菜单始终不含 `Copy Cue Group Text`。
-   - 同时打开独立 `Settings` 窗口与主窗口台词 `Playlist`（或 `Command Panel -> Search Results`）：① 打开底栏 `More` 菜单并用方向键高亮 `Copy Cue Group Text`，在 `Settings -> Search` 关闭 `Show Cue Group`，确认 `More` 菜单保持打开、原地移除 `Copy Cue Group Text` 且菜单变为无选中态；再高亮 `Copy Deep Link` 并重新开启 `Show Cue Group`，确认原地插入 `Copy Cue Group Text` 且 `Copy Deep Link` 仍保持高亮；② 分别在打开底栏 `More` 菜单和打开 `Save to Excerpt List` 菜单（可先高亮任一菜单项）状态下，在 `Settings -> Language` 切换英 / 简 / 繁语言，确认菜单保持打开，菜单文案、宽高及挂靠位置均实时跟随底栏对应按钮的最新位置同步更新且原高亮项保持不变。
+   - 同时打开独立 `Settings` 窗口与主窗口台词 `Playlist`（或 `Command Panel -> Search Results`）：① 打开底栏 `More` 菜单，在 `Settings -> Search` 开启与关闭 `Show Cue Group`，确认 `More` 菜单保持打开、原地插入或移除 `Copy Cue Group Text`，同步更新菜单高度与挂靠位置，且增删行后回到主窗口按上下方向键仍可在最新全部可见菜单项间正常首尾导航；② 分别在打开底栏 `More` 菜单和打开 `Save to Excerpt List` 菜单状态下，在 `Settings -> Language` 切换英 / 简 / 繁语言，确认菜单保持打开，菜单文案、宽高及挂靠位置均实时跟随底栏对应按钮的最新位置同步更新。
 3. **快捷键全态响应、双菜单互切、`⌘ + C` 选区复制优先级与 `Settings -> Shortcuts` 配置验证**：
-   - 在第 1 类界面（本地字幕且开启 `Show Cue Group`）：① 未开菜单时直接按 `F`、`C`、`G`、`X` 均正常执行对应操作；② 按 `M` 打开 `More` 菜单，再按 `S` 确认直接关闭 `More` 并打开 `Save to Excerpt List` 菜单，再按 `M` 确认直接切回 `More` 菜单；③ 分别在 `More` 打开态与 `Save to Excerpt List` 打开态下按 `C`（或 `G`、`X`、`F`），确认均自动关闭当前底栏菜单并立即执行对应复制或访达定位动作；④ 将 `Copy Cue Text` 临时改绑为 `⌘ + C`，选中台词局部文字或底栏计数局部数字后点开底栏 `More` 菜单再按 `⌘ + C`，确认仅静默复制所选局部文字且 `More` 菜单保持打开。
+   - 在第 1 类界面（本地字幕且开启 `Show Cue Group`）：① 未开菜单时直接按 `F`、`C`、`G`、`X` 均正常执行对应操作；② 按 `M` 打开 `More` 菜单，再按 `S` 确认直接关闭 `More` 并打开 `Save to Excerpt List` 菜单，再按 `M` 确认直接切回 `More` 菜单（连接 DS5 手柄时，在第 1 类底栏双菜单打开态下按手柄 `☐` 与 `△` 与默认 `C` / `S` 表现一致）；③ 分别在 `More` 打开态与 `Save to Excerpt List` 打开态下按 `C`（或 `G`、`X`、`F`），确认均自动关闭当前底栏菜单并立即执行对应复制或访达定位动作；④ 将 `Copy Cue Text` 临时改绑为 `⌘ + C`，选中台词局部文字或底栏计数局部数字后点开底栏 `More` 菜单再按 `⌘ + C`，确认仅静默复制所选局部文字且 `More` 菜单保持打开。
    - 在第 2 类视频界面按 `M`、`F`、`I`、`C`、`1`、`2`、`3` 以及在 `Command Panel -> Recent Excerpt Lists` 按 `M`、`E`：确认无论 `More` 菜单是否打开均可直接触发对应功能（标记观看状态后卡片徽章与底栏 `Play / Resume` 实时更新）。
    - 打开 `Settings -> Shortcuts` 切换英 / 简 / 繁三语检查 `Playback Overlay & Command Panel` 分组：确认 `14` 项名称与默认键位正确，无 `Delete Excerpt List` 项；将 `Edit Cover` 改为 `I` 时与 `Get Info` 双向报冲突且对应菜单项键帽隐藏，将 `Edit Excerpt List` 改为 `K` 时与 `Open Command Panel` 双向报冲突，恢复默认后冲突消除且菜单项键帽实时同步。
