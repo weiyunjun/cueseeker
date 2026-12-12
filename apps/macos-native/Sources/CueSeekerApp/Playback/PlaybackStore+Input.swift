@@ -457,7 +457,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey,
+        shortcutKey: PlaybackShortcutKey?,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
@@ -471,34 +471,29 @@ extension PlaybackStore {
             return handled
         }
 
-        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: .playbackOverlayCollage) {
-            if !isRepeat {
-                switch overlayShortcut {
-                case .openTasks:
-                    _ = coordinator?.openTasksFromShortcut()
-                case .previousTab:
-                    cycleOverlayModule(subtitleFocusSession, forward: false)
-                case .nextTab:
-                    cycleOverlayModule(subtitleFocusSession, forward: true)
-                case .copyCollage:
-                    _ = subtitleFocusSession.copyCurrentCollage()
-                case .exportCollage:
-                    _ = subtitleFocusSession.exportCurrentCollage()
-                default:
-                    break
-                }
+        if let shortcutKey,
+           let overlayShortcut = shortcuts.action(for: shortcutKey, in: .playbackOverlayCollage) {
+            guard !isRepeat || overlayShortcut.allowsKeyRepeat else {
+                return true
+            }
+            switch overlayShortcut {
+            case .openTasks:
+                _ = coordinator?.openTasksFromShortcut()
+            case .previousTab:
+                cycleOverlayModule(subtitleFocusSession, forward: false)
+            case .nextTab:
+                cycleOverlayModule(subtitleFocusSession, forward: true)
+            case .copyCollage:
+                _ = subtitleFocusSession.copyCurrentCollage()
+            case .exportCollage:
+                _ = subtitleFocusSession.exportCurrentCollage()
+            default:
+                break
             }
             return true
         }
 
-        let editingCollageModifiers: NSEvent.ModifierFlags = [
-            .command,
-            .control,
-            .option,
-            .shift,
-        ]
-        guard modifierFlags.intersection(editingCollageModifiers).isEmpty
-        else {
+        guard PlaybackShortcutKey.normalizedModifiers(modifierFlags).isEmpty else {
             return false
         }
 
@@ -517,7 +512,7 @@ extension PlaybackStore {
         case 49, 123, 124:
             return true
         default:
-            return true
+            return false
         }
     }
 
@@ -527,7 +522,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        cueShortcutAction: PlaybackSubtitleFocusAction?
+        cueShortcut: PlaybackShortcutAction?
     ) -> Bool {
         let commandPanelScope = AccessibilityScope.commandPanel(commandPanel.page)
         let isSearchFieldFocused = workbenchAccessibility?.isScopedNodeFocused(
@@ -555,18 +550,12 @@ extension PlaybackStore {
             return handled
         }
 
-        let disallowedModifiers: NSEvent.ModifierFlags = [
-            .command,
-            .control,
-            .option,
-        ]
+        let cleanedModifiers = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
 
         if let workbenchAccessibility,
            let focusedNodeID = workbenchAccessibility.focusedNodeID(in: commandPanelScope) {
             if focusedNodeID == AccessibilityNodeID.commandPanelSearchField {
-                guard modifierFlags.intersection(disallowedModifiers).isEmpty,
-                      !modifierFlags.contains(.shift)
-                else {
+                guard cleanedModifiers.isEmpty else {
                     return false
                 }
                 switch keyCode {
@@ -577,16 +566,15 @@ extension PlaybackStore {
                 }
             }
 
-            if let cueShortcutAction {
-                if commandPanel.page == .searchResults, !isRepeat {
-                    _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueShortcutAction)
-                    reconcileAccessibilityFocus()
+            if let cueShortcut, let cueAction = Self.cueAction(for: cueShortcut) {
+                guard !isRepeat || cueShortcut.allowsKeyRepeat else {
+                    return true
                 }
+                _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueAction)
+                reconcileAccessibilityFocus()
                 return true
             }
-            guard modifierFlags.intersection(disallowedModifiers).isEmpty,
-                  !modifierFlags.contains(.shift)
-            else {
+            guard cleanedModifiers.isEmpty else {
                 return false
             }
             if let direction = Self.mediaSelectionDirection(for: keyCode) {
@@ -596,25 +584,28 @@ extension PlaybackStore {
                 if AccessibilityNodeID.commandPanelRootOptionOrdinal(from: focusedNodeID) != nil {
                     if direction == .up {
                         _ = moveCommandPanelRootSelectionFromAccessibility(-1)
+                        return true
                     } else if direction == .down {
                         _ = moveCommandPanelRootSelectionFromAccessibility(1)
+                        return true
                     }
                 } else if commandPanel.page == .searchResults {
                     if direction == .up {
                         _ = movePlaybackCommandPanelSelection(-1)
+                        return true
                     } else if direction == .down {
                         _ = movePlaybackCommandPanelSelection(1)
+                        return true
                     }
                 }
             }
-            return true
+            return false
         }
 
         if commandPanel.page == .root,
            textInputState.isEditableFocused,
            !textInputState.hasMarkedText {
-            guard modifierFlags.intersection(disallowedModifiers).isEmpty
-            else {
+            guard cleanedModifiers.isEmpty else {
                 return false
             }
             switch keyCode {
@@ -633,40 +624,45 @@ extension PlaybackStore {
                 return false
             }
         }
-        if let cueShortcutAction {
-            if commandPanel.page == .searchResults, !isRepeat {
-                _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueShortcutAction)
+        if let cueShortcut, let cueAction = Self.cueAction(for: cueShortcut) {
+            guard !isRepeat || cueShortcut.allowsKeyRepeat else {
+                return true
             }
+            _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueAction)
             return true
         }
-        guard modifierFlags.intersection(disallowedModifiers).isEmpty else {
+        guard cleanedModifiers.isEmpty else {
             return false
         }
         switch keyCode {
         case 123 where commandPanel.page.showsRecentCardGrid:
             _ = movePlaybackCommandPanelRecentCardSelection(.left)
+            return true
         case 124 where commandPanel.page.showsRecentCardGrid:
             _ = movePlaybackCommandPanelRecentCardSelection(.right)
+            return true
         case 126:
             if commandPanel.page.showsRecentCardGrid {
                 _ = movePlaybackCommandPanelRecentCardSelection(.up)
             } else {
                 _ = movePlaybackCommandPanelSelection(-1)
             }
+            return true
         case 125:
             if commandPanel.page.showsRecentCardGrid {
                 _ = movePlaybackCommandPanelRecentCardSelection(.down)
             } else {
                 _ = movePlaybackCommandPanelSelection(1)
             }
+            return true
         case 36, 76:
             if !isRepeat {
                 _ = coordinator?.openSelectedPlaybackCommandPanelItem()
             }
+            return true
         default:
-            break
+            return false
         }
-        return true
     }
 
     func handlePlaybackSubtitleFocusKeyDown(
@@ -675,7 +671,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey,
+        shortcutKey: PlaybackShortcutKey?,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
@@ -700,26 +696,23 @@ extension PlaybackStore {
             ? .playbackOverlayVideoPlaylist
             : .playbackOverlayCue
 
-        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: overlaySurface) {
+        if let shortcutKey,
+           let overlayShortcut = shortcuts.action(for: shortcutKey, in: overlaySurface) {
+            guard !isRepeat || overlayShortcut.allowsKeyRepeat else {
+                return true
+            }
             switch overlayShortcut {
             case .openTasks:
-                if !isRepeat {
-                    _ = coordinator?.openTasksFromShortcut()
-                }
+                _ = coordinator?.openTasksFromShortcut()
                 return true
             case .previousTab:
-                if !isRepeat {
-                    cycleOverlayModule(subtitleFocusSession, forward: false)
-                }
+                cycleOverlayModule(subtitleFocusSession, forward: false)
                 return true
             case .nextTab:
-                if !isRepeat {
-                    cycleOverlayModule(subtitleFocusSession, forward: true)
-                }
+                cycleOverlayModule(subtitleFocusSession, forward: true)
                 return true
             case .saveToExcerpt, .copyCueText, .copyDeepLink:
-                if !isRepeat,
-                   subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true,
+                if subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true,
                    let cueAction = Self.cueAction(for: overlayShortcut)
                 {
                     _ = coordinator?.requestPlaybackSubtitleFocusAction(cueAction)
@@ -731,47 +724,39 @@ extension PlaybackStore {
             }
         }
 
-        let disallowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard PlaybackShortcutKey.normalizedModifiers(modifierFlags).isEmpty else {
+            return false
+        }
 
         if usesMediaPlaylist {
-            let mediaActionModifiers: NSEvent.ModifierFlags = [
-                .command,
-                .control,
-                .option,
-                .shift,
-            ]
-            guard modifierFlags.intersection(mediaActionModifiers).isEmpty else {
-                return false
-            }
-
             if let workbenchAccessibility, workbenchAccessibility.isPlaybackActive {
                 if let direction = Self.mediaSelectionDirection(for: keyCode) {
-                    _ = workbenchAccessibility.moveMediaGridFocus(direction, in: .playbackOverlay)
+                    return workbenchAccessibility.moveMediaGridFocus(direction, in: .playbackOverlay)
                 }
-                return true
+                return false
             }
 
             switch keyCode {
             case 123:
                 _ = subtitleFocusSession.requestMediaSelectionNavigation(.left)
+                return true
             case 124:
                 _ = subtitleFocusSession.requestMediaSelectionNavigation(.right)
+                return true
             case 126:
                 _ = subtitleFocusSession.requestMediaSelectionNavigation(.up)
+                return true
             case 125:
                 _ = subtitleFocusSession.requestMediaSelectionNavigation(.down)
+                return true
             case 36, 76:
                 if !isRepeat {
                     _ = coordinator?.requestPlaybackLibraryPrimaryAction()
                 }
+                return true
             default:
-                break
+                return false
             }
-            return true
-        }
-
-        guard modifierFlags.intersection(disallowedModifiers).isEmpty else {
-            return false
         }
 
         switch keyCode {
@@ -796,7 +781,7 @@ extension PlaybackStore {
         case 49:
             return true
         default:
-            return true
+            return false
         }
     }
 
@@ -806,7 +791,7 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey: PlaybackShortcutKey,
+        shortcutKey: PlaybackShortcutKey?,
         shortcuts: PlaybackShortcutKeymap,
         controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
@@ -826,17 +811,23 @@ extension PlaybackStore {
             return false
         }
 
-        let playbackShortcut = shortcuts.action(for: shortcutKey, in: .playbackStage)
+        guard let playbackShortcut = shortcutKey.flatMap({
+            shortcuts.action(for: $0, in: .playbackStage)
+        }) else {
+            return false
+        }
 
         if isTimelineScrubbing {
-            return playbackShortcut != nil
+            return true
+        }
+
+        guard !isRepeat || playbackShortcut.allowsKeyRepeat else {
+            return true
         }
 
         switch playbackShortcut {
         case .openTasks:
-            if !isRepeat {
-                _ = coordinator?.openTasksFromShortcut()
-            }
+            _ = coordinator?.openTasksFromShortcut()
             return true
         case .previous:
             coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
@@ -850,9 +841,7 @@ extension PlaybackStore {
             viewModel.toggleSubtitles()
             return true
         case .repeatCue:
-            if !isRepeat {
-                _ = repeatCurrentPlaylistCue()
-            }
+            _ = repeatCurrentPlaylistCue()
             return true
         case .copyScreenshot:
             viewModel.copyCurrentFrameScreenshot()
@@ -864,9 +853,6 @@ extension PlaybackStore {
             coordinator?.togglePlaybackFromUser()
             return true
         case .openPlaybackOverlay:
-            guard !isRepeat else {
-                return true
-            }
             return coordinator?.openPlaybackSubtitleFocusFromUser() ?? false
         case .seekBackward:
             guard !viewModel.isPlayerEmpty, !viewModel.isOpeningNewVideo else {
@@ -902,7 +888,7 @@ extension PlaybackStore {
             return true
         case .toggleSidebar, .previousTab, .nextTab, .openCommandPanel,
              .saveToExcerpt, .copyCueText, .copyDeepLink,
-             .copyCollage, .exportCollage, nil:
+             .copyCollage, .exportCollage:
             return false
         }
     }

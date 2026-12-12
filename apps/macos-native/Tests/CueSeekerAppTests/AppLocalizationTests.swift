@@ -503,6 +503,19 @@ struct AppLocalizationTests {
         #expect(en["playback.collage.selected_cue_count"] == "%1$d / %2$d cues selected")
         #expect(zhHans["playback.collage.selected_cue_count"] == "已选 %1$d / %2$d 条台词")
         #expect(zhHant["playback.collage.selected_cue_count"] == "已選 %1$d / %2$d 條台詞")
+
+        #expect(en["menu.hide"] == "Hide %@")
+        #expect(zhHans["menu.hide"] == "隐藏%@")
+        #expect(zhHant["menu.hide"] == "隱藏%@")
+        #expect(en["menu.hide_others"] == "Hide Others")
+        #expect(zhHans["menu.hide_others"] == "隐藏其他")
+        #expect(zhHant["menu.hide_others"] == "隱藏其他")
+        #expect(en["menu.show_all"] == "Show All")
+        #expect(zhHans["menu.show_all"] == "全部显示")
+        #expect(zhHant["menu.show_all"] == "顯示全部")
+        #expect(en["menu.window.close"] == "Close Window")
+        #expect(zhHans["menu.window.close"] == "关闭窗口")
+        #expect(zhHant["menu.window.close"] == "關閉視窗")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

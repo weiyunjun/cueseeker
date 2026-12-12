@@ -15,8 +15,8 @@ struct WindowKeyDownOutcome: Equatable, Sendable {
 @MainActor
 enum AccessibilityKeyDownTooltipDecision {
     static func isBareNonRepeatEscape(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-        return event.keyCode == 53 && !event.isARepeat && flags.isEmpty
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
+        return event.keyCode == UInt16(kVK_Escape) && !event.isARepeat && flags.isEmpty
     }
 
     static func outcome(
@@ -45,10 +45,10 @@ enum AccessibilityKeyDownTooltipDecision {
         isAccessibilityActiveNow: Bool,
         isSelectAreaFocusedNow: Bool
     ) -> Bool {
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
         guard flags.intersection([.command, .control, .option]).isEmpty else { return false }
         if keyCode == MenuGate.tabKeyCode { return isAccessibilityActiveNow && !isSelectAreaFocusedNow }
-        return keyCode == 53 && !flags.contains(.shift) && !isRepeat && wasAccessibilityActive && !isAccessibilityActiveNow
+        return keyCode == UInt16(kVK_Escape) && !flags.contains(.shift) && !isRepeat && wasAccessibilityActive && !isAccessibilityActiveNow
     }
 }
 
@@ -96,6 +96,10 @@ class CueSeekerWindow: NSWindow {
     private(set) var isLiveResizing = false
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
+    /// Hook run on window-level modifier flag changes (e.g. live modifier preview while recording shortcuts).
+    var onFlagsChanged: ((NSEvent) -> Void)?
+    /// Window-scoped close gate matching the window's close button (independent of titlebar visibility).
+    var isWindowCloseAllowed: () -> Bool = { true }
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
     var onKeyDown: ((NSEvent) -> WindowKeyDownOutcome)?
     /// Window-level resignKey / app resign-active observer (e.g. releasing held inputs on focus loss).
@@ -489,33 +493,50 @@ class CueSeekerWindow: NSWindow {
         secureField.onFocusChange?(true)
     }
 
+    @MainActor
+    var canPerformWindowClose: Bool {
+        styleMask.contains(.closable)
+            && attachedSheet == nil
+            && isWindowCloseAllowed()
+    }
+
+    override func performClose(_ sender: Any?) {
+        let allowed = MainActor.assumeIsolated { canPerformWindowClose }
+        guard allowed else {
+            NSSound.beep()
+            return
+        }
+        if delegate?.windowShouldClose?(self) == false {
+            return
+        }
+        close()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
         if let onPerformKeyEquivalent, MainActor.assumeIsolated({ onPerformKeyEquivalent(event) }) {
             MainActor.assumeIsolated { TooltipCenter.shared.hideImmediately(for: tooltipSurface) }
             return true
         }
         // Bare/Shift Esc routes exclusively through sendEvent's modal barrier so
         // SwiftUI `.keyboardShortcut(.cancelAction)` never bypasses IME, focus rings, or menus.
-        if event.keyCode == 53 && flags.intersection([.command, .control, .option]).isEmpty {
+        if event.keyCode == UInt16(kVK_Escape) && flags.intersection([.command, .control, .option]).isEmpty {
             return false
         }
         // Block default ⌘. cancellation so it neither exits fullscreen nor triggers
         // SwiftUI `.keyboardShortcut(.cancelAction)` (custom ⌘. bindings run above).
-        if flags == .command,
-           event.keyCode == UInt16(kVK_ANSI_Period) || event.charactersIgnoringModifiers == "."
-        {
+        if flags == .command, event.keyCode == UInt16(kVK_ANSI_Period) {
             MainActor.assumeIsolated { TooltipCenter.shared.hideImmediately(for: tooltipSurface) }
             return true
         }
         if flags.contains(.command) {
             MainActor.assumeIsolated { TooltipCenter.shared.hideImmediately(for: tooltipSurface) }
         }
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" || event.keyCode == 0 {
+        if flags == .command, event.keyCode == UInt16(kVK_ANSI_A) {
             guard MainActor.assumeIsolated({ Self.isEditableTextInputFocused(in: self) }) else { return false }
         }
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c" || event.keyCode == 8,
+        if flags == .command, event.keyCode == UInt16(kVK_ANSI_C),
            MainActor.assumeIsolated({ Self.copyActiveSelection(in: self) })
         {
             return true
@@ -532,6 +553,9 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(NSWindow.performClose(_:)) {
+            return MainActor.assumeIsolated { canPerformWindowClose }
+        }
         if menuItem.action == #selector(NSText.copy(_:)) {
             return MainActor.assumeIsolated {
                 Self.canCopyActiveSelection(in: self)
@@ -698,6 +722,10 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleSendEventPreDispatch(_ event: NSEvent) -> Bool {
+        if event.type == .flagsChanged {
+            onFlagsChanged?(event)
+            return true
+        }
         if event.type == .keyDown {
             var preservesTooltip = false
             defer {
@@ -1293,7 +1321,7 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     /// Standard mouse side buttons (3 = Back, 4 = Forward) in the Workbench.
     var onMouseSideNavigation: ((_ isForward: Bool) -> Bool)?
 
-    var onKeyboardHoldStateChanged: ((_ pressedKeyCodes: Set<UInt16>, _ modifierFlags: NSEvent.ModifierFlags) -> Void)? {
+    var onKeyboardHoldStateChanged: ((_ activationState: ShortcutModifierActivationState, _ modifierFlags: NSEvent.ModifierFlags) -> Void)? {
         didSet {
             MainActor.assumeIsolated {
                 guard onKeyboardHoldStateChanged != nil, keyboardStateMonitor == nil else { return }
@@ -1306,7 +1334,7 @@ final class CueSeekerMainWindow: CueSeekerWindow {
             }
         }
     }
-    private var pressedMainKeyCodes: Set<UInt16> = []
+    private(set) var keyboardActivationState = ShortcutModifierActivationState()
     nonisolated(unsafe) private var keyboardStateMonitor: Any?
 
     deinit {
@@ -1317,22 +1345,25 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     private func observeKeyboardStateEvent(_ event: NSEvent) {
         guard isKeyWindow, event.window == nil || event.window === self else { return }
         switch event.type {
-        case .keyDown where !PlaybackShortcutKey.isModifierKey(keyCode: event.keyCode):
-            pressedMainKeyCodes.insert(event.keyCode)
+        case .keyDown:
+            keyboardActivationState.noteKeyDown(
+                keyCode: event.keyCode,
+                modifierFlags: event.modifierFlags,
+                isRepeat: event.isARepeat
+            )
         case .keyUp:
-            if !PlaybackShortcutKey.isModifierKey(keyCode: event.keyCode) {
-                pressedMainKeyCodes.remove(event.keyCode)
-            }
-            onKeyboardHoldStateChanged?(pressedMainKeyCodes, event.modifierFlags)
+            keyboardActivationState.noteKeyUp(keyCode: event.keyCode)
+            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
         case .flagsChanged:
-            onKeyboardHoldStateChanged?(pressedMainKeyCodes, event.modifierFlags)
+            keyboardActivationState.noteFlagsChanged(modifierFlags: event.modifierFlags)
+            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
         default:
             break
         }
     }
 
     @MainActor
-    override func handleFocusLostForKeyboardHold() { pressedMainKeyCodes.removeAll() }
+    override func handleFocusLostForKeyboardHold() { keyboardActivationState.reset() }
 
     @MainActor
     override func handleOtherMouseDown(_ event: NSEvent) -> Bool {

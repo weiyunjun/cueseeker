@@ -17,7 +17,6 @@ import SwiftUI
 @MainActor
 final class MenuGate {
     static let tabKeyCode: UInt16 = 48
-    static let shiftTabKeyCode: UInt16 = 0xFE30
 
     /// The menus the design names, and the only things it lets them differ in:
     /// whether the playback key owner also offers it keys, whether its surface
@@ -68,7 +67,7 @@ final class MenuGate {
         /// stands still, and they would say the pointer went somewhere.
         var notePointer: ((NSEvent) -> Void)?
         /// Returns whether the key was spent on the menu.
-        let handleKey: (_ keyCode: UInt16, _ isRepeat: Bool) -> Bool
+        let handleKey: (_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool) -> Bool
         /// Clears accessibility focus on this menu surface when a non-scrollbar
         /// left press or dismissing outside press occurs in its own window.
         var clearAccessibility: (() -> Void)? = nil
@@ -247,7 +246,11 @@ final class MenuGate {
     }
 
     @discardableResult
-    private func dispatchMenuKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
+    private func dispatchMenuKey(
+        _ keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool
+    ) -> Bool {
         for entry in clients {
             let client = entry.client
             guard client.kind != .colorPicker,
@@ -255,7 +258,7 @@ final class MenuGate {
             else {
                 continue
             }
-            if client.handleKey(keyCode, isRepeat) {
+            if client.handleKey(keyCode, modifierFlags, isRepeat) {
                 return true
             }
         }
@@ -264,19 +267,47 @@ final class MenuGate {
 
     /// Routes window keyboard input to any uncovered blocking menu.
     /// Returns `true` when an open menu consumes the key.
-    func handleKeyDown(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard hasBlockingOpenMenu, !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command)) else {
+    func handleKeyDown(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        allowsShortcutActivation: Bool = true
+    ) -> Bool {
+        guard hasBlockingOpenMenu else {
             return false
         }
-        let effectiveKeyCode = (keyCode == Self.tabKeyCode && flags.contains(.shift)) ? Self.shiftTabKeyCode : keyCode
-        _ = dispatchMenuKey(effectiveKeyCode, isRepeat: isRepeat)
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        if MenuInputBarrier.passesKey(isShortcut: flags.contains(.command)) {
+            guard allowsShortcutActivation else {
+                return false
+            }
+            return dispatchMenuKey(
+                keyCode,
+                modifierFlags: flags,
+                isRepeat: isRepeat
+            )
+        }
+        if allowsShortcutActivation || flags.isEmpty {
+            _ = dispatchMenuKey(
+                keyCode,
+                modifierFlags: flags,
+                isRepeat: isRepeat
+            )
+        }
         return true
     }
 
     /// Routes game controller inputs to any uncovered blocking menu.
-    func routeControllerKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
-        dispatchMenuKey(keyCode, isRepeat: isRepeat)
+    func routeControllerKey(
+        _ keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags = [],
+        isRepeat: Bool
+    ) -> Bool {
+        dispatchMenuKey(
+            keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat
+        )
     }
 
     @discardableResult
@@ -300,7 +331,7 @@ final class MenuGate {
             case .rightShoulder:
                 _ = routeControllerKey(Self.tabKeyCode, isRepeat: isRepeat)
             case .leftShoulder:
-                _ = routeControllerKey(Self.shiftTabKeyCode, isRepeat: isRepeat)
+                _ = routeControllerKey(Self.tabKeyCode, modifierFlags: [.shift], isRepeat: isRepeat)
             case .south:
                 _ = routeControllerKey(36, isRepeat: isRepeat)
             case .east:
@@ -444,7 +475,7 @@ struct MenuGateClientView: NSViewRepresentable {
     var anchorFrame: CGRect?
     /// Where the pointer is, in this view's space, on every move.
     var notePointer: ((CGPoint) -> Void)?
-    var handleKey: (_ keyCode: UInt16, _ isRepeat: Bool) -> Bool = { _, _ in
+    var handleKey: (_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool) -> Bool = { _, _, _ in
         false
     }
     var clearAccessibility: (() -> Void)? = nil
@@ -471,7 +502,7 @@ struct MenuGateClientView: NSViewRepresentable {
         private var submenuFrame: CGRect?
         private var anchorFrame: CGRect?
         private var notePointer: ((CGPoint) -> Void)?
-        private var handleKey: (UInt16, Bool) -> Bool = { _, _ in false }
+        private var handleKey: (UInt16, NSEvent.ModifierFlags, Bool) -> Bool = { _, _, _ in false }
         private var clearAccessibility: (() -> Void)?
         private var dismiss: (Bool) -> Void = { _ in }
 
@@ -539,8 +570,8 @@ struct MenuGateClientView: NSViewRepresentable {
                             self.convert(event.locationInWindow, from: nil)
                         )
                     },
-                    handleKey: { [weak self] keyCode, isRepeat in
-                        self?.handleKey(keyCode, isRepeat) ?? false
+                    handleKey: { [weak self] keyCode, modifierFlags, isRepeat in
+                        self?.handleKey(keyCode, modifierFlags, isRepeat) ?? false
                     },
                     clearAccessibility: { [weak self] in
                         self?.clearAccessibility?()

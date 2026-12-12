@@ -1,3 +1,4 @@
+import AppKit
 import CueSeekerCore
 import SwiftUI
 
@@ -398,8 +399,15 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
                     ),
                     initiallySuppressed: true,
                     telemetry: ("footer_excerpt_destination_menu", "footer_save_to_excerpt"),
-                    handleKey: { keyCode, isRepeat, highlight, dismiss in
-                        handleKey(keyCode, isRepeat: isRepeat, menu: menu, highlight: highlight, dismiss: dismiss)
+                    handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
+                        handleKey(
+                            keyCode,
+                            modifierFlags: modifierFlags,
+                            isRepeat: isRepeat,
+                            menu: menu,
+                            highlight: highlight,
+                            dismiss: dismiss
+                        )
                     },
                     onDismiss: {
                         if playback.excerptDestinationMenu?.surface == surface {
@@ -428,15 +436,16 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
 
     private func handleKey(
         _ keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         menu: PlaybackExcerptDestinationMenu,
         highlight: MenuHighlightModel,
         dismiss: @escaping () -> Void
     ) -> Bool {
-        let saveToExcerptKeyCode = playbackShortcuts.keymap
-            .effectiveKey(for: .saveToExcerpt)?
-            .keyCode
-        if keyCode == saveToExcerptKeyCode {
+        let pressedKey = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        if let saveToExcerptKey = playbackShortcuts.keymap.effectiveKey(for: .saveToExcerpt),
+           pressedKey == saveToExcerptKey
+        {
             if !isRepeat {
                 dismiss()
             }
@@ -444,6 +453,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
         }
         return highlight.handleStandardMenuKey(
             keyCode: keyCode,
+            modifierFlags: modifierFlags,
             onActivate: {
                 guard !isRepeat,
                       let position = highlight.activeTriggerPosition

@@ -80,6 +80,7 @@ struct SettingsShortcutsCategory: View {
                     PlaybackShortcutField(
                         key: keymap.key(for: action),
                         isRecording: isRecording,
+                        recordingPreviewKeycaps: isRecording ? recorder.previewKeycaps : [],
                         hasError: message != nil,
                         accessibilityNodeID: "settings.shortcuts.field.\(action.rawValue)",
                         onStart: { anchor in
@@ -133,6 +134,7 @@ struct SettingsShortcutsCategory: View {
 struct PlaybackShortcutField: View {
     let key: PlaybackShortcutKey?
     let isRecording: Bool
+    var recordingPreviewKeycaps: [PlaybackCueFooterKeycap] = []
     let hasError: Bool
     var accessibilityNodeID: String? = nil
     let onStart: (MenuAnchorHandle) -> Void
@@ -272,27 +274,35 @@ struct PlaybackShortcutField: View {
     @ViewBuilder
     private var content: some View {
         if isRecording {
-            Text(L("settings.shortcuts.placeholder"))
-                .font(.system(
-                    size: WorkbenchControlMetrics.redesignFontSizeControl,
-                    weight: .regular
-                ))
-                .foregroundStyle(WorkbenchRedesignColors.textPlaceholder)
-                .lineLimit(1)
-        } else if let key {
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                ForEach(key.keycaps.indices, id: \.self) { index in
-                    PlaybackCueFooterKeycapView(
-                        keycap: key.keycaps[index],
-                        background: resolvedKeycapBackground(
-                            isHovered: isHovered,
-                            isPressed: isPressed
-                        )
-                    )
-                }
+            if !recordingPreviewKeycaps.isEmpty {
+                keycapRow(recordingPreviewKeycaps)
+            } else {
+                Text(L("settings.shortcuts.placeholder"))
+                    .font(.system(
+                        size: WorkbenchControlMetrics.redesignFontSizeControl,
+                        weight: .regular
+                    ))
+                    .foregroundStyle(WorkbenchRedesignColors.textPlaceholder)
+                    .lineLimit(1)
             }
-            .foregroundStyle(WorkbenchRedesignColors.textMuted)
+        } else if let key {
+            keycapRow(key.keycaps)
         }
+    }
+
+    private func keycapRow(_ keycaps: [PlaybackCueFooterKeycap]) -> some View {
+        HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+            ForEach(keycaps.indices, id: \.self) { index in
+                PlaybackCueFooterKeycapView(
+                    keycap: keycaps[index],
+                    background: resolvedKeycapBackground(
+                        isHovered: isHovered,
+                        isPressed: isPressed
+                    )
+                )
+            }
+        }
+        .foregroundStyle(WorkbenchRedesignColors.textMuted)
     }
 }
 
@@ -302,7 +312,12 @@ struct PlaybackShortcutField: View {
 @MainActor
 final class PlaybackShortcutRecorder: ObservableObject {
     @Published private(set) var recordingAction: PlaybackShortcutAction?
+    @Published private(set) var previewModifiers: NSEvent.ModifierFlags = []
     var isRecording: Bool { recordingAction != nil }
+    var previewKeycaps: [PlaybackCueFooterKeycap] {
+        guard isRecording else { return [] }
+        return PlaybackShortcutKey.modifierKeycaps(for: previewModifiers)
+    }
 
     private var anchor: MenuAnchorHandle?
     private var record: ((PlaybackShortcutKey) -> Void)?
@@ -320,18 +335,21 @@ final class PlaybackShortcutRecorder: ObservableObject {
         _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
         settingsStore?.activeSubtitleColorPopover = nil
         recordingAction = action
+        previewModifiers = []
         self.anchor = anchor
         self.record = record
 
         // Leaving the window — another App, another window, closing it — ends
         // the recording too.
-        resignKeyObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification,
-            object: anchor.view?.window,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.stop()
+        if let window = anchor.view?.window {
+            resignKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stop()
+                }
             }
         }
     }
@@ -343,28 +361,67 @@ final class PlaybackShortcutRecorder: ObservableObject {
         resignKeyObserver = nil
         anchor = nil
         record = nil
+        if !previewModifiers.isEmpty {
+            previewModifiers = []
+        }
         if recordingAction != nil {
             recordingAction = nil
         }
     }
 
+    func updatePreviewModifiers(_ modifierFlags: NSEvent.ModifierFlags) {
+        guard isRecording else { return }
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        if previewModifiers != cleaned {
+            previewModifiers = cleaned
+        }
+    }
+
+    func handleFlagsChanged(_ event: NSEvent) {
+        guard isRecording,
+              let window = anchor?.view?.window,
+              event.window === window
+        else {
+            return
+        }
+        updatePreviewModifiers(event.modifierFlags)
+    }
+
     /// Takes a key pressed in the Settings window while a shortcut records:
-    /// Esc cancels, an allowed key is written, any excluded key is silently ignored.
-    /// Returns whether the key was spent.
+    /// bare Esc cancels, modified Esc and other excluded keys are silently ignored,
+    /// and an allowed key is written. Returns whether the key was spent.
     func handleKey(_ event: NSEvent) -> Bool {
-        guard let action = recordingAction,
+        guard recordingAction != nil,
               let window = anchor?.view?.window,
               event.window === window
         else {
             return false
         }
-        if Int(event.keyCode) == kVK_Escape {
-            stop()
+        return handleKeyInput(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags
+        )
+    }
+
+    @discardableResult
+    func handleKeyInput(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        guard let action = recordingAction else {
+            return false
+        }
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        updatePreviewModifiers(cleaned)
+        if Int(keyCode) == kVK_Escape {
+            if cleaned.isEmpty {
+                stop()
+            }
             return true
         }
         if let key = action.recordedKey(
-            keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags
+            keyCode: keyCode,
+            modifierFlags: cleaned
         ) {
             record?(key)
             stop()

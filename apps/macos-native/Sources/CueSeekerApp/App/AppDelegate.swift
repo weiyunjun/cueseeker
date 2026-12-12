@@ -446,13 +446,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return true
             }
         }
+        window.isWindowCloseAllowed = { [appState] in
+            MainActor.assumeIsolated { !appState.isBlockingConfirmationPresented }
+        }
         window.onKeyDown = { [appState, weak window] event in
             MainActor.assumeIsolated { window.map { appState.handleMainWindowKeyDown(event, in: $0) } ?? .unhandled }
         }
-        window.onKeyboardHoldStateChanged = { [appState] pressedKeyCodes, modifierFlags in
+        window.onKeyboardHoldStateChanged = { [appState] activationState, modifierFlags in
             MainActor.assumeIsolated {
                 appState.handleMainWindowKeyboardHoldStateChanged(
-                    pressedKeyCodes: pressedKeyCodes,
+                    activationState: activationState,
                     modifierFlags: modifierFlags
                 )
             }
@@ -650,8 +653,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.interfaceLayers = settingsInterfaceLayers
         settingsInterfaceLayers.window = settingsWindow
         appState.workbenchAccessibility.settingsWindow = settingsWindow
+        settingsWindow.isWindowCloseAllowed = { [appState] in
+            MainActor.assumeIsolated { appState.settings.confirmation.session == nil }
+        }
         settingsWindow.onPreDispatchMouseDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
+        }
+        settingsWindow.onFlagsChanged = { [appState] event in
+            MainActor.assumeIsolated { appState.settings.shortcutRecorder.handleFlagsChanged(event) }
         }
         settingsWindow.onKeyDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.handleWindowKeyDown(event) }
@@ -1123,6 +1132,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(
             NSMenuItem(
+                title: L("menu.hide", L("app.name")),
+                action: #selector(NSApplication.hide(_:)),
+                keyEquivalent: "h"
+            )
+        )
+        let hideOthersItem = NSMenuItem(
+            title: L("menu.hide_others"),
+            action: #selector(NSApplication.hideOtherApplications(_:)),
+            keyEquivalent: "h"
+        )
+        hideOthersItem.keyEquivalentModifierMask = [.option, .command]
+        appMenu.addItem(hideOthersItem)
+        appMenu.addItem(
+            NSMenuItem(
+                title: L("menu.show_all"),
+                action: #selector(NSApplication.unhideAllApplications(_:)),
+                keyEquivalent: ""
+            )
+        )
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(
+            NSMenuItem(
                 title: L("menu.quit", L("app.name")),
                 action: #selector(NSApplication.terminate(_:)),
                 keyEquivalent: "q"
@@ -1175,6 +1206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             keyEquivalent: ""
         )
         let windowMenu = NSMenu(title: L("menu.window"))
+        windowMenu.addItem(
+            NSMenuItem(
+                title: L("menu.window.close"),
+                action: #selector(NSWindow.performClose(_:)),
+                keyEquivalent: "w"
+            )
+        )
         windowMenu.addItem(
             NSMenuItem(
                 title: L("menu.window.minimize"),

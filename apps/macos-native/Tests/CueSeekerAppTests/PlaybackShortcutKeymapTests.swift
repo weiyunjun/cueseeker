@@ -206,8 +206,13 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         )
     }
 
-    // Excluded: pure modifier keys
-    for modKey in [kVK_Command, kVK_Shift, kVK_Option, kVK_Control] {
+    // Excluded: pure modifier keys (including right Command)
+    for modKey in [
+        kVK_Command, kVK_RightCommand, kVK_Shift, kVK_RightShift,
+        kVK_Option, kVK_RightOption, kVK_Control, kVK_RightControl,
+        kVK_CapsLock, kVK_Function,
+    ] {
+        #expect(PlaybackShortcutKey.isModifierKey(keyCode: UInt16(modKey)))
         #expect(
             PlaybackShortcutAction.toggleSubtitles.recordedKey(
                 keyCode: UInt16(modKey),
@@ -216,8 +221,9 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         )
     }
 
-    // Excluded: system and window key combinations
-    for sysKey in [kVK_ANSI_Q, kVK_ANSI_Comma, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H] {
+    // Excluded: exact 8 system and window key combinations
+    for sysKey in [kVK_ANSI_Q, kVK_ANSI_Comma, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H, kVK_ANSI_Grave] {
+        #expect(key(sysKey, command: true).isSystemOrWindowKey)
         #expect(
             PlaybackShortcutAction.toggleSubtitles.recordedKey(
                 keyCode: UInt16(sysKey),
@@ -225,18 +231,63 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
             ) == nil
         )
     }
+    #expect(key(kVK_ANSI_H, command: true, option: true).isSystemOrWindowKey)
     #expect(
         PlaybackShortcutAction.toggleSubtitles.recordedKey(
             keyCode: UInt16(kVK_ANSI_H),
             modifierFlags: [.command, .option]
         ) == nil
     )
-    // Excluded: system fullscreen ⌃⌘F
+    #expect(key(kVK_ANSI_F, command: true, control: true).isSystemOrWindowKey)
     #expect(
         PlaybackShortcutAction.toggleSidebar.recordedKey(
             keyCode: UInt16(kVK_ANSI_F),
             modifierFlags: [.control, .command]
         ) == nil
+    )
+
+    // Allowed: extra-modifier variants of reserved system/window keys
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_W),
+            modifierFlags: [.command, .shift]
+        ) == key(kVK_ANSI_W, command: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_M),
+            modifierFlags: [.command, .shift]
+        ) == key(kVK_ANSI_M, command: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_W),
+            modifierFlags: [.command, .option]
+        ) == key(kVK_ANSI_W, command: true, option: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_Q),
+            modifierFlags: [.command, .shift]
+        ) == key(kVK_ANSI_Q, command: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_Comma),
+            modifierFlags: [.command, .shift]
+        ) == key(kVK_ANSI_Comma, command: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_F),
+            modifierFlags: [.control, .command, .shift]
+        ) == key(kVK_ANSI_F, command: true, control: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_ANSI_Grave),
+            modifierFlags: [.command, .shift]
+        ) == key(kVK_ANSI_Grave, command: true, shift: true)
     )
     // Allowed: user-rebound ⌘.
     #expect(
@@ -246,18 +297,53 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         ) == key(kVK_ANSI_Period, command: true)
     )
 
-    // Excluded: Tab
+    // Excluded: bare Tab, Shift+Tab, and Esc (bare or modified)
     #expect(
         PlaybackShortcutAction.playPause.recordedKey(
             keyCode: UInt16(kVK_Tab),
             modifierFlags: none
         ) == nil
     )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_Tab),
+            modifierFlags: .shift
+        ) == nil
+    )
+    for escFlags: NSEvent.ModifierFlags in [[], .shift, .option, .control, .command] {
+        #expect(
+            PlaybackShortcutAction.toggleSidebar.recordedKey(
+                keyCode: UInt16(kVK_Escape),
+                modifierFlags: escFlags
+            ) == nil
+        )
+    }
+
+    // Allowed: Control/Option Tab combinations across all groups
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_Tab),
+            modifierFlags: .control
+        ) == key(kVK_Tab, control: true)
+    )
+    #expect(
+        PlaybackShortcutAction.previousTab.recordedKey(
+            keyCode: UInt16(kVK_Tab),
+            modifierFlags: [.control, .shift]
+        ) == key(kVK_Tab, control: true, shift: true)
+    )
+    #expect(
+        PlaybackShortcutAction.saveToExcerpt.recordedKey(
+            keyCode: UInt16(kVK_Tab),
+            modifierFlags: .option
+        ) == key(kVK_Tab, option: true)
+    )
+    #expect(key(kVK_Tab, control: true).keycaps == [.text("⌃"), .text("Tab")])
 }
 
 @MainActor
 @Test
-func returnAndArrowsAreReservedWhereTheyConfirmAndMove() {
+func returnAndArrowsAreReservedOnlyWithoutModifiersOutsidePlayback() {
     for keyCode in [kVK_Return, kVK_ANSI_KeypadEnter, kVK_UpArrow, kVK_LeftArrow] {
         for action in [
             PlaybackShortcutAction.toggleSidebar,
@@ -270,7 +356,7 @@ func returnAndArrowsAreReservedWhereTheyConfirmAndMove() {
             .exportCollage,
         ] {
             #expect(
-                action.recordedKey(keyCode: UInt16(keyCode), modifierFlags: .function)
+                action.recordedKey(keyCode: UInt16(keyCode), modifierFlags: [.function, .numericPad, .capsLock])
                     == nil
             )
         }
@@ -281,26 +367,171 @@ func returnAndArrowsAreReservedWhereTheyConfirmAndMove() {
             ) == key(keyCode)
         )
     }
+
+    // Modified Return and arrows are allowed in General and Overlay groups
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_Return),
+            modifierFlags: .command
+        ) == key(kVK_Return, command: true)
+    )
+    #expect(
+        PlaybackShortcutAction.openTasks.recordedKey(
+            keyCode: UInt16(kVK_LeftArrow),
+            modifierFlags: [.option, .numericPad, .function]
+        ) == key(kVK_LeftArrow, option: true)
+    )
+    #expect(
+        PlaybackShortcutAction.saveToExcerpt.recordedKey(
+            keyCode: UInt16(kVK_RightArrow),
+            modifierFlags: [.shift, .numericPad, .function]
+        ) == key(kVK_RightArrow, shift: true)
+    )
 }
 
 @Test
-func focusedTextInputReservesBareShiftAndStandardEditingCombosOnly() {
-    // Bare keys, Shift+keys, and ⌘A/C/V/X/Z / ⇧⌘Z remain owned by focused text inputs
+func focusedTextInputReservesBareShiftOptionCommandEditingAndMacControlKeys() {
+    // Bare, Shift, Option, Option+Shift keys belong to focused text inputs
     #expect(key(kVK_ANSI_T).isReservedForFocusedTextInput)
     #expect(key(kVK_ANSI_T, shift: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_A, command: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_C, command: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_V, command: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_X, command: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_Z, command: true).isReservedForFocusedTextInput)
-    #expect(key(kVK_ANSI_Z, command: true, shift: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_ANSI_T, option: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_ANSI_T, option: true, shift: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_Delete, option: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_ForwardDelete, option: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_LeftArrow, option: true).isReservedForFocusedTextInput)
+    #expect(key(kVK_RightArrow, option: true, shift: true).isReservedForFocusedTextInput)
 
-    // Non-editing ⌘ / ⌃ / ⌥ shortcuts fire even while a Workbench search box is focused
+    // Standard Command text editing & cursor keys
+    for editingCode in [kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X, kVK_Delete, kVK_ForwardDelete] {
+        #expect(key(editingCode, command: true).isReservedForFocusedTextInput)
+        #expect(!key(editingCode, command: true, shift: true).isReservedForFocusedTextInput)
+    }
+    for shiftableCode in [kVK_ANSI_Z, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow] {
+        #expect(key(shiftableCode, command: true).isReservedForFocusedTextInput)
+        #expect(key(shiftableCode, command: true, shift: true).isReservedForFocusedTextInput)
+    }
+
+    // Native macOS bare Control text editing keys
+    for controlCode in [kVK_ANSI_A, kVK_ANSI_E, kVK_ANSI_K, kVK_ANSI_D, kVK_ANSI_H, kVK_ANSI_B, kVK_ANSI_F] {
+        #expect(key(controlCode, control: true).isReservedForFocusedTextInput)
+        #expect(!key(controlCode, control: true, shift: true).isReservedForFocusedTextInput)
+    }
+
+    // Non-editing Command / Control custom shortcuts remain active while search field is focused
     #expect(!key(kVK_ANSI_B, command: true).isReservedForFocusedTextInput)
     #expect(!key(kVK_ANSI_B, command: true, shift: true).isReservedForFocusedTextInput)
-    #expect(!key(kVK_ANSI_B, control: true).isReservedForFocusedTextInput)
-    #expect(!key(kVK_ANSI_T, option: true).isReservedForFocusedTextInput)
+    #expect(!key(kVK_Tab, control: true).isReservedForFocusedTextInput)
+    #expect(!key(kVK_Tab, control: true, shift: true).isReservedForFocusedTextInput)
+    #expect(!key(kVK_ANSI_T, control: true).isReservedForFocusedTextInput)
     #expect(!key(kVK_ANSI_Period, command: true).isReservedForFocusedTextInput)
+    #expect(!key(kVK_Return, command: true).isReservedForFocusedTextInput)
+}
+
+@Test
+func keyRepeatWhitelistIncludesOnlyEightContinuousPlaybackActions() {
+    let expectedRepeating: Set<PlaybackShortcutAction> = [
+        .seekBackward, .seekForward,
+        .previous, .next,
+        .volumeUp, .volumeDown,
+        .speedDown, .speedUp,
+    ]
+    let actualRepeating = Set(PlaybackShortcutAction.allCases.filter(\.allowsKeyRepeat))
+    #expect(actualRepeating == expectedRepeating)
+}
+
+@Test
+func monotonicComboActivationRejectsLateOrReaddedModifiersAndAllowsSubsetFallback() {
+    let keyOne = UInt16(kVK_ANSI_1)
+    var state = ShortcutModifierActivationState()
+
+    // 1. Press 1 first, then add Cmd -> rejected for Cmd+1
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [], isRepeat: false)
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [], isRepeat: false))
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: true)
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+    state.noteKeyUp(keyCode: keyOne)
+
+    // 2. Hold Cmd, press 1 -> allowed; release Cmd while holding 1 -> shrinks to []; re-press Cmd -> rejected
+    state.noteFlagsChanged(modifierFlags: [.command])
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: false)
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: false))
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+
+    state.noteFlagsChanged(modifierFlags: [])
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [], isRepeat: true))
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+
+    // Releasing 1 and pressing it again while holding Cmd restores eligibility
+    state.noteKeyUp(keyCode: keyOne)
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: false)
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: false))
+
+    // 3. Multi-modifier monotonic shrink: Shift+Cmd+1 -> release Shift -> Cmd+1 allowed, re-adding Shift rejected
+    state.reset()
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.shift, .command, .capsLock], isRepeat: false)
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [.shift, .command], isRepeat: true))
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.shift, .command], isRepeat: true))
+    state.noteFlagsChanged(modifierFlags: [.shift, .command])
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.shift, .command], isRepeat: true))
+
+    // 4. Focus loss clears tracked keys; stray repeat never activates a combo
+    state.reset()
+    #expect(!state.allows(keyCode: keyOne, modifierFlags: [.command], isRepeat: true))
+}
+
+@MainActor
+@Test
+func shortcutRecorderLiveModifierPreviewTracksOrderReservedKeysAndCancel() {
+    let recorder = PlaybackShortcutRecorder()
+    var recorded: [PlaybackShortcutKey] = []
+
+    recorder.start(.toggleSidebar, anchor: MenuAnchorHandle()) { recorded.append($0) }
+    #expect(recorder.isRecording)
+    #expect(recorder.previewKeycaps.isEmpty)
+
+    // Progressive modifier press renders in standard Apple order: ⌃ ⌥ ⇧ ⌘
+    recorder.updatePreviewModifiers([.command, .capsLock])
+    #expect(recorder.previewKeycaps == [.text("⌘")])
+    recorder.updatePreviewModifiers([.command, .shift])
+    #expect(recorder.previewKeycaps == [.text("⇧"), .text("⌘")])
+    recorder.updatePreviewModifiers([.command, .shift, .option, .control, .function])
+    #expect(recorder.previewKeycaps == [.text("⌃"), .text("⌥"), .text("⇧"), .text("⌘")])
+
+    // Pressing reserved ⌘Q, ⌘`, or modified ⌘Esc is silently ignored and preserves [⌘] preview
+    recorder.updatePreviewModifiers([.command])
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_ANSI_Q), modifierFlags: [.command]))
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_ANSI_Grave), modifierFlags: [.command]))
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: [.command]))
+    #expect(recorder.isRecording)
+    #expect(recorded.isEmpty)
+    #expect(recorder.previewKeycaps == [.text("⌘")])
+
+    // Releasing all modifiers returns to placeholder state
+    recorder.updatePreviewModifiers([])
+    #expect(recorder.previewKeycaps.isEmpty)
+
+    // Bare Esc cancels recording and clears preview
+    recorder.updatePreviewModifiers([.option])
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: []))
+    #expect(!recorder.isRecording)
+    #expect(recorder.previewKeycaps.isEmpty)
+    #expect(recorded.isEmpty)
+
+    // Recording valid Ctrl+Tab writes shortcut, stops recording, and clears preview
+    recorder.start(.openTasks, anchor: MenuAnchorHandle()) { recorded.append($0) }
+    recorder.updatePreviewModifiers([.control])
+    #expect(recorder.previewKeycaps == [.text("⌃")])
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Tab), modifierFlags: [.control]))
+    #expect(!recorder.isRecording)
+    #expect(recorder.previewKeycaps.isEmpty)
+    #expect(recorded == [key(kVK_Tab, control: true)])
 }
 
 @MainActor

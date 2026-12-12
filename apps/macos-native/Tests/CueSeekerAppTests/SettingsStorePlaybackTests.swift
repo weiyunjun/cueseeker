@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CueSeekerCore
 import CueSeekerPlayback
 import Foundation
@@ -397,66 +398,97 @@ func playbackViewModelSeekRelativePerformsSeekOnEdgeLandingAndResetsAccumulation
 
 @MainActor
 @Test
-func playbackHoldFreezeComboKeyStateMatchesRemainingHeldShortcuts() {
-    let keyOne: UInt16 = 18
-    let keyLeft: UInt16 = 123
-    let keyRight: UInt16 = 124
-    let keyA: UInt16 = 0
-    let keyD: UInt16 = 2
+func playbackHoldFreezeComboKeyStateMatchesRemainingHeldShortcutsAndMonotonicGate() {
+    let keyOne = UInt16(kVK_ANSI_1)
+    let keyLeft = UInt16(kVK_LeftArrow)
+    let keyRight = UInt16(kVK_RightArrow)
+    let keyA = UInt16(kVK_ANSI_A)
+    let keyD = UInt16(kVK_ANSI_D)
 
     // Cmd+1 = seekForward, 1 = seekBackward:
     let comboWithBareFallback = PlaybackShortcutKeymap(overrides: [
         .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
         .seekBackward: PlaybackShortcutKey(keyCode: keyOne),
     ])
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyOne], modifierFlags: [.command], shortcuts: comboWithBareFallback
+    var state = ShortcutModifierActivationState()
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithBareFallback
     ))
-    // Releasing `1` while holding `Cmd` ends hold immediately.
-    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [], modifierFlags: [.command], shortcuts: comboWithBareFallback
+    // Releasing Cmd while holding 1 seamlessly continues freeze via bare 1 (seekBackward).
+    state.noteFlagsChanged(modifierFlags: [])
+    #expect(state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [], shortcuts: comboWithBareFallback
     ))
-    // Releasing `Cmd` while holding `1` seamlessly continues freeze via `1` (seekBackward).
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithBareFallback
+    // Re-pressing Cmd while still holding 1 does NOT re-activate Cmd+1 freeze.
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithBareFallback
+    ))
+    // Releasing 1 ends hold immediately.
+    state.noteKeyUp(keyCode: keyOne)
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithBareFallback
     ))
 
-    // Cmd+1 = seekForward, bare `1` unbound -> releasing `Cmd` ends hold immediately.
+    // Pressing 1 first and adding Cmd later never activates Cmd+1 hold freeze.
     let comboWithoutBareFallback = PlaybackShortcutKeymap(overrides: [
         .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
     ])
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyOne], modifierFlags: [.command], shortcuts: comboWithoutBareFallback
-    ))
-    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithoutBareFallback
+    state.reset()
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [], isRepeat: false)
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithoutBareFallback
     ))
 
-    // Non-freeze action (`playPause`) bound to `1` does NOT keep hold freeze alive.
+    // Cmd+1 = seekForward, bare 1 unbound -> releasing Cmd ends hold immediately; re-pressing Cmd stays off.
+    state.reset()
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithoutBareFallback
+    ))
+    state.noteFlagsChanged(modifierFlags: [])
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [], shortcuts: comboWithoutBareFallback
+    ))
+    state.noteFlagsChanged(modifierFlags: [.command])
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.command], shortcuts: comboWithoutBareFallback
+    ))
+
+    // Non-freeze action (`playPause`) bound to 1 does NOT keep hold freeze alive.
     let comboWithNonFreezeBare = PlaybackShortcutKeymap(overrides: [
         .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
         .playPause: PlaybackShortcutKey(keyCode: keyOne),
     ])
-    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithNonFreezeBare
+    state.reset()
+    state.noteKeyDown(keyCode: keyOne, modifierFlags: [.command], isRepeat: false)
+    state.noteFlagsChanged(modifierFlags: [])
+    #expect(!state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [], shortcuts: comboWithNonFreezeBare
     ))
 
     // Default arrows and A/D keep hold freeze alive and ignore capsLock/numericPad/function flags.
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyLeft, keyRight], modifierFlags: [.numericPad, .function], shortcuts: .defaults
+    state.reset()
+    state.noteKeyDown(keyCode: keyLeft, modifierFlags: [.numericPad, .function], isRepeat: false)
+    state.noteKeyDown(keyCode: keyRight, modifierFlags: [.numericPad, .function], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.numericPad, .function], shortcuts: .defaults
     ))
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyRight], modifierFlags: [.capsLock], shortcuts: .defaults
+    state.reset()
+    state.noteKeyDown(keyCode: keyRight, modifierFlags: [.capsLock], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(
+        modifierFlags: [.capsLock], shortcuts: .defaults
     ))
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyA], modifierFlags: [], shortcuts: .defaults
-    ))
-    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [keyD], modifierFlags: [], shortcuts: .defaults
-    ))
-    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: [], modifierFlags: [], shortcuts: .defaults
-    ))
+    state.reset()
+    state.noteKeyDown(keyCode: keyA, modifierFlags: [], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(modifierFlags: [], shortcuts: .defaults))
+    state.reset()
+    state.noteKeyDown(keyCode: keyD, modifierFlags: [], isRepeat: false)
+    #expect(state.hasActivePlaybackHoldFreezeKey(modifierFlags: [], shortcuts: .defaults))
+    state.reset()
+    #expect(!state.hasActivePlaybackHoldFreezeKey(modifierFlags: [], shortcuts: .defaults))
 }
 
 @MainActor

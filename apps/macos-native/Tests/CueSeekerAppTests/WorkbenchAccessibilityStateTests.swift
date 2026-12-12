@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CueSeekerCore
 import Foundation
 import Testing
@@ -491,12 +492,12 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
-    func menuGateBlocksNonCommandKeysExceptColorPickerAndRespectsCoverage() {
+    func menuGateEnforcesExactModifiersAndSupportsCommandToggleShortcuts() {
         #expect(!MenuInputBarrier.passesKey(isShortcut: false))
         #expect(MenuInputBarrier.passesKey(isShortcut: true))
 
         let layers = InterfaceLayerRegistry()
-        var receivedKeys: [UInt16] = []
+        var receivedKeys: [(keyCode: UInt16, modifiers: NSEvent.ModifierFlags)] = []
 
         let colorSession = layers.menuGate.open(
             MenuGate.Client(
@@ -504,7 +505,10 @@ struct WorkbenchAccessibilityStateTests {
                 kind: .colorPicker,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { keyCode, _ in receivedKeys.append(keyCode); return true },
+                handleKey: { keyCode, modifiers, _ in
+                    receivedKeys.append((keyCode, modifiers))
+                    return true
+                },
                 dismiss: { _ in }
             )
         )
@@ -513,22 +517,66 @@ struct WorkbenchAccessibilityStateTests {
         #expect(!layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [], isRepeat: false))
         colorSession.close()
 
+        let highlight = MenuHighlightModel()
+        highlight.open(selectablePositions: [0, 1])
+        var activatedCount = 0
+        var dismissCount = 0
+        let toggleShortcut = PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S), command: true)
+
         let menuSession = layers.menuGate.open(
             MenuGate.Client(
                 owner: .workbenchPage,
-                kind: .cardMenu,
+                kind: .excerptDestinationMenu,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { keyCode, _ in receivedKeys.append(keyCode); return keyCode == 53 },
+                handleKey: { keyCode, modifiers, isRepeat in
+                    receivedKeys.append((keyCode, modifiers))
+                    if PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifiers) == toggleShortcut {
+                        if !isRepeat { dismissCount += 1 }
+                        return true
+                    }
+                    return highlight.handleStandardMenuKey(
+                        keyCode: keyCode,
+                        modifierFlags: modifiers,
+                        onActivate: { if !isRepeat { activatedCount += 1 } },
+                        onDismiss: { if !isRepeat { dismissCount += 1 } }
+                    )
+                },
                 dismiss: { _ in }
             )
         )
         #expect(layers.menuGate.hasBlockingOpenMenu)
         #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.shift], isRepeat: false))
-        #expect(receivedKeys.last == MenuGate.shiftTabKeyCode)
-        // Non-⌘ keys without explicit handler are still swallowed by the open menu barrier; ⌘ passes.
-        #expect(layers.menuGate.handleKeyDown(keyCode: 0, modifierFlags: [], isRepeat: false))
-        #expect(!layers.menuGate.handleKeyDown(keyCode: 40, modifierFlags: [.command], isRepeat: false))
+        #expect(receivedKeys.last?.keyCode == MenuGate.tabKeyCode)
+        #expect(receivedKeys.last?.modifiers == [.shift])
+        #expect(highlight.accessibilityPosition == 1)
+
+        // Modified navigation/confirm/escape keys are swallowed without moving, activating, or dismissing
+        #expect(layers.menuGate.handleKeyDown(keyCode: 125, modifierFlags: [.option], isRepeat: false))
+        #expect(layers.menuGate.handleKeyDown(keyCode: 36, modifierFlags: [.option], isRepeat: false))
+        #expect(layers.menuGate.handleKeyDown(keyCode: 49, modifierFlags: [.shift], isRepeat: false))
+        #expect(layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [.option], isRepeat: false))
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.control], isRepeat: false))
+        #expect(highlight.accessibilityPosition == 1)
+        #expect(activatedCount == 0)
+        #expect(dismissCount == 0)
+
+        // Non-⌘ keys without explicit handler are still swallowed by the open menu barrier
+        #expect(layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [], isRepeat: false))
+        #expect(dismissCount == 0)
+
+        // Unmatched ⌘ keys pass the barrier so system menus still work, while exact ⌘S closes this menu
+        #expect(!layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_B), modifierFlags: [.command], isRepeat: false))
+        #expect(!layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.command, .shift], isRepeat: false))
+        #expect(!layers.menuGate.handleKeyDown(
+            keyCode: UInt16(kVK_ANSI_S),
+            modifierFlags: [.command],
+            isRepeat: true,
+            allowsShortcutActivation: false
+        ))
+        #expect(dismissCount == 0)
+        #expect(layers.menuGate.handleKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.command], isRepeat: false))
+        #expect(dismissCount == 1)
 
         layers.setOpen(.dialog, true)
         #expect(!layers.menuGate.hasBlockingOpenMenu)
@@ -547,7 +595,7 @@ struct WorkbenchAccessibilityStateTests {
                 kind: .cardMenu,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { _, _ in false },
+                handleKey: { _, _, _ in false },
                 dismiss: { workbenchDismissForwardings.append($0) }
             )
         )
@@ -574,7 +622,7 @@ struct WorkbenchAccessibilityStateTests {
                 kind: .cardMenu,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { _, _ in false },
+                handleKey: { _, _, _ in false },
                 dismiss: { _ in dialogDismissCount += 1 }
             )
         )
@@ -595,7 +643,7 @@ struct WorkbenchAccessibilityStateTests {
                 kind: .tableRowMenu,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { _, _ in false },
+                handleKey: { _, _, _ in false },
                 dismiss: { _ in stackedDismissCount += 1 }
             )
         )

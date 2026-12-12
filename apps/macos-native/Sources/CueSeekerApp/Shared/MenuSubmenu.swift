@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import SwiftUI
 
@@ -137,6 +138,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     /// only the submenu before dismissing the parent menu.
     func handleMenuKey(
         keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags = [],
         isRepeat: Bool,
         parentHighlight: MenuHighlightModel,
         submenuHighlight: MenuHighlightModel,
@@ -145,16 +147,32 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         onActivateSubmenu: (Parent, Int) -> Void,
         onDismiss: () -> Void
     ) -> Bool {
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        if keyCode == MenuGate.tabKeyCode {
+            let targetHighlight = openParent != nil ? submenuHighlight : parentHighlight
+            return targetHighlight.handleStandardMenuKey(
+                keyCode: keyCode,
+                modifierFlags: flags,
+                onActivate: {},
+                onDismiss: {}
+            )
+        }
+        guard flags.isEmpty else {
+            return false
+        }
         if let activeParent = openParent {
             switch keyCode {
             case 123:
-                _ = closeSubmenu()
+                if !isRepeat {
+                    _ = closeSubmenu()
+                }
                 return true
             case 124:
                 return true
-            case MenuGate.tabKeyCode, MenuGate.shiftTabKeyCode, 125, 126:
+            case 125, 126:
                 return submenuHighlight.handleStandardMenuKey(
                     keyCode: keyCode,
+                    modifierFlags: flags,
                     onActivate: {},
                     onDismiss: {}
                 )
@@ -183,7 +201,8 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
 
         switch keyCode {
         case 124:
-            if let position = parentHighlight.activeTriggerPosition,
+            if !isRepeat,
+               let position = parentHighlight.activeTriggerPosition,
                parentHighlight.selectablePositions.contains(position),
                let trigger = submenuTriggerForPosition(position)
             {
@@ -192,9 +211,10 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             return true
         case 123:
             return true
-        case MenuGate.tabKeyCode, MenuGate.shiftTabKeyCode, 125, 126:
+        case 125, 126:
             return parentHighlight.handleStandardMenuKey(
                 keyCode: keyCode,
+                modifierFlags: flags,
                 onActivate: {},
                 onDismiss: {}
             )

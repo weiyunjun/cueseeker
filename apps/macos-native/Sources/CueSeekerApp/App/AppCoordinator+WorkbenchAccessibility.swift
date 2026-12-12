@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CueSeekerCore
 import Foundation
 
@@ -185,40 +186,28 @@ extension AppCoordinator {
         return true
     }
 
-    private static func shortcutKey(
-        keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags
-    ) -> PlaybackShortcutKey {
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        return PlaybackShortcutKey(
-            keyCode: keyCode,
-            command: flags.contains(.command),
-            option: flags.contains(.option),
-            control: flags.contains(.control),
-            shift: flags.contains(.shift)
-        )
-    }
-
     private func handleTaskPanelShortcutKey(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool
     ) -> Bool {
-        let key = Self.shortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
         guard let action = settings.playbackShortcuts.keymap.action(for: key, in: .taskPanel) else {
             return false
         }
-        if !isRepeat {
-            switch action {
-            case .previousTab:
-                _ = cycleTaskPanelTab(forward: false)
-            case .nextTab:
-                _ = cycleTaskPanelTab(forward: true)
-            default:
-                return false
-            }
+        guard !isRepeat || action.allowsKeyRepeat else {
+            return true
         }
-        return true
+        switch action {
+        case .previousTab:
+            _ = cycleTaskPanelTab(forward: false)
+            return true
+        case .nextTab:
+            _ = cycleTaskPanelTab(forward: true)
+            return true
+        default:
+            return false
+        }
     }
 
     private func handleWorkbenchShortcutKey(
@@ -228,12 +217,12 @@ extension AppCoordinator {
         isEditableFocused: Bool,
         window: NSWindow?
     ) -> Bool {
-        let key = Self.shortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
         if isEditableFocused, key.isReservedForFocusedTextInput {
             return false
         }
-        if key.command, !key.option, !key.control, !key.shift,
-           keyCode == 8,
+        if key.modifierFlags == .command,
+           keyCode == UInt16(kVK_ANSI_C),
            CueSeekerWindow.canCopyTextSelection(in: window)
         {
             return false
@@ -244,26 +233,21 @@ extension AppCoordinator {
         guard let action = settings.playbackShortcuts.keymap.action(for: key, in: surface) else {
             return false
         }
+        guard !isRepeat || action.allowsKeyRepeat else {
+            return true
+        }
         switch action {
         case .toggleSidebar:
-            if !isRepeat {
-                toggleWorkbenchSidebarVisibilityFromUser()
-            }
+            toggleWorkbenchSidebarVisibilityFromUser()
             return true
         case .openTasks:
-            if !isRepeat {
-                _ = openTasksFromShortcut()
-            }
+            _ = openTasksFromShortcut()
             return true
         case .previousTab:
-            if !isRepeat {
-                _ = cycleWorkbenchRecentSection(forward: false)
-            }
+            _ = cycleWorkbenchRecentSection(forward: false)
             return true
         case .nextTab:
-            if !isRepeat {
-                _ = cycleWorkbenchRecentSection(forward: true)
-            }
+            _ = cycleWorkbenchRecentSection(forward: true)
             return true
         default:
             return false
@@ -274,20 +258,31 @@ extension AppCoordinator {
         _ event: NSEvent,
         in window: NSWindow
     ) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
         guard flags.contains(.command),
               !workbenchLayout.isVideoSizeTransitionInProgress,
-              !interfaceLayers.hasUncoveredOpenMenu,
               !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
         else {
             return false
         }
-        guard !PlaybackShortcutKey.isSystemOrWindowKey(
+        let shortcutKey = PlaybackShortcutKey(keyCode: event.keyCode, modifierFlags: flags)
+        guard !shortcutKey.isSystemOrWindowKey else {
+            return false
+        }
+        let allowsShortcut = (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
             keyCode: event.keyCode,
-            command: flags.contains(.command),
-            control: flags.contains(.control),
-            option: flags.contains(.option)
-        ) else {
+            modifierFlags: flags,
+            isRepeat: event.isARepeat
+        ) ?? true
+        if interfaceLayers.menuGate.hasBlockingOpenMenu {
+            return interfaceLayers.menuGate.handleKeyDown(
+                keyCode: event.keyCode,
+                modifierFlags: flags,
+                isRepeat: event.isARepeat,
+                allowsShortcutActivation: allowsShortcut
+            )
+        }
+        guard !interfaceLayers.hasUncoveredOpenMenu, allowsShortcut else {
             return false
         }
         if let dialogID = activeDialogAccessibilityID() {
@@ -311,6 +306,7 @@ extension AppCoordinator {
                 keyCode: event.keyCode,
                 modifierFlagsRawValue: flags.rawValue,
                 isRepeat: event.isARepeat,
+                allowsShortcutActivation: true,
                 window: window
             )
         }
@@ -389,12 +385,22 @@ extension AppCoordinator {
             }
             return .consumed()
         }
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
+        let allowsShortcut = (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
+            keyCode: event.keyCode,
+            modifierFlags: flags,
+            isRepeat: event.isARepeat
+        ) ?? true
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
-            isRepeat: event.isARepeat
+            modifierFlags: flags,
+            isRepeat: event.isARepeat,
+            allowsShortcutActivation: allowsShortcut
         ) {
             return .consumed()
+        }
+        guard !interfaceLayers.menuGate.hasBlockingOpenMenu else {
+            return .unhandled
         }
         let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
 
@@ -411,8 +417,8 @@ extension AppCoordinator {
                     wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
                 )
             }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if dialogID == .taskPanel,
+               allowsShortcut,
                !flags.contains(.command),
                handleTaskPanelShortcutKey(
                    keyCode: event.keyCode,
@@ -431,12 +437,12 @@ extension AppCoordinator {
                 playback.reconcileAccessibilityFocus()
             }
             let wasActive = workbenchAccessibility.isPlaybackActive
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let handled = handlePlaybackKeyDown(
                 keyCode: event.keyCode,
                 modifierFlagsRawValue: flags.rawValue,
                 isRepeat: event.isARepeat,
                 reconcilesAccessibilityFocus: !isBareEsc,
+                allowsShortcutActivation: allowsShortcut,
                 window: window
             )
             return AccessibilityKeyDownTooltipDecision.outcome(
@@ -469,10 +475,8 @@ extension AppCoordinator {
             )
         }
 
-        let flags = event.modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .subtracting([.capsLock, .numericPad, .function])
-        if !flags.contains(.command),
+        if allowsShortcut,
+           !flags.contains(.command),
            handleWorkbenchShortcutKey(
                keyCode: event.keyCode,
                modifierFlags: flags,
@@ -483,7 +487,7 @@ extension AppCoordinator {
         {
             return .consumed()
         }
-        guard flags.intersection([.command, .control, .option, .shift]).isEmpty else {
+        guard flags.isEmpty else {
             return .unhandled
         }
         switch event.keyCode {

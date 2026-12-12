@@ -63,6 +63,46 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         if shift { try container.encode(true, forKey: .shift) }
     }
 
+    static let standardModifiersMask: NSEvent.ModifierFlags = [
+        .command,
+        .option,
+        .control,
+        .shift,
+    ]
+
+    static func normalizedModifiers(
+        _ modifierFlags: NSEvent.ModifierFlags
+    ) -> NSEvent.ModifierFlags {
+        modifierFlags.intersection(standardModifiersMask)
+    }
+
+    init(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) {
+        let flags = Self.normalizedModifiers(modifierFlags)
+        self.init(
+            keyCode: keyCode,
+            command: flags.contains(.command),
+            option: flags.contains(.option),
+            control: flags.contains(.control),
+            shift: flags.contains(.shift)
+        )
+    }
+
+    var modifierFlags: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if command { flags.insert(.command) }
+        if option { flags.insert(.option) }
+        if control { flags.insert(.control) }
+        if shift { flags.insert(.shift) }
+        return flags
+    }
+
+    var hasModifiers: Bool {
+        command || option || control || shift
+    }
+
     /// Return and the arrows, which confirm and move in the Playback Overlay
     /// and the Command Panel.
     var isNavigationKey: Bool {
@@ -77,6 +117,7 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
     static func isModifierKey(keyCode: UInt16) -> Bool {
         switch Int(keyCode) {
         case kVK_Command,
+             kVK_RightCommand,
              kVK_Shift,
              kVK_CapsLock,
              kVK_Option,
@@ -91,44 +132,67 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         }
     }
 
-    static func isSystemOrWindowKey(
-        keyCode: UInt16,
-        command: Bool,
-        control: Bool,
-        option: Bool
-    ) -> Bool {
-        guard command else {
-            return false
-        }
-        if control {
-            return !option && Int(keyCode) == kVK_ANSI_F
-        }
-        switch Int(keyCode) {
-        case kVK_ANSI_Q, kVK_ANSI_Comma, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H:
-            return true
+    /// Exact system and window menu reservations that cannot be rebound
+    /// (`⌘Q`, `⌘,`, `⌘W`, `⌘M`, `⌘H`, `⌥⌘H`, `⌃⌘F`, ``⌘` ``).
+    var isSystemOrWindowKey: Bool {
+        switch (Int(keyCode), modifierFlags) {
+        case (kVK_ANSI_Q, .command),
+             (kVK_ANSI_Comma, .command),
+             (kVK_ANSI_W, .command),
+             (kVK_ANSI_M, .command),
+             (kVK_ANSI_H, .command),
+             (kVK_ANSI_Grave, .command),
+             (kVK_ANSI_H, [.command, .option]),
+             (kVK_ANSI_F, [.control, .command]):
+            true
         default:
-            return false
+            false
         }
     }
 
     /// Whether a focused editable text input claims this key before Workbench
-    /// application shortcuts: bare/Shift keys and standard text editing combos
-    /// (`⌘A`, `⌘C`, `⌘V`, `⌘X`, `⌘Z`, `⇧⌘Z`).
+    /// application shortcuts: bare/Shift/Option/Option+Shift keys, standard
+    /// Command editing/cursor keys, and native macOS Control editing keys.
     var isReservedForFocusedTextInput: Bool {
-        guard command || control || option else {
+        if !command && !control {
             return true
         }
-        guard command, !control, !option else {
-            return false
+        if command && !control && !option {
+            switch Int(keyCode) {
+            case kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X,
+                 kVK_Delete, kVK_ForwardDelete:
+                return !shift
+            case kVK_ANSI_Z,
+                 kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow:
+                return true
+            default:
+                return false
+            }
         }
-        switch Int(keyCode) {
-        case kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X:
-            return !shift
-        case kVK_ANSI_Z:
-            return true
-        default:
-            return false
+        if control && !command && !option && !shift {
+            switch Int(keyCode) {
+            case kVK_ANSI_A, kVK_ANSI_E, kVK_ANSI_K, kVK_ANSI_D,
+                 kVK_ANSI_H, kVK_ANSI_B, kVK_ANSI_F:
+                return true
+            default:
+                return false
+            }
         }
+        return false
+    }
+
+    /// Modifier keycaps in standard Apple order (`⌃ ⌥ ⇧ ⌘`).
+    @MainActor
+    static func modifierKeycaps(
+        for modifierFlags: NSEvent.ModifierFlags
+    ) -> [PlaybackCueFooterKeycap] {
+        let flags = normalizedModifiers(modifierFlags)
+        var caps: [PlaybackCueFooterKeycap] = []
+        if flags.contains(.control) { caps.append(.text("⌃")) }
+        if flags.contains(.option) { caps.append(.text("⌥")) }
+        if flags.contains(.shift) { caps.append(.text("⇧")) }
+        if flags.contains(.command) { caps.append(.text("⌘")) }
+        return caps
     }
 
     /// What the key is drawn as: modifiers in standard Apple order (⌃ ⌥ ⇧ ⌘) and the key itself.
@@ -137,13 +201,7 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         guard let main = Self.keycap(forKeyCode: keyCode) else {
             return []
         }
-        var caps: [PlaybackCueFooterKeycap] = []
-        if control { caps.append(.text("⌃")) }
-        if option { caps.append(.text("⌥")) }
-        if shift { caps.append(.text("⇧")) }
-        if command { caps.append(.text("⌘")) }
-        caps.append(main)
-        return caps
+        return Self.modifierKeycaps(for: modifierFlags) + [main]
     }
 
     /// The key's own keycap, or nil for an unmapped or unprintable key.
@@ -152,6 +210,8 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         switch Int(keyCode) {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             .returnKey
+        case kVK_Tab:
+            .text("Tab")
         case kVK_Space:
             .text("Space")
         case kVK_Delete:
@@ -323,6 +383,18 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         [.seekBackward, .seekForward, .previous, .next].contains(self)
     }
 
+    /// Only continuous playback seek, navigation, volume, and speed actions
+    /// accept key repeat; all other shortcuts fire once per physical key press.
+    var allowsKeyRepeat: Bool {
+        switch self {
+        case .seekBackward, .seekForward, .previous, .next,
+             .volumeUp, .volumeDown, .speedDown, .speedUp:
+            true
+        default:
+            false
+        }
+    }
+
     var group: PlaybackShortcutGroup {
         switch self {
         case .toggleSidebar, .openTasks, .previousTab, .nextTab, .openCommandPanel:
@@ -410,43 +482,29 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The key a press records for this shortcut, or nil if the key is excluded or unsupported.
-    /// Esc is not handled here: it cancels the recording.
+    /// Bare Esc cancels recording in the recorder; modified Esc is silently ignored here.
     @MainActor
     func recordedKey(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags
     ) -> PlaybackShortcutKey? {
-        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode) else {
-            return nil
-        }
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let command = flags.contains(.command)
-        let option = flags.contains(.option)
-        let control = flags.contains(.control)
-        let shift = flags.contains(.shift)
-
-        guard !PlaybackShortcutKey.isSystemOrWindowKey(
-            keyCode: keyCode,
-            command: command,
-            control: control,
-            option: option
-        ) else {
+        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode),
+              Int(keyCode) != kVK_Escape
+        else {
             return nil
         }
 
-        if Int(keyCode) == kVK_Tab {
+        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+
+        guard !key.isSystemOrWindowKey else {
             return nil
         }
 
-        let key = PlaybackShortcutKey(
-            keyCode: keyCode,
-            command: command,
-            option: option,
-            control: control,
-            shift: shift
-        )
+        if Int(key.keyCode) == kVK_Tab, !key.command, !key.option, !key.control {
+            return nil
+        }
 
-        if group != .playback && key.isNavigationKey {
+        if group != .playback, key.isNavigationKey, !key.hasModifiers {
             return nil
         }
 
@@ -455,6 +513,71 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         }
 
         return key
+    }
+}
+
+/// Tracks each currently held main key's monotonically shrinking allowed
+/// modifier set so combos activate only when their modifiers were already held
+/// on the initial non-repeat press, while modifier releases can fall back.
+struct ShortcutModifierActivationState: Equatable, Sendable {
+    private(set) var allowedModifiersByKeyCode: [UInt16: NSEvent.ModifierFlags] = [:]
+
+    mutating func noteKeyDown(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool
+    ) {
+        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode) else { return }
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        if isRepeat {
+            let existing = allowedModifiersByKeyCode[keyCode] ?? []
+            allowedModifiersByKeyCode[keyCode] = existing.intersection(cleaned)
+        } else {
+            allowedModifiersByKeyCode[keyCode] = cleaned
+        }
+    }
+
+    mutating func noteKeyUp(keyCode: UInt16) {
+        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode) else { return }
+        allowedModifiersByKeyCode.removeValue(forKey: keyCode)
+    }
+
+    mutating func noteFlagsChanged(modifierFlags: NSEvent.ModifierFlags) {
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        for keyCode in allowedModifiersByKeyCode.keys {
+            allowedModifiersByKeyCode[keyCode]?.formIntersection(cleaned)
+        }
+    }
+
+    mutating func reset() {
+        allowedModifiersByKeyCode.removeAll()
+    }
+
+    func allows(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool
+    ) -> Bool {
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        guard !cleaned.isEmpty else {
+            return true
+        }
+        guard let allowed = allowedModifiersByKeyCode[keyCode] else {
+            return !isRepeat
+        }
+        return cleaned.isSubset(of: allowed)
+    }
+
+    func hasActivePlaybackHoldFreezeKey(
+        modifierFlags: NSEvent.ModifierFlags,
+        shortcuts: PlaybackShortcutKeymap
+    ) -> Bool {
+        let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        return allowedModifiersByKeyCode.contains { keyCode, allowed in
+            guard cleaned.isSubset(of: allowed) else { return false }
+            let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: cleaned)
+            return shortcuts.action(for: key, in: .playbackStage)?.supportsPlaybackHoldFreeze == true
+        }
     }
 }
 

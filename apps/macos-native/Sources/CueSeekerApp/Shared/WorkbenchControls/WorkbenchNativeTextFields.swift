@@ -660,7 +660,11 @@ enum WorkbenchSingleLineInputSupport {
         switch commandSelector {
         case #selector(NSResponder.insertNewline(_:)):
             if !textView.hasMarkedText(), !isDispatchingMarkedText {
-                onSubmit?()
+                let currentModifiers = (textView.window?.currentEvent ?? NSApp?.currentEvent)
+                    .map { PlaybackShortcutKey.normalizedModifiers($0.modifierFlags) } ?? []
+                if currentModifiers.isEmpty {
+                    onSubmit?()
+                }
                 onNormalizeAfterSubmit?()
             }
             return true

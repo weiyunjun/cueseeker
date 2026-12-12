@@ -10,6 +10,9 @@
 /* Menu bar */
 "menu.about" = "關於%@";
 "menu.settings" = "設定⋯";
+"menu.hide" = "隱藏%@";
+"menu.hide_others" = "隱藏其他";
+"menu.show_all" = "顯示全部";
 "menu.quit" = "結束%@";
 "menu.edit" = "編輯";
 "menu.edit.undo" = "還原";
@@ -23,6 +26,7 @@
 "menu.view.enter_full_screen" = "進入全螢幕";
 "menu.view.exit_full_screen" = "退出全螢幕";
 "menu.window" = "視窗";
+"menu.window.close" = "關閉視窗";
 "menu.window.minimize" = "縮到最小";
 "menu.window.zoom" = "縮放";
 "menu.window.bring_all_to_front" = "將所有視窗移至最前";

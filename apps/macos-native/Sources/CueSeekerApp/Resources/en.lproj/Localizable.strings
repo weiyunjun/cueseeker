@@ -10,6 +10,9 @@
 /* Menu bar */
 "menu.about" = "About %@";
 "menu.settings" = "Settings…";
+"menu.hide" = "Hide %@";
+"menu.hide_others" = "Hide Others";
+"menu.show_all" = "Show All";
 "menu.quit" = "Quit %@";
 "menu.edit" = "Edit";
 "menu.edit.undo" = "Undo";
@@ -23,6 +26,7 @@
 "menu.view.enter_full_screen" = "Enter Full Screen";
 "menu.view.exit_full_screen" = "Exit Full Screen";
 "menu.window" = "Window";
+"menu.window.close" = "Close Window";
 "menu.window.minimize" = "Minimize";
 "menu.window.zoom" = "Zoom";
 "menu.window.bring_all_to_front" = "Bring All to Front";

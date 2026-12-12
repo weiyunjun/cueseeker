@@ -1070,7 +1070,7 @@ final class SettingsStore: ObservableObject {
             )
         }
         if activeSubtitleColorPopover != nil, !result.isFocusedTextInput,
-           !event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+           !PlaybackShortcutKey.normalizedModifiers(event.modifierFlags).contains(.command)
         {
             return .consumed()
         }

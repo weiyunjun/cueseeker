@@ -225,7 +225,7 @@ func urlSchemeSearchPreservesMenusOnRejectOrBlockAndDismissesBeforeRouting() thr
                 kind: kind,
                 window: { nil },
                 isPointerOnMenu: { _ in false },
-                handleKey: { _, _ in false },
+                handleKey: { _, _, _ in false },
                 dismiss: { _ in onDismiss() }
             )
         )

@@ -452,9 +452,13 @@ struct CoverSummaryCard<Cover: View>: View {
                         WorkbenchPopoverConfiguration(
                             anchor: .hostFrame(item.layout.frame),
                             kind: .coverSummaryDescriptionPopover,
-                            handleKey: { keyCode, _, _, dismiss in
-                                if keyCode == CoverSummaryDetailPopoverItem.escapeKeyCode {
-                                    dismiss()
+                            handleKey: { keyCode, modifierFlags, isRepeat, _, dismiss in
+                                if keyCode == CoverSummaryDetailPopoverItem.escapeKeyCode,
+                                   PlaybackShortcutKey.normalizedModifiers(modifierFlags).isEmpty
+                                {
+                                    if !isRepeat {
+                                        dismiss()
+                                    }
                                     return true
                                 }
                                 return false

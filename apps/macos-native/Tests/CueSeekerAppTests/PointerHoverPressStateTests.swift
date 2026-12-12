@@ -761,9 +761,14 @@ struct PointerHoverPressStateTests {
         var dismissCount = 0
 
         @discardableResult
-        func send(_ keyCode: UInt16, isRepeat: Bool = false) -> Bool {
+        func send(
+            _ keyCode: UInt16,
+            modifierFlags: NSEvent.ModifierFlags = [],
+            isRepeat: Bool = false
+        ) -> Bool {
             submenu.handleMenuKey(
                 keyCode: keyCode,
+                modifierFlags: modifierFlags,
                 isRepeat: isRepeat,
                 parentHighlight: parentHighlight,
                 submenuHighlight: submenuHighlight,
@@ -794,6 +799,18 @@ struct PointerHoverPressStateTests {
         #expect(send(MenuGate.tabKeyCode))
         #expect(submenuHighlight.accessibilityPosition == 0)
         #expect(submenuHighlight.highlightedPosition == 0)
+
+        // Modified keys in open submenu are rejected without moving, activating, or closing.
+        #expect(!send(125, modifierFlags: [.option]))
+        #expect(!send(36, modifierFlags: [.option]))
+        #expect(!send(49, modifierFlags: [.shift]))
+        #expect(!send(53, modifierFlags: [.option]))
+        #expect(!send(123, modifierFlags: [.option]))
+        #expect(!send(MenuGate.tabKeyCode, modifierFlags: [.control]))
+        #expect(submenuHighlight.accessibilityPosition == 0)
+        #expect(submenu.openParent == .first)
+        #expect(activatedSubmenu.isEmpty)
+        #expect(dismissCount == 0)
 
         // Repeated Esc is consumed without firing; first real Esc clears submenu focus ring only.
         #expect(send(53, isRepeat: true))

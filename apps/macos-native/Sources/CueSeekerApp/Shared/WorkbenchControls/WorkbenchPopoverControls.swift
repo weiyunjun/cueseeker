@@ -751,7 +751,7 @@ struct WorkbenchPopoverConfiguration {
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
     var resolveWrappedSizeAndLayout: ((_ roomWidth: CGFloat, _ boundsHeight: CGFloat, _ anchorWidth: CGFloat) -> (size: CGSize, layout: WorkbenchPopoverLayout))? = nil
     var onActivate: ((Int) -> Void)? = nil
-    var handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
+    var handleKey: ((_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
     var onDismiss: (() -> Void)? = nil
 }
 
@@ -1027,10 +1027,11 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                         )
                     }
                 },
-                handleKey: { keyCode, isRepeat in
+                handleKey: { keyCode, modifierFlags, isRepeat in
                     coordinator.handleKeyDown(
                         openID: active.openID,
                         keyCode: keyCode,
+                        modifierFlags: modifierFlags,
                         isRepeat: isRepeat,
                         submenuState: activeSubmenuState,
                         dismiss: dismiss
@@ -1283,19 +1284,21 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     func handleKeyDown(
         openID: UUID,
         keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         submenuState: MenuSubmenuState<SubmenuParent>?,
         dismiss: @escaping () -> Void
     ) -> Bool {
         guard let current = active, current.openID == openID else { return false }
         if let handleKey = current.config.handleKey,
-           handleKey(keyCode, isRepeat, current.highlight, dismiss)
+           handleKey(keyCode, modifierFlags, isRepeat, current.highlight, dismiss)
         {
             return true
         }
         if let submenuState, let submenuConfig = current.submenuConfig {
             return submenuState.handleMenuKey(
                 keyCode: keyCode,
+                modifierFlags: modifierFlags,
                 isRepeat: isRepeat,
                 parentHighlight: current.highlight,
                 submenuHighlight: submenuHighlight,
@@ -1314,6 +1317,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         guard let onActivate = current.config.onActivate else { return false }
         return current.highlight.handleStandardMenuKey(
             keyCode: keyCode,
+            modifierFlags: modifierFlags,
             onActivate: {
                 guard !isRepeat, let position = current.highlight.activeTriggerPosition else { return }
                 dismiss()

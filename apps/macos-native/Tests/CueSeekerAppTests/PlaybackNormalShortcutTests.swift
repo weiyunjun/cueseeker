@@ -255,4 +255,155 @@ func openCommandPanelTakesWheelAndScrollbarFromThePlaybackOverlay() throws {
         #expect(session.allowsNativeWheelInput())
     }
 }
+
+@MainActor
+@Test
+func nonRepeatingPlaybackActionsFireOnceWhileContinuousActionsRepeat() throws {
+    try withNormalPlaybackApp { app, _ in
+        let viewModel = try #require(app.playback.playbackViewModel)
+        #expect(viewModel.areSubtitlesVisible)
+
+        // Holding Q toggles subtitles once; repeats are consumed without flipping back
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Q), modifierFlagsRawValue: 0))
+        #expect(!viewModel.areSubtitlesVisible)
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_Q),
+            modifierFlagsRawValue: 0,
+            isRepeat: true
+        ))
+        #expect(!viewModel.areSubtitlesVisible)
+
+        // Holding Up arrow continuously adjusts volume
+        let volumeBefore = viewModel.volume
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_UpArrow),
+            modifierFlagsRawValue: NSEvent.ModifierFlags([.numericPad, .function]).rawValue
+        ))
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_UpArrow),
+            modifierFlagsRawValue: NSEvent.ModifierFlags([.numericPad, .function]).rawValue,
+            isRepeat: true
+        ))
+        #expect(viewModel.volume == min(100, volumeBefore + 10) || volumeBefore == 100)
+    }
+}
+
+@MainActor
+@Test
+func playbackOverlayCommandPanelUnboundKeysAndShiftModifiersReturnUnhandled() throws {
+    try withNormalPlaybackApp { app, _ in
+        app.playback.isPlaybackSurfaceExpanded = true
+        let session = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+                source: SubtitleFocusSourceIdentity(
+                    videoPath: "/Media/Normal-Playback.mkv",
+                    subtitlePath: "/Media/Normal-Playback.srt",
+                    subtitleFormat: .srt
+                ),
+                timestampMilliseconds: 1_000,
+                wasPlaying: false
+            ),
+            availableModules: PlaybackOverlayModule.allCases
+        ))
+        #expect(session.publishInitialSnapshot(
+            SubtitleFocusSnapshot(
+                totalCount: 1,
+                selectedOrdinal: 0,
+                cues: [
+                    SubtitleFocusCue(
+                        id: 1,
+                        cueGroupID: 1,
+                        ordinal: 0,
+                        eventIndex: 0,
+                        displayOrder: 0,
+                        startMilliseconds: 1_000,
+                        endMilliseconds: 2_000,
+                        content: "normal playback cue"
+                    ),
+                ]
+            ),
+            token: session.token
+        ))
+
+        // Overlay Current: unbound key Z and Shift+Return / Shift+Down return false (system beep)
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Z), modifierFlagsRawValue: 0))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Return),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_DownArrow),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue
+        ))
+
+        // Overlay Collage: unbound key Z returns false
+        #expect(session.selectModule(.collage))
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Z), modifierFlagsRawValue: 0))
+
+        // Command Panel Root with search focused: Shift+Up/Down and Shift+Return return false to text editor
+        #expect(app.presentPlaybackCommandPanel())
+        let rootSelectionBefore = app.playback.commandPanelPresentation?.selectedOrdinal
+        let focusedSearch = PlaybackKeyboardTextInputState(isEditableFocused: true, hasMarkedText: false)
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_DownArrow),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue,
+            textInputState: focusedSearch
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_UpArrow),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue,
+            textInputState: focusedSearch
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Return),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue,
+            textInputState: focusedSearch
+        ))
+        #expect(app.playback.commandPanelPresentation?.page == .root)
+        #expect(app.playback.commandPanelPresentation?.selectedOrdinal == rootSelectionBefore)
+
+        // Command Panel secondary page: unbound Z, S (not Search Results), and Shift+Return return false
+        #expect(app.presentPlaybackCommandPanelPage(.recentVideos))
+        let unfocused = PlaybackKeyboardTextInputState(isEditableFocused: false, hasMarkedText: false)
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_Z),
+            modifierFlagsRawValue: 0,
+            textInputState: unfocused
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_S),
+            modifierFlagsRawValue: 0,
+            textInputState: unfocused
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Return),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue,
+            textInputState: unfocused
+        ))
+        #expect(app.playback.commandPanelPresentation?.page == .recentVideos)
+
+        // Blocking open menu prevents custom Cmd shortcuts from penetrating to playback
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        app.settings.playbackShortcuts.set(
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_K), command: true),
+            for: .openCommandPanel
+        )
+        let menuSession = app.interfaceLayers.menuGate.open(
+            MenuGate.Client(
+                owner: .playbackOverlay,
+                kind: .excerptDestinationMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _, _ in false },
+                dismiss: { _ in }
+            )
+        )
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_K),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue
+        ))
+        #expect(app.playback.commandPanelPresentation == nil)
+        menuSession.close()
+    }
+}
 }

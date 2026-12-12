@@ -1205,12 +1205,13 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 ),
                 initiallySuppressed: true,
                 telemetry: (menuID: "selection_destination_menu_\(actionID)", trigger: "selection_bar_button"),
-                handleKey: { keyCode, isRepeat, highlight, dismiss in
+                handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
                     guard let destinationMenu = action?.destinationMenu else {
                         return false
                     }
                     return handleSelectionDestinationMenuKey(
                         keyCode,
+                        modifierFlags: modifierFlags,
                         isRepeat: isRepeat,
                         destinationMenu: destinationMenu,
                         highlight: highlight,
@@ -1283,6 +1284,7 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
 
     private func handleSelectionDestinationMenuKey(
         _ keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         destinationMenu: SchemaWorkbenchSelectionDestinationMenu,
         highlight: MenuHighlightModel,
@@ -1290,6 +1292,7 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     ) -> Bool {
         highlight.handleStandardMenuKey(
             keyCode: keyCode,
+            modifierFlags: modifierFlags,
             onActivate: {
                 guard !isRepeat,
                       let position = highlight.activeTriggerPosition

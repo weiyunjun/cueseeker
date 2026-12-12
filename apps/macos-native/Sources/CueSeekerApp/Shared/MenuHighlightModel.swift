@@ -218,16 +218,26 @@ final class MenuHighlightModel: ObservableObject {
     /// Standard keyboard/controller handler for a single-level menu.
     func handleStandardMenuKey(
         keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags = [],
         onActivate: () -> Void,
         onDismiss: () -> Void
     ) -> Bool {
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        if keyCode == MenuGate.tabKeyCode {
+            if flags.isEmpty {
+                _ = moveAccessibility(forward: true)
+                return true
+            }
+            if flags == .shift {
+                _ = moveAccessibility(forward: false)
+                return true
+            }
+            return false
+        }
+        guard flags.isEmpty else {
+            return false
+        }
         switch keyCode {
-        case MenuGate.tabKeyCode:
-            _ = moveAccessibility(forward: true)
-            return true
-        case MenuGate.shiftTabKeyCode:
-            _ = moveAccessibility(forward: false)
-            return true
         case 53:
             if clearAccessibility() {
                 return true

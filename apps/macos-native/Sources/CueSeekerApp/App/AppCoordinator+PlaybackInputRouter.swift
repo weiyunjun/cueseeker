@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import CueSeekerCore
 import CueSeekerPlayback
@@ -11,6 +12,7 @@ extension AppCoordinator {
         modifierFlagsRawValue: UInt,
         isRepeat: Bool = false,
         reconcilesAccessibilityFocus: Bool = true,
+        allowsShortcutActivation: Bool = true,
         window: NSWindow? = nil
     ) -> Bool {
         handlePlaybackKeyDown(
@@ -22,6 +24,7 @@ extension AppCoordinator {
                 hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
             ),
             reconcilesAccessibilityFocus: reconcilesAccessibilityFocus,
+            allowsShortcutActivation: allowsShortcutActivation,
             window: window
         )
     }
@@ -39,6 +42,7 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState,
         shortcuts: PlaybackShortcutKeymap? = nil,
         reconcilesAccessibilityFocus: Bool = true,
+        allowsShortcutActivation: Bool = true,
         window: NSWindow? = nil,
         controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
@@ -61,33 +65,25 @@ extension AppCoordinator {
             rawValue: modifierFlagsRawValue
         )
         let shortcuts = shortcuts ?? settings.playbackShortcuts.keymap
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let shortcutKey = PlaybackShortcutKey(
-            keyCode: keyCode,
-            command: flags.contains(.command),
-            option: flags.contains(.option),
-            control: flags.contains(.control),
-            shift: flags.contains(.shift)
-        )
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        let shortcutKey = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: flags)
 
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: keyCode,
-            modifierFlags: modifierFlags,
-            isRepeat: isRepeat
+            modifierFlags: flags,
+            isRepeat: isRepeat,
+            allowsShortcutActivation: allowsShortcutActivation
         ) {
             return true
+        }
+        guard !interfaceLayers.menuGate.hasBlockingOpenMenu else {
+            return false
         }
 
         // Plain `Cmd + C` prioritizes copying an active static or cue-reel
         // text selection (or focused editor) before any custom `⌘C` binding.
-        let commandCopyModifiers: NSEvent.ModifierFlags = [
-            .command,
-            .option,
-            .control,
-            .shift,
-        ]
-        if flags.intersection(commandCopyModifiers) == .command,
-           keyCode == 8,
+        if flags == .command,
+           keyCode == UInt16(kVK_ANSI_C),
            textInputState.isEditableFocused || CueSeekerWindow.canCopyTextSelection(in: window)
         {
             return false
@@ -97,39 +93,39 @@ extension AppCoordinator {
             playback.reconcileAccessibilityFocus()
         }
 
-        if let commandPanel = playback.commandPanelPresentation {
-            if shortcuts.effectiveKey(for: .openCommandPanel) == shortcutKey,
-               !textInputState.isEditableFocused,
-               !workbenchAccessibility.isScopedNodeFocused(
+        let effectiveShortcutKey: PlaybackShortcutKey? = allowsShortcutActivation
+            ? shortcutKey
+            : nil
+
+        if let effectiveShortcutKey,
+           shortcuts.effectiveKey(for: .openCommandPanel) == effectiveShortcutKey,
+           !textInputState.isEditableFocused,
+           !(playback.commandPanelPresentation != nil
+               && workbenchAccessibility.isScopedNodeFocused(
                    AccessibilityNodeID.commandPanelSearchField,
                    in: .commandPanel(.root)
-               ) {
-                if !isRepeat {
-                    _ = presentPlaybackCommandPanel()
-                    playback.reconcileAccessibilityFocus()
-                }
+               ))
+        {
+            guard !isRepeat || PlaybackShortcutAction.openCommandPanel.allowsKeyRepeat else {
                 return true
             }
-            let cueShortcutAction: PlaybackSubtitleFocusAction? = shortcuts
-                .action(for: shortcutKey, in: .commandPanelSearch)
-                .flatMap(PlaybackStore.cueAction(for:))
+            _ = presentPlaybackCommandPanel()
+            playback.reconcileAccessibilityFocus()
+            return true
+        }
+
+        if let commandPanel = playback.commandPanelPresentation {
+            let cueShortcut: PlaybackShortcutAction? = commandPanel.page == .searchResults
+                ? effectiveShortcutKey.flatMap { shortcuts.action(for: $0, in: .commandPanelSearch) }
+                : nil
             return playback.handlePlaybackCommandPanelKeyDown(
                 commandPanel,
                 keyCode: keyCode,
-                modifierFlags: modifierFlags,
+                modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                cueShortcutAction: cueShortcutAction
+                cueShortcut: cueShortcut
             )
-        }
-
-        if shortcuts.effectiveKey(for: .openCommandPanel) == shortcutKey,
-           !textInputState.isEditableFocused {
-            if !isRepeat {
-                _ = presentPlaybackCommandPanel()
-                playback.reconcileAccessibilityFocus()
-            }
-            return true
         }
 
         if let subtitleFocusSession = playback.subtitleFocusSession,
@@ -137,10 +133,10 @@ extension AppCoordinator {
             return playback.handlePlaybackCollageKeyDown(
                 subtitleFocusSession,
                 keyCode: keyCode,
-                modifierFlags: modifierFlags,
+                modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                shortcutKey: shortcutKey,
+                shortcutKey: effectiveShortcutKey,
                 shortcuts: shortcuts
             )
         }
@@ -149,10 +145,10 @@ extension AppCoordinator {
             return playback.handlePlaybackSubtitleFocusKeyDown(
                 subtitleFocusSession,
                 keyCode: keyCode,
-                modifierFlags: modifierFlags,
+                modifierFlags: flags,
                 isRepeat: isRepeat,
                 textInputState: textInputState,
-                shortcutKey: shortcutKey,
+                shortcutKey: effectiveShortcutKey,
                 shortcuts: shortcuts
             )
         }
@@ -160,31 +156,13 @@ extension AppCoordinator {
         return playback.handlePlaybackStageKeyDown(
             viewModel: viewModel,
             keyCode: keyCode,
-            modifierFlags: modifierFlags,
+            modifierFlags: flags,
             isRepeat: isRepeat,
             textInputState: textInputState,
-            shortcutKey: shortcutKey,
+            shortcutKey: effectiveShortcutKey,
             shortcuts: shortcuts,
             controllerHoldInput: controllerHoldInput
         )
-    }
-
-    static func hasActivePlaybackHoldFreezeKey(
-        pressedKeyCodes: Set<UInt16>,
-        modifierFlags: NSEvent.ModifierFlags,
-        shortcuts: PlaybackShortcutKeymap
-    ) -> Bool {
-        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        return pressedKeyCodes.contains { keyCode in
-            let key = PlaybackShortcutKey(
-                keyCode: keyCode,
-                command: flags.contains(.command),
-                option: flags.contains(.option),
-                control: flags.contains(.control),
-                shift: flags.contains(.shift)
-            )
-            return shortcuts.action(for: key, in: .playbackStage)?.supportsPlaybackHoldFreeze == true
-        }
     }
 
     func beginOrContinuePlaybackHoldFreeze(controllerInput: ControllerInput?) {
@@ -212,13 +190,12 @@ extension AppCoordinator {
     }
 
     func handleMainWindowKeyboardHoldStateChanged(
-        pressedKeyCodes: Set<UInt16>,
+        activationState: ShortcutModifierActivationState,
         modifierFlags: NSEvent.ModifierFlags
     ) {
         guard var session = playback.holdFreezeSession,
               session.includesKeyboard,
-              !Self.hasActivePlaybackHoldFreezeKey(
-                  pressedKeyCodes: pressedKeyCodes,
+              !activationState.hasActivePlaybackHoldFreezeKey(
                   modifierFlags: modifierFlags,
                   shortcuts: settings.playbackShortcuts.keymap
               )

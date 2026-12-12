@@ -585,9 +585,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         guard !hasMarkedText else {
             return false
         }
-        let flags = modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .subtracting([.capsLock, .numericPad, .function])
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
         let disallowed: NSEvent.ModifierFlags = [.command, .control, .option]
         guard flags.intersection(disallowed).isEmpty else {
             return nil
