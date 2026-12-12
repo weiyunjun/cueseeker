@@ -391,8 +391,8 @@ final class PlaybackShortcutRecorder: ObservableObject {
     }
 
     /// Takes a key pressed in the Settings window while a shortcut records:
-    /// bare Esc cancels, modified Esc and other excluded keys are silently ignored,
-    /// and an allowed key is written. Returns whether the key was spent.
+    /// bare Esc cancels, Shift+Esc and reserved keys are silently ignored,
+    /// and an allowed key (including non-reserved ⌘/⌃/⌥ Esc combos) is written.
     func handleKey(_ event: NSEvent) -> Bool {
         guard recordingAction != nil,
               let window = anchor?.view?.window,
@@ -416,10 +416,8 @@ final class PlaybackShortcutRecorder: ObservableObject {
         }
         let cleaned = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
         updatePreviewModifiers(cleaned)
-        if Int(keyCode) == kVK_Escape {
-            if cleaned.isEmpty {
-                stop()
-            }
+        if Int(keyCode) == kVK_Escape, cleaned.isEmpty {
+            stop()
             return true
         }
         if let key = action.recordedKey(
@@ -432,16 +430,18 @@ final class PlaybackShortcutRecorder: ObservableObject {
         return true
     }
 
-    func handlePress(_ event: NSEvent) {
+    @discardableResult
+    func handlePress(_ event: NSEvent) -> Bool {
         guard recordingAction != nil else {
-            return
+            return false
         }
         if let view = anchor?.view,
            event.window === view.window,
            let frame = anchor?.windowFrame,
            frame.contains(event.locationInWindow) {
-            return
+            return true
         }
         stop()
+        return true
     }
 }

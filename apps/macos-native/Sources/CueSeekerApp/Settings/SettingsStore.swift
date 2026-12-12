@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 import CueSeekerCore
@@ -86,6 +87,7 @@ final class SettingsStore: ObservableObject {
     private static let autoPlayCueSequenceGapMillisecondsKey = "autoPlayCueSequenceGapMilliseconds"
     private static let seekForwardIntervalSecondsKey = "seekForwardIntervalSeconds"
     private static let seekBackwardIntervalSecondsKey = "seekBackwardIntervalSeconds"
+    private static let playbackSpeedIntervalKey = "playbackSpeedInterval"
     private static let defaultCurrentCuePreferenceKey = "defaultCurrentCuePreference"
     private static let autoPlayNextVideoEnabledKey = "autoPlayNextVideoEnabled"
     private static let showsPlayerRemainingTimeKey = "showsPlayerRemainingTime"
@@ -98,6 +100,10 @@ final class SettingsStore: ObservableObject {
     static let seekIntervalMinimumSeconds = 1
     static let seekIntervalMaximumSeconds = 60
     static let seekIntervalStepSeconds = 1
+    static let playbackSpeedIntervalDefault = 0.1
+    static let playbackSpeedIntervalMinimum = 0.05
+    static let playbackSpeedIntervalMaximum = 1.0
+    static let playbackSpeedIntervalStep = 0.05
 
     @Published var appAppearanceMode: AppAppearanceMode {
         didSet {
@@ -168,6 +174,8 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var seekForwardIntervalSeconds: Int
 
     @Published private(set) var seekBackwardIntervalSeconds: Int
+
+    @Published private(set) var playbackSpeedInterval: Double
 
     @Published var defaultCurrentCuePreference: SubtitleFocusDefaultCuePreference {
         didSet {
@@ -305,6 +313,7 @@ final class SettingsStore: ObservableObject {
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
             Self.seekForwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
             Self.seekBackwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
+            Self.playbackSpeedIntervalKey: Self.playbackSpeedIntervalDefault,
             Self.defaultCurrentCuePreferenceKey: SubtitleFocusDefaultCuePreference.last.rawValue,
             Self.autoPlayNextVideoEnabledKey: true,
             Self.showsPlayerRemainingTimeKey: false
@@ -336,6 +345,9 @@ final class SettingsStore: ObservableObject {
         )
         self.seekBackwardIntervalSeconds = Self.loadSeekIntervalSeconds(
             forKey: Self.seekBackwardIntervalSecondsKey,
+            from: userDefaults
+        )
+        self.playbackSpeedInterval = Self.loadPlaybackSpeedInterval(
             from: userDefaults
         )
         self.defaultCurrentCuePreference = Self.loadDefaultCurrentCuePreference(
@@ -412,6 +424,14 @@ final class SettingsStore: ObservableObject {
         userDefaults.set(
             seekBackwardIntervalSeconds,
             forKey: Self.seekBackwardIntervalSecondsKey
+        )
+    }
+
+    func setPlaybackSpeedInterval(_ interval: Double) {
+        playbackSpeedInterval = Self.clampedPlaybackSpeedInterval(interval)
+        userDefaults.set(
+            playbackSpeedInterval,
+            forKey: Self.playbackSpeedIntervalKey
         )
     }
 
@@ -701,6 +721,25 @@ final class SettingsStore: ObservableObject {
         min(
             max(seconds, seekIntervalMinimumSeconds),
             seekIntervalMaximumSeconds
+        )
+    }
+
+    private static func loadPlaybackSpeedInterval(
+        from userDefaults: UserDefaults
+    ) -> Double {
+        clampedPlaybackSpeedInterval(
+            userDefaults.double(forKey: playbackSpeedIntervalKey)
+        )
+    }
+
+    static func clampedPlaybackSpeedInterval(_ interval: Double) -> Double {
+        guard interval.isFinite else {
+            return playbackSpeedIntervalDefault
+        }
+        let rounded = (interval * 100).rounded() / 100
+        return min(
+            max(rounded, playbackSpeedIntervalMinimum),
+            playbackSpeedIntervalMaximum
         )
     }
 
@@ -1010,6 +1049,104 @@ final class SettingsStore: ObservableObject {
         PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .settings)
     }
 
+    var canHandleSettingsWindowNavigation: Bool {
+        !isWindowSizeTransitionInProgress
+            && !isShortcutRecording
+            && !hasBlockingOpenMenu
+            && !interfaceLayers.hasUncoveredOpenMenu
+            && activeSubtitleColorPopover == nil
+            && confirmation.session == nil
+    }
+
+    @discardableResult
+    func navigateSettingsHistory(
+        isForward: Bool,
+        in window: NSWindow? = nil
+    ) -> Bool {
+        guard canHandleSettingsWindowNavigation else {
+            return false
+        }
+        guard isForward ? canGoForwardInSettings : canGoBackInSettings else {
+            return false
+        }
+        let targetWindow = window ?? interfaceLayers.window
+        targetWindow?.makeFirstResponder(nil)
+        _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        accessibility?.unfocusAllTextInputs(in: .settings, inWindow: targetWindow)
+        TooltipCenter.shared.hideImmediately(for: .settings)
+        return isForward ? goForwardInSettings() : goBackInSettings()
+    }
+
+    func handleSettingsShortcutKey(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        isEditableFocused: Bool,
+        window: NSWindow? = nil
+    ) -> Bool {
+        guard canHandleSettingsWindowNavigation else {
+            return false
+        }
+        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        if isEditableFocused, key.isReservedForFocusedTextInput {
+            return false
+        }
+        if key.modifierFlags == .command,
+           keyCode == UInt16(kVK_ANSI_C),
+           CueSeekerWindow.canCopyTextSelection(in: window)
+        {
+            return false
+        }
+        guard let action = playbackShortcuts.keymap.action(for: key, in: .settingsWindow) else {
+            return false
+        }
+        guard !isRepeat || action.allowsKeyRepeat else {
+            return true
+        }
+        switch action {
+        case .navigateBack:
+            return navigateSettingsHistory(isForward: false, in: window)
+        case .navigateForward:
+            return navigateSettingsHistory(isForward: true, in: window)
+        default:
+            return false
+        }
+    }
+
+    func handleWindowCommandKeyEquivalent(
+        _ event: NSEvent,
+        in window: NSWindow
+    ) -> Bool {
+        if shortcutRecorder.handleKey(event) {
+            return true
+        }
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
+        guard flags.contains(.command),
+              canHandleSettingsWindowNavigation,
+              !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
+        else {
+            return false
+        }
+        let shortcutKey = PlaybackShortcutKey(keyCode: event.keyCode, modifierFlags: flags)
+        guard !shortcutKey.isSystemOrWindowKey else {
+            return false
+        }
+        guard (window as? CueSeekerWindow)?.keyboardActivationState.allows(
+            keyCode: event.keyCode,
+            modifierFlags: flags,
+            isRepeat: event.isARepeat
+        ) ?? true else {
+            return false
+        }
+        return handleSettingsShortcutKey(
+            keyCode: event.keyCode,
+            modifierFlags: flags,
+            isRepeat: event.isARepeat,
+            isEditableFocused: CueSeekerWindow.isEditableTextInputFocused(in: window),
+            window: window
+        )
+    }
+
     func handleWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
         let targetWindow = event.window ?? interfaceLayers.window
         if isWindowSizeTransitionInProgress {
@@ -1019,14 +1156,24 @@ final class SettingsStore: ObservableObject {
             return .consumed()
         }
         if shortcutRecorder.handleKey(event) { return .consumed() }
+        let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
+            modifierFlags: flags,
             isRepeat: event.isARepeat
         ) {
             return .consumed()
         }
         guard !hasBlockingOpenMenu else { return .unhandled }
+        guard (event.keyCode == MenuGate.tabKeyCode && flags == .shift)
+                || (targetWindow as? CueSeekerWindow)?.keyboardActivationState.allows(
+                    keyCode: event.keyCode,
+                    modifierFlags: flags,
+                    isRepeat: event.isARepeat
+                ) ?? true
+        else {
+            return .unhandled
+        }
 
         if confirmation.session != nil {
             guard !interfaceLayers.hasUncoveredOpenMenu, let accessibility else { return .unhandled }
@@ -1070,7 +1217,18 @@ final class SettingsStore: ObservableObject {
             )
         }
         if activeSubtitleColorPopover != nil, !result.isFocusedTextInput,
-           !PlaybackShortcutKey.normalizedModifiers(event.modifierFlags).contains(.command)
+           !flags.contains(.command)
+        {
+            return .consumed()
+        }
+        if !flags.contains(.command),
+           handleSettingsShortcutKey(
+               keyCode: event.keyCode,
+               modifierFlags: flags,
+               isRepeat: event.isARepeat,
+               isEditableFocused: result.isFocusedTextInput,
+               window: targetWindow
+           )
         {
             return .consumed()
         }

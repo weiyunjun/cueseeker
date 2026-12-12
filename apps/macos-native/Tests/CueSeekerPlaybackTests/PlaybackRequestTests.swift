@@ -803,14 +803,20 @@ func playbackPlayerStoresNonDefaultNativeSpeed() {
 func playbackPlayerClampsNativeSpeedRange() {
     let player = PlaybackPlayer()
 
-    player.setPlaybackSpeed(3.0)
-    #expect(player.playbackSpeed() == 3.0)
+    player.setPlaybackSpeed(5.0)
+    #expect(player.playbackSpeed() == 5.0)
 
-    player.setPlaybackSpeed(4.0)
-    #expect(player.playbackSpeed() == 3.0)
+    player.setPlaybackSpeed(6.0)
+    #expect(player.playbackSpeed() == 5.0)
 
     player.setPlaybackSpeed(0.25)
-    #expect(player.playbackSpeed() == 0.5)
+    #expect(player.playbackSpeed() == 0.25)
+
+    player.setPlaybackSpeed(0.1)
+    #expect(player.playbackSpeed() == 0.1)
+
+    player.setPlaybackSpeed(0.05)
+    #expect(player.playbackSpeed() == 0.1)
 }
 }
 

@@ -289,6 +289,7 @@ final class PlaybackStore: ObservableObject {
     static let playbackVolumeKey = "playbackVolume"
     static let playbackLastNonzeroVolumeKey = "playbackLastNonzeroVolume"
     static let playbackSpeedKey = "playbackSpeed"
+    static let playbackLastNonUnitSpeedKey = "playbackLastNonUnitSpeed"
     static let playbackSubtitlesVisibleKey = "playbackSubtitlesVisible"
     static let assSubtitlePreparationCueLimit = 8
     nonisolated static let playbackSubtitleWindowRadius = 80

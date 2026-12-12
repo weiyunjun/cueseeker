@@ -95,9 +95,16 @@ class CueSeekerWindow: NSWindow {
     private(set) var isPerformingWindowDrag = false
     private(set) var isLiveResizing = false
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
-    var onPreDispatchMouseDown: ((NSEvent) -> Void)?
+    /// Returns true when pre-dispatch intercepted an active modal/recording session.
+    var onPreDispatchMouseDown: ((NSEvent) -> Bool)?
     /// Hook run on window-level modifier flag changes (e.g. live modifier preview while recording shortcuts).
     var onFlagsChanged: ((NSEvent) -> Void)?
+    /// Standard mouse side buttons (3 = Back, 4 = Forward) in Workbench and Settings windows.
+    var onMouseSideNavigation: ((_ isForward: Bool) -> Bool)?
+    /// Notifies listeners when held keyboard keys/modifiers change (e.g. playback hold-freeze release).
+    var onKeyboardHoldStateChanged: ((_ activationState: ShortcutModifierActivationState, _ modifierFlags: NSEvent.ModifierFlags) -> Void)?
+    private(set) var keyboardActivationState = ShortcutModifierActivationState()
+    nonisolated(unsafe) private var keyboardStateMonitor: Any?
     /// Window-scoped close gate matching the window's close button (independent of titlebar visibility).
     var isWindowCloseAllowed: () -> Bool = { true }
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
@@ -184,10 +191,38 @@ class CueSeekerWindow: NSWindow {
             name: NSWindow.didEndLiveResizeNotification,
             object: self
         )
+        keyboardStateMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .keyUp, .flagsChanged]
+        ) { [weak self] event in
+            MainActor.assumeIsolated { self?.observeKeyboardStateEvent(event) }
+            return event
+        }
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        if let keyboardStateMonitor { NSEvent.removeMonitor(keyboardStateMonitor) }
+    }
+
+    @MainActor
+    private func observeKeyboardStateEvent(_ event: NSEvent) {
+        guard isKeyWindow, event.window == nil || event.window === self else { return }
+        switch event.type {
+        case .keyDown:
+            keyboardActivationState.noteKeyDown(
+                keyCode: event.keyCode,
+                modifierFlags: event.modifierFlags,
+                isRepeat: event.isARepeat
+            )
+        case .keyUp:
+            keyboardActivationState.noteKeyUp(keyCode: event.keyCode)
+            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
+        case .flagsChanged:
+            keyboardActivationState.noteFlagsChanged(modifierFlags: event.modifierFlags)
+            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
+        default:
+            break
+        }
     }
 
     override func performDrag(with event: NSEvent) {
@@ -256,13 +291,10 @@ class CueSeekerWindow: NSWindow {
             if isKeyWindow {
                 captureFocusStateBeforeResign()
             }
-            handleFocusLostForKeyboardHold()
+            keyboardActivationState.reset()
             onResignKey?()
         }
     }
-
-    @MainActor
-    func handleFocusLostForKeyboardHold() {}
 
     static var activeKeyWindow: NSWindow? {
         NSApp?.keyWindow ?? NSApp?.mainWindow
@@ -300,7 +332,7 @@ class CueSeekerWindow: NSWindow {
     override func resignKey() {
         MainActor.assumeIsolated {
             captureFocusStateBeforeResign()
-            handleFocusLostForKeyboardHold()
+            keyboardActivationState.reset()
             onResignKey?()
         }
         super.resignKey()
@@ -519,9 +551,9 @@ class CueSeekerWindow: NSWindow {
             MainActor.assumeIsolated { TooltipCenter.shared.hideImmediately(for: tooltipSurface) }
             return true
         }
-        // Bare/Shift Esc routes exclusively through sendEvent's modal barrier so
+        // Unhandled Esc (bare or modified) routes exclusively through sendEvent's modal barrier so
         // SwiftUI `.keyboardShortcut(.cancelAction)` never bypasses IME, focus rings, or menus.
-        if event.keyCode == UInt16(kVK_Escape) && flags.intersection([.command, .control, .option]).isEmpty {
+        if event.keyCode == UInt16(kVK_Escape) {
             return false
         }
         // Block default ⌘. cancellation so it neither exits fullscreen nor triggers
@@ -741,9 +773,10 @@ class CueSeekerWindow: NSWindow {
             preservesTooltip = outcome.preservesTooltip || closedLocalLayer
             return !outcome.handled
         }
+        var didInterceptInPreDispatch = false
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             if !isSizeTransitionFrozen() {
-                onPreDispatchMouseDown?(event)
+                didInterceptInPreDispatch = onPreDispatchMouseDown?(event) ?? false
             }
             TooltipCenter.shared.hideImmediately(for: tooltipSurface)
         }
@@ -851,7 +884,7 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .otherMouseDown:
-            guard menuOutcome.shouldForward, !isSizeTransitionFrozen() else {
+            guard menuOutcome.shouldForward, !isSizeTransitionFrozen(), !didInterceptInPreDispatch else {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }
@@ -972,7 +1005,16 @@ class CueSeekerWindow: NSWindow {
     func isOccludedWorkbenchPoint(_ windowPoint: CGPoint) -> Bool { false }
 
     @MainActor
-    func handleOtherMouseDown(_ event: NSEvent) -> Bool { false }
+    func handleOtherMouseDown(_ event: NSEvent) -> Bool {
+        switch event.buttonNumber {
+        case 3:
+            return onMouseSideNavigation?(false) ?? false
+        case 4:
+            return onMouseSideNavigation?(true) ?? false
+        default:
+            return false
+        }
+    }
 
     func cancelFocusedTextInputIfOutside(at windowPoint: NSPoint) {
         guard hasFocusedTextInput else {
@@ -1317,65 +1359,6 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     /// playback page an entry is the page's, so it goes through the same gate
     /// as the player's own fullscreen button. Returns whether it did.
     var handlesFullscreenRequest: () -> Bool = { false }
-
-    /// Standard mouse side buttons (3 = Back, 4 = Forward) in the Workbench.
-    var onMouseSideNavigation: ((_ isForward: Bool) -> Bool)?
-
-    var onKeyboardHoldStateChanged: ((_ activationState: ShortcutModifierActivationState, _ modifierFlags: NSEvent.ModifierFlags) -> Void)? {
-        didSet {
-            MainActor.assumeIsolated {
-                guard onKeyboardHoldStateChanged != nil, keyboardStateMonitor == nil else { return }
-                keyboardStateMonitor = NSEvent.addLocalMonitorForEvents(
-                    matching: [.keyDown, .keyUp, .flagsChanged]
-                ) { [weak self] event in
-                    MainActor.assumeIsolated { self?.observeKeyboardStateEvent(event) }
-                    return event
-                }
-            }
-        }
-    }
-    private(set) var keyboardActivationState = ShortcutModifierActivationState()
-    nonisolated(unsafe) private var keyboardStateMonitor: Any?
-
-    deinit {
-        if let keyboardStateMonitor { NSEvent.removeMonitor(keyboardStateMonitor) }
-    }
-
-    @MainActor
-    private func observeKeyboardStateEvent(_ event: NSEvent) {
-        guard isKeyWindow, event.window == nil || event.window === self else { return }
-        switch event.type {
-        case .keyDown:
-            keyboardActivationState.noteKeyDown(
-                keyCode: event.keyCode,
-                modifierFlags: event.modifierFlags,
-                isRepeat: event.isARepeat
-            )
-        case .keyUp:
-            keyboardActivationState.noteKeyUp(keyCode: event.keyCode)
-            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
-        case .flagsChanged:
-            keyboardActivationState.noteFlagsChanged(modifierFlags: event.modifierFlags)
-            onKeyboardHoldStateChanged?(keyboardActivationState, event.modifierFlags)
-        default:
-            break
-        }
-    }
-
-    @MainActor
-    override func handleFocusLostForKeyboardHold() { keyboardActivationState.reset() }
-
-    @MainActor
-    override func handleOtherMouseDown(_ event: NSEvent) -> Bool {
-        switch event.buttonNumber {
-        case 3:
-            return onMouseSideNavigation?(false) ?? false
-        case 4:
-            return onMouseSideNavigation?(true) ?? false
-        default:
-            return false
-        }
-    }
 
     /// A window already in fullscreen leaves it the system's way, whoever put
     /// it there — the tiling menu included. The gate decides entries only.

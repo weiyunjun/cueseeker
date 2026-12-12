@@ -519,6 +519,13 @@ extension AppCoordinator {
         }
     }
 
+    func returnToWorkbenchFromPlayback() {
+        workbenchLayout.clearSearchFocus()
+        stopPlayback()
+        playback.reconcileAccessibilityFocus()
+        reconcileWorkbenchAccessibilityFocus()
+    }
+
     func stopPlayback() {
         playback.cancelHoldFreezeSession()
         let startedAt = DebugInteractionLatencyProbe.now()

@@ -518,6 +518,16 @@ struct AppLocalizationTests {
         #expect(zhHant["menu.window.close"] == "關閉視窗")
 
         let expectedShortcutEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("settings.play.playback_speed_interval", "Playback Speed Interval", "播放速度调节间隔", "播放速度調整間隔"),
+            ("settings.shortcuts.action.navigateBack", "Back", "后退", "後退"),
+            ("settings.shortcuts.action.navigateForward", "Forward", "前进", "前進"),
+            ("settings.shortcuts.action.toggleMute", "Mute / Unmute", "静音 / 取消静音", "靜音 / 取消靜音"),
+            ("settings.shortcuts.action.togglePlaybackSpeed", "Toggle 1× / Previous Playback Speed", "切换 1× / 上次播放速度", "切換 1× / 上次播放速度"),
+            ("settings.shortcuts.action.speedUp", "Increase Playback Speed", "增加播放速度", "增加播放速度"),
+            ("settings.shortcuts.action.speedDown", "Decrease Playback Speed", "减少播放速度", "減少播放速度"),
+            ("settings.shortcuts.action.previous", "Previous Video / Previous Cue", "上一个视频 / 上一条台词", "上一部影片 / 上一條台詞"),
+            ("settings.shortcuts.action.next", "Next Video / Next Cue", "下一个视频 / 下一条台词", "下一部影片 / 下一條台詞"),
+            ("settings.shortcuts.action.returnToWorkbench", "Return to Workbench", "返回工作台", "返回工作台"),
             ("settings.shortcuts.action.openMoreMenu", "Open More Menu", "打开更多菜单", "開啟更多選單"),
             ("settings.shortcuts.action.revealInFinder", "Reveal in Finder", "在访达中显示", "在 Finder 中顯示"),
             ("settings.shortcuts.action.copyCueGroupText", "Copy Cue Group Text", "复制台词组文本", "拷貝台詞組文字"),

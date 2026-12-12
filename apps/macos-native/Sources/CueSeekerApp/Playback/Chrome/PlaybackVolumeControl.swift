@@ -56,7 +56,8 @@ struct PlaybackVolumeControl: View {
             .focusable(false)
             .workbenchTooltip(
                 scenarioID: "player.control.mute",
-                label: viewModel.volume <= 0 ? L("tooltip.player.unmute") : L("playback.mute")
+                label: viewModel.volume <= 0 ? L("tooltip.player.unmute") : L("playback.mute"),
+                shortcut: .action(.toggleMute)
             )
             .accessibilityLabel(L("playback.mute"))
 

@@ -216,4 +216,86 @@ struct WorkbenchNumberFieldTests {
         #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .darkAqua) == "#80808A")
         #expect(WorkbenchControlMetrics.redesignFocusBorderWidth == 1.5)
     }
+
+    @Test
+    func decimalFilterNormalizeDraftStateSteppingAndWidthMatchPlaybackSpeedIntervalSpec() {
+        // Filtering & truncation rules: digits 0-9, at most one '.', up to 2 fraction digits, stop at 2nd '.' or newline
+        #expect(WorkbenchNumberField.filterDecimalDraft("0.12") == "0.12")
+        #expect(WorkbenchNumberField.filterDecimalDraft("0.1234") == "0.12")
+        #expect(WorkbenchNumberField.filterDecimalDraft("0.1.2") == "0.1")
+        #expect(WorkbenchNumberField.filterDecimalDraft("0..5") == "0.")
+        #expect(WorkbenchNumberField.filterDecimalDraft("0.1\n0.2") == "0.1")
+        #expect(WorkbenchNumberField.filterDecimalDraft("你好0.a1b5c") == "0.15")
+        #expect(WorkbenchNumberField.filterDecimalDraft(".") == ".")
+        #expect(WorkbenchNumberField.filterDecimalDraft(".59") == ".59")
+
+        // Normalize clamps > maximum immediately while keeping partial drafts
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("", maximum: 1.0) == "")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft(".", maximum: 1.0) == ".")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("0.", maximum: 1.0) == "0.")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("1.5", maximum: 1.0) == "1")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("2", maximum: 1.0) == "1")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("0.12", maximum: 1.0) == "0.12")
+
+        // Manual input 0.12 stays 0.12 without 0.05 snapping, then +0.05 -> 0.17
+        var state = WorkbenchNumberField.DecimalDraftState(value: 0.1)
+        var bound = 0.1
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: false) == "0.1")
+        if let updated = state.applyEdit("0.12", minimum: 0.05, maximum: 1.0) {
+            bound = updated
+        }
+        #expect(bound == 0.12)
+        #expect(state.commit(currentValue: bound, minimum: 0.05, maximum: 1.0) == nil)
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: false) == "0.12")
+
+        bound = state.commitAndStep(currentValue: bound, delta: 0.05, minimum: 0.05, maximum: 1.0)
+        #expect(bound == 0.17)
+        #expect(state.draft == "0.17")
+
+        // Empty and "." hold draft during focus and restore current value on commit
+        #expect(state.applyEdit("", minimum: 0.05, maximum: 1.0) == nil)
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: true) == "")
+        #expect(state.commit(currentValue: bound, minimum: 0.05, maximum: 1.0) == nil)
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: false) == "0.17")
+
+        #expect(state.applyEdit(".", minimum: 0.05, maximum: 1.0) == nil)
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: true) == ".")
+        #expect(state.commit(currentValue: bound, minimum: 0.05, maximum: 1.0) == nil)
+        #expect(state.effectiveDraft(currentValue: bound, isFocused: false) == "0.17")
+
+        // Below-minimum drafts ("0.", "0", "0.04") stay editable and clamp to 0.05 on commit
+        for partial in ["0.", "0", "0.04"] {
+            var below = WorkbenchNumberField.DecimalDraftState(value: 0.1)
+            #expect(below.applyEdit(partial, minimum: 0.05, maximum: 1.0) == nil)
+            #expect(below.effectiveDraft(currentValue: 0.1, isFocused: true) == partial)
+            #expect(below.commit(currentValue: 0.1, minimum: 0.05, maximum: 1.0) == 0.05)
+            #expect(below.draft == "0.05")
+        }
+
+        // Stepping clamps cleanly at 0.05 and 1.0 with no binary drift
+        #expect(WorkbenchNumberField.steppedDecimalValue(from: 0.08, delta: -0.05, minimum: 0.05, maximum: 1.0) == 0.05)
+        #expect(WorkbenchNumberField.steppedDecimalValue(from: 0.98, delta: 0.05, minimum: 0.05, maximum: 1.0) == 1.0)
+        #expect(WorkbenchNumberField.formatDecimal(0.1 + 0.2) == "0.3")
+        #expect(WorkbenchNumberField.formatDecimal(1.0) == "1")
+        #expect(WorkbenchNumberField.formatDecimal(0.05) == "0.05")
+
+        // Zero fraction digits preserves strict integer truncation at '.'
+        #expect(WorkbenchNumberField.filterDecimalDraft("12.5", maxFractionDigits: 0) == "12")
+        #expect(WorkbenchNumberField.normalizeDecimalDraft("99", maximum: 60, maxFractionDigits: 0) == "60")
+        #expect(WorkbenchNumberField.maxDecimalCharacterCount(minimum: 1, maximum: 60, maxFractionDigits: 0) == 2)
+
+        // Fixed width reserves 4 monospaced digits for "0.05" + "×" unit
+        #expect(WorkbenchNumberField.maxDecimalCharacterCount(minimum: 0.05, maximum: 1.0) == 4)
+        let expectedWidth =
+            2 * WorkbenchControlMetrics.redesignNumberStepperPadding
+                + 2 * WorkbenchControlMetrics.redesignNumberStepperButtonSize
+                + 2 * WorkbenchControlMetrics.redesignSpacing2
+                + WorkbenchNumberField.measuredDigitsWidth(digitCount: 4)
+                + WorkbenchControlMetrics.redesignSpacing1
+                + WorkbenchNumberField.measuredUnitWidth("×")
+        #expect(
+            WorkbenchNumberField.stepperTotalWidth(minimum: 0.05, maximum: 1.0, unit: "×")
+                == expectedWidth
+        )
+    }
 }

@@ -129,7 +129,7 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
     }
 
     /// Exact system and window menu reservations that cannot be rebound
-    /// (`⌘Q`, `⌘,`, `⌘W`, `⌘M`, `⌘H`, `⌥⌘H`, `⌃⌘F`, ``⌘` ``).
+    /// (`⌘Q`, `⌘,`, `⌘W`, `⌘M`, `⌘H`, `⌥⌘H`, `⌃⌘F`, ``⌘` ``, `⌥⌘Esc`).
     var isSystemOrWindowKey: Bool {
         switch (Int(keyCode), modifierFlags) {
         case (kVK_ANSI_Q, .command),
@@ -139,7 +139,8 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
              (kVK_ANSI_H, .command),
              (kVK_ANSI_Grave, .command),
              (kVK_ANSI_H, [.command, .option]),
-             (kVK_ANSI_F, [.control, .command]):
+             (kVK_ANSI_F, [.control, .command]),
+             (kVK_Escape, [.option, .command]):
             true
         default:
             false
@@ -206,6 +207,8 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         switch Int(keyCode) {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             .returnKey
+        case kVK_Escape:
+            .text("Esc")
         case kVK_Tab:
             .text("Tab")
         case kVK_Space:
@@ -336,6 +339,7 @@ struct PlaybackShortcutSurface: OptionSet, Hashable, Sendable {
     static let commandPanelSearch = Self(rawValue: 1 << 8)
     static let commandPanelRecentVideos = Self(rawValue: 1 << 9)
     static let commandPanelRecentExcerpts = Self(rawValue: 1 << 10)
+    static let settingsWindow = Self(rawValue: 1 << 11)
 
     static let allWorkbench: Self = [.workbench, .workbenchRecent]
     static let allPlaybackOverlay: Self = [
@@ -368,17 +372,20 @@ struct PlaybackShortcutSurface: OptionSet, Hashable, Sendable {
 /// Every rebindable shortcut, in the order Settings lists them.
 enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case toggleSidebar
+    case navigateBack
+    case navigateForward
     case openTasks
     case previousTab
     case nextTab
-    case openCommandPanel
     case playPause
     case seekBackward
     case seekForward
     case volumeUp
     case volumeDown
-    case speedDown
+    case toggleMute
+    case togglePlaybackSpeed
     case speedUp
+    case speedDown
     case previous
     case next
     case toggleSubtitles
@@ -386,6 +393,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case copyScreenshot
     case toggleFullscreen
     case openPlaybackOverlay
+    case returnToWorkbench
+    case openCommandPanel
     case saveToExcerpt
     case openMoreMenu
     case revealInFinder
@@ -416,7 +425,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     var allowsKeyRepeat: Bool {
         switch self {
         case .seekBackward, .seekForward, .previous, .next,
-             .volumeUp, .volumeDown, .speedDown, .speedUp:
+             .volumeUp, .volumeDown, .speedUp, .speedDown:
             true
         default:
             false
@@ -425,11 +434,12 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
 
     var group: PlaybackShortcutGroup {
         switch self {
-        case .toggleSidebar, .openTasks, .previousTab, .nextTab, .openCommandPanel:
+        case .toggleSidebar, .navigateBack, .navigateForward,
+             .openTasks, .previousTab, .nextTab:
             .general
-        case .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText,
-             .copyCueGroupText, .copyDeepLink, .getInfo, .editCover,
-             .markAsFinished, .markAsUnwatched, .markAsWatching,
+        case .openCommandPanel, .saveToExcerpt, .openMoreMenu, .revealInFinder,
+             .copyCueText, .copyCueGroupText, .copyDeepLink, .getInfo,
+             .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching,
              .editExcerptList, .copyCollage, .exportCollage:
             .overlay
         default:
@@ -442,6 +452,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .toggleSidebar:
             .allWorkbench
+        case .navigateBack, .navigateForward:
+            [.allWorkbench, .settingsWindow]
         case .openTasks:
             [.allWorkbench, .playbackStage, .allPlaybackOverlay]
         case .previousTab, .nextTab:
@@ -449,8 +461,9 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .openCommandPanel:
             [.playbackStage, .allPlaybackOverlay, .allCommandPanelSecondary]
         case .playPause, .seekBackward, .seekForward, .volumeUp, .volumeDown,
-             .speedDown, .speedUp, .previous, .next, .toggleSubtitles,
-             .repeatCue, .copyScreenshot, .toggleFullscreen, .openPlaybackOverlay:
+             .toggleMute, .togglePlaybackSpeed, .speedUp, .speedDown,
+             .previous, .next, .toggleSubtitles, .repeatCue, .copyScreenshot,
+             .toggleFullscreen, .openPlaybackOverlay, .returnToWorkbench:
             .playbackStage
         case .saveToExcerpt, .copyCueText, .copyDeepLink:
             .allCueSurfaces
@@ -473,6 +486,10 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .toggleSidebar:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_B), command: true)
+        case .navigateBack:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_LeftBracket), command: true)
+        case .navigateForward:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_RightBracket), command: true)
         case .openTasks:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_T))
         case .previousTab:
@@ -491,10 +508,14 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             PlaybackShortcutKey(keyCode: UInt16(kVK_UpArrow))
         case .volumeDown:
             PlaybackShortcutKey(keyCode: UInt16(kVK_DownArrow))
-        case .speedDown:
-            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_Comma), shift: true)
+        case .toggleMute:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_M))
+        case .togglePlaybackSpeed:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_Z))
         case .speedUp:
-            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_Period), shift: true)
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_C))
+        case .speedDown:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_X))
         case .previous:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_A))
         case .next:
@@ -509,6 +530,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_F))
         case .openPlaybackOverlay:
             PlaybackShortcutKey(keyCode: UInt16(kVK_Return))
+        case .returnToWorkbench:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_Escape), command: true)
         case .saveToExcerpt:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S))
         case .openMoreMenu:
@@ -541,19 +564,22 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The key a press records for this shortcut, or nil if the key is excluded or unsupported.
-    /// Bare Esc cancels recording in the recorder; modified Esc is silently ignored here.
+    /// Bare Esc cancels recording in the recorder; Shift+Esc and reserved system keys are ignored,
+    /// while non-reserved ⌘/⌃/⌥ Esc combinations are allowed.
     @MainActor
     func recordedKey(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags
     ) -> PlaybackShortcutKey? {
-        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode),
-              Int(keyCode) != kVK_Escape
-        else {
+        guard !PlaybackShortcutKey.isModifierKey(keyCode: keyCode) else {
             return nil
         }
 
         let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+
+        if Int(key.keyCode) == kVK_Escape, !key.command, !key.option, !key.control {
+            return nil
+        }
 
         guard !key.isSystemOrWindowKey else {
             return nil
@@ -563,7 +589,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             return nil
         }
 
-        if group != .playback, key.isNavigationKey, key.modifierFlags.isEmpty {
+        if surfaces != .playbackStage, key.isNavigationKey, key.modifierFlags.isEmpty {
             return nil
         }
 

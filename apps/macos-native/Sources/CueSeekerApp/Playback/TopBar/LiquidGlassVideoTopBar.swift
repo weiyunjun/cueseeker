@@ -41,6 +41,7 @@ struct LiquidGlassVideoTopBar: View {
                     iconColor: PlaybackTheme.textPrimary,
                     hoverBackground: PlaybackTheme.controlHoverBackground,
                     pressedBackground: PlaybackTheme.controlPressedBackground,
+                    tooltipShortcut: .action(.returnToWorkbench),
                     isPlayerChrome: true,
                     accessibilityNodeID: AccessibilityNodeID.playerReturn,
                     action: onReturn

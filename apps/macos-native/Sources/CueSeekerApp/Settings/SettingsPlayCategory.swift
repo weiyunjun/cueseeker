@@ -111,6 +111,23 @@ struct SettingsPlayCategory: View {
 
             SettingsRowDivider()
 
+            SettingsRow(L("settings.play.playback_speed_interval")) {
+                WorkbenchNumberField(
+                    value: Binding(
+                        get: { settingsStore.playbackSpeedInterval },
+                        set: { settingsStore.setPlaybackSpeedInterval($0) }
+                    ),
+                    minimum: SettingsStore.playbackSpeedIntervalMinimum,
+                    maximum: SettingsStore.playbackSpeedIntervalMaximum,
+                    step: SettingsStore.playbackSpeedIntervalStep,
+                    unit: "×",
+                    accessibilityLabel: L("settings.play.playback_speed_interval"),
+                    accessibilityNodeID: "settings.play.playbackSpeedInterval"
+                )
+            }
+
+            SettingsRowDivider()
+
             SettingsRow(L("settings.play.default_current_cue")) {
                 WorkbenchSettingsPopupTrigger(
                     title: settingsStore.defaultCurrentCuePreference.displayName,

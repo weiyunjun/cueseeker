@@ -600,7 +600,8 @@ struct AppTopBar: View {
             scenarioID: "topbar.navigation.back",
             label: routeState.canGoBack
                 ? L("topbar.back")
-                : L("tooltip.topbar.back.disabled")
+                : L("tooltip.topbar.back.disabled"),
+            shortcut: routeState.canGoBack ? .action(.navigateBack) : .none
         )
         .accessibilityLabel(L("topbar.back"))
         .accessibilityIdentifier("topbar-back")
@@ -640,7 +641,8 @@ struct AppTopBar: View {
             scenarioID: "topbar.navigation.forward",
             label: routeState.canGoForward
                 ? L("topbar.forward")
-                : L("tooltip.topbar.forward.disabled")
+                : L("tooltip.topbar.forward.disabled"),
+            shortcut: routeState.canGoForward ? .action(.navigateForward) : .none
         )
         .accessibilityLabel(L("topbar.forward"))
         .accessibilityIdentifier("topbar-forward")

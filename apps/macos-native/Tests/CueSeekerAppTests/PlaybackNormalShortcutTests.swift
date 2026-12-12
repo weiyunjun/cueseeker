@@ -36,11 +36,83 @@ func normalPlaybackQToggleSubtitlesWhileSAndCDoNothing() throws {
 
         let feedbackAfterQ = viewModel.feedback
         #expect(!app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
-        #expect(!app.handlePlaybackKeyDown(keyCode: 8, modifierFlagsRawValue: 0))
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_G), modifierFlagsRawValue: 0))
 
         #expect(!viewModel.areSubtitlesVisible)
         #expect(viewModel.feedback == feedbackAfterQ)
         #expect(try excerptDatabase.excerpts().count == 0)
+    }
+}
+
+@MainActor
+@Test
+func playbackStageSpeedMuteReturnShortcutsAndControllerWestAntiRegression() throws {
+    try withNormalPlaybackApp { app, _ in
+        let viewModel = try #require(app.playback.playbackViewModel)
+        app.playback.isPlaybackSurfaceExpanded = true
+        app.settings.setPlaybackSpeedInterval(0.12)
+
+        // Controller West (Square) stays inert on pure video playback stage even though C defaults to speedUp
+        #expect(!app.playback.handlePlaybackControllerInput(.button(.west)))
+        #expect(viewModel.playbackSpeed == 1.0)
+
+        // C increases speed by configured interval; X decreases speed
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_C), modifierFlagsRawValue: 0))
+        #expect(viewModel.playbackSpeed == 1.12)
+        #expect(viewModel.feedback?.text == "1.12×")
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_X), modifierFlagsRawValue: 0))
+        #expect(viewModel.playbackSpeed == 1.0)
+        #expect(viewModel.feedback?.text == "1×")
+
+        // Z toggles 1× / previous non-1× speed once per press (repeat consumed without toggling back)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Z), modifierFlagsRawValue: 0))
+        #expect(viewModel.playbackSpeed == 1.12)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Z), modifierFlagsRawValue: 0, isRepeat: true))
+        #expect(viewModel.playbackSpeed == 1.12)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_Z), modifierFlagsRawValue: 0))
+        #expect(viewModel.playbackSpeed == 1.0)
+
+        // M toggles mute / unmute
+        viewModel.setVolume(60, showsFeedback: false)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_M), modifierFlagsRawValue: 0))
+        #expect(viewModel.volume == 0)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_M), modifierFlagsRawValue: 0))
+        #expect(viewModel.volume == 60)
+
+        // ⌘Esc does NOT return to workbench while Command Panel or Playback Overlay is open
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue
+        ))
+        #expect(app.playback.isPlaybackSurfaceExpanded)
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+
+        let session = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+                source: SubtitleFocusSourceIdentity(
+                    videoPath: "/Media/Normal-Playback.mkv",
+                    subtitlePath: "/Media/Normal-Playback.srt",
+                    subtitleFormat: .srt
+                ),
+                timestampMilliseconds: 1_000,
+                wasPlaying: false
+            )
+        ))
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue
+        ))
+        #expect(app.playback.isPlaybackSurfaceExpanded)
+        app.playback.releaseSubtitleFocusSession(session)
+
+        // ⌘Esc on pure video playback stage returns to workbench
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue
+        ))
+        #expect(!app.playback.isPlaybackSurfaceExpanded)
+        #expect(app.currentPlaybackVideoPath == nil)
     }
 }
 

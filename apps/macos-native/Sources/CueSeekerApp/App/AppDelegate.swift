@@ -665,8 +665,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.onKeyDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.handleWindowKeyDown(event) }
         }
-        settingsWindow.onPerformKeyEquivalent = { [appState] event in
-            MainActor.assumeIsolated { appState.settings.shortcutRecorder.handleKey(event) }
+        settingsWindow.onPerformKeyEquivalent = { [appState, weak settingsWindow] event in
+            MainActor.assumeIsolated {
+                settingsWindow.map {
+                    appState.settings.handleWindowCommandKeyEquivalent(event, in: $0)
+                } ?? false
+            }
+        }
+        settingsWindow.onMouseSideNavigation = { [appState, weak settingsWindow] isForward in
+            MainActor.assumeIsolated {
+                appState.settings.navigateSettingsHistory(
+                    isForward: isForward,
+                    in: settingsWindow
+                )
+            }
         }
         bindWindowSizeTransitionCallbacks(to: settingsWindow)
         settingsWindow.title = L("settings.window.title")

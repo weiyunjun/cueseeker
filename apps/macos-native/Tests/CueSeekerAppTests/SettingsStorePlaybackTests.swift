@@ -17,6 +17,7 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
         #expect(store.seekForwardIntervalSeconds == 5)
         #expect(store.seekBackwardIntervalSeconds == 5)
+        #expect(store.playbackSpeedInterval == 0.1)
         #expect(store.defaultCurrentCuePreference == .last)
         #expect(store.autoPlayNextVideoEnabled)
         #expect(store.playbackDecodeMode == .hardware)
@@ -923,6 +924,119 @@ func settingsStoreClampsAndPersistsSeekIntervalsAcrossLaunches() {
         let clampedReload = SettingsStore(userDefaults: userDefaults)
         #expect(clampedReload.seekForwardIntervalSeconds == 1)
         #expect(clampedReload.seekBackwardIntervalSeconds == 60)
+    }
+}
+
+@MainActor
+@Test
+func settingsStorePersistsPlaybackSpeedIntervalWithoutStepSnappingAndClampsRange() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(store.playbackSpeedInterval == 0.1)
+
+        // Preserves manual non-0.05 multiples like 0.12 across relaunch
+        store.setPlaybackSpeedInterval(0.12)
+        #expect(store.playbackSpeedInterval == 0.12)
+        let reloadedCustom = SettingsStore(userDefaults: userDefaults)
+        #expect(reloadedCustom.playbackSpeedInterval == 0.12)
+
+        // Clamps out-of-range values
+        reloadedCustom.setPlaybackSpeedInterval(0.01)
+        #expect(reloadedCustom.playbackSpeedInterval == 0.05)
+        reloadedCustom.setPlaybackSpeedInterval(2.5)
+        #expect(reloadedCustom.playbackSpeedInterval == 1.0)
+
+        userDefaults.set(0.0, forKey: "playbackSpeedInterval")
+        #expect(SettingsStore(userDefaults: userDefaults).playbackSpeedInterval == 0.05)
+        userDefaults.set(3.2, forKey: "playbackSpeedInterval")
+        #expect(SettingsStore(userDefaults: userDefaults).playbackSpeedInterval == 1.0)
+    }
+}
+
+@MainActor
+@Test
+func settingsStoreHistoryShortcutsRespectGuardsFocusedTextInputAndBoundaries() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(store.selectedSettingsCategory == .general)
+        #expect(store.navigateSettingsCategory(to: .play))
+        #expect(store.navigateSettingsCategory(to: .shortcuts))
+        #expect(store.canGoBackInSettings)
+        #expect(!store.canGoForwardInSettings)
+
+        // Forward at history end returns false (system beep)
+        #expect(!store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_RightBracket),
+            modifierFlags: .command,
+            isRepeat: false,
+            isEditableFocused: false
+        ))
+        #expect(store.selectedSettingsCategory == .shortcuts)
+
+        // Back (⌘[) works even while an editable number field is focused
+        #expect(store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_LeftBracket),
+            modifierFlags: .command,
+            isRepeat: false,
+            isEditableFocused: true
+        ))
+        #expect(store.selectedSettingsCategory == .play)
+
+        // Blocked while color popover, confirmation dialog, shortcut recording, or size transition is active
+        store.activeSubtitleColorPopover = .textColor
+        #expect(!store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_LeftBracket),
+            modifierFlags: .command,
+            isRepeat: false,
+            isEditableFocused: false
+        ))
+        #expect(!store.navigateSettingsHistory(isForward: false))
+        store.activeSubtitleColorPopover = nil
+
+        store.shortcutRecorder.start(.navigateBack, anchor: MenuAnchorHandle()) { _ in }
+        #expect(!store.navigateSettingsHistory(isForward: false))
+        store.shortcutRecorder.stop()
+
+        #expect(store.beginWindowSizeTransition(isFullscreen: false))
+        #expect(!store.navigateSettingsHistory(isForward: false))
+        store.endWindowSizeTransition()
+
+        // Forward (⌘]) returns to shortcuts, then Back twice reaches start where Back returns false
+        #expect(store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_RightBracket),
+            modifierFlags: .command,
+            isRepeat: false,
+            isEditableFocused: false
+        ))
+        #expect(store.selectedSettingsCategory == .shortcuts)
+        #expect(store.navigateSettingsHistory(isForward: false))
+        #expect(store.navigateSettingsHistory(isForward: false))
+        #expect(store.selectedSettingsCategory == .general)
+        #expect(!store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_LeftBracket),
+            modifierFlags: .command,
+            isRepeat: false,
+            isEditableFocused: false
+        ))
+
+        // Rebound bare key is yielded to focused text inputs
+        store.playbackShortcuts.set(
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_B)),
+            for: .navigateForward
+        )
+        #expect(!store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_B),
+            modifierFlags: [],
+            isRepeat: false,
+            isEditableFocused: true
+        ))
+        #expect(store.handleSettingsShortcutKey(
+            keyCode: UInt16(kVK_ANSI_B),
+            modifierFlags: [],
+            isRepeat: false,
+            isEditableFocused: false
+        ))
+        #expect(store.selectedSettingsCategory == .play)
     }
 }
 

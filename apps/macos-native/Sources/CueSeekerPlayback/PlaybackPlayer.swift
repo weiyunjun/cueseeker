@@ -1077,7 +1077,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     }
 
     public func setPlaybackSpeed(_ value: Double) {
-        storedSpeed = min(max(value, 0.5), 3.0)
+        storedSpeed = min(max(value, 0.1), 5.0)
         nativePlayer.playbackRate = Float(storedSpeed)
         startASSSubtitleRenderTicks()
         delegate?.player(self, didUpdatePlaybackSpeed: storedSpeed)
@@ -1238,7 +1238,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
                     after: milliseconds
                 ) {
                     let mediaDeltaMilliseconds = max(1, nextBoundaryMilliseconds - milliseconds)
-                    let speed = max(0.5, self.storedSpeed)
+                    let speed = max(0.1, self.storedSpeed)
                     let wallMilliseconds = Double(mediaDeltaMilliseconds) / speed
                     let clampedMilliseconds = min(max(wallMilliseconds, 16.0), 500.0)
                     sleepNanoseconds = UInt64(clampedMilliseconds * 1_000_000.0)

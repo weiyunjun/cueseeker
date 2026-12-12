@@ -190,7 +190,8 @@ struct SettingsView: View {
             scenarioID: "topbar.navigation.back",
             label: settingsStore.canGoBackInSettings
                 ? L("topbar.back")
-                : L("tooltip.topbar.back.disabled")
+                : L("tooltip.topbar.back.disabled"),
+            shortcut: settingsStore.canGoBackInSettings ? .action(.navigateBack) : .none
         )
         .accessibilityLabel(L("topbar.back"))
         .accessibilityIdentifier("settings-topbar-back")
@@ -221,7 +222,8 @@ struct SettingsView: View {
             scenarioID: "topbar.navigation.forward",
             label: settingsStore.canGoForwardInSettings
                 ? L("topbar.forward")
-                : L("tooltip.topbar.forward.disabled")
+                : L("tooltip.topbar.forward.disabled"),
+            shortcut: settingsStore.canGoForwardInSettings ? .action(.navigateForward) : .none
         )
         .accessibilityLabel(L("topbar.forward"))
         .accessibilityIdentifier("settings-topbar-forward")

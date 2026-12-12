@@ -275,7 +275,7 @@ extension PlaybackStore {
                 || (commandPanelPresentation == nil
                     && subtitleFocusSession?.selectedModule == .playlist
                     && subtitleFocusSession?.libraryStore != nil)
-            guard !isMediaCardGridSurface else {
+            guard hasActiveOverlayOrCommandPanel, !isMediaCardGridSurface else {
                 return false
             }
             return keyboardEquivalent(
@@ -892,17 +892,28 @@ extension PlaybackStore {
         case .volumeDown:
             viewModel.adjustVolume(by: -5)
             return true
-        case .speedDown:
-            viewModel.adjustSpeed(by: -0.25)
+        case .toggleMute:
+            viewModel.toggleMute()
+            return true
+        case .togglePlaybackSpeed:
+            viewModel.togglePlaybackSpeed()
             return true
         case .speedUp:
-            viewModel.adjustSpeed(by: 0.25)
+            let step = settings?.playbackSpeedInterval ?? SettingsStore.playbackSpeedIntervalDefault
+            viewModel.adjustSpeed(by: step)
             return true
-        case .toggleSidebar, .previousTab, .nextTab, .openCommandPanel,
-             .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText,
-             .copyCueGroupText, .copyDeepLink, .getInfo, .editCover,
-             .markAsFinished, .markAsUnwatched, .markAsWatching,
-             .editExcerptList, .copyCollage, .exportCollage:
+        case .speedDown:
+            let step = settings?.playbackSpeedInterval ?? SettingsStore.playbackSpeedIntervalDefault
+            viewModel.adjustSpeed(by: -step)
+            return true
+        case .returnToWorkbench:
+            coordinator?.returnToWorkbenchFromPlayback()
+            return true
+        case .toggleSidebar, .navigateBack, .navigateForward, .previousTab,
+             .nextTab, .openCommandPanel, .saveToExcerpt, .openMoreMenu,
+             .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink,
+             .getInfo, .editCover, .markAsFinished, .markAsUnwatched,
+             .markAsWatching, .editExcerptList, .copyCollage, .exportCollage:
             return false
         }
     }

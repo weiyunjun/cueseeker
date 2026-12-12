@@ -908,15 +908,16 @@ extension PlaybackStore {
     }
 
     static func loadPlaybackSpeed(from userDefaults: UserDefaults) -> Double {
-        let speed = userDefaults.double(forKey: playbackSpeedKey)
-        guard speed.isFinite else {
-            return 1.0
-        }
-
-        return min(
-            max(speed, PlaybackViewModel.minimumPlaybackSpeed),
-            PlaybackViewModel.maximumPlaybackSpeed
+        PlaybackViewModel.clampedPlaybackSpeed(
+            userDefaults.double(forKey: playbackSpeedKey)
         )
+    }
+
+    static func loadPlaybackLastNonUnitSpeed(from userDefaults: UserDefaults) -> Double? {
+        guard let number = userDefaults.object(forKey: playbackLastNonUnitSpeedKey) as? NSNumber else {
+            return nil
+        }
+        return PlaybackViewModel.restorableNonUnitPlaybackSpeed(number.doubleValue)
     }
 
     static func clampedPlaybackVolume(_ volume: Double, fallback: Double) -> Double {
@@ -940,6 +941,7 @@ extension PlaybackStore {
             initialVolume: Self.loadPlaybackVolume(from: userDefaults),
             initialLastNonzeroVolume: Self.loadPlaybackLastNonzeroVolume(from: userDefaults),
             initialPlaybackSpeed: Self.loadPlaybackSpeed(from: userDefaults),
+            initialLastNonUnitPlaybackSpeed: Self.loadPlaybackLastNonUnitSpeed(from: userDefaults),
             initialSubtitlesVisible: userDefaults.bool(forKey: Self.playbackSubtitlesVisibleKey),
             onVolumeChanged: { [weak self] volume in
                 self?.userDefaults.set(volume, forKey: Self.playbackVolumeKey)
@@ -949,6 +951,9 @@ extension PlaybackStore {
             },
             onPlaybackSpeedChanged: { [weak self] speed in
                 self?.userDefaults.set(speed, forKey: Self.playbackSpeedKey)
+            },
+            onLastNonUnitPlaybackSpeedChanged: { [weak self] speed in
+                self?.userDefaults.set(speed, forKey: Self.playbackLastNonUnitSpeedKey)
             },
             onSubtitlesVisibleChanged: { [weak self] isVisible in
                 self?.userDefaults.set(isVisible, forKey: Self.playbackSubtitlesVisibleKey)

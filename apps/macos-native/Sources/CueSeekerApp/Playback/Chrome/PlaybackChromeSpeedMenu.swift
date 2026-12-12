@@ -9,7 +9,7 @@ struct PlaybackChromeSpeedMenu: View {
     let onSelect: (Double) -> Void
 
     private var checkedPosition: Int? {
-        PlaybackViewModel.speedPresets.firstIndex { abs(selectedSpeed - $0) < 0.01 }
+        PlaybackViewModel.speedPresetIndex(for: selectedSpeed)
     }
 
     var body: some View {
@@ -40,7 +40,7 @@ struct PlaybackChromeSpeedMenu: View {
                                 .check,
                                 size: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
                             )
-                            .opacity(abs(selectedSpeed - speed) < 0.01 ? 1 : 0)
+                            .opacity(checkedPosition == position ? 1 : 0)
                             .frame(
                                 width: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS,
                                 height: WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS

@@ -240,6 +240,10 @@ extension AppCoordinator {
         case .toggleSidebar:
             toggleWorkbenchSidebarVisibilityFromUser()
             return true
+        case .navigateBack:
+            return handleWorkbenchMouseSideNavigation(isForward: false, in: window)
+        case .navigateForward:
+            return handleWorkbenchMouseSideNavigation(isForward: true, in: window)
         case .openTasks:
             _ = openTasksFromShortcut()
             return true
@@ -284,7 +288,7 @@ extension AppCoordinator {
             )
         }
         guard !interfaceLayers.hasUncoveredOpenMenu,
-              (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
+              (window as? CueSeekerWindow)?.keyboardActivationState.allows(
                   keyCode: event.keyCode,
                   modifierFlags: flags,
                   isRepeat: event.isARepeat
@@ -403,7 +407,7 @@ extension AppCoordinator {
             return .unhandled
         }
         guard (event.keyCode == MenuGate.tabKeyCode && flags == .shift)
-                || (window as? CueSeekerMainWindow)?.keyboardActivationState.allows(
+                || (window as? CueSeekerWindow)?.keyboardActivationState.allows(
                     keyCode: event.keyCode,
                     modifierFlags: flags,
                     isRepeat: event.isARepeat

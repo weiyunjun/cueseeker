@@ -187,8 +187,7 @@ struct WorkbenchWorkspaceView: View {
                         playbackSurface: AnyView(playbackSurface),
                         appState: appState,
                         onClose: {
-                            appState.workbenchLayout.clearSearchFocus()
-                            appState.stopPlayback()
+                            appState.returnToWorkbenchFromPlayback()
                         }
                     )
                 }

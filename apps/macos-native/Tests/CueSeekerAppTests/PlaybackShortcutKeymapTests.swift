@@ -36,6 +36,13 @@ func defaultShortcutsHaveNoConflictAcrossSharedDefaultKeys() {
     #expect(keymap.action(for: key(kVK_ANSI_B, command: true), in: .workbench) == .toggleSidebar)
     #expect(keymap.action(for: key(kVK_ANSI_B, command: true), in: .workbenchRecent) == .toggleSidebar)
     #expect(keymap.action(for: key(kVK_ANSI_B, command: true), in: .playbackStage) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_LeftBracket, command: true), in: .workbench) == .navigateBack)
+    #expect(keymap.action(for: key(kVK_ANSI_LeftBracket, command: true), in: .workbenchRecent) == .navigateBack)
+    #expect(keymap.action(for: key(kVK_ANSI_LeftBracket, command: true), in: .settingsWindow) == .navigateBack)
+    #expect(keymap.action(for: key(kVK_ANSI_LeftBracket, command: true), in: .playbackStage) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_RightBracket, command: true), in: .workbench) == .navigateForward)
+    #expect(keymap.action(for: key(kVK_ANSI_RightBracket, command: true), in: .settingsWindow) == .navigateForward)
+    #expect(keymap.action(for: key(kVK_ANSI_RightBracket, command: true), in: .playbackStage) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .workbench) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackStage) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCurrent) == .openTasks)
@@ -43,6 +50,21 @@ func defaultShortcutsHaveNoConflictAcrossSharedDefaultKeys() {
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .playbackOverlayCollage) == .openTasks)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .taskPanel) == nil)
     #expect(keymap.action(for: key(kVK_ANSI_T), in: .commandPanelSearch) == nil)
+
+    // New playback stage defaults: M, Z, C, X, ⌘Esc (zero conflict with Overlay M/C/X)
+    #expect(keymap.action(for: key(kVK_ANSI_M), in: .playbackStage) == .toggleMute)
+    #expect(keymap.action(for: key(kVK_ANSI_M), in: .playbackOverlayCurrent) == .openMoreMenu)
+    #expect(keymap.action(for: key(kVK_ANSI_Z), in: .playbackStage) == .togglePlaybackSpeed)
+    #expect(keymap.action(for: key(kVK_ANSI_C), in: .playbackStage) == .speedUp)
+    #expect(keymap.action(for: key(kVK_ANSI_X), in: .playbackStage) == .speedDown)
+    #expect(keymap.action(for: key(kVK_ANSI_X), in: .playbackOverlayCurrent) == .copyDeepLink)
+    #expect(keymap.action(for: key(kVK_Escape, command: true), in: .playbackStage) == .returnToWorkbench)
+    #expect(keymap.action(for: key(kVK_Escape, command: true), in: .playbackOverlayCurrent) == nil)
+    #expect(keymap.action(for: key(kVK_Escape, command: true), in: .commandPanelSearch) == nil)
+    #expect(keymap.action(for: key(kVK_Escape, command: true), in: .workbench) == nil)
+    #expect(keymap.action(for: key(kVK_Escape, command: true), in: .settingsWindow) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_Comma, shift: true), in: .playbackStage) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_Period, shift: true), in: .playbackStage) == nil)
 
     // Q is shared without conflict between Previous Tab and Toggle Subtitles
     #expect(keymap.action(for: key(kVK_ANSI_Q), in: .playbackStage) == .toggleSubtitles)
@@ -150,6 +172,26 @@ func conflictsFollowActualOverlappingSurfacesRatherThanVisualGroups() {
     #expect(keymap.conflicts(for: .toggleSidebar) == [.previousTab])
     #expect(keymap.conflicts(for: .previousTab) == [.toggleSidebar])
     #expect(keymap.conflicts(for: .toggleSubtitles).isEmpty)
+    keymap.reset(.toggleSidebar)
+
+    // Back / Forward overlap Workbench and Settings Window with each other and Workbench shortcuts
+    keymap.set(key(kVK_ANSI_B, command: true), for: .navigateBack)
+    #expect(keymap.conflicts(for: .navigateBack) == [.toggleSidebar])
+    #expect(keymap.conflicts(for: .toggleSidebar) == [.navigateBack])
+    #expect(keymap.effectiveKey(for: .navigateBack) == nil)
+    #expect(keymap.action(for: key(kVK_ANSI_B, command: true), in: .settingsWindow) == nil)
+    keymap.reset(.navigateBack)
+
+    keymap.set(key(kVK_ANSI_LeftBracket, command: true), for: .navigateForward)
+    #expect(keymap.conflicts(for: .navigateBack) == [.navigateForward])
+    #expect(keymap.conflicts(for: .navigateForward) == [.navigateBack])
+    #expect(keymap.action(for: key(kVK_ANSI_LeftBracket, command: true), in: .settingsWindow) == nil)
+    keymap.reset(.navigateForward)
+
+    // Playback-only Return to Workbench does not conflict with General Back
+    keymap.set(key(kVK_ANSI_LeftBracket, command: true), for: .returnToWorkbench)
+    #expect(keymap.conflicts(for: .returnToWorkbench).isEmpty)
+    #expect(keymap.conflicts(for: .navigateBack).isEmpty)
 }
 
 @Test
@@ -233,7 +275,7 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         )
     }
 
-    // Excluded: exact 8 system and window key combinations
+    // Excluded: exact 9 system and window key combinations (including ⌥⌘Esc)
     for sysKey in [kVK_ANSI_Q, kVK_ANSI_Comma, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H, kVK_ANSI_Grave] {
         #expect(key(sysKey, command: true).isSystemOrWindowKey)
         #expect(
@@ -255,6 +297,13 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         PlaybackShortcutAction.toggleSidebar.recordedKey(
             keyCode: UInt16(kVK_ANSI_F),
             modifierFlags: [.control, .command]
+        ) == nil
+    )
+    #expect(key(kVK_Escape, command: true, option: true).isSystemOrWindowKey)
+    #expect(
+        PlaybackShortcutAction.returnToWorkbench.recordedKey(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlags: [.option, .command]
         ) == nil
     )
 
@@ -309,7 +358,7 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
         ) == key(kVK_ANSI_Period, command: true)
     )
 
-    // Excluded: bare Tab, Shift+Tab, and Esc (bare or modified)
+    // Excluded: bare Tab, Shift+Tab, bare Esc, Shift+Esc, and reserved ⌥⌘Esc
     #expect(
         PlaybackShortcutAction.playPause.recordedKey(
             keyCode: UInt16(kVK_Tab),
@@ -322,7 +371,7 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
             modifierFlags: .shift
         ) == nil
     )
-    for escFlags: NSEvent.ModifierFlags in [[], .shift, .option, .control, .command] {
+    for escFlags: NSEvent.ModifierFlags in [[], .shift, [.option, .command]] {
         #expect(
             PlaybackShortcutAction.toggleSidebar.recordedKey(
                 keyCode: UInt16(kVK_Escape),
@@ -330,6 +379,32 @@ func recordingAcceptsModifiersAndFunctionKeysAndSilentlyExcludesReserved() {
             ) == nil
         )
     }
+
+    // Allowed: non-reserved ⌘ / ⌃ / ⌥ Esc combinations across all groups
+    #expect(
+        PlaybackShortcutAction.returnToWorkbench.recordedKey(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlags: .command
+        ) == key(kVK_Escape, command: true)
+    )
+    #expect(
+        PlaybackShortcutAction.toggleSidebar.recordedKey(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlags: .control
+        ) == key(kVK_Escape, control: true)
+    )
+    #expect(
+        PlaybackShortcutAction.saveToExcerpt.recordedKey(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlags: .option
+        ) == key(kVK_Escape, option: true)
+    )
+    #expect(
+        PlaybackShortcutAction.navigateBack.recordedKey(
+            keyCode: UInt16(kVK_Escape),
+            modifierFlags: [.shift, .command]
+        ) == key(kVK_Escape, command: true, shift: true)
+    )
 
     // Allowed: Control/Option Tab combinations across all groups
     #expect(
@@ -359,6 +434,8 @@ func returnAndArrowsAreReservedOnlyWithoutModifiersOutsidePlayback() {
     for keyCode in [kVK_Return, kVK_ANSI_KeypadEnter, kVK_UpArrow, kVK_LeftArrow] {
         for action in [
             PlaybackShortcutAction.toggleSidebar,
+            .navigateBack,
+            .navigateForward,
             .openTasks,
             .previousTab,
             .nextTab,
@@ -372,6 +449,12 @@ func returnAndArrowsAreReservedOnlyWithoutModifiersOutsidePlayback() {
                     == nil
             )
         }
+        #expect(
+            PlaybackShortcutAction.returnToWorkbench.recordedKey(
+                keyCode: UInt16(keyCode),
+                modifierFlags: .function
+            ) == key(keyCode)
+        )
         #expect(
             PlaybackShortcutAction.playPause.recordedKey(
                 keyCode: UInt16(keyCode),
@@ -536,14 +619,23 @@ func shortcutRecorderLiveModifierPreviewTracksOrderReservedKeysAndCancel() {
     recorder.updatePreviewModifiers([.command, .shift, .option, .control, .function])
     #expect(recorder.previewKeycaps == [.text("⌃"), .text("⌥"), .text("⇧"), .text("⌘")])
 
-    // Pressing reserved ⌘Q, ⌘`, or modified ⌘Esc is silently ignored and preserves [⌘] preview
+    // Pressing reserved ⌘Q, ⌘`, ⌥⌘Esc, or Shift+Esc is silently ignored and preserves modifier preview
     recorder.updatePreviewModifiers([.command])
     #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_ANSI_Q), modifierFlags: [.command]))
     #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_ANSI_Grave), modifierFlags: [.command]))
-    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: [.command]))
     #expect(recorder.isRecording)
     #expect(recorded.isEmpty)
     #expect(recorder.previewKeycaps == [.text("⌘")])
+
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: [.option, .command]))
+    #expect(recorder.isRecording)
+    #expect(recorded.isEmpty)
+    #expect(recorder.previewKeycaps == [.text("⌥"), .text("⌘")])
+
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: [.shift]))
+    #expect(recorder.isRecording)
+    #expect(recorded.isEmpty)
+    #expect(recorder.previewKeycaps == [.text("⇧")])
 
     // Releasing all modifiers returns to placeholder state
     recorder.updatePreviewModifiers([])
@@ -556,7 +648,17 @@ func shortcutRecorderLiveModifierPreviewTracksOrderReservedKeysAndCancel() {
     #expect(recorder.previewKeycaps.isEmpty)
     #expect(recorded.isEmpty)
 
+    // Recording valid ⌘Esc writes shortcut, stops recording, and clears preview
+    recorder.start(.returnToWorkbench, anchor: MenuAnchorHandle()) { recorded.append($0) }
+    recorder.updatePreviewModifiers([.command])
+    #expect(recorder.previewKeycaps == [.text("⌘")])
+    #expect(recorder.handleKeyInput(keyCode: UInt16(kVK_Escape), modifierFlags: [.command]))
+    #expect(!recorder.isRecording)
+    #expect(recorder.previewKeycaps.isEmpty)
+    #expect(recorded == [key(kVK_Escape, command: true)])
+
     // Recording valid Ctrl+Tab writes shortcut, stops recording, and clears preview
+    recorded.removeAll()
     recorder.start(.openTasks, anchor: MenuAnchorHandle()) { recorded.append($0) }
     recorder.updatePreviewModifiers([.control])
     #expect(recorder.previewKeycaps == [.text("⌃")])
@@ -570,6 +672,8 @@ func shortcutRecorderLiveModifierPreviewTracksOrderReservedKeysAndCancel() {
 @Test
 func shortcutKeycapsDrawShiftAndTheReturnIcon() {
     #expect(key(kVK_Return).keycaps == [.returnKey])
+    #expect(key(kVK_Escape, command: true).keycaps == [.text("⌘"), .text("Esc")])
+    #expect(key(kVK_Escape, command: true, shift: true).keycaps == [.text("⇧"), .text("⌘"), .text("Esc")])
     #expect(key(kVK_Space).keycaps == [.text("Space")])
     #expect(key(kVK_UpArrow, shift: true).keycaps == [.text("⇧"), .text("↑")])
     #expect(key(kVK_ANSI_C, command: true).keycaps == [.text("⌘"), .text("C")])
@@ -619,9 +723,41 @@ func changedAndClearedShortcutsSurviveARelaunch() throws {
 }
 
 @Test
-func overlayGroupDefinesFourteenActionsAndExactCrossSurfaceConflicts() {
+func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() {
+    let generalActions = PlaybackShortcutAction.allCases.filter { $0.group == .general }
+    #expect(generalActions == [
+        .toggleSidebar,
+        .navigateBack,
+        .navigateForward,
+        .openTasks,
+        .previousTab,
+        .nextTab,
+    ])
+
+    let playbackActions = PlaybackShortcutAction.allCases.filter { $0.group == .playback }
+    #expect(playbackActions == [
+        .playPause,
+        .seekBackward,
+        .seekForward,
+        .volumeUp,
+        .volumeDown,
+        .toggleMute,
+        .togglePlaybackSpeed,
+        .speedUp,
+        .speedDown,
+        .previous,
+        .next,
+        .toggleSubtitles,
+        .repeatCue,
+        .copyScreenshot,
+        .toggleFullscreen,
+        .openPlaybackOverlay,
+        .returnToWorkbench,
+    ])
+
     let overlayActions = PlaybackShortcutAction.allCases.filter { $0.group == .overlay }
     #expect(overlayActions == [
+        .openCommandPanel,
         .saveToExcerpt,
         .openMoreMenu,
         .revealInFinder,

@@ -527,10 +527,7 @@ extension AppCoordinator {
         guard playback.commandPanelPresentation?.page == .root else {
             return false
         }
-        workbenchLayout.clearSearchFocus()
-        stopPlayback()
-        playback.reconcileAccessibilityFocus()
-        reconcileWorkbenchAccessibilityFocus()
+        returnToWorkbenchFromPlayback()
         return true
     }
 

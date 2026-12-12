@@ -16,9 +16,10 @@ public final class PlaybackViewModel: ObservableObject {
         var stagedSubtitleTrack: PlaybackSubtitleTrack?
     }
 
-    static let minimumPlaybackSpeed = 0.5
-    static let maximumPlaybackSpeed = 3.0
-    static let speedPresets = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0]
+    static let minimumPlaybackSpeed = 0.1
+    static let maximumPlaybackSpeed = 5.0
+    static let speedPresets = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0]
+    private static let speedComparisonEpsilon = 0.005
     private static let displayedCurrentTimePublishInterval: TimeInterval = 0.5
     private static let seekTimeProtectionDuration: TimeInterval = 1.5
     private static let seekTimeProtectionBaseTolerance = 0.75
@@ -78,6 +79,7 @@ public final class PlaybackViewModel: ObservableObject {
     var isFeedbackAutoHideSuspended = false
     var pendingFeedbackAutoHideDurationMilliseconds: UInt64 = 1_000
     private var lastNonzeroVolume = 100.0
+    private(set) var lastNonUnitPlaybackSpeed: Double?
     private var subtitleTrack = PlaybackSubtitleTrack.empty
     private var subtitlePresentationHoldMilliseconds: Int?
     private var lastDisplayedCurrentTimePublishTimestamp: TimeInterval = 0
@@ -88,6 +90,7 @@ public final class PlaybackViewModel: ObservableObject {
     private let onVolumeChanged: (Double) -> Void
     private let onLastNonzeroVolumeChanged: (Double) -> Void
     private let onPlaybackSpeedChanged: (Double) -> Void
+    private let onLastNonUnitPlaybackSpeedChanged: (Double) -> Void
     private let onSubtitlesVisibleChanged: (Bool) -> Void
     private let onPlaybackTimeUpdated: (Double, Double) -> Void
     private let onPlaybackFinished: () -> Void
@@ -111,10 +114,12 @@ public final class PlaybackViewModel: ObservableObject {
         initialVolume: Double = 100,
         initialLastNonzeroVolume: Double = 100,
         initialPlaybackSpeed: Double = 1.0,
+        initialLastNonUnitPlaybackSpeed: Double? = nil,
         initialSubtitlesVisible: Bool = true,
         onVolumeChanged: @escaping (Double) -> Void = { _ in },
         onLastNonzeroVolumeChanged: @escaping (Double) -> Void = { _ in },
         onPlaybackSpeedChanged: @escaping (Double) -> Void = { _ in },
+        onLastNonUnitPlaybackSpeedChanged: @escaping (Double) -> Void = { _ in },
         onSubtitlesVisibleChanged: @escaping (Bool) -> Void = { _ in },
         onPlaybackTimeUpdated: @escaping (Double, Double) -> Void = { _, _ in },
         onPlaybackFinished: @escaping () -> Void = {},
@@ -132,6 +137,7 @@ public final class PlaybackViewModel: ObservableObject {
         self.onVolumeChanged = onVolumeChanged
         self.onLastNonzeroVolumeChanged = onLastNonzeroVolumeChanged
         self.onPlaybackSpeedChanged = onPlaybackSpeedChanged
+        self.onLastNonUnitPlaybackSpeedChanged = onLastNonUnitPlaybackSpeedChanged
         self.onSubtitlesVisibleChanged = onSubtitlesVisibleChanged
         self.onPlaybackTimeUpdated = onPlaybackTimeUpdated
         self.onPlaybackFinished = onPlaybackFinished
@@ -149,6 +155,14 @@ public final class PlaybackViewModel: ObservableObject {
             initialVolume > 0 ? initialVolume : initialLastNonzeroVolume
         )
         playbackSpeed = Self.clampedPlaybackSpeed(initialPlaybackSpeed)
+        lastNonUnitPlaybackSpeed = Self.restorableNonUnitPlaybackSpeed(
+            Self.isNonUnitPlaybackSpeed(playbackSpeed)
+                ? playbackSpeed
+                : initialLastNonUnitPlaybackSpeed
+        )
+        if let lastNonUnitPlaybackSpeed, initialLastNonUnitPlaybackSpeed == nil {
+            onLastNonUnitPlaybackSpeedChanged(lastNonUnitPlaybackSpeed)
+        }
         areSubtitlesVisible = initialSubtitlesVisible
 
         self.player.delegate = self
@@ -762,6 +776,14 @@ public final class PlaybackViewModel: ObservableObject {
         setSpeed(playbackSpeed + delta)
     }
 
+    public func togglePlaybackSpeed() {
+        if Self.isNonUnitPlaybackSpeed(playbackSpeed) {
+            setSpeed(Self.defaultPlaybackSpeed)
+        } else {
+            setSpeed(lastNonUnitPlaybackSpeed ?? Self.defaultPlaybackSpeed)
+        }
+    }
+
     public func toggleSubtitles() {
         setSubtitlesVisible(!areSubtitlesVisible)
     }
@@ -914,6 +936,14 @@ public final class PlaybackViewModel: ObservableObject {
             playbackSpeed = clampedSpeed
         }
         onPlaybackSpeedChanged(clampedSpeed)
+
+        guard Self.isNonUnitPlaybackSpeed(clampedSpeed) else {
+            return
+        }
+        if lastNonUnitPlaybackSpeed != clampedSpeed {
+            lastNonUnitPlaybackSpeed = clampedSpeed
+        }
+        onLastNonUnitPlaybackSpeedChanged(clampedSpeed)
     }
 
     private static func clampedVolume(_ value: Double) -> Double {
@@ -929,13 +959,26 @@ public final class PlaybackViewModel: ObservableObject {
         return clampedValue > 0 ? clampedValue : defaultVolume
     }
 
-    private static func clampedPlaybackSpeed(_ value: Double) -> Double {
+    static func isNonUnitPlaybackSpeed(_ speed: Double) -> Bool {
+        abs(speed - defaultPlaybackSpeed) >= speedComparisonEpsilon
+    }
+
+    static func restorableNonUnitPlaybackSpeed(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else {
+            return nil
+        }
+        let clamped = clampedPlaybackSpeed(value)
+        return isNonUnitPlaybackSpeed(clamped) ? clamped : nil
+    }
+
+    static func clampedPlaybackSpeed(_ value: Double) -> Double {
         guard value.isFinite else {
             return defaultPlaybackSpeed
         }
 
+        let rounded = (value * 100).rounded() / 100
         return min(
-            max(value, minimumPlaybackSpeed),
+            max(rounded, minimumPlaybackSpeed),
             maximumPlaybackSpeed
         )
     }
@@ -987,19 +1030,21 @@ public final class PlaybackViewModel: ObservableObject {
     /// The preset the given speed is currently on, so the speed menu can open
     /// with its highlight already on the value in effect.
     static func speedPresetIndex(for speed: Double) -> Int? {
-        speedPresets.firstIndex { abs($0 - speed) < 0.01 }
+        speedPresets.firstIndex { abs($0 - speed) < speedComparisonEpsilon }
     }
 
     static func formatSpeed(_ speed: Double) -> String {
-        if speed.rounded() == speed {
-            return String(format: "%.0f×", speed)
+        guard speed.isFinite else {
+            return "1×"
         }
-
-        if (speed * 10).rounded() == speed * 10 {
-            return String(format: "%.1f×", speed)
+        let hundredths = Int((speed * 100).rounded())
+        if hundredths % 100 == 0 {
+            return "\(hundredths / 100)×"
         }
-
-        return String(format: "%.2f×", speed)
+        if hundredths % 10 == 0 {
+            return String(format: "%.1f×", Double(hundredths) / 100)
+        }
+        return String(format: "%.2f×", Double(hundredths) / 100)
     }
 }
 
@@ -1081,8 +1126,9 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdatePlaybackSpeed speed: Double) {
         Task { @MainActor in
-            if self.playbackSpeed != speed {
-                self.playbackSpeed = speed
+            let normalized = Self.clampedPlaybackSpeed(speed)
+            if self.playbackSpeed != normalized {
+                self.playbackSpeed = normalized
             }
         }
     }
