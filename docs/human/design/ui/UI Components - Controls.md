@@ -266,11 +266,11 @@
   - Radius：`--radius-field`
 - Keycap
   - Component：Keycap / Popover Surface
-  - Placement：Trailing
+  - Placement：常态 Trailing；Recording 修饰键实时预览态 Leading
   - Gap：`--spacing-1`
-  - 修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap
+  - 修饰键（按 `⌃ → ⌥ → ⇧ → ⌘` 顺序）与主键各占一个 Keycap
 - Placeholder
-  - Presence：仅 Recording
+  - Presence：仅 Recording 且当前未按住修饰键
   - Placement：Leading
   - Font Size：`--font-size-control`
   - Color：`--color-text-placeholder`
@@ -301,7 +301,7 @@
   - Background：`--color-bg-control`
   - Border Color：`--color-border-focus`
   - Border Width：`--border-width-focus`
-  - Keycap 换为 Placeholder 与 Inline Clear
+  - 未按住 `⌃ / ⌥ / ⇧ / ⌘` 时左侧显示 Placeholder、右侧常显 Inline Clear；按住一个或多个修饰键尚未按下有效主键时（含进入录制前已按住修饰键，或中途按下被静默忽略的保留键后仍按住修饰键），左侧实时切换为按 `⌃ → ⌥ → ⇧ → ⌘` 顺序排列的当前修饰键 Keycap（右侧 Inline Clear 保持不变），随修饰键按住与松开实时增减，全部松开后立即退回 Placeholder，退出录制时清空预览态
 - Error
   - 触发：快捷键冲突；Recording 时按下排除或保留键静默忽略，不触发 Error
   - Border Color：`--color-danger-text`
