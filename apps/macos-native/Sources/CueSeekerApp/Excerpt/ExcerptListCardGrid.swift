@@ -117,6 +117,7 @@ struct ExcerptListCardGrid: View {
             ),
             .divider(),
             LibraryCardContextMenuItem(
+                id: "excerpt.delete_list",
                 title: L("excerpt.delete_list"),
                 icon: .trash,
                 isDestructive: true,

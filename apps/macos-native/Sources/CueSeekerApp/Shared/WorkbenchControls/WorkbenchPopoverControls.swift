@@ -564,6 +564,7 @@ struct WorkbenchCardMenuItem: Identifiable {
     }
 
     init(
+        id: String? = nil,
         title: String,
         icon: AppIcon? = nil,
         iconWeight: AppIconWeight? = nil,
@@ -572,7 +573,7 @@ struct WorkbenchCardMenuItem: Identifiable {
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) {
-        self.id = title
+        self.id = id ?? shortcutAction?.rawValue ?? title
         self.title = title
         self.icon = icon
         self.iconWeight = iconWeight
@@ -601,6 +602,10 @@ struct WorkbenchCardMenuItem: Identifiable {
 
     static func selectablePositions(in items: [WorkbenchCardMenuItem]) -> [Int] {
         items.indices.filter { items[$0].isSelectable }
+    }
+
+    static func selectableItemIDs(in items: [WorkbenchCardMenuItem]) -> [Int: String] {
+        Dictionary(uniqueKeysWithValues: items.enumerated().compactMap { $0.element.isSelectable ? ($0.offset, $0.element.id) : nil })
     }
 }
 
@@ -773,6 +778,7 @@ struct WorkbenchPopoverConfiguration {
     var prefersTrailingAlignment: Bool = false
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     var selectablePositions: [Int] = []
+    var selectableItemIDs: [Int: String] = [:]
     var initiallySuppressed: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
@@ -909,10 +915,9 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, SubmenuP
     @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @StateObject private var coordinator = WorkbenchPopoverCoordinator<Item, SubmenuParent>()
-    @State private var windowAttachTick = 0
 
     func body(content base: Content) -> some View {
-        let _ = windowAttachTick
+        let _ = coordinator.geometrySyncRevision
         let resolvedOwner = owner ?? layerContext.layer
         let resolvedGate = menuGate ?? interfaceLayers?.menuGate
         let playbackCoversWorkbenchPage = resolvedOwner == .workbenchPage
@@ -938,11 +943,7 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, SubmenuP
         }
 
         base
-            .background(MenuAnchorProbe(handle: coordinator.hostAnchor) {
-                if coordinator.needsAnchorResolution {
-                    Task { @MainActor in windowAttachTick &+= 1 }
-                }
-            })
+            .background(MenuAnchorProbe(handle: coordinator.hostAnchor))
             .overlay(alignment: .topLeading) {
                 if let active, active.hasResolvedAnchor {
                     let closingOpenID = active.openID
@@ -1113,15 +1114,19 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         var layout: WorkbenchPopoverLayout
         var placementOffset: CGSize = .zero
         var placementContainer: CGRect = .zero
+        var hostContainerSize: CGSize = .zero
         var placementEdgeInset: CGFloat = 0
         var hasResolvedAnchor = false
     }
 
+    @Published private(set) var geometrySyncRevision: UInt64 = 0
     let hostAnchor = MenuAnchorHandle()
     let submenuHighlight = MenuHighlightModel()
     let inertSubmenuState = MenuSubmenuState<SubmenuParent>()
     private var active: Active?
-    var needsAnchorResolution: Bool { active?.hasResolvedAnchor == false }
+    private weak var observedAnchorHandle: MenuAnchorHandle?
+    private var isObservingGeometry = false
+    private var hasPendingGeometrySync = false
 
     func prepare(
         item: Item?,
@@ -1133,6 +1138,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) -> Active? {
         guard let item else {
             active = nil
+            syncGeometryObservation(for: nil)
             return nil
         }
 
@@ -1142,6 +1148,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         let openStartedAt = ProcessInfo.processInfo.systemUptime
         var next: Active
         let needsPlacement: Bool
+        var needsPostLayoutAnchorSync = false
         if var existing = active,
            existing.itemID == itemID,
            existing.owner == owner,
@@ -1151,6 +1158,9 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             existing.item = item
             existing.config = config
             existing.submenuConfig = subConfig
+            existing.highlight.updateSelectablePositions(
+                config.selectablePositions, selectableItemIDs: config.selectableItemIDs, notifies: false
+            )
             if !existing.hasResolvedAnchor {
                 needsPlacement = true
             } else if case .dynamicWindowRect(let placement, let anchorControl) = config.anchor {
@@ -1167,15 +1177,11 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
                 existing.anchorFrame = anchorControl?().flatMap { hostAnchor.rect(fromWindow: $0) }
                 if let visibleRect = hostAnchor.visibleContainerRect() {
                     existing.placementContainer = visibleRect
+                    existing.hostContainerSize = visibleRect.size
                 }
             } else {
-                var handleChanged = false
-                if case .handle(let handle) = config.anchor {
-                    let currentContainer = hostAnchor.visibleContainerRect()
-                    let currentAnchor = handle.frame(in: hostAnchor)
-                    handleChanged = (currentContainer != nil && currentContainer?.size != existing.placementContainer.size)
-                        || (currentAnchor != nil && currentAnchor != existing.anchorFrame)
-                }
+                let handleChanged = handleGeometryDiffers(for: config.anchor, active: existing)
+                if case .handle = config.anchor { needsPostLayoutAnchorSync = itemChanged }
                 needsPlacement = itemChanged || handleChanged
             }
             next = existing
@@ -1183,6 +1189,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             let highlight = MenuHighlightModel()
             highlight.open(
                 selectablePositions: config.selectablePositions,
+                selectableItemIDs: config.selectableItemIDs,
                 initiallySuppressed: config.initiallySuppressed
             )
             submenuState?.onOpenParentChange = nil
@@ -1199,6 +1206,8 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
                 layout: WorkbenchPopoverLayout(anchorWidth: 0, maximumHeight: config.maximumHeight)
             )
         }
+
+        syncGeometryObservation(for: config.anchor)
 
         if let submenuState, let subConfig = next.submenuConfig {
             submenuState.parentHighlight = next.highlight
@@ -1229,11 +1238,57 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             next.layout = resolved.layout
             next.placementOffset = MenuPlacement.offset(from: resolved.placementAnchor, to: resolved.menuFrame)
             next.placementContainer = resolved.container
+            next.hostContainerSize = resolved.hostContainerSize
             next.placementEdgeInset = resolved.edgeInset
             next.hasResolvedAnchor = true
         }
         active = next
+        if needsPostLayoutAnchorSync {
+            scheduleGeometrySyncIfNeeded()
+        }
         return next
+    }
+
+    private func syncGeometryObservation(for anchor: WorkbenchPopoverAnchor?) {
+        let shouldObserve = anchor != nil
+        let targetHandle: MenuAnchorHandle? = if case .handle(let handle) = anchor { handle } else { nil }
+        guard isObservingGeometry != shouldObserve || observedAnchorHandle !== targetHandle else { return }
+        if observedAnchorHandle !== targetHandle {
+            observedAnchorHandle?.observeGeometryChanges(nil)
+            observedAnchorHandle = targetHandle
+        }
+        isObservingGeometry = shouldObserve
+        guard shouldObserve else {
+            hostAnchor.observeGeometryChanges(nil)
+            hasPendingGeometrySync = false
+            return
+        }
+        let handler: () -> Void = { [weak self] in self?.scheduleGeometrySyncIfNeeded() }
+        hostAnchor.observeGeometryChanges(handler)
+        targetHandle?.observeGeometryChanges(handler)
+    }
+
+    private func scheduleGeometrySyncIfNeeded() {
+        guard active != nil, !hasPendingGeometrySync else { return }
+        hasPendingGeometrySync = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.hasPendingGeometrySync = false
+            guard let current = self.active else { return }
+            if !current.hasResolvedAnchor || self.handleGeometryDiffers(for: current.config.anchor, active: current) {
+                self.geometrySyncRevision &+= 1
+            }
+        }
+    }
+
+    private func handleGeometryDiffers(for anchor: WorkbenchPopoverAnchor, active: Active) -> Bool {
+        guard case .handle(let handle) = anchor else { return false }
+        if let size = hostAnchor.visibleContainerRect()?.size,
+           abs(size.width - active.hostContainerSize.width) > 0.25 || abs(size.height - active.hostContainerSize.height) > 0.25 { return true }
+        guard let current = handle.frame(in: hostAnchor) else { return false }
+        guard let previous = active.anchorFrame else { return true }
+        return abs(current.minX - previous.minX) > 0.25 || abs(current.minY - previous.minY) > 0.25
+            || abs(current.width - previous.width) > 0.25 || abs(current.height - previous.height) > 0.25
     }
 
     private func syncSubmenuHighlight(
@@ -1363,6 +1418,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         guard let current = active, current.openID == openID else { return }
         active = nil
+        syncGeometryObservation(for: nil)
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1377,6 +1433,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         highlight.close()
         guard active == nil || active?.openID == openID else { return }
+        syncGeometryObservation(for: nil)
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1389,6 +1446,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         guard let current = active else { return }
         active = nil
+        syncGeometryObservation(for: nil)
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1403,7 +1461,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         config: WorkbenchPopoverConfiguration,
         highlight: MenuHighlightModel,
         measureDynamic: (Item, WorkbenchPopoverLayout, MenuHighlightModel) -> CGSize
-    ) -> (anchorFrame: CGRect?, placementAnchor: CGRect, menuFrame: CGRect, layout: WorkbenchPopoverLayout, container: CGRect, edgeInset: CGFloat)? {
+    ) -> (anchorFrame: CGRect?, placementAnchor: CGRect, menuFrame: CGRect, layout: WorkbenchPopoverLayout, container: CGRect, hostContainerSize: CGSize, edgeInset: CGFloat)? {
         let placementAnchor: CGRect
         let gateAnchorFrame: CGRect?
         switch config.anchor {
@@ -1412,7 +1470,8 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
                 anchorWidth: frame.width,
                 maximumHeight: frame.height
             )
-            return (nil, frame, frame, layout, hostAnchor.visibleContainerRect() ?? frame, config.edgeInset)
+            let container = hostAnchor.visibleContainerRect() ?? frame
+            return (nil, frame, frame, layout, container, container.size, config.edgeInset)
         case .windowPoint(let windowPoint):
             guard let localPoint = hostAnchor.point(fromWindow: windowPoint) else {
                 return nil
@@ -1491,7 +1550,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
                 shrinksToFit: false,
                 prefersTrailingAlignment: config.prefersTrailingAlignment
             )
-            return (gateAnchorFrame, placementAnchor, frame, wrappedLayout, container, resolvedEdgeInset)
+            return (gateAnchorFrame, placementAnchor, frame, wrappedLayout, container, containerRect.size, resolvedEdgeInset)
         }
 
         func measure(_ layout: WorkbenchPopoverLayout) -> CGSize {
@@ -1525,6 +1584,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             )
             frame = place(measure(layout), shrinks: true)
         }
-        return (gateAnchorFrame, placementAnchor, frame, layout, container, resolvedEdgeInset)
+        return (gateAnchorFrame, placementAnchor, frame, layout, container, containerRect.size, resolvedEdgeInset)
     }
 }

@@ -764,10 +764,8 @@ private struct PlaybackCommandPanelSearchResults: View {
                         )
                         : []
                 )
-                .padding(
-                    .horizontal,
-                    PlaybackCommandPanelMetrics.contentInset
-                )
+                .padding(.leading, PlaybackSubtitleFocusMetrics.contentInset)
+                .padding(.trailing, PlaybackCommandPanelMetrics.contentInset)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .top) {
                     Rectangle()
@@ -959,7 +957,8 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                         onMore: onMore
                     )
             )
-            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            .padding(.leading, PlaybackSubtitleFocusMetrics.contentInset)
+            .padding(.trailing, PlaybackCommandPanelMetrics.contentInset)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .top) {
                 Rectangle()

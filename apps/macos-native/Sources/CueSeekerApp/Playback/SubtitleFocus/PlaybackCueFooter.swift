@@ -288,24 +288,104 @@ struct PlaybackExcerptDestinationMenu: Identifiable, Equatable {
     }
 }
 
-/// The open footer `More` menu: which footer it hangs off, which shortcut
-/// surface it represents, whether toggling `Show Cue Group` closes it, and
-/// the exact menu items currently visible.
 struct PlaybackFooterMoreMenu: Identifiable, Equatable {
     let openID = UUID()
     let surface: PlaybackCueFooterSurface
     let shortcutSurface: PlaybackShortcutSurface
-    let closesOnCueGroupToggle: Bool
-    let items: [WorkbenchCardMenuItem]
+    let buildItems: @MainActor () -> [WorkbenchCardMenuItem]
 
-    var id: PlaybackCueFooterSurface {
-        surface
-    }
+    @MainActor var items: [WorkbenchCardMenuItem] { buildItems() }
+    var id: PlaybackCueFooterSurface { surface }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.openID == rhs.openID
-            && lhs.surface == rhs.surface
-            && lhs.shortcutSurface == rhs.shortcutSurface
+        lhs.openID == rhs.openID && lhs.surface == rhs.surface && lhs.shortcutSurface == rhs.shortcutSurface
+    }
+}
+
+struct PlaybackFooterLayoutPlan: Equatable {
+    let size: CGSize
+    let statusFrame: CGRect?
+    let actionFrames: [CGRect]
+}
+
+struct PlaybackFooterLayout: Layout {
+    let hasStatus: Bool
+
+    static func plan(
+        in maxWidth: CGFloat,
+        statusSize: CGSize?,
+        actionSizes: [CGSize],
+        minimumStatusActionGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3,
+        horizontalSpacing: CGFloat = WorkbenchControlMetrics.redesignSpacing2,
+        verticalSpacing: CGFloat = WorkbenchControlMetrics.redesignSpacing1
+    ) -> PlaybackFooterLayoutPlan {
+        var rows: [(indices: [Int], actionsWidth: CGFloat, height: CGFloat, hasStatus: Bool)] = []
+        var next = 0
+        func appendRow(budget: CGFloat, allowOverflow: Bool, statusHeight: CGFloat, hasStatus: Bool) {
+            var indices: [Int] = [], width: CGFloat = 0, height = statusHeight
+            while next < actionSizes.count {
+                let size = actionSizes[next]
+                let advance = indices.isEmpty ? size.width : horizontalSpacing + size.width
+                if (!allowOverflow || !indices.isEmpty), width + advance > budget { break }
+                indices.append(next); width += advance; height = max(height, size.height); next += 1
+            }
+            rows.append((indices, width, height, hasStatus))
+        }
+        if let statusSize {
+            let budget = maxWidth.isFinite ? (maxWidth - statusSize.width - minimumStatusActionGap) : .infinity
+            appendRow(budget: budget, allowOverflow: false, statusHeight: statusSize.height, hasStatus: true)
+        }
+        while next < actionSizes.count {
+            appendRow(budget: maxWidth, allowOverflow: true, statusHeight: 0, hasStatus: false)
+        }
+        let naturalWidth = rows.map { row -> CGFloat in
+            guard row.hasStatus, let statusSize else { return row.actionsWidth }
+            return row.indices.isEmpty ? statusSize.width : statusSize.width + minimumStatusActionGap + row.actionsWidth
+        }.max() ?? 0
+        let resolvedWidth = maxWidth.isFinite ? max(0, maxWidth) : naturalWidth
+        let totalHeight = rows.reduce(0) { $0 + $1.height } + verticalSpacing * CGFloat(max(0, rows.count - 1))
+        var statusFrame: CGRect?
+        var actionFrames = Array(repeating: CGRect.zero, count: actionSizes.count)
+        var y: CGFloat = 0
+        for row in rows {
+            if row.hasStatus, let statusSize {
+                statusFrame = CGRect(x: 0, y: y + (row.height - statusSize.height) / 2, width: statusSize.width, height: statusSize.height)
+            }
+            var x = resolvedWidth - row.actionsWidth
+            for index in row.indices {
+                let size = actionSizes[index]
+                actionFrames[index] = CGRect(x: x, y: y + (row.height - size.height) / 2, width: size.width, height: size.height)
+                x += size.width + horizontalSpacing
+            }
+            y += row.height + verticalSpacing
+        }
+        return PlaybackFooterLayoutPlan(size: CGSize(width: resolvedWidth, height: totalHeight), statusFrame: statusFrame, actionFrames: actionFrames)
+    }
+
+    private func resolve(in maxWidth: CGFloat, subviews: Subviews) -> (showsStatus: Bool, plan: PlaybackFooterLayoutPlan) {
+        let showsStatus = hasStatus && !subviews.isEmpty
+        return (
+            showsStatus,
+            Self.plan(
+                in: maxWidth,
+                statusSize: showsStatus ? subviews[0].sizeThatFits(.unspecified) : nil,
+                actionSizes: subviews.dropFirst(showsStatus ? 1 : 0).map { $0.sizeThatFits(.unspecified) }
+            )
+        )
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        resolve(in: proposal.width ?? .infinity, subviews: subviews).plan.size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let (showsStatus, resolved) = resolve(in: bounds.width, subviews: subviews)
+        if let frame = resolved.statusFrame {
+            subviews[0].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+        for (offset, frame) in resolved.actionFrames.enumerated() {
+            subviews[(showsStatus ? 1 : 0) + offset].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 
@@ -320,11 +400,7 @@ struct PlaybackCueFooter: View {
     let actions: [PlaybackCueFooterAction]
 
     var body: some View {
-        WrappingFlowLayout(
-            alignment: .leading,
-            horizontalSpacing: WorkbenchControlMetrics.redesignSpacing2,
-            verticalSpacing: WorkbenchControlMetrics.redesignSpacing1
-        ) {
+        PlaybackFooterLayout(hasStatus: status?.isEmpty == false) {
             if let status, !status.isEmpty {
                 WorkbenchSelectableText(
                     status,
@@ -417,6 +493,7 @@ private struct PlaybackFooterPresentedMenu: Identifiable, Equatable {
     let content: Content
     let keymap: PlaybackShortcutKeymap
     let language: AppLanguage
+    let showsCueGroup: Bool
 
     var id: String {
         switch content {
@@ -434,25 +511,23 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
     @EnvironmentObject private var playback: PlaybackStore
     @EnvironmentObject private var playbackShortcuts: PlaybackShortcutStore
     @EnvironmentObject private var localization: AppLocalizationStore
+    @EnvironmentObject private var cueGroupPresentation: CueGroupPresentationStore
 
     func body(content: Content) -> some View {
         let menuBinding = Binding<PlaybackFooterPresentedMenu?>(
             get: {
-                if let menu = playback.footerMoreMenu, menu.surface == surface {
-                    return PlaybackFooterPresentedMenu(
-                        content: .more(menu),
+                let activeContent: PlaybackFooterPresentedMenu.Content? =
+                    if let menu = playback.footerMoreMenu, menu.surface == surface { .more(menu) }
+                    else if let menu = playback.excerptDestinationMenu, menu.surface == surface { .excerptDestination(menu) }
+                    else { nil }
+                return activeContent.map {
+                    PlaybackFooterPresentedMenu(
+                        content: $0,
                         keymap: playbackShortcuts.keymap,
-                        language: localization.language
+                        language: localization.language,
+                        showsCueGroup: cueGroupPresentation.isEnabled
                     )
                 }
-                if let menu = playback.excerptDestinationMenu, menu.surface == surface {
-                    return PlaybackFooterPresentedMenu(
-                        content: .excerptDestination(menu),
-                        keymap: playbackShortcuts.keymap,
-                        language: localization.language
-                    )
-                }
-                return nil
             },
             set: { next in
                 if next == nil {
@@ -536,14 +611,14 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                 }
             )
         case .more(let menu):
+            let items = menu.items
             return WorkbenchPopoverConfiguration(
                 anchor: .handle(playback.footerMoreMenuAnchor(for: surface)),
                 kind: .playbackFooterMoreMenu,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
                 boundary: .dropdown(),
-                selectablePositions: menu.items.enumerated().compactMap { offset, item in
-                    (!item.isDivider && item.isEnabled) ? offset : nil
-                },
+                selectablePositions: WorkbenchCardMenuItem.selectablePositions(in: items),
+                selectableItemIDs: WorkbenchCardMenuItem.selectableItemIDs(in: items),
                 initiallySuppressed: true,
                 telemetry: ("footer_more_menu", "footer_more"),
                 handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
@@ -554,10 +629,10 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                         highlight: highlight,
                         dismiss: dismiss
                     ) { position in
-                        guard menu.items.indices.contains(position) else {
+                        guard items.indices.contains(position) else {
                             return
                         }
-                        let item = menu.items[position]
+                        let item = items[position]
                         guard !item.isDivider, item.isEnabled else {
                             return
                         }

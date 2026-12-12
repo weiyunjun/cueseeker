@@ -269,6 +269,13 @@ extension AppCoordinator {
         guard !shortcutKey.isSystemOrWindowKey else {
             return false
         }
+        if flags == .command,
+           event.keyCode == UInt16(kVK_ANSI_C),
+           CueSeekerWindow.isEditableTextInputFocused(in: window)
+               || CueSeekerWindow.canCopyTextSelection(in: window)
+        {
+            return false
+        }
         if interfaceLayers.menuGate.hasBlockingOpenMenu {
             return interfaceLayers.menuGate.handleKeyDown(
                 keyCode: event.keyCode,

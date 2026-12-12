@@ -887,6 +887,64 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(PlaybackCueTimelineLayout.connectorRect(from: hidden1, to: checked2) == nil)
     }
 
+    @Test
+    func playbackFooterLayoutSeparatesStatusAndRightAlignsWrappedRows() throws {
+        let status = CGSize(width: 60, height: 16)
+        let actions = [
+            CGSize(width: 80, height: 28),
+            CGSize(width: 140, height: 28),
+            CGSize(width: 70, height: 28),
+        ]
+        // Single-line required width: 60 + 12 + (80 + 8 + 140 + 8 + 70) = 378.
+        let wide = PlaybackFooterLayout.plan(in: 500, statusSize: status, actionSizes: actions)
+        #expect(wide.size == CGSize(width: 500, height: 28))
+        #expect(wide.statusFrame == CGRect(x: 0, y: 6, width: 60, height: 16))
+        #expect(wide.actionFrames == [
+            CGRect(x: 194, y: 0, width: 80, height: 28),
+            CGRect(x: 282, y: 0, width: 140, height: 28),
+            CGRect(x: 430, y: 0, width: 70, height: 28),
+        ])
+
+        let exactFit = PlaybackFooterLayout.plan(in: 378, statusSize: status, actionSizes: actions)
+        #expect(exactFit.size == CGSize(width: 378, height: 28))
+        #expect(exactFit.actionFrames[0].minX == status.width + 12)
+        #expect(exactFit.actionFrames[2].maxX == 378)
+
+        // Width 320: Row 1 fits status + [0, 1] (60 + 12 + 228 = 300 <= 320); Row 2 right-aligns [2].
+        let wrappedOne = PlaybackFooterLayout.plan(in: 320, statusSize: status, actionSizes: actions)
+        #expect(wrappedOne.size == CGSize(width: 320, height: 60))
+        #expect(wrappedOne.statusFrame == CGRect(x: 0, y: 6, width: 60, height: 16))
+        #expect(wrappedOne.actionFrames == [
+            CGRect(x: 92, y: 0, width: 80, height: 28),
+            CGRect(x: 180, y: 0, width: 140, height: 28),
+            CGRect(x: 250, y: 32, width: 70, height: 28),
+        ])
+
+        // Extreme narrow width 140: Row 1 holds only status (budget 68 < 80); Row 2+ use full width right-aligned.
+        let extremeNarrow = PlaybackFooterLayout.plan(in: 140, statusSize: status, actionSizes: actions)
+        #expect(extremeNarrow.size == CGSize(width: 140, height: 16 + 4 + 28 + 4 + 28 + 4 + 28))
+        #expect(extremeNarrow.statusFrame == CGRect(x: 0, y: 0, width: 60, height: 16))
+        #expect(extremeNarrow.actionFrames == [
+            CGRect(x: 60, y: 20, width: 80, height: 28),
+            CGRect(x: 0, y: 52, width: 140, height: 28),
+            CGRect(x: 70, y: 84, width: 70, height: 28),
+        ])
+
+        // No status (Command Panel root): buttons right-align directly and wrap right-aligned.
+        let rootWide = PlaybackFooterLayout.plan(in: 400, statusSize: nil, actionSizes: [actions[0], actions[2]])
+        #expect(rootWide.statusFrame == nil)
+        #expect(rootWide.actionFrames == [
+            CGRect(x: 242, y: 0, width: 80, height: 28),
+            CGRect(x: 330, y: 0, width: 70, height: 28),
+        ])
+
+        // Status only (empty secondary page): status stays left-aligned with no action frames.
+        let statusOnly = PlaybackFooterLayout.plan(in: 300, statusSize: status, actionSizes: [])
+        #expect(statusOnly.size == CGSize(width: 300, height: 16))
+        #expect(statusOnly.statusFrame == CGRect(x: 0, y: 0, width: 60, height: 16))
+        #expect(statusOnly.actionFrames.isEmpty)
+    }
+
     private static func makeExtent(
         height: CGFloat,
         isOversized: Bool = false

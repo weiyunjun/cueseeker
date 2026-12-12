@@ -434,24 +434,24 @@ extension AppCoordinator {
             playback.closeFooterMoreMenu()
             return
         }
-        let items = LibraryVideoCardMenu.items(
-            videoPath: videoPath,
-            coverPath: coverPath,
-            coverRevision: coverRevision,
-            libraryVideo: libraryVideo,
-            hasPlaybackHistory: hasPlaybackHistory,
-            actions: .appState(self),
-            includesPlaybackAction: false,
-            includesViewInFile: false,
-            includesShortcutActions: true
-        )
         playback.openFooterMoreMenu(
             PlaybackFooterMoreMenu(
                 surface: surface,
-                shortcutSurface: shortcutSurface,
-                closesOnCueGroupToggle: false,
-                items: items
-            )
+                shortcutSurface: shortcutSurface
+            ) { [weak self] in
+                guard let self else { return [] }
+                return LibraryVideoCardMenu.items(
+                    videoPath: videoPath,
+                    coverPath: coverPath,
+                    coverRevision: coverRevision,
+                    libraryVideo: libraryVideo,
+                    hasPlaybackHistory: hasPlaybackHistory,
+                    actions: .appState(self),
+                    includesPlaybackAction: false,
+                    includesViewInFile: false,
+                    includesShortcutActions: true
+                )
+            }
         )
     }
 

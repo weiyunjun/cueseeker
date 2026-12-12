@@ -345,15 +345,7 @@ final class PlaybackStore: ObservableObject {
         }
         return _playbackSubtitleDatabase
     }
-    weak var settings: SettingsStore? {
-        didSet {
-            cueGroupPresentationCancellable = settings?.cueGroupPresentation.$isEnabled
-                .dropFirst()
-                .sink { [weak self] _ in
-                    self?.handleCueGroupPresentationChanged()
-                }
-        }
-    }
+    weak var settings: SettingsStore?
     weak var workbenchLayout: WorkbenchLayoutState?
     weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
 
@@ -467,7 +459,6 @@ final class PlaybackStore: ObservableObject {
     private var errorMessageProviders: [PlaybackErrorLine: () -> String] = [:]
     private var errorExpiryTasks: [PlaybackErrorLine: Task<Void, Never>] = [:]
     private var languageChangeCancellable: AnyCancellable?
-    private var cueGroupPresentationCancellable: AnyCancellable?
 
     /// The player speed menu lives here rather than in the chrome view because
     /// The menu's keys arrive two ways: from the menu gate's monitor, which
@@ -550,12 +541,6 @@ final class PlaybackStore: ObservableObject {
         }
         if footerMoreMenu?.surface == surface {
             footerMoreMenu = nil
-        }
-    }
-
-    private func handleCueGroupPresentationChanged() {
-        if footerMoreMenu?.closesOnCueGroupToggle == true {
-            closeFooterMoreMenu()
         }
     }
 

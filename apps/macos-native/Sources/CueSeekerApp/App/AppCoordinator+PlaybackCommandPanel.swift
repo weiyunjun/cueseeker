@@ -458,24 +458,23 @@ extension AppCoordinator {
         guard let summary = selectedCommandPanelRecentExcerpt() else {
             return
         }
-        let items = ExcerptListCardGrid.menuItems(
-            for: summary,
-            includesPlaybackAction: false,
-            includesShortcutActions: true,
-            onEdit: { [weak self] in
-                self?.excerpt.presentEditExcerptListEditor(summary.list)
-            },
-            onDelete: { [weak self] in
-                self?.requestExcerptListDeletion(of: summary)
-            }
-        )
         playback.openFooterMoreMenu(
             PlaybackFooterMoreMenu(
                 surface: .commandPanel,
-                shortcutSurface: .commandPanelRecentExcerpts,
-                closesOnCueGroupToggle: false,
-                items: items
-            )
+                shortcutSurface: .commandPanelRecentExcerpts
+            ) { [weak self] in
+                ExcerptListCardGrid.menuItems(
+                    for: summary,
+                    includesPlaybackAction: false,
+                    includesShortcutActions: true,
+                    onEdit: { [weak self] in
+                        self?.excerpt.presentEditExcerptListEditor(summary.list)
+                    },
+                    onDelete: { [weak self] in
+                        self?.requestExcerptListDeletion(of: summary)
+                    }
+                )
+            }
         )
     }
 

@@ -11,6 +11,39 @@ import SwiftUI
 @MainActor
 final class MenuAnchorHandle {
     fileprivate(set) weak var view: NSView?
+    nonisolated(unsafe) private var geometryObserverTokens: [NSObjectProtocol] = []
+    private var onGeometryChange: (() -> Void)?
+
+    func observeGeometryChanges(_ handler: (() -> Void)?) {
+        onGeometryChange = handler
+        refreshGeometryObservers()
+    }
+
+    fileprivate func attach(_ probeView: NSView?, forceRefresh: Bool = false, notify: Bool = false) {
+        let changed = view !== probeView
+        view = probeView
+        if changed || forceRefresh { refreshGeometryObservers() }
+        if notify { onGeometryChange?() }
+    }
+
+    fileprivate func refreshGeometryObservers() {
+        geometryObserverTokens.forEach { NotificationCenter.default.removeObserver($0) }
+        geometryObserverTokens.removeAll(keepingCapacity: false)
+        guard onGeometryChange != nil, let view, let contentView = view.window?.contentView else { return }
+        var current: NSView? = view
+        while let candidate = current {
+            candidate.postsFrameChangedNotifications = true
+            geometryObserverTokens.append(NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: candidate, queue: nil
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onGeometryChange?() }
+            })
+            if candidate === contentView { break }
+            current = candidate.superview
+        }
+    }
+
+    deinit { geometryObserverTokens.forEach { NotificationCenter.default.removeObserver($0) } }
 
     /// This anchor's frame in `host`'s top-left-down space, or nil while
     /// either side is off screen or they are not in the same window.
@@ -98,48 +131,39 @@ final class MenuAnchorHandle {
 /// placed in, at exactly the area the handle should describe.
 struct MenuAnchorProbe: NSViewRepresentable {
     let handle: MenuAnchorHandle
-    var onMoveToWindow: (() -> Void)? = nil
 
     func makeNSView(context _: Context) -> ProbeView {
         let view = ProbeView()
         view.handle = handle
-        view.onMoveToWindow = onMoveToWindow
-        if view.window != nil || handle.view?.window == nil {
-            handle.view = view
-        }
+        if view.window != nil || handle.view?.window == nil { handle.attach(view) }
         return view
     }
 
     func updateNSView(_ nsView: ProbeView, context _: Context) {
         nsView.handle = handle
-        nsView.onMoveToWindow = onMoveToWindow
-        if nsView.window != nil || handle.view?.window == nil {
-            handle.view = nsView
-        }
+        if nsView.window != nil || handle.view?.window == nil { handle.attach(nsView) }
     }
 
     final class ProbeView: NSView {
         weak var handle: MenuAnchorHandle?
-        var onMoveToWindow: (() -> Void)?
 
         /// SwiftUI measures top-left down; answering in the same direction
         /// keeps every "below the anchor" below it.
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
-        }
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
-                handle?.view = self
-                onMoveToWindow?()
+                handle?.attach(self, forceRefresh: true, notify: true)
             } else if handle?.view === self {
-                handle?.view = nil
+                handle?.attach(nil)
             }
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            if handle?.view === self { handle?.refreshGeometryObservers() }
         }
     }
 }

@@ -445,7 +445,6 @@ func playbackVideoPlaylistMoreMenuShortcutsAndControllerGuard() async throws {
         #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
         let videoMore = try #require(app.playback.footerMoreMenu)
         #expect(videoMore.shortcutSurface == .playbackOverlayVideoPlaylist)
-        #expect(!videoMore.closesOnCueGroupToggle)
         #expect(videoMore.items.compactMap(\.shortcutAction) == [
             .revealInFinder,
             .getInfo,
@@ -455,6 +454,15 @@ func playbackVideoPlaylistMoreMenuShortcutsAndControllerGuard() async throws {
             .markAsWatching,
         ])
         #expect(videoMore.items[2].isDivider)
+
+        // Switching language while More is open keeps it open, refreshes titles live, and keeps stable semantic IDs.
+        let englishVideoIDs = WorkbenchCardMenuItem.selectableItemIDs(in: videoMore.items)
+        let englishGetInfoTitle = videoMore.items[1].title
+        app.settings.localization.set(.simplifiedChinese)
+        #expect(app.playback.footerMoreMenu?.openID == videoMore.openID)
+        #expect(videoMore.items[1].title != englishGetInfoTitle)
+        #expect(WorkbenchCardMenuItem.selectableItemIDs(in: videoMore.items) == englishVideoIDs)
+        app.settings.localization.set(.english)
 
         // Pressing S (Save to Excerpt List) is not bound on Video Playlist, so More stays open
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))

@@ -1352,61 +1352,50 @@ extension PlaybackStore {
         let includesReveal = SubtitleTableRowActionMenuModel.includesOpenFolder(
             forSubtitlePath: subtitlePath
         )
-        let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
-            && settings?.cueGroupPresentation.isEnabled == true
-        var items: [WorkbenchCardMenuItem] = []
-        if includesReveal {
-            items.append(
-                WorkbenchCardMenuItem(
-                    title: L("library.open_folder"),
-                    icon: .finder,
-                    shortcutAction: .revealInFinder
-                ) { [weak self] in
-                    self?.coordinator?.library.revealFile(atPath: subtitlePath)
-                }
-            )
-            items.append(.divider())
-        }
-        items.append(
-            WorkbenchCardMenuItem(
-                title: L("row_menu.copy_cue_text"),
-                icon: .copy,
-                shortcutAction: .copyCueText
-            ) { [weak self] in
-                self?.copySharedPlaybackCueText(cueText)
-            }
-        )
-        if showsCueGroup, let cueGroupCopyText {
-            items.append(
-                WorkbenchCardMenuItem(
-                    title: L("row_menu.copy_cue_group_text"),
-                    icon: .copy,
-                    shortcutAction: .copyCueGroupText
-                ) { [weak self] in
-                    self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
-                }
-            )
-        }
-        items.append(
-            WorkbenchCardMenuItem(
-                title: L("row_menu.copy_deep_link"),
-                icon: .linkSimple,
-                shortcutAction: .copyDeepLink
-            ) { [weak self] in
-                self?.copySharedPlaybackCueDeepLink(
-                    cueText: cueText,
-                    cueID: cueID,
-                    isTargetInLibrary: isTargetInLibrary
-                )
-            }
-        )
         openFooterMoreMenu(
-            PlaybackFooterMoreMenu(
-                surface: surface,
-                shortcutSurface: shortcutSurface,
-                closesOnCueGroupToggle: shortcutSurface != .playbackOverlayCurrent,
-                items: items
-            )
+            PlaybackFooterMoreMenu(surface: surface, shortcutSurface: shortcutSurface) { [weak self] in
+                let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
+                    && self?.settings?.cueGroupPresentation.isEnabled == true
+                var items: [WorkbenchCardMenuItem] = []
+                if includesReveal {
+                    items.append(WorkbenchCardMenuItem(
+                        title: L("library.open_folder"),
+                        icon: .finder,
+                        shortcutAction: .revealInFinder
+                    ) { [weak self] in
+                        self?.coordinator?.library.revealFile(atPath: subtitlePath)
+                    })
+                    items.append(.divider())
+                }
+                items.append(WorkbenchCardMenuItem(
+                    title: L("row_menu.copy_cue_text"),
+                    icon: .copy,
+                    shortcutAction: .copyCueText
+                ) { [weak self] in
+                    self?.copySharedPlaybackCueText(cueText)
+                })
+                if showsCueGroup, let cueGroupCopyText {
+                    items.append(WorkbenchCardMenuItem(
+                        title: L("row_menu.copy_cue_group_text"),
+                        icon: .copy,
+                        shortcutAction: .copyCueGroupText
+                    ) { [weak self] in
+                        self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
+                    })
+                }
+                items.append(WorkbenchCardMenuItem(
+                    title: L("row_menu.copy_deep_link"),
+                    icon: .linkSimple,
+                    shortcutAction: .copyDeepLink
+                ) { [weak self] in
+                    self?.copySharedPlaybackCueDeepLink(
+                        cueText: cueText,
+                        cueID: cueID,
+                        isTargetInLibrary: isTargetInLibrary
+                    )
+                })
+                return items
+            }
         )
     }
 

@@ -912,4 +912,75 @@ struct MenuPlacementTests {
             ) == nil)
         }
     }
+
+    @Test
+    @MainActor
+    func menuHighlightRemapsBySemanticIDOnLiveInsertionRemovalAndLanguageSwitch() {
+        let withGroupPositions = [0, 2, 3, 4]
+        let withGroupIDs = [
+            0: "library.open_folder",
+            2: "row_menu.copy_cue_text",
+            3: "row_menu.copy_cue_group_text",
+            4: "row_menu.copy_deep_link",
+        ]
+        let withoutGroupPositions = [0, 2, 3]
+        let withoutGroupIDs = [
+            0: "library.open_folder",
+            2: "row_menu.copy_cue_text",
+            3: "row_menu.copy_deep_link",
+        ]
+
+        // 1. Highlighted Copy Cue Group Text clears both highlight and accessibility focus when removed.
+        let model = MenuHighlightModel()
+        model.open(selectablePositions: withGroupPositions, selectableItemIDs: withGroupIDs)
+        _ = model.moveAccessibility(forward: true) // 0
+        _ = model.moveAccessibility(forward: true) // 2
+        _ = model.moveAccessibility(forward: true) // 3 (copy_cue_group_text)
+        #expect(model.highlightedPosition == 3)
+        #expect(model.accessibilityPosition == 3)
+        model.updateSelectablePositions(withoutGroupPositions, selectableItemIDs: withoutGroupIDs, notifies: false)
+        #expect(model.highlightedPosition == nil)
+        #expect(model.accessibilityPosition == nil)
+        #expect(model.selectablePositions == withoutGroupPositions)
+
+        // 2. Highlighted Copy Deep Link remaps across insertion and removal (4 -> 3 -> 4).
+        model.open(selectablePositions: withGroupPositions, selectableItemIDs: withGroupIDs)
+        _ = model.moveHighlight(by: -1) // 4 (copy_deep_link)
+        model.setPinnedPosition(4)
+        model.updateSelectablePositions(withoutGroupPositions, selectableItemIDs: withoutGroupIDs, notifies: false)
+        #expect(model.highlightedPosition == 3)
+        #expect(model.pinnedPosition == 3)
+        model.updateSelectablePositions(withGroupPositions, selectableItemIDs: withGroupIDs, notifies: false)
+        #expect(model.highlightedPosition == 4)
+        #expect(model.pinnedPosition == 4)
+
+        // 3. No highlight before change stays nil after insertion/removal.
+        model.open(selectablePositions: withoutGroupPositions, selectableItemIDs: withoutGroupIDs)
+        model.updateSelectablePositions(withGroupPositions, selectableItemIDs: withGroupIDs, notifies: false)
+        #expect(model.highlightedPosition == nil)
+        #expect(model.accessibilityPosition == nil)
+
+        // 4. Semantic IDs remain language-independent (including Delete Excerpt List without shortcutAction).
+        let enItems = [
+            WorkbenchCardMenuItem(id: "excerpt.edit_list", title: "Edit Excerpt List", shortcutAction: .editExcerptList) {},
+            .divider(),
+            WorkbenchCardMenuItem(id: "excerpt.delete_list", title: "Delete Excerpt List", isDestructive: true) {},
+        ]
+        let zhItems = [
+            WorkbenchCardMenuItem(id: "excerpt.edit_list", title: "编辑摘录集", shortcutAction: .editExcerptList) {},
+            .divider(),
+            WorkbenchCardMenuItem(id: "excerpt.delete_list", title: "删除摘录集", isDestructive: true) {},
+        ]
+        model.open(
+            selectablePositions: WorkbenchCardMenuItem.selectablePositions(in: enItems),
+            selectableItemIDs: WorkbenchCardMenuItem.selectableItemIDs(in: enItems)
+        )
+        _ = model.moveHighlight(by: -1) // Delete Excerpt List at position 2
+        model.updateSelectablePositions(
+            WorkbenchCardMenuItem.selectablePositions(in: zhItems),
+            selectableItemIDs: WorkbenchCardMenuItem.selectableItemIDs(in: zhItems),
+            notifies: false
+        )
+        #expect(model.highlightedPosition == 2)
+    }
 }

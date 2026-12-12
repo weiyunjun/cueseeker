@@ -56,8 +56,8 @@ final class MenuHighlightModel: ObservableObject {
         }
     }
 
-    @Published private(set) var highlightedPosition: Int?
-    @Published private(set) var accessibilityPosition: Int?
+    private(set) var highlightedPosition: Int?
+    private(set) var accessibilityPosition: Int?
 
     var selectedPosition: Int? {
         highlightedPosition
@@ -84,6 +84,7 @@ final class MenuHighlightModel: ObservableObject {
     @Published private(set) var keyboardMoveCount = 0
 
     private(set) var selectablePositions: [Int] = []
+    private(set) var selectableItemIDs: [Int: String] = [:]
     private(set) var isOpen = false
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling
@@ -116,9 +117,11 @@ final class MenuHighlightModel: ObservableObject {
     /// `accessibilityPosition == nil`).
     func open(
         selectablePositions: [Int],
+        selectableItemIDs: [Int: String] = [:],
         initiallySuppressed: Bool = false
     ) {
         self.selectablePositions = selectablePositions
+        self.selectableItemIDs = selectableItemIDs
         isOpen = true
         if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
             initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
@@ -127,18 +130,38 @@ final class MenuHighlightModel: ObservableObject {
         }
         pinnedPosition = nil
         rawHoveredPosition = nil
-        highlightedPosition = nil
-        accessibilityPosition = nil
+        setPositions(highlighted: nil, accessibility: nil)
+    }
+
+    func updateSelectablePositions(
+        _ newPositions: [Int],
+        selectableItemIDs newItemIDs: [Int: String] = [:],
+        notifies: Bool = true
+    ) {
+        guard newPositions != selectablePositions || newItemIDs != selectableItemIDs else { return }
+        let oldItemIDs = selectableItemIDs
+        let newPositionByID = Dictionary(newPositions.compactMap { p in newItemIDs[p].map { ($0, p) } }, uniquingKeysWith: { first, _ in first })
+        let newPositionSet = Set(newPositions)
+        let remap: (Int?) -> Int? = { pos in
+            guard let pos else { return nil }
+            if let oldID = oldItemIDs[pos] { return newPositionByID[oldID] }
+            return newPositionSet.contains(pos) ? pos : nil
+        }
+        selectablePositions = newPositions
+        selectableItemIDs = newItemIDs
+        pinnedPosition = remap(pinnedPosition)
+        rawHoveredPosition = remap(rawHoveredPosition)
+        setPositions(highlighted: remap(highlightedPosition), accessibility: remap(accessibilityPosition), notifies: notifies)
     }
 
     func close() {
         isOpen = false
         selectablePositions = []
-        highlightedPosition = nil
-        accessibilityPosition = nil
+        selectableItemIDs = [:]
         pinnedPosition = nil
         rawHoveredPosition = nil
         initialHoverCheckpoint = nil
+        setPositions(highlighted: nil, accessibility: nil)
     }
 
     /// Moves `highlightedPosition` by `offset` and reports whether the surface
@@ -168,10 +191,10 @@ final class MenuHighlightModel: ObservableObject {
             targetIndex = offset < 0 ? (selectablePositions.count - 1) : 0
         }
         let nextPosition = selectablePositions[targetIndex]
-        highlightedPosition = nextPosition
-        if accessibilityPosition != nil {
-            accessibilityPosition = nextPosition
-        }
+        setPositions(
+            highlighted: nextPosition,
+            accessibility: accessibilityPosition != nil ? nextPosition : nil
+        )
         keyboardMoveCount += 1
         return true
     }
@@ -198,8 +221,7 @@ final class MenuHighlightModel: ObservableObject {
             targetIndex = forward ? 0 : (selectablePositions.count - 1)
         }
         let nextPosition = selectablePositions[targetIndex]
-        accessibilityPosition = nextPosition
-        highlightedPosition = nextPosition
+        setPositions(highlighted: nextPosition, accessibility: nextPosition)
         keyboardMoveCount += 1
         return true
     }
@@ -211,7 +233,7 @@ final class MenuHighlightModel: ObservableObject {
         guard accessibilityPosition != nil else {
             return false
         }
-        accessibilityPosition = nil
+        setPositions(highlighted: highlightedPosition, accessibility: nil)
         return true
     }
 
@@ -264,9 +286,7 @@ final class MenuHighlightModel: ObservableObject {
         guard selectablePositions.contains(position) else {
             return
         }
-        if highlightedPosition != position {
-            highlightedPosition = position
-        }
+        setPositions(highlighted: position, accessibility: accessibilityPosition)
     }
 
     /// Pins the highlighted item on the parent menu while a submenu triggered
@@ -278,9 +298,7 @@ final class MenuHighlightModel: ObservableObject {
         }
         pinnedPosition = validated
         if let validated {
-            if highlightedPosition != validated {
-                highlightedPosition = validated
-            }
+            setPositions(highlighted: validated, accessibility: accessibilityPosition)
         } else if !isScrolling, !isSuppressedByKeyboard {
             syncHoveredPosition()
         }
@@ -291,10 +309,10 @@ final class MenuHighlightModel: ObservableObject {
     func unpinKeepingHighlight() {
         let pinned = pinnedPosition
         pinnedPosition = nil
-        accessibilityPosition = nil
-        if let pinned, highlightedPosition != pinned {
-            highlightedPosition = pinned
-        }
+        setPositions(
+            highlighted: pinned ?? highlightedPosition,
+            accessibility: nil
+        )
     }
 
     func noteHover(_ isHovered: Bool, at position: Int) {
@@ -353,8 +371,8 @@ final class MenuHighlightModel: ObservableObject {
             return
         }
         if AppCursorVisibility.isCursorHidden {
-            if !isSuppressedByKeyboard, pinnedPosition == nil, highlightedPosition != nil {
-                highlightedPosition = nil
+            if !isSuppressedByKeyboard, pinnedPosition == nil {
+                setPositions(highlighted: nil, accessibility: accessibilityPosition)
             }
         } else if !isScrolling, !isSuppressedByKeyboard {
             syncHoveredPosition()
@@ -363,9 +381,7 @@ final class MenuHighlightModel: ObservableObject {
 
     private func syncHoveredPosition() {
         if let pinnedPosition {
-            if highlightedPosition != pinnedPosition {
-                highlightedPosition = pinnedPosition
-            }
+            setPositions(highlighted: pinnedPosition, accessibility: accessibilityPosition)
             return
         }
         let next: Int?
@@ -376,8 +392,13 @@ final class MenuHighlightModel: ObservableObject {
         } else {
             next = nil
         }
-        if highlightedPosition != next {
-            highlightedPosition = next
-        }
+        setPositions(highlighted: next, accessibility: accessibilityPosition)
+    }
+
+    private func setPositions(highlighted: Int?, accessibility: Int?, notifies: Bool = true) {
+        guard highlightedPosition != highlighted || accessibilityPosition != accessibility else { return }
+        if notifies { objectWillChange.send() }
+        highlightedPosition = highlighted
+        accessibilityPosition = accessibility
     }
 }

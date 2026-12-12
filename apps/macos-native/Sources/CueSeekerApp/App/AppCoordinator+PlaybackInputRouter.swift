@@ -65,6 +65,15 @@ extension AppCoordinator {
         let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
         let shortcutKey = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: flags)
 
+        // Plain `Cmd + C` prioritizes copying an active static or cue-reel
+        // text selection (or focused editor) before any custom `⌘C` binding.
+        if flags == .command,
+           keyCode == UInt16(kVK_ANSI_C),
+           textInputState.isEditableFocused || CueSeekerWindow.canCopyTextSelection(in: window)
+        {
+            return false
+        }
+
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: keyCode,
             modifierFlags: flags,
@@ -96,15 +105,6 @@ extension AppCoordinator {
                 return true
             }
             return !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command))
-        }
-
-        // Plain `Cmd + C` prioritizes copying an active static or cue-reel
-        // text selection (or focused editor) before any custom `⌘C` binding.
-        if flags == .command,
-           keyCode == UInt16(kVK_ANSI_C),
-           textInputState.isEditableFocused || CueSeekerWindow.canCopyTextSelection(in: window)
-        {
-            return false
         }
 
         if reconcilesAccessibilityFocus {

@@ -1379,7 +1379,6 @@ func playbackFooterMoreMenuDualMenuShortcutsCueGroupToggleAndEmptyStates() async
         let currentMore = try #require(app.playback.footerMoreMenu)
         #expect(currentMore.surface == .playbackOverlay)
         #expect(currentMore.shortcutSurface == .playbackOverlayCurrent)
-        #expect(!currentMore.closesOnCueGroupToggle)
         #expect(currentMore.items.compactMap(\.shortcutAction) == [
             .revealInFinder, .copyCueText, .copyDeepLink,
         ])
@@ -1431,15 +1430,57 @@ func playbackFooterMoreMenuDualMenuShortcutsCueGroupToggleAndEmptyStates() async
         app.settings.cueGroupPresentation.set(true)
         #expect(app.handlePlaybackKeyDown(keyCode: 46, modifierFlagsRawValue: 0))
         let playlistMore = try #require(app.playback.footerMoreMenu)
-        #expect(playlistMore.closesOnCueGroupToggle)
         #expect(playlistMore.items.compactMap(\.shortcutAction) == [
             .copyCueText, .copyCueGroupText, .copyDeepLink,
         ])
         #expect(playlistMore.items.allSatisfy { !$0.isDivider })
 
-        // Toggling Show Cue Group immediately closes open More menu on Subtitle Playlist
+        // Toggling Show Cue Group keeps More open and removes/inserts Copy Cue Group Text in place.
         app.settings.cueGroupPresentation.set(false)
+        #expect(app.playback.footerMoreMenu?.openID == playlistMore.openID)
+        #expect(playlistMore.items.compactMap(\.shortcutAction) == [
+            .copyCueText, .copyDeepLink,
+        ])
+        // Pressing G while Copy Cue Group Text is removed does not close or fire the action.
+        NSPasteboard.general.clearContents()
+        #expect(app.handlePlaybackKeyDown(keyCode: 5, modifierFlagsRawValue: 0))
+        #expect(app.playback.footerMoreMenu?.openID == playlistMore.openID)
+        #expect(NSPasteboard.general.string(forType: .string) == nil)
+
+        app.settings.cueGroupPresentation.set(true)
+        #expect(app.playback.footerMoreMenu?.openID == playlistMore.openID)
+        #expect(playlistMore.items.compactMap(\.shortcutAction) == [
+            .copyCueText, .copyCueGroupText, .copyDeepLink,
+        ])
+
+        // Switching language while More is open keeps it open, refreshes titles live, and preserves semantic IDs.
+        let englishPlaylistIDs = WorkbenchCardMenuItem.selectableItemIDs(in: playlistMore.items)
+        let englishCopyCueTitle = playlistMore.items[0].title
+        app.settings.localization.set(.simplifiedChinese)
+        #expect(app.playback.footerMoreMenu?.openID == playlistMore.openID)
+        #expect(playlistMore.items[0].title != englishCopyCueTitle)
+        #expect(WorkbenchCardMenuItem.selectableItemIDs(in: playlistMore.items) == englishPlaylistIDs)
+        app.settings.localization.set(.english)
+
+        // Plain Cmd+C yields to text copy when an editable input is focused even if Copy Cue Text is rebound to Cmd+C while More is open.
+        let cmdCKey = PlaybackShortcutKey(keyCode: 8, modifierFlags: .command)
+        app.settings.playbackShortcuts.set(cmdCKey, for: .copyCueText)
+        NSPasteboard.general.clearContents()
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: 8,
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue,
+            textInputState: .init(isEditableFocused: true, hasMarkedText: false)
+        ))
+        #expect(app.playback.footerMoreMenu?.openID == playlistMore.openID)
+        #expect(NSPasteboard.general.string(forType: .string) == nil)
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: 8,
+            modifierFlagsRawValue: NSEvent.ModifierFlags.command.rawValue,
+            textInputState: .init(isEditableFocused: false, hasMarkedText: false)
+        ))
         #expect(app.playback.footerMoreMenu == nil)
+        #expect(NSPasteboard.general.string(forType: .string) == "Line B")
+        app.settings.playbackShortcuts.reset(.copyCueText)
 
         // Open Save to Excerpt List via shortcut, then toggle Show Cue Group -> stays open
         app.settings.cueGroupPresentation.set(true)
