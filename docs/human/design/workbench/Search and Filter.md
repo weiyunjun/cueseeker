@@ -8,7 +8,9 @@
 # 2. 搜索结果排序与高亮
 1. 默认排序依次按扁平化文件夹默认排序、同文件夹视频排序（见 `/docs/human/design/workbench/Library and File.md`）、配对字幕顺序（见 `/docs/human/design/data/Data.md`）与台词起始时间升序排列；按 `字符数量：从少到多` 或 `字符数量：从多到少` 排序时，字符数相同按默认排序正序兜底。
 # 3. Cue Group 聚合与展示
+1. 开启 `Show Cue Group` 时，工作台 `Search`、`Excerpt` 二级详情页表格及播放页 `Playback Overlay -> Playlist`（字幕播放列表）、`Command Panel -> Search Results` 在主台词下方按源显示顺序附加展示同 `Cue Group` 内的其余台词（`Cue Group Text`），不改变结果条数与主台词身份；`Copy Cue Group Text` 仅在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时可用，触发后仅将 `Cue Group Text`（不含主台词，多条按显示顺序以单个换行符连接）写入剪贴板。
 # 4. 多维筛选（Filter）交并集与计数
 1. `Characters` 字数计算：字幕文本去除首尾空白后，按东亚字符宽度（East Asian Width）统计，全角与宽字符（`W`/`F`）计 2，其余字符计 1。
 2. 参与筛选与排序的属性（时长、字符数、语言、观看状态、文件夹、摘录添加时间等）均在搜索前已确定，搜索、筛选统计与排序直接读取，不临时计算。
 # 5. 表格批量选择业务规则
+1. `Copy Table`：按当前表格实际展示列（`Search` 为 `Cues`、`Display Title`、`Time Range`；`Excerpt` 二级增加 `Date Added`）同时向剪贴板写入纯文本 TSV 与富文本 HTML `<table>`（含表头行）。未开启 `Show Cue Group` 或该勾选行不存在 `Cue Group Text` 时，每条勾选记录输出 `1` 行；开启 `Show Cue Group` 且该勾选行存在 `Cue Group Text` 时，第 `1` 行输出主台词及右侧各列，随后每条 `Cue Group Text` 按显示顺序各自另起一行且仅填 `Cues` 列、右侧其余列均为空单元格（单条主台词或单条 `Cue Group Text` 自身的内部换行仍保留在所属单个单元格内）。
