@@ -46,11 +46,16 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     @discardableResult
-    static func syncAllForPointerMove(wasGloballySuppressed: Bool) -> Bool {
+    static func syncAllForPointerMove(
+        previouslySuppressedSurfaces: Set<TooltipSurface>
+    ) -> Bool {
         instances.removeAll { $0.value == nil }
         var didWake = false
         for box in instances {
-            if box.value?.syncForPointerMove(wasGloballySuppressed: wasGloballySuppressed) == true {
+            guard let model = box.value else { continue }
+            if model.syncForPointerMove(
+                wasGloballySuppressed: previouslySuppressedSurfaces.contains(model.surface)
+            ) {
                 didWake = true
             }
         }
@@ -58,21 +63,23 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     @discardableResult
-    static func clearInitialHoverCheckpoints() -> Bool {
+    static func clearInitialHoverCheckpoints(for surface: TooltipSurface? = nil) -> Bool {
         instances.removeAll { $0.value == nil }
         var didClear = false
         for box in instances {
-            if box.value?.clearInitialHoverCheckpoint() == true {
+            guard let model = box.value, surface == nil || model.surface == surface else { continue }
+            if model.clearInitialHoverCheckpoint() {
                 didClear = true
             }
         }
         return didClear
     }
 
-    static func syncAllForPointerStateChange() {
+    static func syncAllForPointerStateChange(for surface: TooltipSurface? = nil) {
         instances.removeAll { $0.value == nil }
         for box in instances {
-            box.value?.syncForPointerStateChange()
+            guard let model = box.value, surface == nil || model.surface == surface else { continue }
+            model.syncForPointerStateChange()
         }
     }
 
@@ -114,14 +121,16 @@ final class MenuHighlightModel: ObservableObject {
         case keyboardInitialHighlight(UInt64)
     }
 
+    var surface: TooltipSurface
     var isSuppressedByKeyboard: Bool {
-        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController || hoverCheckpoint != nil
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(for: surface) || hoverCheckpoint != nil
     }
     private var hoverCheckpoint: HoverSuppressionCheckpoint?
     private(set) var pinnedPosition: Int?
     private var rawHoveredPosition: Int?
 
-    init() {
+    init(surface: TooltipSurface = .main) {
+        self.surface = surface
         Self.instances.removeAll { $0.value == nil }
         Self.instances.append(WeakBox(self))
     }
@@ -153,13 +162,14 @@ final class MenuHighlightModel: ObservableObject {
         isOpen = true
         let initialHighlight = highlightsFirstItem ? selectablePositions.first : nil
         if initialHighlight != nil {
-            PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
             hoverCheckpoint = .keyboardInitialHighlight(
-                PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+                PointerHoverScrollState.shared.capturePointerMoveCheckpoint(for: surface)
             )
-        } else if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
+        } else if initiallySuppressed,
+                  !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(for: surface)
+        {
             hoverCheckpoint = .pointerOpen(
-                PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+                PointerHoverScrollState.shared.capturePointerMoveCheckpoint(for: surface)
             )
         } else {
             hoverCheckpoint = nil
@@ -209,7 +219,7 @@ final class MenuHighlightModel: ObservableObject {
     /// `accessibilityPosition` follows the new `highlightedPosition`.
     @discardableResult
     func moveHighlight(by offset: Int) -> Bool {
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: surface)
         guard !selectablePositions.isEmpty else {
             return false
         }
@@ -241,7 +251,7 @@ final class MenuHighlightModel: ObservableObject {
     /// `highlightedPosition` synchronized.
     @discardableResult
     func moveAccessibility(forward: Bool) -> Bool {
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: surface)
         guard !selectablePositions.isEmpty else {
             return false
         }

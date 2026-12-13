@@ -76,6 +76,7 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// finished closing.
     @Published private(set) var openMenuCounts: [InterfaceLayer: Int] = [:]
     weak var window: NSWindow?
+    let fallbackSurface: TooltipSurface
     /// The size of the dialog that owns input, or nil while no dialog is open.
     /// Dialogs are centred in the main window, so this is where it keeps the
     /// keyboard.
@@ -83,12 +84,16 @@ final class InterfaceLayerRegistry: ObservableObject {
     private(set) var windowOcclusionRegions: [String: WindowOcclusionRegion] = [:]
     var hasWindowOcclusionRegions: Bool { !windowOcclusionRegions.isEmpty }
 
+    init(fallbackSurface: TooltipSurface = .main) {
+        self.fallbackSurface = fallbackSurface
+    }
+
     var hasOpenDialog: Bool {
         openLayers.contains { $0.isDialog }
     }
 
-    private var tooltipSurface: TooltipSurface? {
-        (window as? CueSeekerWindow)?.tooltipSurface
+    var tooltipSurface: TooltipSurface {
+        (window as? CueSeekerWindow)?.tooltipSurface ?? fallbackSurface
     }
 
     private func finishOverlayTransition(canUnsuppress: Bool) {
@@ -110,12 +115,15 @@ final class InterfaceLayerRegistry: ObservableObject {
     }
 
     private func clearHoverForFullWindowSwitch() {
-        PointerHoverSession.broadcastClearHoverForInterfaceSwitch()
-        CardHighlightModel.syncAllForPointerStateChange(clearsFrozenHover: true)
+        let surface = tooltipSurface
+        PointerHoverSession.clearHoverForSurfaceTransition(surface)
+        if surface == .main {
+            CardHighlightModel.syncAllForPointerStateChange(clearsFrozenHover: true)
+        }
         NotificationCenter.default.post(
             name: .cueSeekerHoverSuppressed,
             object: nil,
-            userInfo: ["clearsFrozenHover": true]
+            userInfo: ["clearsFrozenHover": true, "surface": surface]
         )
     }
 
@@ -124,9 +132,9 @@ final class InterfaceLayerRegistry: ObservableObject {
         guard windowOcclusionRegions[key] != normalized else { return }
         if let normalized { windowOcclusionRegions[key] = normalized } else { windowOcclusionRegions.removeValue(forKey: key) }
         Task { @MainActor [weak self] in
-            guard self != nil else { return }
-            PointerHoverSession.evaluateExposedWindows()
-            AppPointerShape.reevaluate()
+            guard let self else { return }
+            PointerHoverSession.evaluateExposedWindows(for: self.tooltipSurface)
+            AppPointerShape.reevaluate(in: self.window, for: self.tooltipSurface)
         }
     }
 

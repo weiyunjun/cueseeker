@@ -273,7 +273,9 @@ struct WorkbenchPopoverRow: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
 
-            Spacer(minLength: 0)
+            if trailingIcon != nil || !shortcutKeycaps.isEmpty {
+                Spacer(minLength: 0)
+            }
 
             if let trailingIcon {
                 AppIconImage(
@@ -304,6 +306,7 @@ struct WorkbenchPopoverRow: View {
                 .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(labelColor)
         .padding(.leading, WorkbenchControlMetrics.redesignMenuItemHorizontalPadding)
         .padding(.trailing, redesignTrailingPadding)
@@ -625,6 +628,72 @@ struct WorkbenchCardMenuPresentation: Identifiable, Equatable {
 }
 
 struct WorkbenchCardMenuPopover: View {
+    private static let titleFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
+        weight: .regular
+    )
+    private static let keycapFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeCaption,
+        weight: .medium
+    )
+    static let dividerHeight: CGFloat = 1 + WorkbenchControlMetrics.redesignMenuDividerGap * 2
+
+    static func itemStackWidth(
+        for items: [WorkbenchCardMenuItem],
+        minWidth: CGFloat = 160,
+        shortcuts: PlaybackShortcutKeymap? = nil
+    ) -> CGFloat {
+        let titleAttributes: [NSAttributedString.Key: Any] = [.font: titleFont]
+        let keycapAttributes: [NSAttributedString.Key: Any] = [.font: keycapFont]
+        var maxRowWidth = minWidth
+        for item in items where !item.isDivider {
+            var rowWidth = WorkbenchControlMetrics.redesignMenuItemHorizontalPadding * 2
+                + ceil((item.title as NSString).size(withAttributes: titleAttributes).width)
+            if item.icon != nil {
+                rowWidth += WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
+                    + WorkbenchControlMetrics.redesignSpacing2
+            }
+            let keycaps = item.shortcutAction.flatMap {
+                shortcuts?.effectiveKey(for: $0)?.keycaps
+            } ?? []
+            if !keycaps.isEmpty {
+                let keycapsWidth = keycaps.reduce(CGFloat(0)) { total, keycap in
+                    let contentWidth: CGFloat
+                    switch keycap {
+                    case .text(let text):
+                        contentWidth = ceil((text as NSString).size(withAttributes: keycapAttributes).width)
+                    case .icon:
+                        contentWidth = WorkbenchControlMetrics.redesignKeycapIconSize
+                    }
+                    let capWidth = max(
+                        WorkbenchControlMetrics.redesignKeycapHeight,
+                        contentWidth + WorkbenchControlMetrics.redesignKeycapHorizontalPadding * 2
+                    )
+                    return total + capWidth
+                } + CGFloat(keycaps.count - 1) * WorkbenchControlMetrics.redesignSpacing1
+                rowWidth += WorkbenchControlMetrics.redesignSpacing2 * 2 + keycapsWidth
+            }
+            maxRowWidth = max(maxRowWidth, ceil(rowWidth))
+        }
+        return maxRowWidth
+    }
+
+    static func panelSize(
+        for items: [WorkbenchCardMenuItem],
+        minWidth: CGFloat = 160,
+        shortcuts: PlaybackShortcutKeymap? = nil,
+        maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    ) -> CGSize {
+        let contentHeight = items.reduce(CGFloat(0)) { total, item in
+            total + (item.isDivider ? dividerHeight : WorkbenchControlMetrics.redesignMenuItemHeight)
+        }
+        return MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth(for: items, minWidth: minWidth, shortcuts: shortcuts),
+            contentHeight: contentHeight,
+            maximumHeight: maximumHeight
+        )
+    }
+
     let items: [WorkbenchCardMenuItem]
     @ObservedObject var highlight: MenuHighlightModel
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
@@ -633,6 +702,11 @@ struct WorkbenchCardMenuPopover: View {
     let onDismiss: () -> Void
 
     var body: some View {
+        let resolvedItemStackWidth = Self.itemStackWidth(
+            for: items,
+            minWidth: minWidth,
+            shortcuts: shortcuts
+        )
         WorkbenchPopoverPanel(
             maximumHeight: maximumHeight,
             highlight: highlight
@@ -667,9 +741,8 @@ struct WorkbenchCardMenuPopover: View {
                     }
                 }
             }
-            .frame(minWidth: minWidth, alignment: .leading)
+            .frame(width: resolvedItemStackWidth, alignment: .leading)
         }
-        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -926,6 +999,7 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, SubmenuP
         let active = coordinator.prepare(
             item: item,
             owner: resolvedOwner,
+            surface: interfaceLayers?.tooltipSurface ?? .main,
             submenuState: submenuState,
             configuration: configuration,
             submenuConfiguration: submenuConfiguration
@@ -1142,6 +1216,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     func prepare(
         item: Item?,
         owner: InterfaceLayer,
+        surface: TooltipSurface,
         submenuState: MenuSubmenuState<SubmenuParent>?,
         configuration: (Item) -> WorkbenchPopoverConfiguration,
         submenuConfiguration: ((Item) -> WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?)?,
@@ -1153,6 +1228,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             return nil
         }
 
+        submenuHighlight.surface = surface
         let itemID = AnyHashable(item.id)
         let config = configuration(item)
         let subConfig = submenuConfiguration?(item)
@@ -1169,6 +1245,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             existing.item = item
             existing.config = config
             existing.submenuConfig = subConfig
+            existing.highlight.surface = surface
             existing.highlight.updateSelectablePositions(
                 config.selectablePositions, selectableItemIDs: config.selectableItemIDs, notifies: false
             )
@@ -1197,7 +1274,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             }
             next = existing
         } else {
-            let highlight = MenuHighlightModel()
+            let highlight = MenuHighlightModel(surface: surface)
             highlight.open(
                 selectablePositions: config.selectablePositions,
                 selectableItemIDs: config.selectableItemIDs,

@@ -342,8 +342,7 @@ final class TooltipCenter: ObservableObject {
     }
 
     private func isSuppressed(for surface: TooltipSurface) -> Bool {
-        PointerHoverScrollState.shared.isHoverBlocked
-            || PointerHoverScrollState.shared.isTransitionHoverSuppressed(for: surface)
+        PointerHoverScrollState.shared.isHoverBlocked(for: surface)
     }
 
     static func anchorRect(in window: NSWindow?, windowRect: CGRect?) -> CGRect? {
@@ -447,7 +446,7 @@ final class TooltipCenter: ObservableObject {
         for surface: TooltipSurface? = nil,
         reason: TooltipSuppressionReason = .interaction
     ) {
-        let checkpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+        let checkpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint(for: surface)
         for targetSurface in targetSurfaces(for: surface) {
             cancelHoverTask(for: targetSurface)
             states[targetSurface, default: TooltipDelayGroupState()].hideImmediately(

@@ -264,7 +264,7 @@ final class SettingsStore: ObservableObject {
         interfaceLayers: InterfaceLayerRegistry? = nil
     ) {
         self.userDefaults = userDefaults
-        self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry()
+        self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry(fallbackSurface: .settings)
         let hasStoredAutoPausePreference = userDefaults.object(
             forKey: Self.autoPauseAfterCueFinishesEnabledKey
         ) != nil

@@ -427,6 +427,12 @@ class TableScrollbarOverlayView: NSView {
 
     private func handleFocusNotification(_ notification: Notification) {
         if notification.name == .cueSeekerHoverSuppressed {
+            if let surface = notification.userInfo?["surface"] as? TooltipSurface,
+               let windowSurface = (window as? CueSeekerWindow)?.tooltipSurface,
+               surface != windowSurface
+            {
+                return
+            }
             let clearsFrozenHover =
                 (notification.userInfo?["clearsFrozenHover"] as? Bool) == true
             if clearsFrozenHover || !isInteractionFrozen, draggingAxis == nil {
@@ -473,7 +479,7 @@ class TableScrollbarOverlayView: NSView {
         let isPointerOverWindow = PointerHoverSession.isTopmostWindowOwner(window)
         let windowPoint = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
         guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed,
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
               isPointerOverWindow,
               !isPointOccluded(atWindowPoint: windowPoint)
         else {
@@ -533,7 +539,7 @@ class TableScrollbarOverlayView: NSView {
         guard window != nil,
               draggingAxis == nil,
               !isInteractionFrozen,
-              !PointerHoverScrollState.shared.isHoverSuppressed
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
         else {
             return
         }
@@ -552,7 +558,7 @@ class TableScrollbarOverlayView: NSView {
         super.mouseExited(with: event)
         guard draggingAxis == nil,
               !isInteractionFrozen,
-              !PointerHoverScrollState.shared.isHoverSuppressed
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
         else {
             return
         }

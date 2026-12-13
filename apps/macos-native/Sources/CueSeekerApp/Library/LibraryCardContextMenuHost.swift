@@ -126,6 +126,13 @@ struct LibraryCardContextMenuHost<Content: View>: View {
                             menuID: menu.isButtonAnchored ? "card_button_menu" : "card_context_menu",
                             trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
                         ),
+                        measureSize: { maximumHeight, _ in
+                            WorkbenchCardMenuPopover.panelSize(
+                                for: menu.items,
+                                minWidth: 220,
+                                maximumHeight: maximumHeight
+                            )
+                        },
                         onActivate: { position in
                             guard menu.items.indices.contains(position), menu.items[position].isSelectable else {
                                 return

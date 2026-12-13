@@ -696,7 +696,10 @@ class CueSeekerWindow: NSWindow {
         MainActor.assumeIsolated {
             guard PointerHoverSession.hasActivePress(in: self) else { return }
             if event.isPressDragEvent {
-                _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+                _ = PointerHoverScrollState.shared.notePointerMoved(
+                    atScreenLocation: NSEvent.mouseLocation,
+                    for: tooltipSurface
+                )
                 handleMouseDraggedSync(for: event)
             } else if event.isPressUpEvent {
                 PointerHoverSession.noteButtonReleasedPreDispatch(releasingMask: event.pressedButtonBit, in: self)
@@ -710,6 +713,7 @@ class CueSeekerWindow: NSWindow {
         guard !respectDispatchGuard || !isDispatchingSendEventMouseMove, !isWindowChromeDragging else { return }
         _ = PointerHoverScrollState.shared.notePointerMoved(
             atScreenLocation: NSEvent.mouseLocation,
+            for: tooltipSurface,
             deferWindowEvaluation: true
         )
         handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
@@ -801,9 +805,10 @@ class CueSeekerWindow: NSWindow {
         let pointerDidWake: Bool = switch event.type {
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved:
             isWindowChromeDragging
-                ? !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+                ? !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(for: tooltipSurface)
                 : PointerHoverScrollState.shared.notePointerMoved(
                     atScreenLocation: NSEvent.mouseLocation,
+                    for: tooltipSurface,
                     deferWindowEvaluation: true
                 )
         default:

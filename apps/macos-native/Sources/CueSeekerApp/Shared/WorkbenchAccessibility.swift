@@ -49,6 +49,10 @@ enum AccessibilityScope: Hashable {
         }
     }
 
+    var tooltipSurface: TooltipSurface {
+        windowDomain == .settings ? .settings : .main
+    }
+
     var isPlayback: Bool {
         switch self {
         case .playerStage, .playbackOverlay, .commandPanel: true
@@ -735,7 +739,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 guard let next, next.scope == .workbench,
                       let descriptor = mediaGridDescriptor(containing: next.nodeID, in: .workbench)
                 else { return nil }
-                if !isSameScopedFocus { PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController() }
+                if !isSameScopedFocus {
+                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+                        for: next.scope.tooltipSurface
+                    )
+                }
                 return descriptor.selectedCardID(for: next.nodeID)
             }()
             CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(selectedCardID)
@@ -1219,7 +1227,9 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         else {
             return false
         }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+            for: scope.tooltipSurface
+        )
         if let nextCardNodeID = entry.descriptor.targetCardNodeID(
             from: currentID,
             direction: direction,

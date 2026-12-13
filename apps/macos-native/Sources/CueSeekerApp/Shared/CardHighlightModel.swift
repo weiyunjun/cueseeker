@@ -48,12 +48,11 @@ final class CardHighlightModel: ObservableObject {
 
     static func syncAllForPointerStateChange(clearsFrozenHover: Bool = false) {
         instances.removeAll { $0.value == nil }
-        let isSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         for box in instances {
             guard let model = box.value else {
                 continue
             }
-            if clearsFrozenHover || isSuppressed {
+            if clearsFrozenHover || model.isSuppressedByKeyboard {
                 model.noteSelectionMovedByKeyboardOrController(
                     clearsFrozenHover: clearsFrozenHover
                 )
@@ -142,7 +141,9 @@ final class CardHighlightModel: ObservableObject {
 
     private(set) var isFrozen = false
     var isSuppressedByKeyboard: Bool {
-        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(
+            for: registry?.tooltipSurface ?? .main
+        )
     }
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling

@@ -774,7 +774,24 @@ extension SubtitleTableView {
             if columnVisibilityChanged || selectionModeChanged || selectionHeaderChanged || selectionAvailabilityChanged {
                 refreshMountedRowViews(forceRedraw: columnVisibilityChanged)
             }
-            if selectionModeChanged, !isCoveredByHigherLayer {
+            if (tableChanged || rowsChanged || columnVisibilityChanged || showCueGroupChanged || selectionModeChanged),
+               !isCoveredByHigherLayer
+            {
+                let shouldSuppressStationaryTooltip = tableChanged
+                    || columnVisibilityChanged
+                    || showCueGroupChanged
+                    || selectionModeChanged
+                    || effectiveRowsUpdate == .reload
+                    || (rowsChanged
+                        && (heightAffectingCellsWillChange
+                            || (hoveredBodyTooltipTarget == nil
+                                && headerView?.hasActiveDisplayTitleTooltip != true)))
+                if shouldSuppressStationaryTooltip,
+                   !isPointerFrozen,
+                   !PointerHoverScrollState.shared.isScrolling
+                {
+                    TooltipCenter.shared.hideImmediately(for: .main)
+                }
                 reevaluateHoverFromCurrentPointer()
                 headerView?.refreshHoverFromWindow()
                 headerView?.refreshHeaderHosts()

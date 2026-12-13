@@ -1276,4 +1276,78 @@ struct MenuPlacementTests {
         #expect(mouseStart > 0)
         #expect(keyboardStart == 0)
     }
+
+    @Test
+    @MainActor
+    func cardMenuPopoverArithmeticPanelSizeAndLocalKeyboardOpenSuppression() {
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+
+        // 1. Pure arithmetic panelSize respects minWidth, icons, dividers, shortcut keycaps, and overflow scrollbar strip.
+        let shortItems = [
+            WorkbenchCardMenuItem(title: "Edit") {},
+            WorkbenchCardMenuItem(title: "Open") {},
+        ]
+        let shortSize = WorkbenchCardMenuPopover.panelSize(for: shortItems, minWidth: 220)
+        #expect(shortSize.width == 220 + MenuMetrics.padding * 2)
+        #expect(
+            shortSize.height == WorkbenchControlMetrics.redesignMenuItemHeight * 2 + MenuMetrics.padding * 2
+        )
+
+        let plainItem = [WorkbenchCardMenuItem(title: "Copy Screenshot") {}]
+        let iconItem = [WorkbenchCardMenuItem(title: "Copy Screenshot", icon: .copy) {}]
+        let shortcutItems = [
+            WorkbenchCardMenuItem(
+                title: "Copy Screenshot",
+                icon: .copy,
+                shortcutAction: .copyScreenshot
+            ) {},
+            WorkbenchCardMenuItem.divider(),
+            WorkbenchCardMenuItem(title: "Delete", icon: .trash, isDestructive: true) {},
+        ]
+        let plainSize = WorkbenchCardMenuPopover.panelSize(for: plainItem, minWidth: 0)
+        let iconSize = WorkbenchCardMenuPopover.panelSize(for: iconItem, minWidth: 0)
+        let shortcutSize = WorkbenchCardMenuPopover.panelSize(
+            for: shortcutItems,
+            minWidth: 0,
+            shortcuts: PlaybackShortcutKeymap.defaults
+        )
+        #expect(
+            iconSize.width == plainSize.width
+                + WorkbenchControlMetrics.redesignMenuItemSymbolFontSizeMacOS
+                + WorkbenchControlMetrics.redesignSpacing2
+        )
+        #expect(shortcutSize.width > iconSize.width)
+        #expect(
+            shortcutSize.height == WorkbenchControlMetrics.redesignMenuItemHeight * 2
+                + WorkbenchCardMenuPopover.dividerHeight
+                + MenuMetrics.padding * 2
+        )
+
+        let overflowItems = (0..<20).map { WorkbenchCardMenuItem(title: "Item \($0)") {} }
+        let unclippedWidth = WorkbenchCardMenuPopover.panelSize(
+            for: overflowItems,
+            minWidth: 160,
+            maximumHeight: 1_000
+        ).width
+        let clippedSize = WorkbenchCardMenuPopover.panelSize(
+            for: overflowItems,
+            minWidth: 160,
+            maximumHeight: 200
+        )
+        #expect(clippedSize.height == 200)
+        #expect(clippedSize.width == unclippedWidth + MenuMetrics.scrollbarStrip)
+
+        // 2. MenuHighlightModel.open(highlightsFirstItem: true) suppresses stationary hover locally
+        //    without mutating global PointerHoverScrollState.shared during View.body preparation.
+        let model = MenuHighlightModel(surface: .main)
+        model.open(selectablePositions: [1, 2], highlightsFirstItem: true)
+        #expect(model.highlightedPosition == 1)
+        #expect(model.isSuppressedByKeyboard)
+        #expect(!PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(for: .main))
+        model.noteHover(true, at: 2)
+        #expect(model.highlightedPosition == 1)
+    }
 }

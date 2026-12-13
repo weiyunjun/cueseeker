@@ -1357,45 +1357,45 @@ struct PointerHoverPressStateTests {
         #expect(registry.isFrozen(.workbenchPage))
         #expect(cardModel.isFrozen)
         #expect(scrollState.isSuppressedByKeyboardOrController)
-        scrollState.noteSelectionMovedByKeyboardOrController()
+        scrollState.noteSelectionMovedByKeyboardOrController(for: .main)
         menuToken = nil
         #expect(!registry.isFrozen(.workbenchPage))
         #expect(!cardModel.isFrozen)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
         #expect(cardModel.hoveredID == "card-1")
 
         // 2. Opening Command Panel enters stationary hover suppression; closing clears it.
         cardModel.noteHover(true, id: "card-2")
         registry.setOpen(.commandPanel, true)
         #expect(registry.isFrozen(.workbenchPage))
-        #expect(scrollState.isSuppressedByKeyboardOrController)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .main))
         registry.setOpen(.commandPanel, false)
         #expect(!registry.isFrozen(.workbenchPage))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
         #expect(cardModel.hoveredID == "card-2")
 
         // 3. Opening/closing dialogs and stacked dialogs does not suppress hover,
         //    and clears stale keyboard suppression from lower layers.
-        scrollState.noteSelectionMovedByKeyboardOrController()
-        #expect(scrollState.isSuppressedByKeyboardOrController)
+        scrollState.noteSelectionMovedByKeyboardOrController(for: .main)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .main))
         registry.setOpen(.dialog, true)
         #expect(registry.isFrozen(.workbenchPage))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
-        scrollState.noteSelectionMovedByKeyboardOrController()
+        scrollState.noteSelectionMovedByKeyboardOrController(for: .main)
         registry.setOpen(.stackedDialog, true)
         #expect(registry.isFrozen(.dialog))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
         registry.setOpen(.stackedDialog, false)
         #expect(!registry.isFrozen(.dialog))
         #expect(registry.isFrozen(.workbenchPage))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
         registry.setOpen(.dialog, false)
         #expect(!registry.isFrozen(.workbenchPage))
         #expect(!cardModel.isFrozen)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
         // 4. Full-window switches (.playbackPage / .playbackOverlay) clear residual hover on both sides
         //    without entering stationary hover suppression.
@@ -1403,26 +1403,26 @@ struct PointerHoverPressStateTests {
         #expect(cardModel.hoveredID == "card-3")
         registry.setOpen(.playbackPage, true)
         #expect(cardModel.hoveredID == nil)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
         registry.setOpen(.playbackOverlay, true)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
         registry.setOpen(.playbackOverlay, false)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
         registry.setOpen(.playbackPage, false)
         #expect(!registry.isFrozen(.workbenchPage))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
         // 5. Scroll debounce settle preserves active keyboard suppression until physical pointer movement.
-        scrollState.noteSelectionMovedByKeyboardOrController()
+        scrollState.noteSelectionMovedByKeyboardOrController(for: .main)
         scrollState.noteScrolled()
         scrollState.settleScroll(recalculate: true)
-        #expect(scrollState.isSuppressedByKeyboardOrController)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .main))
         let wakeOrigin = NSEvent.mouseLocation
         _ = scrollState.notePointerMoved(
             atScreenLocation: CGPoint(x: wakeOrigin.x + 1.0, y: wakeOrigin.y),
             deferWindowEvaluation: true
         )
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
 
         // 6. Disappeared PointerHoverSession clears delivered hover immediately and ignores late evaluate().
         let session = PointerHoverSession()
@@ -1433,5 +1433,124 @@ struct PointerHoverPressStateTests {
         #expect(hoverEvents == [false])
         session.evaluate()
         #expect(hoverEvents == [false])
+    }
+
+    @MainActor
+    @Test
+    func stationaryHoverSuppressionAndMenuCheckpointsIsolateMainAndSettingsSurfaces() {
+        let scrollState = PointerHoverScrollState.shared
+        scrollState.settleScroll(recalculate: false)
+        scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            scrollState.settleScroll(recalculate: false)
+            scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let mainRegistry = InterfaceLayerRegistry()
+        let settingsRegistry = InterfaceLayerRegistry(fallbackSurface: .settings)
+        #expect(mainRegistry.tooltipSurface == .main)
+        #expect(settingsRegistry.tooltipSurface == .settings)
+
+        let mainCard = CardHighlightModel()
+        mainCard.registry = mainRegistry
+        mainCard.layer = .workbenchPage
+        mainCard.noteHover(true, id: "card-main")
+        #expect(mainCard.hoveredID == "card-main")
+
+        let mainMenu = MenuHighlightModel(surface: .main)
+        let settingsMenu = MenuHighlightModel(surface: .settings)
+        mainMenu.open(selectablePositions: [0, 1], initiallySuppressed: true)
+        settingsMenu.open(selectablePositions: [0, 1], initiallySuppressed: true)
+        #expect(mainMenu.isSuppressedByKeyboard)
+        #expect(settingsMenu.isSuppressedByKeyboard)
+
+        // Suppressing .main must not suppress .settings, and refreshing .settings must not clear .main or its menu checkpoint.
+        scrollState.suppressHoverUntilMouseMoves(for: .main)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .main))
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .settings))
+        #expect(!scrollState.isHoverBlocked(for: .settings))
+        #expect(mainCard.hoveredID == nil)
+
+        scrollState.refreshHoverAfterInterfaceChange(for: .settings)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .main))
+        #expect(mainMenu.isSuppressedByKeyboard)
+        #expect(!settingsMenu.isSuppressedByKeyboard)
+
+        // Conversely, suppressing .settings via its registry menu must not clear .main card hover or get wiped by .main clear.
+        scrollState.clearSuppressionForOverlayClose(for: .main, recalculate: false)
+        mainCard.noteHover(true, id: "card-main")
+        #expect(mainCard.hoveredID == "card-main")
+
+        var settingsMenuToken: InterfaceLayerRegistry.OpenMenuToken? = settingsRegistry.registerOpenMenu(ownedBy: .workbenchPage)
+        #expect(settingsMenuToken != nil)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .settings))
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
+        #expect(mainCard.hoveredID == "card-main")
+
+        scrollState.clearSuppressionForOverlayClose(for: .main, recalculate: false)
+        #expect(scrollState.isSuppressedByKeyboardOrController(for: .settings))
+
+        // Physical pointer displacement wakes both surfaces uniformly.
+        scrollState.suppressHoverUntilMouseMoves(for: .main)
+        let origin = NSEvent.mouseLocation
+        _ = scrollState.notePointerMoved(
+            atScreenLocation: CGPoint(x: origin.x + 1.0, y: origin.y),
+            deferWindowEvaluation: true
+        )
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .main))
+        #expect(!scrollState.isSuppressedByKeyboardOrController(for: .settings))
+        settingsMenuToken = nil
+    }
+
+    @MainActor
+    @Test
+    func inPlaceMouseReleasePreservesStationaryTooltipInteractionSuppression() {
+        let scrollState = PointerHoverScrollState.shared
+        let tooltipCenter = TooltipCenter.shared
+        scrollState.settleScroll(recalculate: false)
+        scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        tooltipCenter.dismiss()
+        defer {
+            tooltipCenter.dismiss()
+            scrollState.settleScroll(recalculate: false)
+            scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let origin = NSEvent.mouseLocation
+        let anchor = CGRect(x: 40, y: 80, width: 120, height: 28)
+        let newTargetID = UUID()
+
+        tooltipCenter.hideImmediately(for: .main)
+        let generationBefore = scrollState.pointerMoveGeneration
+
+        // 1. In-place release with recorded wake origin keeps pointerMoveGeneration and Tooltip .interaction suppression intact.
+        scrollState.syncAfterMouseButtonReleased(atScreenLocation: origin, recheckCards: false)
+        #expect(scrollState.pointerMoveGeneration == generationBefore)
+
+        // 2. Even if overlay close cleared the wake origin, in-place release must never forge a pointerMoveGeneration bump.
+        scrollState.clearSuppressionForOverlayClose(for: .main, recalculate: false)
+        scrollState.syncAfterMouseButtonReleased(atScreenLocation: origin, recheckCards: false)
+        #expect(scrollState.pointerMoveGeneration == generationBefore)
+
+        // Newly arrived target under the stationary pointer stays suppressed (no auto-pop).
+        tooltipCenter.hoverBegan(
+            targetID: newTargetID,
+            surface: .main,
+            scenarioID: "table.cell.display_title",
+            anchorRect: anchor,
+            label: "Subtitle.srt",
+            hoverDelay: 0
+        )
+        #expect(tooltipCenter.suppressedTargetID(for: .main) == newTargetID)
+        #expect(tooltipCenter.activeItem(for: .main) == nil)
+
+        // Physical movement clears interaction suppression cleanly.
+        _ = scrollState.notePointerMoved(
+            atScreenLocation: CGPoint(x: origin.x + 1.0, y: origin.y),
+            deferWindowEvaluation: true
+        )
+        tooltipCenter.notePointerMoved(for: .main)
+        #expect(scrollState.pointerMoveGeneration != generationBefore)
+        #expect(tooltipCenter.suppressedTargetID(for: .main) == nil)
     }
 }

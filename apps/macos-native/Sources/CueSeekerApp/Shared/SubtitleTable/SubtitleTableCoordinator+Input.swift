@@ -273,6 +273,11 @@ extension SubtitleTableView.Coordinator {
     }
 
     @objc func hoverDidSuppress(_ notification: Notification) {
+        if let surface = notification.userInfo?["surface"] as? TooltipSurface,
+           surface != (((documentView?.window ?? headerView?.window) as? CueSeekerWindow)?.tooltipSurface ?? .main)
+        {
+            return
+        }
         let clearsFrozenHover =
             (notification.userInfo?["clearsFrozenHover"] as? Bool) == true
         guard clearsFrozenHover || !isPointerFrozen else {
@@ -319,7 +324,10 @@ extension SubtitleTableView.Coordinator {
             }
             return
         }
-        if !wasOpenAnchorPress, !isPointerFrozen, !PointerHoverScrollState.shared.isHoverSuppressed {
+        if !wasOpenAnchorPress,
+           !isPointerFrozen,
+           !PointerHoverScrollState.shared.isHoverSuppressed(in: documentView?.window ?? headerView?.window)
+        {
             reevaluateHoverFromCurrentPointer()
             headerView?.refreshHoverFromWindow()
         }
@@ -476,7 +484,9 @@ extension SubtitleTableView.Coordinator {
         rowActionRow: Int? = nil,
         pressedRowActionRow: Int? = nil
     ) {
-        let allowHover = !PointerHoverScrollState.shared.isHoverBlocked
+        let allowHover = !PointerHoverScrollState.shared.isHoverBlocked(
+            in: documentView?.window ?? headerView?.window
+        )
         updateHoveredRow(allowHover ? row : nil)
         updateHoveredColumnID(allowHover ? columnID : nil)
         updateHoveredBodyTooltipTarget(

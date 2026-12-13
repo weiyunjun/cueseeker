@@ -2530,7 +2530,10 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
             bestMatch = (view, localPoint, rank)
         }
         guard let bestMatch else { return false }
-        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
+            for: window.tooltipSurface,
+            recalculate: false
+        )
         if PointerHoverScrollState.shared.isScrolling {
             PointerHoverScrollState.shared.settleScroll()
         }
@@ -3083,7 +3086,7 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
                     else {
                         return
                     }
-                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
                     mediaSelectHandler?(cardID)
                 },
                 reveal: { nodeID, _ in

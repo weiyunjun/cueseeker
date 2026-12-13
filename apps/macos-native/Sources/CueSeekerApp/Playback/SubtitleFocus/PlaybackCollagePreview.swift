@@ -217,6 +217,11 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     }
 
     @objc private func hoverDidSuppress(_ notification: Notification) {
+        if let surface = notification.userInfo?["surface"] as? TooltipSurface,
+           surface != ((window as? CueSeekerWindow)?.tooltipSurface ?? .main)
+        {
+            return
+        }
         let clearsFrozenHover =
             (notification.userInfo?["clearsFrozenHover"] as? Bool) == true
         guard clearsFrozenHover || isInteractionEnabled else {

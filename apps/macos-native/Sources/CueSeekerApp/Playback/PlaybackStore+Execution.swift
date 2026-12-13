@@ -1915,7 +1915,7 @@ extension PlaybackStore {
             return restoreCommandPanelSearchSelection(at: min(max(0, current + offset), itemCount - 1))
         }
 
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
         let current = presentation.selectedOrdinal ?? 0
         let target = min(max(0, current + offset), itemCount - 1)
         presentation.selectedOrdinal = target
@@ -1979,7 +1979,7 @@ extension PlaybackStore {
     }
 
     func selectPlaybackCommandPanelRootOptionFromAccessibility(_ ordinal: Int) {
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
         selectPlaybackCommandPanelItem(at: ordinal)
     }
 

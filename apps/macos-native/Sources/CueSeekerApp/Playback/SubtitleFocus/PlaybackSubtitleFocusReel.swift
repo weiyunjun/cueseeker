@@ -101,6 +101,16 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
                     selectablePositions: [0, 1],
                     initiallySuppressed: false,
                     telemetry: ("selected_text_menu", "text_selection"),
+                    measureSize: { maximumHeight, _ in
+                        WorkbenchCardMenuPopover.panelSize(
+                            for: Self.selectedTextMenuItems(
+                                presentation: presentation,
+                                container: container
+                            ),
+                            minWidth: 0,
+                            maximumHeight: maximumHeight
+                        )
+                    },
                     onActivate: { position in
                         container?.activateSelectedTextAction(at: position, presentation: presentation)
                     },
@@ -109,29 +119,40 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
                     }
                 )
             },
-            content: { presentation, _, highlight, dismiss in
+            content: { presentation, layout, highlight, dismiss in
                 let container = selectedTextMenuController.container
                 WorkbenchCardMenuPopover(
-                    items: [
-                        WorkbenchCardMenuItem(
-                            title: L("playback.copy_selected_text"),
-                            icon: .copy
-                        ) {
-                            container?.activateSelectedTextAction(at: 0, presentation: presentation)
-                        },
-                        WorkbenchCardMenuItem(
-                            title: L("playback.search_selected_text"),
-                            icon: .magnifyingGlass
-                        ) {
-                            container?.activateSelectedTextAction(at: 1, presentation: presentation)
-                        },
-                    ],
+                    items: Self.selectedTextMenuItems(
+                        presentation: presentation,
+                        container: container
+                    ),
                     highlight: highlight,
+                    maximumHeight: layout.maximumHeight,
                     minWidth: 0,
                     onDismiss: dismiss
                 )
             }
         )
+    }
+
+    private static func selectedTextMenuItems(
+        presentation: PlaybackSelectedTextMenuPresentation,
+        container: PlaybackSubtitleFocusReelContainerView?
+    ) -> [WorkbenchCardMenuItem] {
+        [
+            WorkbenchCardMenuItem(
+                title: L("playback.copy_selected_text"),
+                icon: .copy
+            ) {
+                container?.activateSelectedTextAction(at: 0, presentation: presentation)
+            },
+            WorkbenchCardMenuItem(
+                title: L("playback.search_selected_text"),
+                icon: .magnifyingGlass
+            ) {
+                container?.activateSelectedTextAction(at: 1, presentation: presentation)
+            },
+        ]
     }
 }
 

@@ -161,7 +161,7 @@ enum AppPointerShape {
         func reclaimAfterExternalOwnershipIfNeeded() {
             guard isPointerOutsideOwnWindow else { return }
             isPointerOutsideOwnWindow = false
-            if let window, !PointerHoverScrollState.shared.isHoverBlocked {
+            if let window, !PointerHoverScrollState.shared.isHoverBlocked(in: window) {
                 PointerHoverSession.evaluateWindow(window)
                 SubtitleTableView.Coordinator.evaluatePointerMoved(
                     in: window,
@@ -196,12 +196,18 @@ enum AppPointerShape {
 
     private static var runLoopObserver: CFRunLoopObserver?
 
-    private static func forControllers(in window: NSWindow? = nil, _ body: (WindowController) -> Void) {
+    private static func forControllers(
+        in window: NSWindow? = nil,
+        for surface: TooltipSurface? = nil,
+        _ body: (WindowController) -> Void
+    ) {
         if let window {
             (window as? CueSeekerWindow).map { body($0.pointerController) }
             return
         }
-        for case let cueWindow as CueSeekerWindow in NSApp?.windows ?? [] {
+        for case let cueWindow as CueSeekerWindow in NSApp?.windows ?? []
+            where surface == nil || cueWindow.tooltipSurface == surface
+        {
             body(cueWindow.pointerController)
         }
     }
@@ -263,8 +269,8 @@ enum AppPointerShape {
         (window as? CueSeekerWindow)?.pointerController.reevaluate(at: windowPoint)
     }
 
-    static func noteKeyboardOrControllerSuppressedHover() {
-        forControllers { $0.noteKeyboardOrControllerSuppressedHover() }
+    static func noteKeyboardOrControllerSuppressedHover(for surface: TooltipSurface? = nil) {
+        forControllers(for: surface) { $0.noteKeyboardOrControllerSuppressedHover() }
     }
 
     /// Resets the pointer shape to `.arrow` (e.g. while a menu owns input).
@@ -275,8 +281,8 @@ enum AppPointerShape {
     /// Re-evaluates the pointer shape at the current pointer location when
     /// the cursor is visible and pointer hover is not suppressed (or in Settings
     /// where native I-beam persists over text during suppression).
-    static func reevaluate(in window: NSWindow? = nil) {
-        forControllers(in: window) { $0.reevaluate() }
+    static func reevaluate(in window: NSWindow? = nil, for surface: TooltipSurface? = nil) {
+        forControllers(in: window, for: surface) { $0.reevaluate() }
     }
 
     /// Re-evaluates pointer shapes immediately and after layout settles.

@@ -50,23 +50,41 @@ struct PressableButtonStyle: ButtonStyle {
     }
 }
 
+private struct SyncButtonPressHoverModifier: ViewModifier {
+    let isPressed: Bool
+    let isHovered: Binding<Bool>?
+    let onPressChange: ((Bool) -> Void)?
+    @Environment(\.interfaceLayers) private var interfaceLayers
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isPressed) { newValue in
+            onPressChange?(newValue)
+            let isBlocked = PointerHoverScrollState.shared.isHoverBlocked(
+                for: interfaceLayers?.tooltipSurface ?? .main
+            )
+            if newValue {
+                if !isBlocked {
+                    isHovered?.wrappedValue = true
+                }
+            } else if isBlocked || PointerHoverSession.hasActivePrimaryButtonPress() {
+                isHovered?.wrappedValue = false
+            }
+        }
+    }
+}
+
 extension View {
     func syncButtonPressHover(
         _ isPressed: Bool,
         isHovered: Binding<Bool>?,
         onPressChange: ((Bool) -> Void)? = nil
     ) -> some View {
-        onChange(of: isPressed) { newValue in
-            onPressChange?(newValue)
-            if newValue {
-                if !PointerHoverScrollState.shared.isHoverBlocked {
-                    isHovered?.wrappedValue = true
-                }
-            } else if PointerHoverScrollState.shared.isHoverBlocked
-                || PointerHoverSession.hasActivePrimaryButtonPress()
-            {
-                isHovered?.wrappedValue = false
-            }
-        }
+        modifier(
+            SyncButtonPressHoverModifier(
+                isPressed: isPressed,
+                isHovered: isHovered,
+                onPressChange: onPressChange
+            )
+        )
     }
 }
