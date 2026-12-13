@@ -519,7 +519,7 @@ struct PointerHoverPressState: Equatable {
     var pressedButtonsMask: Int
     var blocksAllHover: Bool
     var originSessionIDs: Set<ObjectIdentifier>
-    var hasActivatedTextSelection = false
+    var allowsLiveHoverDuringTextDrag = false
     var suppressesCardHandShape = false
     var hasEditableTextPress = false
     var menuDragKind: MenuDragKind? = nil
@@ -529,8 +529,14 @@ struct PointerHoverPressState: Equatable {
         menuDragKind == .menuItem
     }
 
+    var isContinuousTextDragLiveHoverActive: Bool {
+        allowsLiveHoverDuringTextDrag && !blocksAllHover
+    }
+
     var blocksExternalSurfaceHover: Bool {
-        pressedButtonsMask != 0 && (!consumedByDismiss || blocksAllHover)
+        pressedButtonsMask != 0
+            && (!consumedByDismiss || blocksAllHover)
+            && !isContinuousTextDragLiveHoverActive
     }
 
     var keepsMenuArrowPointer: Bool {
@@ -550,6 +556,9 @@ struct PointerHoverPressState: Equatable {
         if isTooltip || menuDragKind == .menuScrollbar {
             return false
         }
+        if isContinuousTextDragLiveHoverActive {
+            return true
+        }
         if !blocksAllHover && menuDragKind == .menuItem && ignoresLayerFreeze {
             return true
         }
@@ -559,6 +568,7 @@ struct PointerHoverPressState: Equatable {
     mutating func blockAllHover() {
         blocksAllHover = true
         originSessionIDs.removeAll()
+        allowsLiveHoverDuringTextDrag = false
         suppressesCardHandShape = false
         hasEditableTextPress = false
         menuDragKind = nil
@@ -572,7 +582,7 @@ struct PointerHoverPressState: Equatable {
     }
 
     mutating func handleSessionHoverEvaluation(sessionID: ObjectIdentifier, isInside: Bool) {
-        if (hasActivatedTextSelection || blocksAllHover), !isInside {
+        if blocksAllHover, !isInside {
             originSessionIDs.remove(sessionID)
         }
     }
@@ -625,14 +635,6 @@ final class PointerHoverSession: ObservableObject {
 
     static func pressedPointerShapeTarget(in window: NSWindow) -> NSView? {
         windowPressContexts[ObjectIdentifier(window)]?.pointerShapeTargetView
-    }
-
-    static func shouldOverrideHandCardsDuringPress(in window: NSWindow) -> Bool {
-        guard let state = windowPressContexts[ObjectIdentifier(window)]?.state else { return false }
-        return state.suppressesCardHandShape
-            || state.blocksAllHover
-            || state.hasEditableTextPress
-            || state.menuDragKind != nil
     }
 
     static func hasActiveHandSession(in window: NSWindow, duringPress: Bool = false) -> Bool {
@@ -793,17 +795,31 @@ final class PointerHoverSession: ObservableObject {
         windowPressContexts[key] = context
     }
 
-    static func markTextSelectionActivated(in window: NSWindow?) {
+    static func markTextSelectionActivated(
+        in window: NSWindow?,
+        allowsLiveHover: Bool = true,
+        atWindowPoint explicitWindowPoint: CGPoint? = nil
+    ) {
         guard let window else { return }
         let key = ObjectIdentifier(window)
-        guard var context = windowPressContexts[key], !context.state.hasActivatedTextSelection else { return }
-        context.state.hasActivatedTextSelection = true
-        context.state.originSessionIDs = context.state.originSessionIDs.filter { sessionID in
-            registeredSessions[sessionID]?.value?.keepsHoverDuringTextDrag == true
+        guard var context = windowPressContexts[key] else { return }
+        let windowPoint = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
+        if allowsLiveHover && !context.state.blocksAllHover {
+            guard !context.state.allowsLiveHoverDuringTextDrag else { return }
+            context.state.allowsLiveHoverDuringTextDrag = true
+            windowPressContexts[key] = context
+            syncLiveHoverDuringTextDrag(in: window, atWindowPoint: windowPoint)
+        } else {
+            syncSessionsDuringPress(in: window, atWindowPoint: windowPoint)
+            SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
         }
-        windowPressContexts[key] = context
-        syncSessionsDuringPress(in: window, atWindowPoint: window.mouseLocationOutsideOfEventStream)
-        SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
+    }
+
+    static func syncLiveHoverDuringTextDrag(in window: NSWindow, atWindowPoint windowPoint: CGPoint) {
+        guard pressState(in: window)?.isContinuousTextDragLiveHoverActive == true else { return }
+        evaluateWindow(window, atWindowPoint: windowPoint)
+        CardHighlightModel.syncAllForPointerStateChange()
+        SubtitleTableView.Coordinator.evaluatePointerMoved(in: window, atWindowPoint: windowPoint)
     }
 
     static func endPressIfNeeded(in window: NSWindow? = nil, clearsHover: Bool) {
@@ -841,6 +857,10 @@ final class PointerHoverSession: ObservableObject {
         clearsAllNonFrozen: Bool = false
     ) {
         let state = windowPressContexts[ObjectIdentifier(window)]?.state
+        if !clearsAllNonFrozen, state?.isContinuousTextDragLiveHoverActive == true {
+            evaluateWindow(window, atWindowPoint: windowPoint)
+            return
+        }
         let originIDs = state?.originSessionIDs ?? []
         let isMenuDrag = state?.isMenuDrag == true && state?.blocksAllHover != true
         for session in liveSessions() where !session.isFrozen && !session.isTooltip && session.probeView?.window === window {
@@ -1071,7 +1091,6 @@ final class PointerHoverSession: ObservableObject {
     var ignoresLayerFreeze = false
     var tracksLocation = false
     var showsHand = false
-    var keepsHoverDuringTextDrag = false
     var isTooltip = false
     var action: ((Bool) -> Void)?
     var locationAction: ((CGPoint?) -> Void)?
@@ -1168,14 +1187,12 @@ final class PointerHoverSession: ObservableObject {
         layerContext: InterfaceLayerContext,
         tracksLocation: Bool = false,
         showsHand: Bool = false,
-        keepsHoverDuringTextDrag: Bool = false,
         ignoresLayerFreeze: Bool = false,
         isTooltip: Bool = false
     ) {
         let ignoresFreeze = !tracksLocation && ignoresLayerFreeze
         self.tracksLocation = tracksLocation
         self.showsHand = showsHand
-        self.keepsHoverDuringTextDrag = keepsHoverDuringTextDrag
         self.isTooltip = isTooltip
         self.ignoresLayerFreeze = ignoresFreeze
         self.registry = registry

@@ -20,6 +20,7 @@ struct WorkbenchFileView: View {
     @State private var isChoosingFolder = false
     @State private var activeMenu: WorkbenchCardMenuPresentation?
     @State private var addFolderAnchor = MenuAnchorHandle()
+    @State private var layoutCache = FileListLayoutCache()
     @StateObject private var fileScrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
@@ -179,33 +180,23 @@ struct WorkbenchFileView: View {
             fileZeroFolderEmptyStateView
         } else {
             let entries: [FileWindowedItem] = folders.map { folder in
-                let rootPath = folder.mediaPath
-                let title = IndexingStore.displayName(for: folder)
-                let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
-                return .rootFolder(
-                    folder: folder,
-                    rootPath: rootPath,
-                    title: title,
-                    subtitle: subtitle
+                .folder(
+                    source: .root(folder),
+                    path: folder.mediaPath,
+                    icon: FileFolderGroupingResolver.folderIcon(for: folder),
+                    title: IndexingStore.displayName(for: folder),
+                    subtitle: FileFolderGroupingResolver.rootSubtitle(for: folder)
                 )
             }
-            let lazyItems = entries.map(\.lazyTextItem)
             fileHeaderSurface {
-                FileWindowedListView(
+                windowedFileList(
                     listID: "root",
                     rangeID: "workbench.file.roots",
                     items: entries,
                     sectionBreakBeforeIndex: nil,
-                    lazyTextItems: lazyItems.isEmpty ? nil : lazyItems,
-                    bridge: fileScrollBridge,
-                    activeMenuOwnerID: activeMenu?.ownerID,
-                    pendingScrollTarget: library.pendingFileScrollTarget,
                     isScrollTargetReady: true,
-                    matchesPendingTarget: { $0.matchesRootList() },
-                    onConsumeScrollTarget: { library.consumePendingFileScrollTarget(requestID: $0) }
-                ) { item, layout, _ in
-                    renderWindowedItem(item, layout: layout, focusedNodeID: nil)
-                }
+                    matchesPendingTarget: { $0.matchesRootList() }
+                )
             }
         }
     }
@@ -395,9 +386,10 @@ struct WorkbenchFileView: View {
                 }
             } else {
                 let subfolderItems: [FileWindowedItem] = partition.subfolders.map { folder in
-                    .subfolder(
-                        folder: folder,
-                        rootPath: rootPath,
+                    .folder(
+                        source: .subfolder(folder, rootPath: rootPath),
+                        path: folder.folderPath,
+                        icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
                         title: URL.fromMediaPath(folder.folderPath).lastPathComponent,
                         subtitle: FileFolderGroupingResolver.subfolderSubtitle(for: folder.folderPath)
                     )
@@ -405,26 +397,17 @@ struct WorkbenchFileView: View {
                 let episodeItems: [FileWindowedItem] = partition.directEpisodeGroups.map { object in
                     .episodeGroup(object: object, folderPath: rootPath)
                 }
-                let combinedItems = subfolderItems + episodeItems
                 let sectionBreak: Int? = (!subfolderItems.isEmpty && !episodeItems.isEmpty)
                     ? subfolderItems.count
                     : nil
-                let lazyItems = combinedItems.map(\.lazyTextItem)
-                FileWindowedListView(
+                windowedFileList(
                     listID: rootPath,
                     rangeID: "workbench.file.level2",
-                    items: combinedItems,
+                    items: subfolderItems + episodeItems,
                     sectionBreakBeforeIndex: sectionBreak,
-                    lazyTextItems: lazyItems.isEmpty ? nil : lazyItems,
-                    bridge: fileScrollBridge,
-                    activeMenuOwnerID: activeMenu?.ownerID,
-                    pendingScrollTarget: library.pendingFileScrollTarget,
                     isScrollTargetReady: subfolderStatus.isResolved && directObjectStatus.isResolved,
-                    matchesPendingTarget: { $0.matchesFileFolder(rootPath: rootPath) },
-                    onConsumeScrollTarget: { library.consumePendingFileScrollTarget(requestID: $0) }
-                ) { item, layout, focusedNodeID in
-                    renderWindowedItem(item, layout: layout, focusedNodeID: focusedNodeID)
-                }
+                    matchesPendingTarget: { $0.matchesFileFolder(rootPath: rootPath) }
+                )
             }
         }
         .task(id: "\(rootPath)|\(library.fileTreeRevision)") {
@@ -463,25 +446,14 @@ struct WorkbenchFileView: View {
                     }
                 }
             } else {
-                let episodeItems: [FileWindowedItem] = episodeGroups.map { object in
-                    .episodeGroup(object: object, folderPath: folderPath)
-                }
-                let lazyItems = episodeItems.map(\.lazyTextItem)
-                FileWindowedListView(
+                windowedFileList(
                     listID: "\(rootPath)/\(folderPath)",
                     rangeID: "workbench.file.episodes",
-                    items: episodeItems,
+                    items: episodeGroups.map { .episodeGroup(object: $0, folderPath: folderPath) },
                     sectionBreakBeforeIndex: nil,
-                    lazyTextItems: lazyItems.isEmpty ? nil : lazyItems,
-                    bridge: fileScrollBridge,
-                    activeMenuOwnerID: activeMenu?.ownerID,
-                    pendingScrollTarget: library.pendingFileScrollTarget,
                     isScrollTargetReady: status.isResolved,
-                    matchesPendingTarget: { $0.matchesFileFiles(folderPath: folderPath) },
-                    onConsumeScrollTarget: { library.consumePendingFileScrollTarget(requestID: $0) }
-                ) { item, layout, focusedNodeID in
-                    renderWindowedItem(item, layout: layout, focusedNodeID: focusedNodeID)
-                }
+                    matchesPendingTarget: { $0.matchesFileFiles(folderPath: folderPath) }
+                )
             }
         }
         .task(id: "\(folderPath)|\(library.fileTreeRevision)") {
@@ -489,7 +461,38 @@ struct WorkbenchFileView: View {
         }
     }
 
-    // MARK: - Windowed Item Rendering
+    // MARK: - Windowed List & Item Rendering
+
+    private func windowedFileList(
+        listID: String,
+        rangeID: String,
+        items: [FileWindowedItem],
+        sectionBreakBeforeIndex: Int?,
+        isScrollTargetReady: Bool,
+        matchesPendingTarget: @escaping (FileScrollTarget) -> Bool
+    ) -> some View {
+        let lazyItems = items.map(\.lazyTextItem)
+        let pinned: Set<Int> = activeMenu.flatMap { menu in items.firstIndex { $0.ownsMenu(ownerID: menu.ownerID) } }.map { [$0] } ?? []
+        let pendingScroll: (requestID: UUID, itemIndex: Int?, onConsume: () -> Void)? = {
+            guard let target = library.pendingFileScrollTarget, isScrollTargetReady, matchesPendingTarget(target) else { return nil }
+            let requestID = target.requestID
+            return (requestID, items.firstIndex { $0.matchesScrollTarget(target) }, { library.consumePendingFileScrollTarget(requestID: requestID) })
+        }()
+        return WorkbenchWindowedVerticalListView(
+            listID: listID, rangeID: rangeID, overscan: 420, defaultViewportHeight: 600,
+            bottomPadding: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
+            leadingPadding: WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding,
+            trailingPadding: WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding,
+            lazyTextItems: lazyItems.isEmpty ? nil : lazyItems, bridge: fileScrollBridge,
+            resolve: { size in
+                let cardWidth = max(0, size.width - WorkbenchFileLayoutMetrics.cardHorizontalPadding)
+                let resolved = layoutCache.resolve(cardWidth: cardWidth, items: items, sectionBreakBeforeIndex: sectionBreakBeforeIndex)
+                return WorkbenchWindowedVerticalListModel(plan: resolved.plan, slots: resolved.slots, revealTarget: { resolved.revealTargets[$0] }, pinnedIndices: pinned, pendingScroll: pendingScroll, payload: resolved.itemLayouts)
+            }
+        ) { index, layouts, focusedNodeID in
+            renderWindowedItem(items[index], layout: layouts[index], focusedNodeID: focusedNodeID)
+        }
+    }
 
     @ViewBuilder
     private func renderWindowedItem(
@@ -498,90 +501,42 @@ struct WorkbenchFileView: View {
         focusedNodeID: String?
     ) -> some View {
         switch item {
-        case .rootFolder(let folder, let rootPath, let title, let subtitle):
-            WorkbenchFileCard(
-                cardID: rootPath,
-                icon: FileFolderGroupingResolver.folderIcon(for: folder),
-                title: title,
-                subtitle: subtitle,
-                showsChevron: true,
-                titleLineIndex: 0,
-                subtitleLineIndex: 1,
-                onTap: {
-                    library.hydrateFileSubfoldersAsync(rootPath: rootPath)
-                    appState.navigateWorkbench(
-                        to: .fileFolder(rootPath: rootPath),
-                        trigger: "file_card_open"
-                    )
-                },
-                isCardMenuOpen: activeMenu?.ownerID == rootPath,
-                isButtonMenuOpen: activeMenu?.ownerID == rootPath && activeMenu?.isButtonAnchored == true,
-                onOpenButtonMenu: { anchor in
-                    toggleMenu(for: rootPath, anchor: anchor, items: rootFolderMenuItems(for: folder))
-                },
-                onOpenContextMenu: { windowPoint in
-                    openContextMenu(for: rootPath, at: windowPoint, items: rootFolderMenuItems(for: folder))
+        case .folder(let source, let path, let icon, let title, let subtitle):
+            let menuItems: () -> [WorkbenchCardMenuItem] = {
+                switch source {
+                case .root(let url): rootFolderMenuItems(for: url)
+                case .subfolder(let folder, _): subfolderMenuItems(for: folder)
                 }
+            }
+            WorkbenchFileCard(
+                cardID: path, icon: icon, title: title, subtitle: subtitle, showsChevron: true,
+                onTap: {
+                    switch source {
+                    case .root:
+                        library.hydrateFileSubfoldersAsync(rootPath: path)
+                        appState.navigateWorkbench(to: .fileFolder(rootPath: path), trigger: "file_card_open")
+                    case .subfolder(_, let rootPath):
+                        library.hydrateFileObjectsAsync(folderPath: path)
+                        appState.navigateWorkbench(to: .fileFiles(rootPath: rootPath, folderPath: path), trigger: "file_card_open")
+                    }
+                },
+                isCardMenuOpen: activeMenu?.ownerID == path,
+                isButtonMenuOpen: activeMenu?.ownerID == path && activeMenu?.isButtonAnchored == true,
+                onOpenButtonMenu: { toggleMenu(for: path, anchor: $0, items: menuItems()) },
+                onOpenContextMenu: { openContextMenu(for: path, at: $0, items: menuItems()) }
             )
             .frame(height: layout.totalHeight, alignment: .topLeading)
-            .workbenchLazyItemID(rootPath)
-            .id(rootPath)
-
-        case .subfolder(let folder, let rootPath, let title, let subtitle):
-            WorkbenchFileCard(
-                cardID: folder.folderPath,
-                icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
-                title: title,
-                subtitle: subtitle,
-                showsChevron: true,
-                titleLineIndex: 0,
-                subtitleLineIndex: 1,
-                onTap: {
-                    library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
-                    appState.navigateWorkbench(
-                        to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
-                        trigger: "file_card_open"
-                    )
-                },
-                isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
-                isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
-                onOpenButtonMenu: { anchor in
-                    toggleMenu(for: folder.folderPath, anchor: anchor, items: subfolderMenuItems(for: folder))
-                },
-                onOpenContextMenu: { windowPoint in
-                    openContextMenu(for: folder.folderPath, at: windowPoint, items: subfolderMenuItems(for: folder))
-                }
-            )
-            .frame(height: layout.totalHeight, alignment: .topLeading)
-            .workbenchLazyItemID(folder.folderPath)
-            .id(folder.folderPath)
+            .workbenchLazyItemID(path)
+            .id(path)
 
         case .episodeGroup(let object, let folderPath):
-            let groupLayout: WorkbenchFileEpisodeGroupLayout = {
-                if case .episodeGroup(let resolved) = layout { return resolved }
-                return WorkbenchFileEpisodeGroupLayout(
-                    headerHeight: WorkbenchControlMetrics.redesignHeight,
-                    rowHeights: Array(
-                        repeating: WorkbenchControlMetrics.redesignCardBaselineHeight,
-                        count: (object.videoPath.isEmpty ? 0 : 1) + object.subtitles.count
-                    )
-                )
-            }()
-            FileEpisodeGroupCard(
-                object: object,
-                layout: groupLayout,
-                focusedNodeID: focusedNodeID
-            ) { subtitle, titleLineIndex, rowHeight in
-                fileGroupRowCard(
-                    for: object,
-                    folderPath: folderPath,
-                    subtitle: subtitle,
-                    titleLineIndex: titleLineIndex,
-                    rowHeight: rowHeight
-                )
+            if case .episodeGroup(let groupLayout) = layout {
+                FileEpisodeGroupCard(object: object, layout: groupLayout, focusedNodeID: focusedNodeID) { subtitle, titleLineIndex, rowHeight in
+                    fileGroupRowCard(for: object, folderPath: folderPath, subtitle: subtitle, titleLineIndex: titleLineIndex, rowHeight: rowHeight)
+                }
+                .workbenchLazyItemID(object.id)
+                .id(WorkbenchFileView.episodeGroupScrollID(for: object))
             }
-            .workbenchLazyItemID(object.id)
-            .id(WorkbenchFileView.episodeGroupScrollID(for: object))
         }
     }
 
@@ -793,33 +748,6 @@ struct WorkbenchFileView: View {
         "file-episode-group:\(object.id)"
     }
 
-    static func episodeGroupRevealMap(
-        for objects: [IndexedContentObject]
-    ) -> (slots: [String], groupScrollIDByNodeID: [String: String]) {
-        var slots: [String] = []
-        var groupScrollIDByNodeID: [String: String] = [:]
-        for object in objects {
-            let groupScrollID = episodeGroupScrollID(for: object)
-            if !object.videoPath.isEmpty {
-                let rowNode = AccessibilityNodeID.workbenchFileRow(object.videoPath)
-                let moreNode = AccessibilityNodeID.workbenchFileRowMore(object.videoPath)
-                slots.append(rowNode)
-                slots.append(moreNode)
-                groupScrollIDByNodeID[rowNode] = groupScrollID
-                groupScrollIDByNodeID[moreNode] = groupScrollID
-            }
-            for subtitle in object.subtitles {
-                let rowNode = AccessibilityNodeID.workbenchFileRow(subtitle.path)
-                let moreNode = AccessibilityNodeID.workbenchFileRowMore(subtitle.path)
-                slots.append(rowNode)
-                slots.append(moreNode)
-                groupScrollIDByNodeID[rowNode] = groupScrollID
-                groupScrollIDByNodeID[moreNode] = groupScrollID
-            }
-        }
-        return (slots, groupScrollIDByNodeID)
-    }
-
     private func revealInFinderMenuItem(for path: String) -> [WorkbenchCardMenuItem] {
         guard !path.isRemoteMediaPath else { return [] }
         return [
@@ -951,136 +879,54 @@ struct WorkbenchFileView: View {
 struct WorkbenchFileEpisodeGroupLayout: Equatable {
     let headerHeight: CGFloat
     let rowHeights: [CGFloat]
-
-    var totalHeight: CGFloat {
-        headerHeight + rowHeights.reduce(0, +)
-    }
-
-    func rowMinY(at rowIndex: Int) -> CGFloat {
-        guard rowIndex > 0 else { return headerHeight }
-        return headerHeight + rowHeights.prefix(rowIndex).reduce(0, +)
-    }
+    var totalHeight: CGFloat { headerHeight + rowHeights.reduce(0, +) }
+    func rowMinY(at rowIndex: Int) -> CGFloat { headerHeight + rowHeights.prefix(max(0, rowIndex)).reduce(0, +) }
 }
 
 enum WorkbenchFileItemLayout: Equatable {
     case folder(CGFloat)
     case episodeGroup(WorkbenchFileEpisodeGroupLayout)
-
-    var totalHeight: CGFloat {
-        switch self {
-        case .folder(let height):
-            return height
-        case .episodeGroup(let group):
-            return group.totalHeight
-        }
-    }
+    var totalHeight: CGFloat { switch self { case .folder(let h): h; case .episodeGroup(let g): g.totalHeight } }
 }
 
 enum WorkbenchFileLayoutMetrics {
-    static let cardHorizontalPadding: CGFloat =
-        WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
+    static let cardHorizontalPadding = WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
         + WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
+    private static let titleFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .medium)
+    private static let subtitleFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeCaption, weight: .regular)
 
-    private static let titleFont = NSFont.systemFont(
-        ofSize: WorkbenchControlMetrics.redesignFontSizeBody,
-        weight: .medium
-    )
-    private static let subtitleFont = NSFont.systemFont(
-        ofSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-        weight: .regular
-    )
-
-    static func rowCardContentWidth(cardWidth: CGFloat, showsChevron: Bool) -> CGFloat {
-        let trailingWidth = WorkbenchControlMetrics.redesignIconButtonSize
-            + (showsChevron
-                ? WorkbenchControlMetrics.redesignSpacing2 + WorkbenchControlMetrics.redesignCardChevronSize
-                : 0)
+    static func rowCardHeight(title: String, subtitle: String, cardWidth: CGFloat, showsChevron: Bool) -> CGFloat {
+        let trailing = WorkbenchControlMetrics.redesignIconButtonSize
+            + (showsChevron ? WorkbenchControlMetrics.redesignSpacing2 + WorkbenchControlMetrics.redesignCardChevronSize : 0)
         // Left/right padding (16 * 2) + leading icon (36) + 3 HStack gaps (16 * 3) + trailing chrome.
-        let fixedOverhead = WorkbenchControlMetrics.redesignSpacing4 * 5
-            + WorkbenchControlMetrics.redesignHeight
-            + trailingWidth
-        return max(0, cardWidth - fixedOverhead)
+        let textWidth = max(0, cardWidth - (WorkbenchControlMetrics.redesignSpacing4 * 5 + WorkbenchControlMetrics.redesignHeight + trailing))
+        let titleH = WorkbenchSelectableTextNSView.measuredMultilineHeight(for: title, font: titleFont, width: textWidth)
+        let subH = WorkbenchSelectableTextNSView.measuredMultilineHeight(for: subtitle, font: subtitleFont, width: textWidth)
+        return max(WorkbenchControlMetrics.redesignCardBaselineHeight, WorkbenchControlMetrics.redesignSpacing4 * 2 + titleH + WorkbenchControlMetrics.redesignSpacing1 + subH)
     }
 
-    static func rowCardHeight(
-        title: String,
-        subtitle: String,
-        cardWidth: CGFloat,
-        showsChevron: Bool
-    ) -> CGFloat {
-        let textWidth = rowCardContentWidth(cardWidth: cardWidth, showsChevron: showsChevron)
-        let titleHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
-            for: title,
-            font: titleFont,
-            width: textWidth
+    static func episodeGroupLayout(for object: IndexedContentObject, cardWidth: CGFloat) -> WorkbenchFileEpisodeGroupLayout {
+        let headerTextH = WorkbenchSelectableTextNSView.measuredMultilineHeight(
+            for: object.displayTitle, font: titleFont, width: max(0, cardWidth - WorkbenchControlMetrics.redesignSpacing4 * 2)
         )
-        let subtitleHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
-            for: subtitle,
-            font: subtitleFont,
-            width: textWidth
-        )
-        return max(
-            WorkbenchControlMetrics.redesignCardBaselineHeight,
-            WorkbenchControlMetrics.redesignSpacing4 * 2
-                + titleHeight
-                + WorkbenchControlMetrics.redesignSpacing1
-                + subtitleHeight
-        )
-    }
-
-    static func episodeGroupLayout(
-        for object: IndexedContentObject,
-        cardWidth: CGFloat
-    ) -> WorkbenchFileEpisodeGroupLayout {
-        let headerTextWidth = max(0, cardWidth - WorkbenchControlMetrics.redesignSpacing4 * 2)
-        let headerTextHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
-            for: object.displayTitle,
-            font: titleFont,
-            width: headerTextWidth
-        )
-        let headerHeight = max(
-            WorkbenchControlMetrics.redesignHeight,
-            WorkbenchControlMetrics.redesignSpacing2 * 2 + headerTextHeight
-        )
+        let headerH = max(WorkbenchControlMetrics.redesignHeight, WorkbenchControlMetrics.redesignSpacing2 * 2 + headerTextH)
         var rowHeights: [CGFloat] = []
-        rowHeights.reserveCapacity((object.videoPath.isEmpty ? 0 : 1) + object.subtitles.count)
         if !object.videoPath.isEmpty {
-            rowHeights.append(
-                rowCardHeight(
-                    title: object.videoName,
-                    subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
-                    cardWidth: cardWidth,
-                    showsChevron: false
-                )
-            )
+            rowHeights.append(rowCardHeight(title: object.videoName, subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object), cardWidth: cardWidth, showsChevron: false))
         }
-        for subtitle in object.subtitles {
-            rowHeights.append(
-                rowCardHeight(
-                    title: subtitle.name,
-                    subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
-                    cardWidth: cardWidth,
-                    showsChevron: false
-                )
-            )
+        for sub in object.subtitles {
+            rowHeights.append(rowCardHeight(title: sub.name, subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: sub), cardWidth: cardWidth, showsChevron: false))
         }
-        return WorkbenchFileEpisodeGroupLayout(
-            headerHeight: headerHeight,
-            rowHeights: rowHeights
-        )
+        return WorkbenchFileEpisodeGroupLayout(headerHeight: headerH, rowHeights: rowHeights)
     }
 }
 
-/// Single closed shape with crisp 0px top corners and continuous bottom corners
-/// matching `RoundedRectangle(cornerRadius: bottomRadius, style: .continuous)`.
 struct WorkbenchBottomRoundedRectShape: InsettableShape {
     let bottomRadius: CGFloat
     var insetAmount: CGFloat = 0
 
     func inset(by amount: CGFloat) -> WorkbenchBottomRoundedRectShape {
-        var copy = self
-        copy.insetAmount += amount
-        return copy
+        var copy = self; copy.insetAmount += amount; return copy
     }
 
     func path(in rawRect: CGRect) -> Path {
@@ -1088,439 +934,120 @@ struct WorkbenchBottomRoundedRectShape: InsettableShape {
         guard rect.width > 0, rect.height > 0 else { return Path() }
         let radius = min(max(0, bottomRadius - insetAmount), min(rect.width, rect.height) * 0.5)
         guard radius > 0.001 else { return Path(rect) }
-
-        let sampleHeight = max(rect.height, radius * 5)
-        let sampleRect = CGRect(
-            x: rect.minX,
-            y: rect.maxY - sampleHeight,
-            width: rect.width,
-            height: sampleHeight
-        )
-        let referencePath = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .path(in: sampleRect)
-
-        enum Segment {
-            case line(to: CGPoint)
-            case quad(to: CGPoint, control: CGPoint)
-            case curve(to: CGPoint, control1: CGPoint, control2: CGPoint)
-
-            var end: CGPoint {
-                switch self {
-                case .line(let p), .quad(let p, _), .curve(let p, _, _):
-                    return p
-                }
-            }
+        if #available(macOS 14.0, *) {
+            return UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: radius, bottomTrailingRadius: radius, topTrailingRadius: 0, style: .continuous).path(in: rect)
         }
-
-        var segments: [(start: CGPoint, segment: Segment)] = []
-        var subpathStart: CGPoint?
-        var currentPoint: CGPoint?
-        referencePath.forEach { element in
-            switch element {
-            case .move(let p):
-                subpathStart = p
-                currentPoint = p
-            case .line(let p):
-                if let start = currentPoint {
-                    segments.append((start, .line(to: p)))
-                }
-                currentPoint = p
-            case .quadCurve(let p, let c):
-                if let start = currentPoint {
-                    segments.append((start, .quad(to: p, control: c)))
-                }
-                currentPoint = p
-            case .curve(let p, let c1, let c2):
-                if let start = currentPoint {
-                    segments.append((start, .curve(to: p, control1: c1, control2: c2)))
-                }
-                currentPoint = p
-            case .closeSubpath:
-                if let start = currentPoint, let origin = subpathStart,
-                   hypot(start.x - origin.x, start.y - origin.y) > 0.001
-                {
-                    segments.append((start, .line(to: origin)))
-                }
-                currentPoint = subpathStart
-            }
-        }
-
-        let midY = sampleRect.midY
-        guard let topIdx = segments.firstIndex(where: { $0.start.y < midY && $0.segment.end.y < midY }) else {
-            return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect)
-        }
-        let rotated = Array(segments[topIdx...]) + Array(segments[..<topIdx])
-        let bottomSegments = rotated.filter { $0.start.y >= midY - 0.01 && $0.segment.end.y >= midY - 0.01 }
-        guard let first = bottomSegments.first, let last = bottomSegments.last else {
-            return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect)
-        }
-
-        var out = Path()
-        out.move(to: CGPoint(x: first.start.x, y: rect.minY))
-        out.addLine(to: first.start)
-        for (_, segment) in bottomSegments {
-            switch segment {
-            case .line(let p):
-                out.addLine(to: p)
-            case .quad(let p, let c):
-                out.addQuadCurve(to: p, control: c)
-            case .curve(let p, let c1, let c2):
-                out.addCurve(to: p, control1: c1, control2: c2)
-            }
-        }
-        out.addLine(to: CGPoint(x: last.segment.end.x, y: rect.minY))
-        out.closeSubpath()
-        return out
+        let sample = CGRect(x: rect.minX, y: rect.minY - radius * 2, width: rect.width, height: rect.height + radius * 2)
+        let rounded = RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: sample).cgPath
+        return Path(rounded.intersection(CGPath(rect: rect, transform: nil)))
     }
 }
 
 private struct VerticalBandExclusionShape: Shape {
-    let excludedMinY: CGFloat
-    let excludedMaxY: CGFloat
-
+    let excludedMinY: CGFloat, excludedMaxY: CGFloat
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.addRect(rect)
-        path.addRect(CGRect(
-            x: rect.minX,
-            y: excludedMinY,
-            width: rect.width,
-            height: max(0, excludedMaxY - excludedMinY)
-        ))
+        if excludedMaxY > excludedMinY {
+            path.addRect(CGRect(x: rect.minX, y: excludedMinY, width: rect.width, height: excludedMaxY - excludedMinY))
+        }
         return path
     }
 }
 
-private enum FileWindowedItem: Equatable {
-    case rootFolder(folder: URL, rootPath: String, title: String, subtitle: String)
-    case subfolder(folder: IndexedContentFolder, rootPath: String, title: String, subtitle: String)
+enum FileWindowedItem: Equatable {
+    enum FolderSource: Equatable { case root(URL); case subfolder(IndexedContentFolder, rootPath: String) }
+    case folder(source: FolderSource, path: String, icon: AppIcon, title: String, subtitle: String)
     case episodeGroup(object: IndexedContentObject, folderPath: String)
 
     var lazyTextItem: WorkbenchLazyTextItem {
         switch self {
-        case .rootFolder(_, let rootPath, let title, let subtitle):
-            return WorkbenchLazyTextItem(id: rootPath, lines: [title, subtitle])
-        case .subfolder(let folder, _, let title, let subtitle):
-            return WorkbenchLazyTextItem(id: folder.folderPath, lines: [title, subtitle])
+        case .folder(_, let path, _, let title, let subtitle):
+            return WorkbenchLazyTextItem(id: path, lines: [title, subtitle])
         case .episodeGroup(let object, _):
             var lines = [object.displayTitle]
-            if !object.videoPath.isEmpty {
-                lines.append(object.videoName)
-                lines.append(FileCardSubtitleFormatter.videoSubtitle(for: object))
-            }
-            for subtitle in object.subtitles {
-                lines.append(subtitle.name)
-                lines.append(FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle))
-            }
+            if !object.videoPath.isEmpty { lines += [object.videoName, FileCardSubtitleFormatter.videoSubtitle(for: object)] }
+            for sub in object.subtitles { lines += [sub.name, FileCardSubtitleFormatter.subtitleSubtitle(for: sub)] }
             return WorkbenchLazyTextItem(id: object.id, lines: lines)
         }
     }
 
     func ownsMenu(ownerID: String) -> Bool {
         switch self {
-        case .rootFolder(_, let rootPath, _, _):
-            return ownerID == rootPath
-        case .subfolder(let folder, _, _, _):
-            return ownerID == folder.folderPath
-        case .episodeGroup(let object, _):
-            return ownerID == object.videoPath || object.subtitles.contains { $0.path == ownerID }
+        case .folder(_, let path, _, _, _): return ownerID == path
+        case .episodeGroup(let object, _): return ownerID == object.videoPath || object.subtitles.contains { $0.path == ownerID }
         }
     }
 
     func matchesScrollTarget(_ target: FileScrollTarget) -> Bool {
         switch (self, target.kind) {
-        case (.rootFolder(_, let rootPath, _, _), .rootFolder(let targetFolder)):
-            return MediaFolderPathMatching.normalizedFolderPath(rootPath)
-                == MediaFolderPathMatching.normalizedFolderPath(targetFolder)
-        case (.subfolder(let folder, _, _, _), .subfolder(_, let targetFolder)):
-            return MediaFolderPathMatching.normalizedFolderPath(folder.folderPath)
-                == MediaFolderPathMatching.normalizedFolderPath(targetFolder)
+        case (.folder(_, let path, _, _, _), .rootFolder(let targetFolder)),
+             (.folder(_, let path, _, _, _), .subfolder(_, let targetFolder)):
+            return MediaFolderPathMatching.normalizedFolderPath(path) == MediaFolderPathMatching.normalizedFolderPath(targetFolder)
         case (.episodeGroup(let object, _), .episode(_, let targetVideo)):
             return URL.fromMediaPath(object.videoPath).mediaPath == targetVideo
-        default:
-            return false
+        default: return false
         }
     }
 }
 
+struct FileListResolvedLayout {
+    let cardWidth: CGFloat, items: [FileWindowedItem], sectionBreakBeforeIndex: Int?
+    let itemLayouts: [WorkbenchFileItemLayout], plan: WorkbenchVerticalListPlan, slots: [String]
+    let revealTargets: [String: (itemIndex: Int, minY: CGFloat, maxY: CGFloat)]
+}
+
 @MainActor
-private final class FileListLayoutCache: ObservableObject {
-    struct CachedResult {
-        let cardWidth: CGFloat
-        let items: [FileWindowedItem]
-        let sectionBreakBeforeIndex: Int?
-        let itemLayouts: [WorkbenchFileItemLayout]
-        let plan: WorkbenchVerticalListPlan
-        let slots: [String]
-        let revealTargets: [String: (itemIndex: Int, minY: CGFloat, maxY: CGFloat)]
-    }
+final class FileListLayoutCache {
+    private var cached: FileListResolvedLayout?
 
-    private var cached: CachedResult?
-    var lastStagedRequestID: UUID?
-    var pendingInitialOffset: CGFloat?
-
-    func resolve(
-        cardWidth: CGFloat,
-        items: [FileWindowedItem],
-        sectionBreakBeforeIndex: Int?
-    ) -> CachedResult {
-        let quantizedWidth = (max(0, cardWidth) * 2).rounded() / 2
-        if let cached,
-           abs(cached.cardWidth - quantizedWidth) <= 0.25,
-           cached.sectionBreakBeforeIndex == sectionBreakBeforeIndex,
-           cached.items == items
-        {
-            return cached
-        }
-
+    static func buildLayout(cardWidth: CGFloat, items: [FileWindowedItem], sectionBreakBeforeIndex: Int? = nil) -> FileListResolvedLayout {
+        let qWidth = (max(0, cardWidth) * 2).rounded() / 2
         let itemLayouts: [WorkbenchFileItemLayout] = items.map { item in
             switch item {
-            case .rootFolder(_, _, let title, let subtitle):
-                return .folder(
-                    WorkbenchFileLayoutMetrics.rowCardHeight(
-                        title: title,
-                        subtitle: subtitle,
-                        cardWidth: quantizedWidth,
-                        showsChevron: true
-                    )
-                )
-            case .subfolder(_, _, let title, let subtitle):
-                return .folder(
-                    WorkbenchFileLayoutMetrics.rowCardHeight(
-                        title: title,
-                        subtitle: subtitle,
-                        cardWidth: quantizedWidth,
-                        showsChevron: true
-                    )
-                )
+            case .folder(_, _, _, let title, let subtitle):
+                return .folder(WorkbenchFileLayoutMetrics.rowCardHeight(title: title, subtitle: subtitle, cardWidth: qWidth, showsChevron: true))
             case .episodeGroup(let object, _):
-                return .episodeGroup(
-                    WorkbenchFileLayoutMetrics.episodeGroupLayout(
-                        for: object,
-                        cardWidth: quantizedWidth
-                    )
-                )
+                return .episodeGroup(WorkbenchFileLayoutMetrics.episodeGroupLayout(for: object, cardWidth: qWidth))
             }
         }
-
         let plan = WorkbenchVerticalListPlan.make(
-            itemHeights: itemLayouts.map(\.totalHeight),
-            spacing: WorkbenchControlMetrics.redesignSpacing4,
-            sectionBreakBeforeIndex: sectionBreakBeforeIndex,
-            sectionBreakSpacing: WorkbenchControlMetrics.redesignSpacing6
+            itemHeights: itemLayouts.map(\.totalHeight), spacing: WorkbenchControlMetrics.redesignSpacing4,
+            sectionBreakBeforeIndex: sectionBreakBeforeIndex, sectionBreakSpacing: WorkbenchControlMetrics.redesignSpacing6
         )
-
         var slots: [String] = []
         var revealTargets: [String: (itemIndex: Int, minY: CGFloat, maxY: CGFloat)] = [:]
         for (itemIndex, item) in items.enumerated() {
             let slot = plan.slots[itemIndex]
             switch item {
-            case .rootFolder(_, let rootPath, _, _):
-                let cardNode = AccessibilityNodeID.workbenchFileCard(rootPath)
-                let moreNode = AccessibilityNodeID.workbenchFileCardMore(rootPath)
-                slots.append(cardNode)
-                slots.append(moreNode)
-                revealTargets[cardNode] = (itemIndex, slot.minY, slot.maxY)
-                revealTargets[moreNode] = (itemIndex, slot.minY, slot.maxY)
-            case .subfolder(let folder, _, _, _):
-                let cardNode = AccessibilityNodeID.workbenchFileCard(folder.folderPath)
-                let moreNode = AccessibilityNodeID.workbenchFileCardMore(folder.folderPath)
-                slots.append(cardNode)
-                slots.append(moreNode)
-                revealTargets[cardNode] = (itemIndex, slot.minY, slot.maxY)
-                revealTargets[moreNode] = (itemIndex, slot.minY, slot.maxY)
+            case .folder(_, let path, _, _, _):
+                for node in [AccessibilityNodeID.workbenchFileCard(path), AccessibilityNodeID.workbenchFileCardMore(path)] {
+                    slots.append(node); revealTargets[node] = (itemIndex, slot.minY, slot.maxY)
+                }
             case .episodeGroup(let object, _):
-                guard case .episodeGroup(let groupLayout) = itemLayouts[itemIndex] else { continue }
-                let rowPaths: [String] =
-                    (object.videoPath.isEmpty ? [] : [object.videoPath]) + object.subtitles.map(\.path)
+                guard case .episodeGroup(let group) = itemLayouts[itemIndex] else { continue }
+                let rowPaths = (object.videoPath.isEmpty ? [] : [object.videoPath]) + object.subtitles.map(\.path)
                 for (rowIndex, path) in rowPaths.enumerated() {
-                    let rowNode = AccessibilityNodeID.workbenchFileRow(path)
-                    let moreNode = AccessibilityNodeID.workbenchFileRowMore(path)
-                    slots.append(rowNode)
-                    slots.append(moreNode)
-                    let rowHeight = groupLayout.rowHeights.indices.contains(rowIndex)
-                        ? groupLayout.rowHeights[rowIndex]
-                        : WorkbenchControlMetrics.redesignCardBaselineHeight
-                    let rowTop = slot.minY + groupLayout.rowMinY(at: rowIndex)
-                    // First row (card or dots) also reveals the episode Display Title header bar.
-                    let revealMinY = (rowIndex == 0) ? slot.minY : rowTop
-                    let revealMaxY = rowTop + rowHeight
-                    revealTargets[rowNode] = (itemIndex, revealMinY, revealMaxY)
-                    revealTargets[moreNode] = (itemIndex, revealMinY, revealMaxY)
+                    let rowTop = slot.minY + group.rowMinY(at: rowIndex)
+                    let rowH = group.rowHeights.indices.contains(rowIndex) ? group.rowHeights[rowIndex] : WorkbenchControlMetrics.redesignCardBaselineHeight
+                    let target = (itemIndex, rowIndex == 0 ? slot.minY : rowTop, rowTop + rowH)
+                    for node in [AccessibilityNodeID.workbenchFileRow(path), AccessibilityNodeID.workbenchFileRowMore(path)] {
+                        slots.append(node); revealTargets[node] = target
+                    }
                 }
             }
         }
-
-        let result = CachedResult(
-            cardWidth: quantizedWidth,
-            items: items,
-            sectionBreakBeforeIndex: sectionBreakBeforeIndex,
-            itemLayouts: itemLayouts,
-            plan: plan,
-            slots: slots,
-            revealTargets: revealTargets
-        )
-        cached = result
-        return result
+        return FileListResolvedLayout(cardWidth: qWidth, items: items, sectionBreakBeforeIndex: sectionBreakBeforeIndex, itemLayouts: itemLayouts, plan: plan, slots: slots, revealTargets: revealTargets)
     }
-}
 
-private struct FileWindowedListView<ItemContent: View>: View {
-    let listID: String
-    let rangeID: String
-    let items: [FileWindowedItem]
-    let sectionBreakBeforeIndex: Int?
-    let lazyTextItems: [WorkbenchLazyTextItem]?
-    let bridge: WorkbenchScrollViewBridge
-    let activeMenuOwnerID: String?
-    let pendingScrollTarget: FileScrollTarget?
-    let isScrollTargetReady: Bool
-    let matchesPendingTarget: (FileScrollTarget) -> Bool
-    let onConsumeScrollTarget: (UUID) -> Void
-    @ViewBuilder let itemView: (FileWindowedItem, WorkbenchFileItemLayout, String?) -> ItemContent
-
-    @State private var scrollController = WorkbenchScrollViewController()
-    @StateObject private var layoutCache = FileListLayoutCache()
-    @State private var viewportOffsetY: CGFloat = 0
-    @State private var observedViewportHeight: CGFloat = 600
-    @State private var focusedNodeID: String?
-
-    var body: some View {
-        let bottomPadding = WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-
-        GeometryReader { geo in
-            let cardWidth = max(0, geo.size.width - WorkbenchFileLayoutMetrics.cardHorizontalPadding)
-            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : observedViewportHeight)
-            let resolved = layoutCache.resolve(
-                cardWidth: cardWidth,
-                items: items,
-                sectionBreakBeforeIndex: sectionBreakBeforeIndex
-            )
-            let expectedContentHeight = resolved.plan.totalHeight + bottomPadding
-            let matchedTargetIndex: Int? = {
-                guard let pendingScrollTarget,
-                      isScrollTargetReady,
-                      matchesPendingTarget(pendingScrollTarget)
-                else {
-                    return nil
-                }
-                return items.firstIndex(where: { $0.matchesScrollTarget(pendingScrollTarget) })
-            }()
-
-            let _ = {
-                scrollController.onVerticalScrollChange = { offset, height in
-                    layoutCache.pendingInitialOffset = nil
-                    if abs(offset - viewportOffsetY) > 0.5 {
-                        viewportOffsetY = offset
-                    }
-                    if height > 0, abs(height - observedViewportHeight) > 0.5 {
-                        observedViewportHeight = height
-                    }
-                }
-                guard cardWidth > 0,
-                      geo.size.height > 0,
-                      let pendingScrollTarget,
-                      isScrollTargetReady,
-                      matchesPendingTarget(pendingScrollTarget),
-                      layoutCache.lastStagedRequestID != pendingScrollTarget.requestID
-                else {
-                    return
-                }
-                layoutCache.lastStagedRequestID = pendingScrollTarget.requestID
-                guard let targetIndex = matchedTargetIndex,
-                      resolved.plan.slots.indices.contains(targetIndex)
-                else {
-                    let requestID = pendingScrollTarget.requestID
-                    DispatchQueue.main.async {
-                        onConsumeScrollTarget(requestID)
-                    }
-                    return
-                }
-                let slot = resolved.plan.slots[targetIndex]
-                let maxOffset = max(0, expectedContentHeight - viewportHeight)
-                let initialOffset = min(max(0, slot.minY), maxOffset)
-                layoutCache.pendingInitialOffset = initialOffset
-                let requestID = pendingScrollTarget.requestID
-                scrollController.scroll(
-                    to: .range(minY: slot.minY, maxY: slot.maxY),
-                    alignment: .topAligned(topPadding: 0),
-                    expectedMinContentHeight: expectedContentHeight,
-                    fromSwiftUIUpdate: true,
-                    onApplied: {
-                        DispatchQueue.main.async {
-                            onConsumeScrollTarget(requestID)
-                        }
-                    }
-                )
-            }()
-
-            let effectiveOffsetY = layoutCache.pendingInitialOffset ?? viewportOffsetY
-            var pinnedIndices: Set<Int> = []
-            let _ = {
-                if let activeMenuOwnerID,
-                   let idx = items.firstIndex(where: { $0.ownsMenu(ownerID: activeMenuOwnerID) })
-                {
-                    pinnedIndices.insert(idx)
-                }
-                if let focusedNodeID, let target = resolved.revealTargets[focusedNodeID] {
-                    pinnedIndices.insert(target.itemIndex)
-                }
-                if let matchedTargetIndex {
-                    pinnedIndices.insert(matchedTargetIndex)
-                }
-            }()
-
-            let visibleRange = max(0, effectiveOffsetY) ... (max(0, effectiveOffsetY) + viewportHeight)
-            let mountedIndices = resolved.plan.visibleIndices(
-                in: visibleRange,
-                overscan: 420,
-                pinnedIndices: pinnedIndices
-            )
-
-            WorkbenchScrollView(
-                [.vertical],
-                accessibilityRevealTopInset: 0,
-                accessibilityRevealBottomInset: bottomPadding,
-                controller: scrollController,
-                lazyTextItems: lazyTextItems,
-                bridge: bridge
-            ) {
-                WorkbenchVerticalListLayout(totalHeight: resolved.plan.totalHeight) {
-                    ForEach(mountedIndices, id: \.self) { index in
-                        itemView(items[index], resolved.itemLayouts[index], focusedNodeID)
-                            .layoutValue(
-                                key: WorkbenchVerticalListSlotKey.self,
-                                value: resolved.plan.slots[index]
-                            )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .workbenchAccessibilityFocusRange(
-                    id: rangeID,
-                    source: .slots(resolved.slots),
-                    ownsReveal: true,
-                    onFocusChange: { nodeID in
-                        focusedNodeID = nodeID
-                    },
-                    reveal: { nodeID, _ in
-                        focusedNodeID = nodeID
-                        guard let target = resolved.revealTargets[nodeID] else { return }
-                        scrollController.scroll(
-                            to: .range(minY: target.minY, maxY: target.maxY),
-                            alignment: .minimal(topPadding: 0, bottomPadding: bottomPadding),
-                            expectedMinContentHeight: expectedContentHeight
-                        )
-                    }
-                )
-                .workbenchPageInlinePadding()
-                .padding(.bottom, bottomPadding)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+    func resolve(cardWidth: CGFloat, items: [FileWindowedItem], sectionBreakBeforeIndex: Int?) -> FileListResolvedLayout {
+        let qWidth = (max(0, cardWidth) * 2).rounded() / 2
+        if let cached, abs(cached.cardWidth - qWidth) <= 0.25, cached.sectionBreakBeforeIndex == sectionBreakBeforeIndex, cached.items == items {
+            return cached
         }
-        .id(listID)
-        .onDisappear {
-            focusedNodeID = nil
-        }
+        let built = Self.buildLayout(cardWidth: qWidth, items: items, sectionBreakBeforeIndex: sectionBreakBeforeIndex)
+        cached = built
+        return built
     }
 }
 
@@ -1530,59 +1057,38 @@ private struct FileEpisodeGroupCard<RowContent: View>: View {
     let focusedNodeID: String?
     @ViewBuilder let rowCard: (IndexedContentSubtitle?, Int, CGFloat) -> RowContent
 
-    private var divider: some View {
-        Rectangle()
-            .fill(WorkbenchRedesignColors.borderDivider)
-            .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-            .allowsHitTesting(false)
-    }
-
     var body: some View {
-        let rows: [IndexedContentSubtitle?] =
-            (object.videoPath.isEmpty ? [] : [nil]) + object.subtitles.map(Optional.some)
-        let focusedRowIndex: Int? = {
-            guard let focusedNodeID else { return nil }
-            for (index, subtitle) in rows.enumerated() {
-                let path = subtitle?.path ?? object.videoPath
-                if focusedNodeID == AccessibilityNodeID.workbenchFileRow(path) {
-                    return index
-                }
-            }
-            return nil
-        }()
-        let cardShape = RoundedRectangle(
-            cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
-            style: .continuous
-        )
+        let rows: [IndexedContentSubtitle?] = (object.videoPath.isEmpty ? [] : [nil]) + object.subtitles.map(Optional.some)
+        let focusedRowIndex = focusedNodeID.flatMap { node in
+            rows.firstIndex { AccessibilityNodeID.workbenchFileRow($0?.path ?? object.videoPath) == node }
+        }
+        let focusedBand: (minY: CGFloat, height: CGFloat)? = focusedRowIndex.flatMap { idx in
+            guard layout.rowHeights.indices.contains(idx) else { return nil }
+            return (layout.rowMinY(at: idx), layout.rowHeights[idx])
+        }
+        let cardShape = RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius, style: .continuous)
 
         VStack(alignment: .leading, spacing: 0) {
             WorkbenchSelectableText(
-                object.displayTitle,
-                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                weight: WorkbenchControlMetrics.redesignFontWeightControl,
-                color: WorkbenchRedesignColors.textMuted,
+                object.displayTitle, fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                weight: WorkbenchControlMetrics.redesignFontWeightControl, color: WorkbenchRedesignColors.textMuted,
                 usesNativeMultilineHeight: true
             )
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
             .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
-            .frame(
-                maxWidth: .infinity,
-                minHeight: WorkbenchControlMetrics.redesignHeight,
-                alignment: .leading
-            )
+            .frame(maxWidth: .infinity, minHeight: WorkbenchControlMetrics.redesignHeight, alignment: .leading)
             .frame(height: layout.headerHeight, alignment: .leading)
             .background(WorkbenchRedesignColors.fileGroupHeaderBg)
 
             ForEach(Array(rows.enumerated()), id: \.offset) { index, subtitle in
-                let rowHeight = layout.rowHeights.indices.contains(index)
-                    ? layout.rowHeights[index]
-                    : WorkbenchControlMetrics.redesignCardBaselineHeight
-                let hidesTopDivider = (focusedRowIndex == index) || (focusedRowIndex == index - 1)
+                let rowHeight = layout.rowHeights.indices.contains(index) ? layout.rowHeights[index] : WorkbenchControlMetrics.redesignCardBaselineHeight
                 rowCard(subtitle, 1 + index * 2, rowHeight)
                     .overlay(alignment: .top) {
-                        if !hidesTopDivider {
-                            divider
+                        if focusedRowIndex != index && focusedRowIndex != index - 1 {
+                            Rectangle().fill(WorkbenchRedesignColors.borderDivider)
+                                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                                .allowsHitTesting(false)
                         }
                     }
             }
@@ -1592,46 +1098,21 @@ private struct FileEpisodeGroupCard<RowContent: View>: View {
         .background(WorkbenchRedesignColors.tableBg)
         .clipShape(cardShape)
         .overlay {
-            if let focusedRowIndex, layout.rowHeights.indices.contains(focusedRowIndex) {
-                let rowMinY = layout.rowMinY(at: focusedRowIndex)
-                let rowMaxY = rowMinY + layout.rowHeights[focusedRowIndex]
-                cardShape
-                    .strokeBorder(
-                        WorkbenchRedesignColors.borderControl,
-                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                    )
-                    .clipShape(
-                        VerticalBandExclusionShape(
-                            excludedMinY: rowMinY,
-                            excludedMaxY: rowMaxY
-                        ),
-                        style: FillStyle(eoFill: true)
-                    )
-                    .allowsHitTesting(false)
-            } else {
-                cardShape
-                    .strokeBorder(
-                        WorkbenchRedesignColors.borderControl,
-                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                    )
-                    .allowsHitTesting(false)
-            }
+            cardShape
+                .strokeBorder(WorkbenchRedesignColors.borderControl, lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .clipShape(
+                    VerticalBandExclusionShape(excludedMinY: focusedBand?.minY ?? 0, excludedMaxY: focusedBand.map { $0.minY + $0.height } ?? 0),
+                    style: FillStyle(eoFill: true)
+                )
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .topLeading) {
-            if let focusedRowIndex, layout.rowHeights.indices.contains(focusedRowIndex) {
-                let rowMinY = layout.rowMinY(at: focusedRowIndex)
-                let rowHeight = layout.rowHeights[focusedRowIndex]
-                let isLastRow = focusedRowIndex == rows.count - 1
-                WorkbenchBottomRoundedRectShape(
-                    bottomRadius: isLastRow ? WorkbenchControlMetrics.redesignSettingsGroupRadius : 0
-                )
-                .strokeBorder(
-                    WorkbenchRedesignColors.focusRing,
-                    lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
-                )
-                .frame(height: rowHeight)
-                .offset(y: rowMinY)
-                .allowsHitTesting(false)
+            if let focusedRowIndex, let band = focusedBand {
+                WorkbenchBottomRoundedRectShape(bottomRadius: focusedRowIndex == rows.count - 1 ? WorkbenchControlMetrics.redesignSettingsGroupRadius : 0)
+                    .strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth)
+                    .frame(height: band.height)
+                    .offset(y: band.minY)
+                    .allowsHitTesting(false)
             }
         }
     }

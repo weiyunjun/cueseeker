@@ -47,30 +47,46 @@ struct PointerHoverPressStateTests {
     }
 
     @Test
-    func textSelectionActivationEvictsOriginOnlyAfterExitingContainer() {
-        let rowToken = SessionToken()
-        let rowID = ObjectIdentifier(rowToken)
+    func continuousTextDragAllowsLiveNonTooltipHoverWhileNormalPressIsolatesExternalHover() {
+        let originToken = SessionToken()
+        let otherToken = SessionToken()
+        let tooltipToken = SessionToken()
+        let originID = ObjectIdentifier(originToken)
+        let otherID = ObjectIdentifier(otherToken)
+        let tooltipID = ObjectIdentifier(tooltipToken)
 
         var state = PointerHoverPressState(
             pressedButtonsMask: 1,
             blocksAllHover: false,
-            originSessionIDs: [rowID]
+            originSessionIDs: [originID]
         )
 
-        // Normal drag before text selection activates does not evict on exit.
-        state.handleSessionHoverEvaluation(sessionID: rowID, isInside: false)
-        #expect(state.allowsHover(for: rowID, isTooltip: false, isFrozen: false))
+        // Normal press and single-line/input text drag (allowsLiveHoverDuringTextDrag == false)
+        // isolate external surfaces from hover.
+        #expect(!state.isContinuousTextDragLiveHoverActive)
+        #expect(state.blocksExternalSurfaceHover)
+        #expect(state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: otherID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: tooltipID, isTooltip: true, isFrozen: false))
 
-        // Once text selection activates, remaining inside preserves row hover,
-        // whereas exiting evicts the container so re-entering does not flash back.
-        state.hasActivatedTextSelection = true
-        state.handleSessionHoverEvaluation(sessionID: rowID, isInside: true)
-        #expect(state.allowsHover(for: rowID, isTooltip: false, isFrozen: false))
+        // Continuous reading-flow drag enables live hover on unfrozen surfaces while still
+        // suppressing tooltips and menu-scrollbar drags.
+        state.allowsLiveHoverDuringTextDrag = true
+        #expect(state.isContinuousTextDragLiveHoverActive)
+        #expect(!state.blocksExternalSurfaceHover)
+        #expect(state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(state.allowsHover(for: otherID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: tooltipID, isTooltip: true, isFrozen: false))
+        #expect(state.allowsHover(for: otherID, isTooltip: false, isFrozen: true))
 
-        state.handleSessionHoverEvaluation(sessionID: rowID, isInside: false)
-        #expect(!state.allowsHover(for: rowID, isTooltip: false, isFrozen: false))
-        state.handleSessionHoverEvaluation(sessionID: rowID, isInside: true)
-        #expect(!state.allowsHover(for: rowID, isTooltip: false, isFrozen: false))
+        // Escalating with a secondary mouse button resets continuous drag live hover and
+        // blocks all non-frozen hover for the rest of the gesture.
+        state.updatePressedButtonsMask(0b11)
+        #expect(!state.allowsLiveHoverDuringTextDrag)
+        #expect(!state.isContinuousTextDragLiveHoverActive)
+        #expect(state.blocksExternalSurfaceHover)
+        #expect(!state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: otherID, isTooltip: false, isFrozen: false))
     }
 
     @Test

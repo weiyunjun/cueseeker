@@ -143,16 +143,11 @@ struct WorkbenchVerticalListPlan: Equatable {
         sectionBreakBeforeIndex: Int? = nil,
         sectionBreakSpacing: CGFloat = 0
     ) -> WorkbenchVerticalListPlan {
-        guard !itemHeights.isEmpty else {
-            return WorkbenchVerticalListPlan(slots: [], totalHeight: 0)
-        }
         var slots: [WorkbenchVerticalListSlot] = []
         slots.reserveCapacity(itemHeights.count)
         var cursorY: CGFloat = 0
         for (index, rawHeight) in itemHeights.enumerated() {
-            if index > 0 {
-                cursorY += (sectionBreakBeforeIndex == index) ? sectionBreakSpacing : spacing
-            }
+            if index > 0 { cursorY += (sectionBreakBeforeIndex == index) ? sectionBreakSpacing : spacing }
             let height = max(0, rawHeight)
             slots.append(WorkbenchVerticalListSlot(index: index, minY: cursorY, height: height))
             cursorY += height
@@ -160,48 +155,18 @@ struct WorkbenchVerticalListPlan: Equatable {
         return WorkbenchVerticalListPlan(slots: slots, totalHeight: cursorY)
     }
 
-    func visibleIndices(
-        in visibleRange: ClosedRange<CGFloat>,
-        overscan: CGFloat,
-        pinnedIndices: Set<Int> = []
-    ) -> [Int] {
+    func visibleIndices(in visibleRange: ClosedRange<CGFloat>, overscan: CGFloat, pinnedIndices: Set<Int> = []) -> [Int] {
         guard !slots.isEmpty else { return [] }
-        let minY = visibleRange.lowerBound - max(0, overscan)
-        let maxY = visibleRange.upperBound + max(0, overscan)
-
-        var lo = 0
-        var hi = slots.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if slots[mid].maxY < minY { lo = mid + 1 } else { hi = mid }
-        }
+        let minY = visibleRange.lowerBound - max(0, overscan), maxY = visibleRange.upperBound + max(0, overscan)
+        var lo = 0, hi = slots.count
+        while lo < hi { let mid = (lo + hi) >> 1; if slots[mid].maxY < minY { lo = mid + 1 } else { hi = mid } }
         let first = lo
-        lo = first
         hi = slots.count
-        while lo < hi {
-            let mid = (lo + hi) >> 1
-            if slots[mid].minY <= maxY { lo = mid + 1 } else { hi = mid }
-        }
-        let lastExclusive = lo
-
-        var result: [Int] = []
-        if first < lastExclusive {
-            result.reserveCapacity((lastExclusive - first) + pinnedIndices.count)
-            result.append(contentsOf: first ..< lastExclusive)
-        }
-        if !pinnedIndices.isEmpty {
-            let validPinned = pinnedIndices.filter {
-                slots.indices.contains($0) && !($0 >= first && $0 < lastExclusive)
-            }
-            if !validPinned.isEmpty {
-                result.append(contentsOf: validPinned)
-                result.sort()
-            }
-        }
-        if result.isEmpty {
-            result.append(0)
-        }
-        return result
+        while lo < hi { let mid = (lo + hi) >> 1; if slots[mid].minY <= maxY { lo = mid + 1 } else { hi = mid } }
+        var result = first < lo ? Array(first ..< lo) : []
+        let extra = pinnedIndices.filter { slots.indices.contains($0) && !($0 >= first && $0 < lo) }
+        if !extra.isEmpty { result.append(contentsOf: extra); result.sort() }
+        return result.isEmpty ? [0] : result
     }
 }
 
@@ -211,29 +176,95 @@ struct WorkbenchVerticalListSlotKey: LayoutValueKey {
 
 struct WorkbenchVerticalListLayout: Layout {
     let totalHeight: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? 0, height: totalHeight)
     }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews {
             guard let slot = subview[WorkbenchVerticalListSlotKey.self] else { continue }
-            subview.place(
-                at: CGPoint(x: bounds.minX, y: bounds.minY + slot.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: slot.height)
-            )
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: slot.height))
         }
+    }
+}
+
+struct WorkbenchWindowedVerticalListModel<Payload> {
+    let plan: WorkbenchVerticalListPlan
+    let slots: [String]
+    let revealTarget: (_ nodeID: String) -> (itemIndex: Int, minY: CGFloat, maxY: CGFloat)?
+    let pinnedIndices: Set<Int>
+    var pendingScroll: (requestID: UUID, itemIndex: Int?, onConsume: () -> Void)? = nil
+    let payload: Payload
+}
+
+struct WorkbenchWindowedVerticalListView<Payload, RowContent: View>: View {
+    private final class ScrollStageBox { var lastStagedRequestID: UUID?; var pendingInitialOffset: CGFloat? }
+
+    let listID: AnyHashable, rangeID: String, overscan: CGFloat, defaultViewportHeight: CGFloat, bottomPadding: CGFloat
+    let leadingPadding: CGFloat, trailingPadding: CGFloat
+    let lazyTextItems: [WorkbenchLazyTextItem]?
+    var bridge: WorkbenchScrollViewBridge? = nil
+    let resolve: (_ containerSize: CGSize) -> WorkbenchWindowedVerticalListModel<Payload>
+    @ViewBuilder let rowContent: (_ index: Int, _ payload: Payload, _ focusedNodeID: String?) -> RowContent
+
+    @State private var scrollController = WorkbenchScrollViewController()
+    @State private var stageBox = ScrollStageBox()
+    @State private var viewportOffsetY: CGFloat = 0
+    @State private var observedViewportHeight: CGFloat = 0
+    @State private var focusedNodeID: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : (observedViewportHeight > 0 ? observedViewportHeight : defaultViewportHeight))
+            let resolved = resolve(geo.size)
+            let expectedContentHeight = resolved.plan.totalHeight + bottomPadding
+            let _ = {
+                scrollController.onVerticalScrollChange = { offset, height in
+                    stageBox.pendingInitialOffset = nil
+                    if abs(offset - viewportOffsetY) > 0.5 { viewportOffsetY = offset }
+                    if height > 0, abs(height - observedViewportHeight) > 0.5 { observedViewportHeight = height }
+                }
+                guard geo.size.width > 0, geo.size.height > 0,
+                      let pending = resolved.pendingScroll, stageBox.lastStagedRequestID != pending.requestID
+                else { return }
+                stageBox.lastStagedRequestID = pending.requestID
+                guard let idx = pending.itemIndex, resolved.plan.slots.indices.contains(idx) else {
+                    DispatchQueue.main.async(execute: pending.onConsume)
+                    return
+                }
+                let slot = resolved.plan.slots[idx]
+                stageBox.pendingInitialOffset = min(max(0, slot.minY), max(0, expectedContentHeight - viewportHeight))
+                scrollController.scroll(
+                    to: .range(minY: slot.minY, maxY: slot.maxY), alignment: .topAligned(topPadding: 0),
+                    expectedMinContentHeight: expectedContentHeight, fromSwiftUIUpdate: true,
+                    onApplied: { DispatchQueue.main.async(execute: pending.onConsume) }
+                )
+            }()
+            let offsetY = max(0, stageBox.pendingInitialOffset ?? viewportOffsetY)
+            var pinned = resolved.pinnedIndices
+            let _ = {
+                if let focusedNodeID, let t = resolved.revealTarget(focusedNodeID) { pinned.insert(t.itemIndex) }
+                if let idx = resolved.pendingScroll?.itemIndex { pinned.insert(idx) }
+            }()
+            let mountedIndices = resolved.plan.visibleIndices(in: offsetY ... (offsetY + viewportHeight), overscan: overscan, pinnedIndices: pinned)
+            WorkbenchScrollView([.vertical], accessibilityRevealTopInset: 0, accessibilityRevealBottomInset: bottomPadding, controller: scrollController, lazyTextItems: lazyTextItems, bridge: bridge) {
+                WorkbenchVerticalListLayout(totalHeight: resolved.plan.totalHeight) {
+                    ForEach(mountedIndices, id: \.self) { index in
+                        rowContent(index, resolved.payload, focusedNodeID)
+                            .layoutValue(key: WorkbenchVerticalListSlotKey.self, value: resolved.plan.slots[index])
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .workbenchAccessibilityFocusRange(id: rangeID, source: .slots(resolved.slots), ownsReveal: true, onFocusChange: { focusedNodeID = $0 }) { nodeID, _ in
+                    focusedNodeID = nodeID
+                    guard let t = resolved.revealTarget(nodeID) else { return }
+                    scrollController.scroll(to: .range(minY: t.minY, maxY: t.maxY), alignment: .minimal(topPadding: 0, bottomPadding: bottomPadding), expectedMinContentHeight: expectedContentHeight)
+                }
+                .padding(.leading, leadingPadding).padding(.trailing, trailingPadding).padding(.bottom, bottomPadding)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+        .id(listID)
+        .onDisappear { focusedNodeID = nil }
     }
 }
 

@@ -239,52 +239,31 @@ struct FileScrollTarget: Equatable, Sendable {
         self.kind = kind
     }
 
-    static func rootFolder(folderPath: String) -> Self {
-        Self(kind: .rootFolder(folderPath: URL.fromMediaPath(folderPath).mediaPath))
-    }
+    private static func media(_ path: String) -> String { URL.fromMediaPath(path).mediaPath }
+    private static func normalized(_ path: String) -> String { MediaFolderPathMatching.normalizedFolderPath(media(path)) }
 
+    static func rootFolder(folderPath: String) -> Self { Self(kind: .rootFolder(folderPath: media(folderPath))) }
     static func subfolder(rootPath: String, folderPath: String) -> Self {
-        Self(kind: .subfolder(
-            rootPath: URL.fromMediaPath(rootPath).mediaPath,
-            folderPath: URL.fromMediaPath(folderPath).mediaPath
-        ))
+        Self(kind: .subfolder(rootPath: media(rootPath), folderPath: media(folderPath)))
     }
-
     static func episode(folderPath: String, videoPath: String) -> Self {
-        Self(kind: .episode(
-            folderPath: URL.fromMediaPath(folderPath).mediaPath,
-            videoPath: URL.fromMediaPath(videoPath).mediaPath
-        ))
+        Self(kind: .episode(folderPath: media(folderPath), videoPath: media(videoPath)))
     }
 
-    var videoPath: String? {
-        if case .episode(_, let videoPath) = kind { return videoPath }
-        return nil
-    }
-
-    func matchesRootList() -> Bool {
-        if case .rootFolder = kind { return true }
-        return false
-    }
+    var videoPath: String? { if case .episode(_, let v) = kind { v } else { nil } }
+    func matchesRootList() -> Bool { if case .rootFolder = kind { true } else { false } }
 
     func matchesFileFolder(rootPath: String) -> Bool {
-        let normalized = MediaFolderPathMatching.normalizedFolderPath(
-            URL.fromMediaPath(rootPath).mediaPath
-        )
         switch kind {
-        case .subfolder(let targetRoot, _):
-            return MediaFolderPathMatching.normalizedFolderPath(targetRoot) == normalized
-        case .episode(let folderPath, _):
-            return MediaFolderPathMatching.normalizedFolderPath(folderPath) == normalized
-        case .rootFolder:
-            return false
+        case .subfolder(let targetRoot, _): return Self.normalized(targetRoot) == Self.normalized(rootPath)
+        case .episode(let folderPath, _): return Self.normalized(folderPath) == Self.normalized(rootPath)
+        case .rootFolder: return false
         }
     }
 
     func matchesFileFiles(folderPath: String) -> Bool {
         guard case .episode(let targetFolder, _) = kind else { return false }
-        return MediaFolderPathMatching.normalizedFolderPath(targetFolder)
-            == MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
+        return Self.normalized(targetFolder) == Self.normalized(folderPath)
     }
 }
 

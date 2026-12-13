@@ -951,6 +951,7 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
+    @MainActor
     func fileEpisodeGroupScrollIDsAreUniqueForSubtitleOnlyGroupsAndMapRowActionsToTopCard() {
         let withVideo = IndexedContentObject(
             id: 10,
@@ -989,7 +990,12 @@ struct WorkbenchAccessibilityStateTests {
         #expect(idSubA == "file-episode-group:11")
         #expect(idSubB == "file-episode-group:12")
 
-        let revealMap = WorkbenchFileView.episodeGroupRevealMap(for: [withVideo, subtitleOnlyA, subtitleOnlyB])
+        let resolved = FileListLayoutCache.buildLayout(
+            cardWidth: 600,
+            items: [withVideo, subtitleOnlyA, subtitleOnlyB].map {
+                .episodeGroup(object: $0, folderPath: "/Volumes/Media/Show")
+            }
+        )
         let videoRowCard = AccessibilityNodeID.workbenchFileRow(withVideo.videoPath)
         let videoRowMore = AccessibilityNodeID.workbenchFileRowMore(withVideo.videoPath)
         let sub1Card = AccessibilityNodeID.workbenchFileRow(withVideo.subtitles[0].path)
@@ -1001,23 +1007,28 @@ struct WorkbenchAccessibilityStateTests {
         let subBCard = AccessibilityNodeID.workbenchFileRow(subtitleOnlyB.subtitles[0].path)
         let subBMore = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyB.subtitles[0].path)
 
-        #expect(revealMap.slots == [
+        #expect(resolved.slots == [
             videoRowCard, videoRowMore,
             sub1Card, sub1More,
             sub2Card, sub2More,
             subACard, subAMore,
             subBCard, subBMore,
         ])
-        #expect(revealMap.groupScrollIDByNodeID[videoRowCard] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[videoRowMore] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub1Card] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub1More] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub2Card] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub2More] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[subACard] == idSubA)
-        #expect(revealMap.groupScrollIDByNodeID[subAMore] == idSubA)
-        #expect(revealMap.groupScrollIDByNodeID[subBCard] == idSubB)
-        #expect(revealMap.groupScrollIDByNodeID[subBMore] == idSubB)
+        #expect(resolved.revealTargets[videoRowCard]?.itemIndex == 0)
+        #expect(resolved.revealTargets[videoRowCard]?.minY == resolved.plan.slots[0].minY)
+        #expect(resolved.revealTargets[videoRowMore]?.minY == resolved.plan.slots[0].minY)
+        #expect(resolved.revealTargets[sub1Card]?.itemIndex == 0)
+        #expect((resolved.revealTargets[sub1Card]?.minY ?? 0) > resolved.plan.slots[0].minY)
+        #expect(resolved.revealTargets[sub1More]?.minY == resolved.revealTargets[sub1Card]?.minY)
+        #expect(resolved.revealTargets[sub2Card]?.itemIndex == 0)
+        #expect((resolved.revealTargets[sub2Card]?.minY ?? 0) > (resolved.revealTargets[sub1Card]?.minY ?? 0))
+        #expect(resolved.revealTargets[sub2More]?.minY == resolved.revealTargets[sub2Card]?.minY)
+        #expect(resolved.revealTargets[subACard]?.itemIndex == 1)
+        #expect(resolved.revealTargets[subACard]?.minY == resolved.plan.slots[1].minY)
+        #expect(resolved.revealTargets[subAMore]?.minY == resolved.plan.slots[1].minY)
+        #expect(resolved.revealTargets[subBCard]?.itemIndex == 2)
+        #expect(resolved.revealTargets[subBCard]?.minY == resolved.plan.slots[2].minY)
+        #expect(resolved.revealTargets[subBMore]?.minY == resolved.plan.slots[2].minY)
 
         #expect(AccessibilityNodeID.workbenchFileItemPath(from: videoRowCard) == withVideo.videoPath)
         #expect(AccessibilityNodeID.workbenchFileItemPath(from: videoRowMore) == withVideo.videoPath)
@@ -1074,20 +1085,17 @@ struct WorkbenchAccessibilityStateTests {
             }
         }
 
-        // Library grid top-reveal offset matches PlaybackMediaSelectionStore Shift+Tab upward offset.
+        // Library grid cross-page top-reveal directly reuses PlaybackMediaSelectionStore's
+        // upward Shift+Tab offset calculation clamped into the scrollable range.
         let gridContentHeight: CGFloat = 1600
         let gridViewportHeight: CGFloat = 500
         let gridMaxOffset = gridContentHeight - gridViewportHeight
-        for (slotMinY, isFirstRow) in [(CGFloat(0), true), (CGFloat(420), false), (CGFloat(1300), false)] {
-            let crossPage = LibraryGridScrollCoordinator.topRevealTargetScrollOffset(
-                slotMinY: slotMinY,
-                isFirstRow: isFirstRow,
-                topInset: 0,
-                revealTopInset: 0,
-                contentHeight: gridContentHeight,
-                viewportHeight: gridViewportHeight
-            )
-            let shiftTabRaw = PlaybackMediaSelectionStore.targetScrollOffsetY(
+        for (slotMinY, isFirstRow, expected) in [
+            (CGFloat(0), true, CGFloat(0)),
+            (CGFloat(420), false, CGFloat(420)),
+            (CGFloat(1300), false, gridMaxOffset),
+        ] {
+            let raw = PlaybackMediaSelectionStore.targetScrollOffsetY(
                 for: CGRect(x: 0, y: slotMinY, width: 200, height: 180),
                 isFirstRow: isFirstRow,
                 currentOffsetY: gridMaxOffset,
@@ -1095,8 +1103,8 @@ struct WorkbenchAccessibilityStateTests {
                 topPadding: 0,
                 bottomPadding: 20
             )
-            let shiftTabClamped = shiftTabRaw.map { min(max(0, $0), gridMaxOffset) } ?? gridMaxOffset
-            #expect(crossPage == shiftTabClamped)
+            let clamped = raw.map { min(max(0, $0), gridMaxOffset) } ?? gridMaxOffset
+            #expect(clamped == expected)
         }
 
         // Bottom-only continuous rounded rect keeps sharp 0px top corners and exact inset bounds.

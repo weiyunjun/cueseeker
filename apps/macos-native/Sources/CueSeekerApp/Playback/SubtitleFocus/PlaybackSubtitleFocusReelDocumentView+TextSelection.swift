@@ -24,7 +24,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
         if isActive {
             guard Self.activeTextDragView !== self else { return }
             Self.activeTextDragView = self
-            PointerHoverSession.markTextSelectionActivated(in: window)
+            PointerHoverSession.markTextSelectionActivated(in: window, allowsLiveHover: false)
         } else if Self.activeTextDragView === self {
             Self.activeTextDragView = nil
         }

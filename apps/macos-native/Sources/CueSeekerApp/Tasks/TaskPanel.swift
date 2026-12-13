@@ -134,32 +134,12 @@ struct TaskPanel: View {
     }
 
     private var currentTabSlotIDs: [String] {
-        switch tasks.selectedTab {
-        case .current:
-            return tasks.current.flatMap {
-                let cardID = "current-\($0.id)"
-                return [
-                    AccessibilityNodeID.taskCard(cardID),
-                    AccessibilityNodeID.taskCardAction(cardID)
-                ]
-            }
-        case .completed:
-            return tasks.completed.flatMap {
-                let cardID = "history-\($0.id)"
-                return [
-                    AccessibilityNodeID.taskCard(cardID),
-                    AccessibilityNodeID.taskCardAction(cardID)
-                ]
-            }
-        case .incomplete:
-            return tasks.incomplete.flatMap {
-                let cardID = "history-\($0.id)"
-                return [
-                    AccessibilityNodeID.taskCard(cardID),
-                    AccessibilityNodeID.taskCardAction(cardID)
-                ]
-            }
+        let cardIDs: [String] = switch tasks.selectedTab {
+        case .current: tasks.current.map { "current-\($0.id)" }
+        case .completed: tasks.completed.map { "history-\($0.id)" }
+        case .incomplete: tasks.incomplete.map { "history-\($0.id)" }
         }
+        return cardIDs.flatMap { [AccessibilityNodeID.taskCard($0), AccessibilityNodeID.taskCardAction($0)] }
     }
 
     @ViewBuilder
@@ -172,14 +152,7 @@ struct TaskPanel: View {
             } else {
                 let cardIDs = tasks.current.map { "current-\($0.id)" }
                 let heights = tasks.current.map(Self.cardHeight(for:))
-                TaskWindowedCardList(
-                    tabID: tasks.selectedTab,
-                    cardIDs: cardIDs,
-                    itemHeights: heights,
-                    slotIDs: currentTabSlotIDs,
-                    lazyTextItems: tabLazyTextItems,
-                    activeMenuOwnerID: activeMenu?.ownerID
-                ) { index in
+                windowedTaskList(cardIDs: cardIDs, itemHeights: heights) { index in
                     let entry = tasks.current[index]
                     let cardID = cardIDs[index]
                     let items = currentMenuItems(for: entry)
@@ -212,14 +185,7 @@ struct TaskPanel: View {
             } else {
                 let cardIDs = records.map { "history-\($0.id)" }
                 let heights = records.map(Self.cardHeight(for:))
-                TaskWindowedCardList(
-                    tabID: tasks.selectedTab,
-                    cardIDs: cardIDs,
-                    itemHeights: heights,
-                    slotIDs: currentTabSlotIDs,
-                    lazyTextItems: tabLazyTextItems,
-                    activeMenuOwnerID: activeMenu?.ownerID
-                ) { index in
+                windowedTaskList(cardIDs: cardIDs, itemHeights: heights) { index in
                     let record = records[index]
                     let cardID = cardIDs[index]
                     let items = historyMenuItems(for: record)
@@ -245,6 +211,35 @@ struct TaskPanel: View {
                 }
             }
         }
+    }
+
+    private func windowedTaskList<CardContent: View>(
+        cardIDs: [String],
+        itemHeights: [CGFloat],
+        @ViewBuilder cardContent: @escaping (Int) -> CardContent
+    ) -> some View {
+        let plan = WorkbenchVerticalListPlan.make(itemHeights: itemHeights, spacing: WorkbenchControlMetrics.redesignSpacing4)
+        let indexByCardID = Dictionary(cardIDs.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let inset = WorkbenchControlMetrics.redesignDialogInset
+        let pinned: Set<Int> = activeMenu.flatMap { indexByCardID[$0.ownerID] }.map { [$0] } ?? []
+        return WorkbenchWindowedVerticalListView(
+            listID: tasks.selectedTab, rangeID: "taskPanel.cards", overscan: 360,
+            defaultViewportHeight: WorkbenchControlMetrics.redesignTaskPanelHeight,
+            bottomPadding: inset, leadingPadding: inset, trailingPadding: inset,
+            lazyTextItems: tabLazyTextItems,
+            resolve: { _ in
+                .init(
+                    plan: plan, slots: currentTabSlotIDs,
+                    revealTarget: { nodeID in
+                        guard let cardID = AccessibilityNodeID.taskCardID(from: nodeID),
+                              let idx = indexByCardID[cardID], plan.slots.indices.contains(idx)
+                        else { return nil }
+                        return (idx, plan.slots[idx].minY, plan.slots[idx].maxY)
+                    },
+                    pinnedIndices: pinned, payload: ()
+                )
+            }
+        ) { index, _, _ in cardContent(index) }
     }
 
     private var tabLazyTextItems: [WorkbenchLazyTextItem]? {
@@ -408,106 +403,6 @@ struct TaskPanel: View {
         WorkbenchEmptyHint(icon: icon, message: message)
             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-    }
-
-}
-
-private struct TaskWindowedCardList<CardContent: View>: View {
-    let tabID: TaskQueueTab
-    let cardIDs: [String]
-    let itemHeights: [CGFloat]
-    let slotIDs: [String]
-    let lazyTextItems: [WorkbenchLazyTextItem]?
-    let activeMenuOwnerID: String?
-    @ViewBuilder let cardContent: (Int) -> CardContent
-
-    @State private var scrollController = WorkbenchScrollViewController()
-    @State private var viewportOffsetY: CGFloat = 0
-    @State private var observedViewportHeight: CGFloat = WorkbenchControlMetrics.redesignTaskPanelHeight
-    @State private var focusedNodeID: String?
-
-    var body: some View {
-        let plan = WorkbenchVerticalListPlan.make(
-            itemHeights: itemHeights,
-            spacing: WorkbenchControlMetrics.redesignSpacing4
-        )
-        let indexByCardID = Dictionary(
-            cardIDs.enumerated().map { ($0.element, $0.offset) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let bottomInset = WorkbenchControlMetrics.redesignDialogInset
-        let expectedContentHeight = plan.totalHeight + bottomInset
-
-        GeometryReader { geo in
-            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : observedViewportHeight)
-            var pinnedIndices: Set<Int> = []
-            let _ = {
-                if let activeMenuOwnerID, let idx = indexByCardID[activeMenuOwnerID] {
-                    pinnedIndices.insert(idx)
-                }
-                if let focusedNodeID,
-                   let focusedCardID = AccessibilityNodeID.taskCardID(from: focusedNodeID),
-                   let idx = indexByCardID[focusedCardID]
-                {
-                    pinnedIndices.insert(idx)
-                }
-                scrollController.onVerticalScrollChange = { offset, height in
-                    if abs(offset - viewportOffsetY) > 0.5 {
-                        viewportOffsetY = offset
-                    }
-                    if height > 0, abs(height - observedViewportHeight) > 0.5 {
-                        observedViewportHeight = height
-                    }
-                }
-            }()
-            let visibleRange = max(0, viewportOffsetY) ... (max(0, viewportOffsetY) + viewportHeight)
-            let mountedIndices = plan.visibleIndices(
-                in: visibleRange,
-                overscan: 360,
-                pinnedIndices: pinnedIndices
-            )
-
-            WorkbenchScrollView(
-                accessibilityRevealTopInset: 0,
-                accessibilityRevealBottomInset: bottomInset,
-                controller: scrollController,
-                lazyTextItems: lazyTextItems
-            ) {
-                WorkbenchVerticalListLayout(totalHeight: plan.totalHeight) {
-                    ForEach(mountedIndices, id: \.self) { index in
-                        cardContent(index)
-                            .layoutValue(key: WorkbenchVerticalListSlotKey.self, value: plan.slots[index])
-                    }
-                }
-                .workbenchAccessibilityFocusRange(
-                    id: "taskPanel.cards",
-                    source: .slots(slotIDs),
-                    ownsReveal: true,
-                    onFocusChange: { nodeID in
-                        focusedNodeID = nodeID
-                    },
-                    reveal: { nodeID, _ in
-                        focusedNodeID = nodeID
-                        guard let cardID = AccessibilityNodeID.taskCardID(from: nodeID),
-                              let index = indexByCardID[cardID],
-                              plan.slots.indices.contains(index)
-                        else {
-                            return
-                        }
-                        let slot = plan.slots[index]
-                        scrollController.scroll(
-                            to: .range(minY: slot.minY, maxY: slot.maxY),
-                            alignment: .minimal(topPadding: 0, bottomPadding: bottomInset),
-                            expectedMinContentHeight: expectedContentHeight
-                        )
-                    }
-                )
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.bottom, bottomInset)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-        }
-        .id(tabID)
     }
 }
 

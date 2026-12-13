@@ -213,7 +213,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         let pressState = window.flatMap { PointerHoverSession.pressState(in: $0) }
         if pressState?.blocksAllHover == true
-            || coordinator?.isDraggingFlowTextSelection == true
             || (!hasActivePress
                 && (pressState?.blocksExternalSurfaceHover == true
                     || coordinator?.pendingRowSelectionTarget != nil))
@@ -221,7 +220,10 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             clearHoverState()
             return
         }
-        if !hasActivePress, coordinator?.hasArmedOrActiveTextDrag == true {
+        if !hasActivePress,
+           coordinator?.hasArmedOrActiveTextDrag == true,
+           coordinator?.isDraggingFlowTextSelection != true
+        {
             return
         }
         if windowLocation == nil {

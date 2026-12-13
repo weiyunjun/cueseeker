@@ -404,15 +404,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return nil
     }
 
-    func activeDragScope(in window: NSWindow) -> StaticTextFlowScope? {
-        guard let drag = existingState(for: window)?.activeDragSession,
-              drag.window === window
-        else {
-            return nil
-        }
-        return drag.scope
-    }
-
     func isDraggingFlowSelection(in window: NSWindow?) -> Bool {
         guard let window, let state = existingState(for: window) else { return false }
         return state.activeDragSession?.window === window && window.contentView != nil
@@ -832,7 +823,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
         }
         state.activeDragSession = dragSession
-        PointerHoverSession.markTextSelectionActivated(in: window)
+        PointerHoverSession.markTextSelectionActivated(
+            in: window,
+            allowsLiveHover: true,
+            atWindowPoint: startWindowPoint
+        )
         AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
     }
 
@@ -1257,7 +1252,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
 
         state.armedDragSession = nil
-        armed.onDragActivate?()
         let anchor = FlowAnchor(start: anchorPos, end: anchorPos)
         clearReadOnlySelections(in: window)
         var dragSession = ActiveFlowDragSession(
@@ -1270,7 +1264,12 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         )
         syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
         state.activeDragSession = dragSession
-        PointerHoverSession.markTextSelectionActivated(in: window)
+        armed.onDragActivate?()
+        PointerHoverSession.markTextSelectionActivated(
+            in: window,
+            allowsLiveHover: true,
+            atWindowPoint: currentWindowPoint
+        )
         applyFlowSelection(
             in: state,
             anchor: anchor,
@@ -1413,6 +1412,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 in: snapshot
             )
         }
+        PointerHoverSession.syncLiveHoverDuringTextDrag(in: window, atWindowPoint: session.latestWindowPoint)
+        AppPointerShape.pointerMoved(in: window, at: session.latestWindowPoint)
         if resolveAutoScrollStep(in: state) == nil {
             stopAutoScroll(in: state)
         }

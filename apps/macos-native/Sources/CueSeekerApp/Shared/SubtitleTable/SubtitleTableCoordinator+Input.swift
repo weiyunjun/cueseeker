@@ -157,8 +157,7 @@ extension SubtitleTableView.Coordinator {
     func cancelPendingCueLinkForTextDrag() {
         guard case .cueTextLink = pendingRowSelectionTarget else { return }
         pendingRowSelectionTarget = nil
-        clearHover()
-        headerView?.clearHoverState()
+        reevaluateHoverFromCurrentPointer()
     }
 
     private func bodyInteractiveControlHit(
@@ -742,12 +741,12 @@ extension SubtitleTableView.Coordinator {
     }
 
     private func allowsBodyHoverUpdate() -> Bool {
-        if hasSecondaryOrMiddleMousePress || isDraggingFlowTextSelection {
+        if hasSecondaryOrMiddleMousePress {
             clearHover()
             headerView?.clearHoverState()
             return false
         }
-        if hasArmedOrActiveTextDrag || pendingRowSelectionTarget != nil {
+        if !isDraggingFlowTextSelection && (hasArmedOrActiveTextDrag || pendingRowSelectionTarget != nil) {
             return false
         }
         let window = documentView?.window ?? headerView?.window
@@ -839,7 +838,9 @@ extension SubtitleTableView.Coordinator {
             ? row.flatMap { isPointInCueStateIndicator(row: $0, point: point) ? $0 : nil }
             : nil
         let bodyTooltipTarget: BodyTooltipTarget?
-        if let cueStateRow {
+        if isDraggingFlowTextSelection {
+            bodyTooltipTarget = nil
+        } else if let cueStateRow {
             bodyTooltipTarget = .cueState(row: cueStateRow)
         } else if rowActionRow == nil,
                   let row,

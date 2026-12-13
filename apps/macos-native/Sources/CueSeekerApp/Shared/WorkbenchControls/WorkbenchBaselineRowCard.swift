@@ -93,7 +93,6 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
         .workbenchCardInteractionSurface(
             tracksDragRegion: false,
             showsHand: onTap != nil && !isMoreButtonHovered,
-            keepsHoverDuringTextDrag: onTap != nil,
             focusRingCornerRadius: rowCornerRadius,
             focusRingStyle: .inner,
             showsFocusRingOverlay: showsFocusRingOverlay,

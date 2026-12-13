@@ -299,15 +299,22 @@ enum AppPointerShape {
         allowsMenuModalIBeam: Bool,
         hasActiveTextDrag: Bool
     ) -> PointerShape {
-        if hasActiveTextDrag {
-            return activeTextDragPointerShape(
-                in: window,
-                atWindowPoint: windowPoint,
-                allowsMenuModalIBeam: allowsMenuModalIBeam
-            )
+        if window is CueSeekerMainWindow,
+           let reelView = PlaybackSubtitleFocusReelDocumentView.activeTextDragView,
+           reelView.window === window,
+           reelView.isSelectingText
+        {
+            guard !window.isOccludedWorkbenchPoint(windowPoint),
+                  pointerShapeTarget(in: window, atWindowPoint: windowPoint) === reelView
+            else {
+                return .arrow
+            }
+            return reelView.pointerShape(atWindowPoint: windowPoint)
         }
         if !allowsMenuModalIBeam, window.isOccludedWorkbenchPoint(windowPoint) { return .arrow }
-        if let pressState = PointerHoverSession.pressState(in: window) {
+        if let pressState = PointerHoverSession.pressState(in: window),
+           !(hasActiveTextDrag && pressState.isContinuousTextDragLiveHoverActive)
+        {
             if pressState.keepsMenuArrowPointer { return .arrow }
             if pressState.hasEditableTextPress {
                 guard let pressedOwner = editableTextInputOwner(
@@ -347,72 +354,6 @@ enum AppPointerShape {
         return pointerShapeTarget(in: window, atWindowPoint: windowPoint).map {
             pointerShape(for: $0, atWindowPoint: windowPoint)
         } ?? .arrow
-    }
-
-    private static func activeTextDragPointerShape(
-        in window: CueSeekerWindow,
-        atWindowPoint windowPoint: CGPoint,
-        allowsMenuModalIBeam: Bool
-    ) -> PointerShape {
-        if window is CueSeekerMainWindow,
-           let reelView = PlaybackSubtitleFocusReelDocumentView.activeTextDragView,
-           reelView.window === window,
-           reelView.isSelectingText
-        {
-            guard !window.isOccludedWorkbenchPoint(windowPoint),
-                  pointerShapeTarget(in: window, atWindowPoint: windowPoint) === reelView
-            else {
-                return .arrow
-            }
-            return reelView.pointerShape(atWindowPoint: windowPoint)
-        }
-        guard let activeScope = WorkbenchStaticTextSelectionCoordinator.shared.activeDragScope(in: window) else {
-            return .arrow
-        }
-        let isModalPopoverScope: Bool = {
-            if case .menuModalPopover = activeScope { return true }
-            return false
-        }()
-        if !isModalPopoverScope, window.isOccludedWorkbenchPoint(windowPoint) {
-            return .arrow
-        }
-        let modalMenuOnly = isModalPopoverScope || allowsMenuModalIBeam
-        if let target = pointerShapeTarget(in: window, atWindowPoint: windowPoint, modalMenuOnly: modalMenuOnly) {
-            if let selectable = target as? WorkbenchSelectableTextNSView {
-                guard selectable.flowScope == activeScope else { return .arrow }
-                let shape = selectable.pointerShape(atWindowPoint: windowPoint)
-                if shape != .arrow { return shape }
-                if selectable.onTap == nil,
-                   WorkbenchCardInteractionProbeView.containsClickableRowCardBody(
-                       in: window,
-                       scope: activeScope,
-                       atWindowPoint: windowPoint
-                   )
-                {
-                    return .grab
-                }
-                return .arrow
-            }
-            if let docView = target as? SubtitleVirtualTableDocumentView {
-                guard docView.coordinator?.flowScope == activeScope else { return .arrow }
-                return docView.pointerShape(atWindowPoint: windowPoint)
-            }
-            if let headerView = target as? SubtitleVirtualTableHeaderView {
-                guard headerView.coordinator?.flowScope == activeScope else { return .arrow }
-                return headerView.pointerShape(atWindowPoint: windowPoint)
-            }
-            return .arrow
-        }
-        if !isModalPopoverScope,
-           WorkbenchCardInteractionProbeView.containsClickableRowCardBody(
-               in: window,
-               scope: activeScope,
-               atWindowPoint: windowPoint
-           )
-        {
-            return .grab
-        }
-        return .arrow
     }
 
     private static func editableTextInputOwner(for view: NSView?) -> ObjectIdentifier? {

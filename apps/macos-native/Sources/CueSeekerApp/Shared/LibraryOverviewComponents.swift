@@ -1351,14 +1351,19 @@ final class LibraryGridScrollCoordinator: Equatable {
             let target: CGFloat? = if let t = transition {
                 t.equal ? nil : Grid.resolvedTransitionScrollOffset(for: anchor, startPlan: t.start, endPlan: t.end, progress: t.progress, topInset: insets.top, bottomInset: insets.bottom, startViewportHeight: t.startViewportH ?? clipSize.height, currentViewportHeight: clipSize.height, currentContentHeight: docSize.height)
             } else if pendingScrollTarget != nil, let plan = steadyPlan, plan.slots.indices.contains(anchor.itemIndex) {
-                Self.topRevealTargetScrollOffset(
-                    slotMinY: plan.slots[anchor.itemIndex].minY,
-                    isFirstRow: plan.slots[anchor.itemIndex].minY <= 0.5,
-                    topInset: insets.top,
-                    revealTopInset: scrollView.workbenchAccessibilityRevealInsets.top,
-                    contentHeight: insets.top + plan.totalSize.height + insets.bottom,
-                    viewportHeight: clipSize.height
-                )
+                {
+                    let slot = plan.slots[anchor.itemIndex]
+                    let maxTarget = max(0, insets.top + plan.totalSize.height + insets.bottom - clipSize.height)
+                    let raw = PlaybackMediaSelectionStore.targetScrollOffsetY(
+                        for: CGRect(x: slot.minX, y: insets.top + slot.minY, width: slot.width, height: slot.height),
+                        isFirstRow: slot.minY <= 0.5,
+                        currentOffsetY: maxTarget,
+                        viewportHeight: clipSize.height,
+                        topPadding: scrollView.workbenchAccessibilityRevealInsets.top,
+                        bottomPadding: scrollView.workbenchAccessibilityRevealInsets.bottom
+                    )
+                    return raw.map { min(max(0, $0), maxTarget) } ?? maxTarget
+                }()
             } else {
                 steadyPlan.flatMap { Grid.resolvedScrollOffset(for: anchor, in: $0, topInset: insets.top, bottomInset: insets.bottom, viewportHeight: clipSize.height) }
             }
@@ -1422,20 +1427,6 @@ final class LibraryGridScrollCoordinator: Equatable {
         guard !pendingFallbackSync else { return }
         pendingFallbackSync = true
         DispatchQueue.main.async { [weak self] in guard let self else { return }; self.pendingFallbackSync = false; self.syncScrollIfNeeded(allowStaleFrameFallback: true) }
-    }
-
-    static func topRevealTargetScrollOffset(
-        slotMinY: CGFloat,
-        isFirstRow: Bool,
-        topInset: CGFloat,
-        revealTopInset: CGFloat,
-        contentHeight: CGFloat,
-        viewportHeight: CGFloat
-    ) -> CGFloat {
-        let maxOffset = max(0, contentHeight - max(0, viewportHeight))
-        if isFirstRow { return 0 }
-        let rawTarget = max(0, topInset + slotMinY - max(0, revealTopInset))
-        return min(rawTarget, maxOffset)
     }
 
     func revealItemSynchronously(at index: Int, isFirstRow: Bool) {
@@ -2526,17 +2517,6 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         return bestMatch?.view
     }
 
-    static func containsClickableRowCardBody(
-        in window: NSWindow,
-        scope: StaticTextFlowScope,
-        atWindowPoint windowPoint: CGPoint
-    ) -> Bool {
-        registeredClickableCards.allObjects.contains { view in
-            view.flowScope(in: window) == scope
-                && view.containsClickableBody(atWindowPoint: windowPoint, in: window)
-        }
-    }
-
     static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
         guard !window.isSizeTransitionFrozen() else { return false }
         let windowPoint = event.locationInWindow
@@ -2576,7 +2556,6 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     var onRightClick: ((CGPoint) -> Void)?
     var onCardTap: (() -> Void)?
     weak var excludedTapAnchor: MenuAnchorHandle?
-    var dialogID: WorkbenchDialogAccessibilityID?
 
     private struct RegisteredAccessibilityKey: Equatable {
         let window, coordinator: ObjectIdentifier; let scope: AccessibilityScope
@@ -2599,13 +2578,6 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     var needsAccessibilityRegistrationSync: Bool { desiredAccessibilityKey != registeredAccessibilityKey }
 
     override var isFlipped: Bool { true }
-
-    func flowScope(in window: NSWindow) -> StaticTextFlowScope {
-        let wn = window.windowNumber
-        return layerContext.layer.isDialog
-            ? .dialog(windowNumber: wn, layer: layerContext.layer, dialogID: dialogID)
-            : .surface(windowNumber: wn, layer: layerContext.layer)
-    }
 
     func containsClickableBody(atWindowPoint windowPoint: CGPoint, in window: NSWindow) -> Bool {
         guard onCardTap != nil,
@@ -2811,7 +2783,6 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
         view.onRightClick = onRightClick
         view.onCardTap = onCardTap
         view.excludedTapAnchor = excludedTapAnchor
-        view.dialogID = env.workbenchDialogID
         if view.needsRightClickRegistrationSync { view.syncRightClickRegistration() }
         if view.needsClickableCardRegistrationSync { view.syncClickableCardRegistration() }
         if view.needsAccessibilityRegistrationSync {
@@ -2823,7 +2794,6 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
 private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
     let tracksDragRegion: Bool
     let showsHand: Bool
-    let keepsHoverDuringTextDrag: Bool
     let focusRingCornerRadius: CGFloat
     let focusRingStyle: WorkbenchAccessibilityFocusRingStyle
     let showsFocusRingOverlay: Bool
@@ -2852,8 +2822,7 @@ private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
             hoverSession.configure(
                 registry: interfaceLayers,
                 layerContext: layerContext,
-                showsHand: showsHand,
-                keepsHoverDuringTextDrag: keepsHoverDuringTextDrag
+                showsHand: showsHand
             )
             hoverSession.action = onHoverChange
         }()
@@ -2919,7 +2888,6 @@ extension View {
     func workbenchCardInteractionSurface(
         tracksDragRegion: Bool,
         showsHand: Bool = false,
-        keepsHoverDuringTextDrag: Bool = false,
         focusRingCornerRadius: CGFloat,
         focusRingStyle: WorkbenchAccessibilityFocusRingStyle = .standard,
         showsFocusRingOverlay: Bool = true,
@@ -2936,7 +2904,6 @@ extension View {
         modifier(WorkbenchCardInteractionSurfaceModifier(
             tracksDragRegion: tracksDragRegion,
             showsHand: showsHand,
-            keepsHoverDuringTextDrag: keepsHoverDuringTextDrag,
             focusRingCornerRadius: focusRingCornerRadius,
             focusRingStyle: focusRingStyle,
             showsFocusRingOverlay: showsFocusRingOverlay,

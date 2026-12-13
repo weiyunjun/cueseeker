@@ -1000,6 +1000,10 @@ class CueSeekerWindow: NSWindow {
     private func handleMouseDraggedSync(for event: NSEvent) {
         let mask = Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit
         PointerHoverSession.handleWindowMouseDragged(in: self, at: event.locationInWindow, buttonMask: mask)
+        if PointerHoverSession.pressState(in: self)?.isContinuousTextDragLiveHoverActive == true {
+            CardHighlightModel.syncAllForPointerStateChange()
+            SubtitleTableView.Coordinator.evaluatePointerMoved(in: self, atWindowPoint: event.locationInWindow)
+        }
         AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
         onPointerDragged?()
     }
