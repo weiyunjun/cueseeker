@@ -281,15 +281,15 @@
 #### Layout
 
 - Language 与 Default Current Cue：宽度 `--width-settings-popup` 的下拉触发器，展开 Menu / Dropdown Menu（菜单项为 Radio Menu Item；Language 菜单宽度固定 `--width-settings-popup`，Default Current Cue 菜单宽度取 `--width-settings-popup` 与单行完整选项宽度的较大值）
-- Number Field：按 `C-01.4 Number Field` 各设置项最大数字位数与单位动态算宽；`Play` 页 `Auto Switch Gap` 仅在 `Auto Switch` 开启时可用，关闭时整体进入 `Disabled`（悬停 1 秒显示禁用 Tooltip），`Seek Forward Interval` 与 `Seek Backward Interval` 常驻可用
+- Number Field：按 `C-01.4 Number Field` 各设置项最大字符宽度（含小数点位）与单位动态算宽；`Play` 页 `Auto Switch Gap` 仅在 `Auto Switch` 开启时可用，关闭时整体进入 `Disabled`（悬停 1 秒显示禁用 Tooltip），`Seek Forward Interval`、`Seek Backward Interval` 与 `Playback Speed Interval` 常驻可用
 
 ### L-02.4 Settings Shortcuts Layout
 
 #### Structure
 
-1. Group `General`：Show / Hide Sidebar、Open Tasks、Previous Tab、Next Tab、Open Command Panel
-2. Group `Playback` 及其功能
-3. Group `Playback Overlay & Command Panel` 及其功能
+1. Group `General`：Show / Hide Sidebar、Back、Forward、Open Tasks、Previous Tab、Next Tab
+2. Group `Playback` 及其功能（含末尾 Return to Workbench）
+3. Group `Playback Overlay & Command Panel` 及其功能（首项为 Open Command Panel）
 
 #### Components
 

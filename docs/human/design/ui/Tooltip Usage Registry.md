@@ -47,7 +47,7 @@
 - 英文（Disabled - 已在历史起点）：No previous page.
 - 简体中文（Disabled - 已在历史起点）：没有可后退的页面。
 - 繁体中文（Disabled - 已在历史起点）：沒有可後退的頁面。
-- 快捷键：无
+- 快捷键（可用）：默认 `⌘[`（动态跟随 `Settings / Shortcuts -> Back`）
 - 触发延迟：1秒
 - Scenario ID：topbar.navigation.back
 - 所在位置：App Topbar / Settings Topbar
@@ -59,7 +59,7 @@
 - 英文（Disabled - 已在历史终点）：No next page.
 - 简体中文（Disabled - 已在历史终点）：没有可前进的页面。
 - 繁体中文（Disabled - 已在历史终点）：沒有可前進的頁面。
-- 快捷键：无
+- 快捷键（可用）：默认 `⌘]`（动态跟随 `Settings / Shortcuts -> Forward`）
 - 触发延迟：1秒
 - Scenario ID：topbar.navigation.forward
 - 所在位置：App Topbar / Settings Topbar
@@ -95,7 +95,7 @@
 - 英文：Return to Workbench
 - 简体中文：返回工作台
 - 繁体中文：返回工作台
-- 快捷键：无
+- 快捷键：默认 `⌘Esc`（动态跟随 `Settings / Shortcuts -> Return to Workbench`）
 - 触发延迟：1秒
 - Scenario ID：player.topbar.return
 - 所在位置：Player Topbar
@@ -151,7 +151,7 @@
   - 英文（Disabled - 已在首项或无可用项）：Already at first video.
   - 简体中文（Disabled - 已在首项或无可用项）：已经是第一个视频。
   - 繁体中文（Disabled - 已在首项或无可用项）：已經是第一部影片。
-- 快捷键（可用）：默认 `A`（动态跟随 `Settings / Shortcuts -> Previous`）
+- 快捷键（可用）：默认 `A`（动态跟随 `Settings / Shortcuts -> Previous Video / Previous Cue`）
 - 触发延迟：1秒
 - Scenario ID：player.control.previous
 - 所在位置：Player Bottom Control Bar
@@ -171,7 +171,7 @@
   - 英文（Disabled - 已在末项或无可用项）：Already at last video.
   - 简体中文（Disabled - 已在末项或无可用项）：已经是最后一个视频。
   - 繁体中文（Disabled - 已在末项或无可用项）：已經是最後一部影片。
-- 快捷键（可用）：默认 `D`（动态跟随 `Settings / Shortcuts -> Next`）
+- 快捷键（可用）：默认 `D`（动态跟随 `Settings / Shortcuts -> Next Video / Next Cue`）
 - 触发延迟：1秒
 - Scenario ID：player.control.next
 - 所在位置：Player Bottom Control Bar
@@ -183,7 +183,7 @@
 - 简体中文（静音态）：取消静音
 - 繁体中文（有声态）：靜音
 - 繁体中文（静音态）：取消靜音
-- 快捷键：无
+- 快捷键：默认 `M`（动态跟随 `Settings / Shortcuts -> Mute / Unmute`）
 - 触发延迟：1秒
 - Scenario ID：player.control.mute
 - 所在位置：Player Bottom Control Bar
@@ -477,7 +477,7 @@
 - 繁体中文：請先開啟「自動切換至播放列表中的下一條台詞」。
 - 触发延迟：1秒
 - Scenario ID：disabled.settings.play.auto_switch_gap
-- 所在位置：Settings -> Play -> `Auto Switch Gap` 步进框（`Auto Switch` 关闭时整框触发；可用状态下设置页全部 13 处 Stepper 的 `−` / `+` 按钮不展示 Tooltip）
+- 所在位置：Settings -> Play -> `Auto Switch Gap` 步进框（`Auto Switch` 关闭时整框触发；可用状态下设置页全部 14 处 Stepper 的 `−` / `+` 按钮不展示 Tooltip）
 
 ### 37. 设置 -> 字幕“恢复默认”按钮禁用（Subtitle Restore Defaults Disabled）
 - 英文：All subtitle settings are already at default values.
