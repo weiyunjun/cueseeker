@@ -878,16 +878,22 @@ final class AppCoordinator: ObservableObject {
                !pending.matches(folderPath: folderPath) {
                 library.pendingLibraryEpisodeScrollTarget = nil
             }
+        case .file:
+            library.pendingLibraryEpisodeScrollTarget = nil
+            if let pending = library.pendingFileScrollTarget,
+               !pending.matchesRootList() {
+                library.pendingFileScrollTarget = nil
+            }
         case .fileFolder(let rootPath):
             library.pendingLibraryEpisodeScrollTarget = nil
             if let pending = library.pendingFileScrollTarget,
-               !pending.matches(folderPath: rootPath) {
+               !pending.matchesFileFolder(rootPath: rootPath) {
                 library.pendingFileScrollTarget = nil
             }
         case .fileFiles(_, let folderPath):
             library.pendingLibraryEpisodeScrollTarget = nil
             if let pending = library.pendingFileScrollTarget,
-               !pending.matches(folderPath: folderPath) {
+               !pending.matchesFileFiles(folderPath: folderPath) {
                 library.pendingFileScrollTarget = nil
             }
         default:

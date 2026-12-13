@@ -65,8 +65,27 @@ extension AppCoordinator {
             return
         }
 
-        library.pendingFileScrollTarget = nil
-        navigateToFileFolder(rootURL: rootURL, folderPath: detail.folderPath)
+        library.refreshFileOnReappearanceIfNeeded()
+        let rootPath = rootURL.mediaPath
+        let normalizedFolder = MediaFolderPathMatching.normalizedFolderPath(detail.folderPath)
+        let normalizedRoot = MediaFolderPathMatching.normalizedFolderPath(rootPath)
+        if normalizedFolder == normalizedRoot {
+            library.pendingFileScrollTarget = .rootFolder(folderPath: rootPath)
+            navigateWorkbench(
+                to: .file,
+                trigger: "view_in_file"
+            )
+        } else {
+            library.pendingFileScrollTarget = .subfolder(
+                rootPath: rootPath,
+                folderPath: detail.folderPath
+            )
+            library.loadFileSubfolders(rootPath: rootPath)
+            navigateWorkbench(
+                to: .fileFolder(rootPath: rootPath),
+                trigger: "view_in_file"
+            )
+        }
     }
 
     func openLibraryVideoInFile(videoPath: String) {
@@ -84,7 +103,7 @@ extension AppCoordinator {
             return
         }
 
-        library.pendingFileScrollTarget = EpisodeScrollTarget(
+        library.pendingFileScrollTarget = .episode(
             folderPath: detail.folderPath,
             videoPath: standardizedVideoPath
         )

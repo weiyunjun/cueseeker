@@ -98,13 +98,26 @@ struct PointerHoverPressStateTests {
         #expect(mainModel.evaluate(surfaceShape: .grab, isMenuOpen: true, allowsMenuModalIBeam: true) == .arrow)
         #expect(mainModel.evaluate(surfaceShape: .iBeam, isMenuOpen: true, allowsMenuModalIBeam: true) == .iBeam)
 
-        // Active text drag always preserves I-beam regardless of menu/suppression state.
+        // Active text drag follows the live active-scope surface shape rather than
+        // forcing I-beam globally across blanks, chrome, or hand-cursor targets.
         #expect(mainModel.evaluate(
             surfaceShape: .arrow,
             isMenuOpen: true,
             isHoverSuppressed: true,
             hasActiveTextDrag: true
+        ) == .arrow)
+        #expect(mainModel.evaluate(
+            surfaceShape: .iBeam,
+            isMenuOpen: true,
+            isHoverSuppressed: true,
+            hasActiveTextDrag: true
         ) == .iBeam)
+        #expect(mainModel.evaluate(
+            surfaceShape: .grab,
+            isMenuOpen: false,
+            isHoverSuppressed: true,
+            hasActiveTextDrag: true
+        ) == .grab)
 
         // Independent Settings window preserves native I-beam during hover suppression,
         // while still suppressing pointing-hand grab shapes.

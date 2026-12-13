@@ -305,7 +305,11 @@ final class PlaybackCueResultReelAdapter {
         )?.selectedText(forUTF16Range: range)
     }
 
-    func selectableTextRects(at ordinal: Int, in rect: CGRect) -> [CGRect] {
+    func selectableTextRects(
+        at ordinal: Int,
+        in rect: CGRect,
+        constrainedToLine lineUTF16Range: NSRange? = nil
+    ) -> [CGRect] {
         guard let result = cueResult(at: ordinal) else {
             return []
         }
@@ -322,7 +326,7 @@ final class PlaybackCueResultReelAdapter {
             width: rect.width,
             viewportHeight: rect.height
         )
-        return plan.visibleTypographicRects(in: rect)
+        return plan.visibleTypographicRects(in: rect, constrainedToLine: lineUTF16Range)
     }
 
     func lineBands(at ordinal: Int, contentWidth: CGFloat) -> [PlaybackVirtualReelLineBand] {

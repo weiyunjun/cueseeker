@@ -224,6 +224,70 @@ struct EpisodeScrollTarget: Equatable, Sendable {
     }
 }
 
+struct FileScrollTarget: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case rootFolder(folderPath: String)
+        case subfolder(rootPath: String, folderPath: String)
+        case episode(folderPath: String, videoPath: String)
+    }
+
+    let requestID: UUID
+    let kind: Kind
+
+    init(requestID: UUID = UUID(), kind: Kind) {
+        self.requestID = requestID
+        self.kind = kind
+    }
+
+    static func rootFolder(folderPath: String) -> Self {
+        Self(kind: .rootFolder(folderPath: URL.fromMediaPath(folderPath).mediaPath))
+    }
+
+    static func subfolder(rootPath: String, folderPath: String) -> Self {
+        Self(kind: .subfolder(
+            rootPath: URL.fromMediaPath(rootPath).mediaPath,
+            folderPath: URL.fromMediaPath(folderPath).mediaPath
+        ))
+    }
+
+    static func episode(folderPath: String, videoPath: String) -> Self {
+        Self(kind: .episode(
+            folderPath: URL.fromMediaPath(folderPath).mediaPath,
+            videoPath: URL.fromMediaPath(videoPath).mediaPath
+        ))
+    }
+
+    var videoPath: String? {
+        if case .episode(_, let videoPath) = kind { return videoPath }
+        return nil
+    }
+
+    func matchesRootList() -> Bool {
+        if case .rootFolder = kind { return true }
+        return false
+    }
+
+    func matchesFileFolder(rootPath: String) -> Bool {
+        let normalized = MediaFolderPathMatching.normalizedFolderPath(
+            URL.fromMediaPath(rootPath).mediaPath
+        )
+        switch kind {
+        case .subfolder(let targetRoot, _):
+            return MediaFolderPathMatching.normalizedFolderPath(targetRoot) == normalized
+        case .episode(let folderPath, _):
+            return MediaFolderPathMatching.normalizedFolderPath(folderPath) == normalized
+        case .rootFolder:
+            return false
+        }
+    }
+
+    func matchesFileFiles(folderPath: String) -> Bool {
+        guard case .episode(let targetFolder, _) = kind else { return false }
+        return MediaFolderPathMatching.normalizedFolderPath(targetFolder)
+            == MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
+    }
+}
+
 @MainActor
 final class LibraryStore: ObservableObject {
     let userDefaults: UserDefaults
@@ -331,7 +395,7 @@ final class LibraryStore: ObservableObject {
     @Published var fileObjectStatusByFolderPath: [String: LibraryStatus] = [:]
     @Published var fileTreeRevision = 0
     @Published var pendingLibraryEpisodeScrollTarget: EpisodeScrollTarget?
-    @Published var pendingFileScrollTarget: EpisodeScrollTarget?
+    @Published var pendingFileScrollTarget: FileScrollTarget?
 
     func consumePendingLibraryEpisodeScrollTarget(requestID: UUID) {
         guard pendingLibraryEpisodeScrollTarget?.requestID == requestID else {

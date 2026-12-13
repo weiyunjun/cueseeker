@@ -224,6 +224,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let startWindowPoint: CGPoint
         var explicitTableCoordinator: WeakBox<SubtitleTableView.Coordinator>? = nil
         var explicitTableAnchor: SubtitleTableTextPosition? = nil
+        var defersConsumptionUntilActivated: Bool = false
+        var onDragActivate: (@MainActor () -> Void)? = nil
+        weak var originRowCardProbe: WorkbenchCardInteractionProbeView? = nil
     }
 
     private struct ActiveFlowDragSession {
@@ -283,6 +286,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         case scrollbar
         case editableTextInput
         case interactiveControl
+        case clickableSelectableText(WorkbenchSelectableTextNSView)
+        case clickableRowCard(WorkbenchCardInteractionProbeView)
         case selectableStaticText(WorkbenchSelectableTextNSView)
         case dedicatedTableSurface
         case dedicatedReelSurface
@@ -397,6 +402,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             }
         }
         return nil
+    }
+
+    func activeDragScope(in window: NSWindow) -> StaticTextFlowScope? {
+        guard let drag = existingState(for: window)?.activeDragSession,
+              drag.window === window
+        else {
+            return nil
+        }
+        return drag.scope
     }
 
     func isDraggingFlowSelection(in window: NSWindow?) -> Bool {
@@ -849,18 +863,25 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     func armTableDrag(
         coordinator: SubtitleTableView.Coordinator,
         startWindowPoint: CGPoint,
-        anchor: SubtitleTableTextPosition
+        anchor: SubtitleTableTextPosition,
+        clearsExistingSelectionImmediately: Bool = true,
+        defersConsumptionUntilActivated: Bool = false,
+        onDragActivate: (@MainActor () -> Void)? = nil
     ) {
         guard let window = coordinator.container?.window ?? coordinator.headerView?.window else { return }
         let state = state(for: window)
         resetActiveDrags(in: state, reapplyCursor: false)
-        clearReadOnlySelections(in: window)
+        if clearsExistingSelectionImmediately {
+            clearReadOnlySelections(in: window)
+        }
         state.armedDragSession = ArmedContainerDragSession(
             window: window as? CueSeekerWindow,
             container: container(for: coordinator.interfaceLayerContext.layer, in: window),
             startWindowPoint: startWindowPoint,
             explicitTableCoordinator: WeakBox(coordinator),
-            explicitTableAnchor: anchor
+            explicitTableAnchor: anchor,
+            defersConsumptionUntilActivated: defersConsumptionUntilActivated,
+            onDragActivate: onDragActivate
         )
     }
 
@@ -1029,7 +1050,18 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             if let selectable = view as? WorkbenchSelectableTextNSView, selectable.canInteract {
                 if selectable.onTap != nil {
                     let isInsideHotspot = selectable.tapContainsWindowPoint?(windowPoint) ?? true
-                    return isInsideHotspot ? .interactiveControl : .nonInteractiveBlank
+                    if isInsideHotspot {
+                        return selectable.isSelectable
+                            ? .clickableSelectableText(selectable)
+                            : .interactiveControl
+                    }
+                    return .nonInteractiveBlank
+                }
+                if let cardProbe = WorkbenchCardInteractionProbeView.activeClickableCard(
+                    atWindowPoint: windowPoint,
+                    in: window
+                ) {
+                    return .clickableRowCard(cardProbe)
                 }
                 return .selectableStaticText(selectable)
             }
@@ -1069,6 +1101,12 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         if CueSeekerNativeDragRegionView.containsActiveRegion(atWindowPoint: windowPoint, in: window) {
             return .interactiveControl
         }
+        if let cardProbe = WorkbenchCardInteractionProbeView.activeClickableCard(
+            atWindowPoint: windowPoint,
+            in: window
+        ) {
+            return .clickableRowCard(cardProbe)
+        }
         return .nonInteractiveBlank
     }
 
@@ -1088,6 +1126,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let clickedContainer = resolveContentContainer(atWindowPoint: windowPoint, event: event, in: window)
         let hitKind = classifyLeftClickHit(hitView, atWindowPoint: windowPoint, in: window)
 
+        let onDragActivate: (@MainActor () -> Void)?
+        let originRowCardProbe: WorkbenchCardInteractionProbeView?
         switch hitKind {
         case .scrollbar, .interactiveControl, .dedicatedReelSurface, .dedicatedTableSurface:
             return
@@ -1097,9 +1137,19 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             guard clickedContainer.allowsExternalTextDrag else { return }
             clearReadOnlySelections(in: window)
             return
+        case .clickableSelectableText(let selectable):
+            guard clickedContainer.allowsExternalTextDrag else { return }
+            onDragActivate = { [weak selectable] in selectable?.cancelPendingTap() }
+            originRowCardProbe = nil
+        case .clickableRowCard(let probe):
+            guard clickedContainer.allowsExternalTextDrag else { return }
+            onDragActivate = nil
+            originRowCardProbe = probe
         case .selectableStaticText, .nonInteractiveBlank:
             guard clickedContainer.allowsExternalTextDrag else { return }
             clearReadOnlySelections(in: window)
+            onDragActivate = nil
+            originRowCardProbe = nil
         }
 
         guard contentFrame.width > 0,
@@ -1119,7 +1169,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         state.armedDragSession = ArmedContainerDragSession(
             window: window,
             container: clickedContainer,
-            startWindowPoint: windowPoint
+            startWindowPoint: windowPoint,
+            onDragActivate: onDragActivate,
+            originRowCardProbe: originRowCardProbe
         )
     }
 
@@ -1166,18 +1218,20 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return .passthrough
         }
 
+        let consumesWhileArmed = armed.explicitTableAnchor != nil && !armed.defersConsumptionUntilActivated
+
         guard hypot(
             currentWindowPoint.x - armed.startWindowPoint.x,
             currentWindowPoint.y - armed.startWindowPoint.y
         ) >= Self.dragThreshold else {
-            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+            return consumesWhileArmed ? .consume : .passthrough
         }
 
         guard let snapshot = buildFlowSnapshot(in: window, preferredScope: nil, container: armed.container) else {
             return .passthrough
         }
         guard let focusPos = project(windowPoint: currentWindowPoint, in: snapshot) else {
-            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+            return consumesWhileArmed ? .consume : .passthrough
         }
         let anchorCursor: FlowCursor? = {
             if let explicitCoord = armed.explicitTableCoordinator?.value,
@@ -1199,10 +1253,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard let anchorPos = anchorCursor,
               hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
         else {
-            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+            return consumesWhileArmed ? .consume : .passthrough
         }
 
         state.armedDragSession = nil
+        armed.onDragActivate?()
         let anchor = FlowAnchor(start: anchorPos, end: anchorPos)
         clearReadOnlySelections(in: window)
         var dragSession = ActiveFlowDragSession(
@@ -1235,11 +1290,19 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard let state = existingState(for: window) else {
             return .passthrough
         }
-        let hadTableArmedDrag = state.armedDragSession?.explicitTableAnchor != nil
+        let armed = state.armedDragSession
         state.armedDragSession = nil
 
         guard let dragSession = state.activeDragSession else {
-            return hadTableArmedDrag ? .consume : .passthrough
+            if let probe = armed?.originRowCardProbe {
+                if probe.containsClickableBody(atWindowPoint: event.locationInWindow, in: window) {
+                    probe.onCardTap?()
+                }
+                return .consume
+            }
+            let consumedArmedTableDrag = armed?.explicitTableAnchor != nil
+                && armed?.defersConsumptionUntilActivated != true
+            return consumedArmedTableDrag ? .consume : .passthrough
         }
 
         let currentWindowPoint = event.locationInWindow

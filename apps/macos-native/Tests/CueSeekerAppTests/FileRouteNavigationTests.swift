@@ -883,6 +883,30 @@ struct FileRouteNavigationTests {
         app.goBackInWorkbench()
         #expect(app.library.pendingFileScrollTarget == nil)
 
+        // 3b. Folder View in File jumps to the hosting File list (L1 for root, L2 for subfolder) with folder scroll target.
+        app.navigateWorkbench(to: .library)
+        app.openLibraryFolderInFile(folderPath: rootDirectAndSub.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .file)
+        #expect(app.library.pendingFileScrollTarget?.kind == .rootFolder(folderPath: rootDirectAndSub.mediaPath))
+        app.goBackInWorkbench()
+        #expect(app.library.pendingFileScrollTarget == nil)
+
+        app.openLibraryFolderInFile(folderPath: subOfDirectRoot.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .fileFolder(rootPath: rootDirectAndSub.mediaPath))
+        #expect(
+            app.library.pendingFileScrollTarget?.kind == .subfolder(
+                rootPath: rootDirectAndSub.mediaPath,
+                folderPath: subOfDirectRoot.mediaPath
+            )
+        )
+        app.goBackInWorkbench()
+        #expect(app.library.pendingFileScrollTarget == nil)
+
+        app.toast.dismissAll()
+        app.openLibraryFolderInFile(folderPath: rootEmpty.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .library)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.folderNotInLibrary)
+
         // 4. Recent Excerpt List View in Excerpt navigates when live and warns when deleted.
         let excerptDB = try #require(app.excerpt.database)
         let list = try excerptDB.createExcerptList(name: "Favorites")

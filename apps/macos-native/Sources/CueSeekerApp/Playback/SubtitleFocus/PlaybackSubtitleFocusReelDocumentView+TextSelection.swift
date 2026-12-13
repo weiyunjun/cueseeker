@@ -37,10 +37,24 @@ extension PlaybackSubtitleFocusReelDocumentView {
         guard !isEditingCollage, let contentAdapter else {
             return .arrow
         }
-        if isSelectingText {
-            return .iBeam
-        }
         let point = convert(windowPoint, from: nil)
+        guard visibleRect.contains(point) else {
+            return .arrow
+        }
+        if isSelectingText {
+            guard let sel = textSelection,
+                  let placement = textPlacement(containing: point),
+                  placement.ordinal == sel.ordinal
+            else {
+                return .arrow
+            }
+            let isOverActiveLine = contentAdapter.selectableTextRects(
+                at: placement.ordinal,
+                in: cueContentRect(for: placement.rect),
+                constrainedToLine: sel.lineUTF16Range
+            ).contains { $0.contains(point) }
+            return isOverActiveLine ? .iBeam : .arrow
+        }
         guard let placement = textPlacement(containing: point) else {
             return .arrow
         }

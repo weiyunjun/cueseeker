@@ -305,10 +305,18 @@ struct PlaybackCueResultLayoutPlan {
     let cueTextWidth: CGFloat
     let extent: PlaybackVirtualReelItemExtent
 
-    func typographicRects(in resultRect: CGRect) -> [CGRect] {
+    func typographicRects(
+        in resultRect: CGRect,
+        constrainedToLine lineUTF16Range: NSRange? = nil
+    ) -> [CGRect] {
         let contentRect = cueTextRect(in: resultRect)
-        return visualLines.map { visualLine in
-            CGRect(
+        return visualLines.compactMap { visualLine in
+            if let lineUTF16Range,
+               NSIntersectionRange(visualLine.line.characterRange, lineUTF16Range).length == 0
+            {
+                return nil
+            }
+            return CGRect(
                 x: contentRect.minX + visualLine.line.usedRect.minX,
                 y: contentRect.minY + visualLine.typographicTop,
                 width: visualLine.line.usedRect.width,
@@ -317,8 +325,11 @@ struct PlaybackCueResultLayoutPlan {
         }
     }
 
-    func visibleTypographicRects(in resultRect: CGRect) -> [CGRect] {
-        return typographicRects(in: resultRect).compactMap { lineRect in
+    func visibleTypographicRects(
+        in resultRect: CGRect,
+        constrainedToLine lineUTF16Range: NSRange? = nil
+    ) -> [CGRect] {
+        return typographicRects(in: resultRect, constrainedToLine: lineUTF16Range).compactMap { lineRect in
             let visibleRect = lineRect.intersection(resultRect)
             guard !visibleRect.isNull,
                   visibleRect.width > 0,

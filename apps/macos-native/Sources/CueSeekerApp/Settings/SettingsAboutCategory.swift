@@ -167,7 +167,7 @@ struct SettingsAboutCategory: View {
                 weight: WorkbenchControlMetrics.redesignFontWeightControl,
                 color: WorkbenchRedesignColors.textSecondary,
                 lineLimit: 1,
-                preferredPointerShape: isRepositoryHovered ? .grab : .arrow,
+                preferredPointerShape: .grab,
                 showsUnderline: isRepositoryHovered,
                 onTap: {
                     settingsStore.openGitHubRepository()

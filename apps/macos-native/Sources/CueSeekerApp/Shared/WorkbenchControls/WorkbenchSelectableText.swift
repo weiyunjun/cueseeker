@@ -6,10 +6,19 @@ private struct WorkbenchLazyItemIDKey: EnvironmentKey {
     static let defaultValue: AnyHashable? = nil
 }
 
+private struct WorkbenchInsideClickableRowCardKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var workbenchLazyItemID: AnyHashable? {
         get { self[WorkbenchLazyItemIDKey.self] }
         set { self[WorkbenchLazyItemIDKey.self] = newValue }
+    }
+
+    var workbenchInsideClickableRowCard: Bool {
+        get { self[WorkbenchInsideClickableRowCardKey.self] }
+        set { self[WorkbenchInsideClickableRowCardKey.self] = newValue }
     }
 }
 
@@ -42,10 +51,12 @@ struct WorkbenchSelectableText: View {
     var truncationTooltipScenarioID: String? = nil
     var lazyLineIndex: Int = 0
     var prefersNewlineHorizontalCopySeparator: Bool = false
+    var usesNativeMultilineHeight: Bool = false
 
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchLazyItemID) private var lazyItemID
+    @Environment(\.workbenchInsideClickableRowCard) private var isInsideClickableRowCard
 
     init(
         _ text: String,
@@ -66,7 +77,8 @@ struct WorkbenchSelectableText: View {
         tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
         lazyLineIndex: Int = 0,
-        prefersNewlineHorizontalCopySeparator: Bool = false
+        prefersNewlineHorizontalCopySeparator: Bool = false,
+        usesNativeMultilineHeight: Bool = false
     ) {
         self.text = text
         self.fullCopyText = fullCopyText
@@ -87,6 +99,7 @@ struct WorkbenchSelectableText: View {
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
         self.lazyLineIndex = lazyLineIndex
         self.prefersNewlineHorizontalCopySeparator = prefersNewlineHorizontalCopySeparator
+        self.usesNativeMultilineHeight = usesNativeMultilineHeight
     }
 
     private var swiftUIFont: Font {
@@ -130,7 +143,8 @@ struct WorkbenchSelectableText: View {
             lineHeight: resolvedLineHeight,
             truncationMode: truncationMode,
             truncatesTail: truncationMode == .tail,
-            usesNativeTextView: usesNativeTextView
+            usesNativeTextView: usesNativeTextView,
+            usesNativeMultilineHeight: usesNativeMultilineHeight
         ) {
             Text(text)
                 .font(swiftUIFont)
@@ -168,7 +182,8 @@ struct WorkbenchSelectableText: View {
                     truncatesTail: truncationMode == .tail,
                     truncationMode: truncationMode,
                     isSelectable: isSelectable,
-                    preferredPointerShape: preferredPointerShape,
+                    allowsMultiClickSelection: !isInsideClickableRowCard && onTap == nil,
+                    preferredPointerShape: (isInsideClickableRowCard && onTap == nil) ? .grab : preferredPointerShape,
                     showsUnderline: showsUnderline,
                     allowsMenuModalInteraction: allowsMenuModalInteraction,
                     onTap: onTap,
@@ -233,6 +248,7 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
     let usesNativeTextView: Bool
+    let usesNativeMultilineHeight: Bool
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -255,6 +271,23 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
                 resolvedHeight = subview.sizeThatFits(.unspecified).height
             }
             return CGSize(width: resolvedWidth, height: resolvedHeight)
+        }
+        if usesNativeTextView,
+           usesNativeMultilineHeight,
+           lineLimit == nil,
+           let proposedWidth = proposal.width,
+           proposedWidth.isFinite,
+           proposedWidth > 0
+        {
+            let measuredHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
+                for: text,
+                font: font,
+                lineHeight: lineHeight,
+                lineLimit: nil,
+                truncatesTail: truncatesTail,
+                width: proposedWidth
+            )
+            return CGSize(width: proposedWidth, height: measuredHeight)
         }
         let baseSize = subview.sizeThatFits(proposal)
         guard let lineHeight, lineHeight > 0 else {
@@ -330,6 +363,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let truncatesTail: Bool
     let truncationMode: Text.TruncationMode?
     let isSelectable: Bool
+    let allowsMultiClickSelection: Bool
     let preferredPointerShape: PointerShape
     let showsUnderline: Bool
     let allowsMenuModalInteraction: Bool
@@ -372,6 +406,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             truncatesTail: truncatesTail,
             truncationMode: truncationMode,
             isSelectable: isSelectable,
+            allowsMultiClickSelection: allowsMultiClickSelection,
             preferredPointerShape: preferredPointerShape,
             showsUnderline: showsUnderline,
             allowsMenuModalInteraction: allowsMenuModalInteraction,
@@ -605,6 +640,7 @@ final class WorkbenchSelectableTextNSView:
     private(set) var truncatesTail: Bool = true
     private(set) var truncationMode: Text.TruncationMode? = nil
     private(set) var isSelectable: Bool = true
+    private(set) var allowsMultiClickSelection: Bool = true
     private(set) var preferredPointerShape: PointerShape = .iBeam
     private(set) var showsUnderline: Bool = false
     private(set) var allowsMenuModalInteraction: Bool = false
@@ -771,6 +807,7 @@ final class WorkbenchSelectableTextNSView:
         truncatesTail: Bool,
         truncationMode: Text.TruncationMode? = nil,
         isSelectable: Bool,
+        allowsMultiClickSelection: Bool = true,
         preferredPointerShape: PointerShape,
         showsUnderline: Bool,
         allowsMenuModalInteraction: Bool = false,
@@ -798,6 +835,7 @@ final class WorkbenchSelectableTextNSView:
             || self.truncatesTail != truncatesTail
             || self.truncationMode != truncationMode
             || self.isSelectable != isSelectable
+            || self.allowsMultiClickSelection != allowsMultiClickSelection
             || self.preferredPointerShape != preferredPointerShape
             || self.showsUnderline != showsUnderline
             || self.allowsMenuModalInteraction != allowsMenuModalInteraction
@@ -823,6 +861,7 @@ final class WorkbenchSelectableTextNSView:
         self.truncatesTail = truncatesTail
         self.truncationMode = truncationMode
         self.isSelectable = isSelectable
+        self.allowsMultiClickSelection = allowsMultiClickSelection
         self.preferredPointerShape = preferredPointerShape
         self.showsUnderline = showsUnderline
         self.allowsMenuModalInteraction = allowsMenuModalInteraction
@@ -998,6 +1037,10 @@ final class WorkbenchSelectableTextNSView:
         AppPointerShape.restate(in: window)
     }
 
+    func cancelPendingTap() {
+        isTrackingMouse = false
+    }
+
     func pointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
         guard canInteract,
               let clipRect = visibleWindowClipRect(),
@@ -1009,7 +1052,10 @@ final class WorkbenchSelectableTextNSView:
         guard layoutBounds.contains(point) else {
             return .arrow
         }
-        if onTap != nil || lineLimit == 1 || containsText(at: point) {
+        if let tapContainsWindowPoint, onTap != nil, !tapContainsWindowPoint(windowPoint) {
+            return .arrow
+        }
+        if containsText(at: point) {
             return preferredPointerShape
         }
         return .arrow
@@ -1076,6 +1122,7 @@ final class WorkbenchSelectableTextNSView:
         }
 
         isTrackingMouse = false
+        guard allowsMultiClickSelection else { return }
         let clickCount = max(1, event.clickCount)
         guard clickCount >= 2 else { return }
 
@@ -1590,6 +1637,7 @@ final class WorkbenchSelectableTextNSView:
     }
 
     private func containsText(at point: CGPoint) -> Bool {
+        updateTextLayout()
         let origin = textOrigin()
         return lineUsedRects(at: origin).contains {
             $0.insetBy(dx: -2, dy: -2).contains(point)

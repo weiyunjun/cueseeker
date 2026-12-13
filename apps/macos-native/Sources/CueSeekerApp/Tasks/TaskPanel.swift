@@ -115,14 +115,50 @@ struct TaskPanel: View {
         )
     }
 
+    static let twoLineCardHeight: CGFloat = WorkbenchControlMetrics.redesignCardBaselineHeight
+    static let threeLineCardHeight: CGFloat =
+        WorkbenchControlMetrics.redesignCardBaselineHeight
+        + WorkbenchControlMetrics.redesignSpacing1
+        + WorkbenchControlMetrics.redesignTaskCardLine3Height
+
+    static func cardHeight(for entry: TaskQueueEntry) -> CGFloat {
+        (entry.record.state == .running && entry.record.kind != .removeFolder)
+            ? threeLineCardHeight
+            : twoLineCardHeight
+    }
+
+    static func cardHeight(for record: TaskRecord) -> CGFloat {
+        (record.state == .incomplete && record.displayErrorMessage != nil)
+            ? threeLineCardHeight
+            : twoLineCardHeight
+    }
+
     private var currentTabSlotIDs: [String] {
         switch tasks.selectedTab {
         case .current:
-            return tasks.current.map { AccessibilityNodeID.taskCardAction("current-\($0.id)") }
+            return tasks.current.flatMap {
+                let cardID = "current-\($0.id)"
+                return [
+                    AccessibilityNodeID.taskCard(cardID),
+                    AccessibilityNodeID.taskCardAction(cardID)
+                ]
+            }
         case .completed:
-            return tasks.completed.map { AccessibilityNodeID.taskCardAction("history-\($0.id)") }
+            return tasks.completed.flatMap {
+                let cardID = "history-\($0.id)"
+                return [
+                    AccessibilityNodeID.taskCard(cardID),
+                    AccessibilityNodeID.taskCardAction(cardID)
+                ]
+            }
         case .incomplete:
-            return tasks.incomplete.map { AccessibilityNodeID.taskCardAction("history-\($0.id)") }
+            return tasks.incomplete.flatMap {
+                let cardID = "history-\($0.id)"
+                return [
+                    AccessibilityNodeID.taskCard(cardID),
+                    AccessibilityNodeID.taskCardAction(cardID)
+                ]
+            }
         }
     }
 
@@ -134,26 +170,38 @@ struct TaskPanel: View {
             if tasks.current.isEmpty {
                 emptyTabView(icon: .taskCheck, message: L("task.empty.current"))
             } else {
-                scrollableCardList {
-                    ForEach(tasks.current) { entry in
-                        let cardID = "current-\(entry.id)"
-                        let items = currentMenuItems(for: entry)
-                        TaskCurrentCard(
-                            cardID: cardID,
-                            entry: entry,
-                            isCardMenuOpen: activeMenu?.ownerID == cardID,
-                            isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                            isRightClickEnabled: isRightClickEnabled,
-                            onOpenButtonMenu: { anchor in
-                                toggleMenu(for: cardID, anchor: anchor, items: items)
-                            },
-                            onOpenContextMenu: { windowPoint in
-                                openContextMenu(for: cardID, at: windowPoint, items: items)
-                            }
-                        )
-                        .id(cardID)
-                        .workbenchLazyItemID(cardID)
-                    }
+                let cardIDs = tasks.current.map { "current-\($0.id)" }
+                let heights = tasks.current.map(Self.cardHeight(for:))
+                TaskWindowedCardList(
+                    tabID: tasks.selectedTab,
+                    cardIDs: cardIDs,
+                    itemHeights: heights,
+                    slotIDs: currentTabSlotIDs,
+                    lazyTextItems: tabLazyTextItems,
+                    activeMenuOwnerID: activeMenu?.ownerID
+                ) { index in
+                    let entry = tasks.current[index]
+                    let cardID = cardIDs[index]
+                    let items = currentMenuItems(for: entry)
+                    TaskCurrentCard(
+                        cardID: cardID,
+                        entry: entry,
+                        cardHeight: heights[index],
+                        isCardMenuOpen: activeMenu?.ownerID == cardID,
+                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+                        isRightClickEnabled: isRightClickEnabled,
+                        onTap: {
+                            tasks.openTaskDetail(id: entry.id)
+                        },
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: cardID, anchor: anchor, items: items)
+                        },
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: cardID, at: windowPoint, items: items)
+                        }
+                    )
+                    .id(cardID)
+                    .workbenchLazyItemID(cardID)
                 }
             }
         case .completed, .incomplete:
@@ -162,26 +210,38 @@ struct TaskPanel: View {
             if records.isEmpty {
                 emptyTabView(icon: .taskCross, message: L(emptyKey))
             } else {
-                scrollableCardList {
-                    ForEach(records) { record in
-                        let cardID = "history-\(record.id)"
-                        let items = historyMenuItems(for: record)
-                        TaskHistoryCard(
-                            cardID: cardID,
-                            record: record,
-                            isCardMenuOpen: activeMenu?.ownerID == cardID,
-                            isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                            isRightClickEnabled: isRightClickEnabled,
-                            onOpenButtonMenu: { anchor in
-                                toggleMenu(for: cardID, anchor: anchor, items: items)
-                            },
-                            onOpenContextMenu: { windowPoint in
-                                openContextMenu(for: cardID, at: windowPoint, items: items)
-                            }
-                        )
-                        .id(cardID)
-                        .workbenchLazyItemID(cardID)
-                    }
+                let cardIDs = records.map { "history-\($0.id)" }
+                let heights = records.map(Self.cardHeight(for:))
+                TaskWindowedCardList(
+                    tabID: tasks.selectedTab,
+                    cardIDs: cardIDs,
+                    itemHeights: heights,
+                    slotIDs: currentTabSlotIDs,
+                    lazyTextItems: tabLazyTextItems,
+                    activeMenuOwnerID: activeMenu?.ownerID
+                ) { index in
+                    let record = records[index]
+                    let cardID = cardIDs[index]
+                    let items = historyMenuItems(for: record)
+                    TaskHistoryCard(
+                        cardID: cardID,
+                        record: record,
+                        cardHeight: heights[index],
+                        isCardMenuOpen: activeMenu?.ownerID == cardID,
+                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+                        isRightClickEnabled: isRightClickEnabled,
+                        onTap: {
+                            tasks.openTaskDetail(id: record.id)
+                        },
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: cardID, anchor: anchor, items: items)
+                        },
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: cardID, at: windowPoint, items: items)
+                        }
+                    )
+                    .id(cardID)
+                    .workbenchLazyItemID(cardID)
                 }
             }
         }
@@ -350,28 +410,104 @@ struct TaskPanel: View {
             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
     }
 
-    private func scrollableCardList<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        let rows = content()
-        return WorkbenchScrollView(
-            accessibilityRevealTopInset: 0,
-            accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignDialogInset,
-            lazyTextItems: tabLazyTextItems
-        ) {
-            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                rows
-            }
-            .workbenchAccessibilityFocusRange(
-                id: "taskPanel.cards",
-                source: .slots(currentTabSlotIDs),
-                revealItemID: AccessibilityNodeID.taskCardID(from:)
+}
+
+private struct TaskWindowedCardList<CardContent: View>: View {
+    let tabID: TaskQueueTab
+    let cardIDs: [String]
+    let itemHeights: [CGFloat]
+    let slotIDs: [String]
+    let lazyTextItems: [WorkbenchLazyTextItem]?
+    let activeMenuOwnerID: String?
+    @ViewBuilder let cardContent: (Int) -> CardContent
+
+    @State private var scrollController = WorkbenchScrollViewController()
+    @State private var viewportOffsetY: CGFloat = 0
+    @State private var observedViewportHeight: CGFloat = WorkbenchControlMetrics.redesignTaskPanelHeight
+    @State private var focusedNodeID: String?
+
+    var body: some View {
+        let plan = WorkbenchVerticalListPlan.make(
+            itemHeights: itemHeights,
+            spacing: WorkbenchControlMetrics.redesignSpacing4
+        )
+        let indexByCardID = Dictionary(
+            cardIDs.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let bottomInset = WorkbenchControlMetrics.redesignDialogInset
+        let expectedContentHeight = plan.totalHeight + bottomInset
+
+        GeometryReader { geo in
+            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : observedViewportHeight)
+            var pinnedIndices: Set<Int> = []
+            let _ = {
+                if let activeMenuOwnerID, let idx = indexByCardID[activeMenuOwnerID] {
+                    pinnedIndices.insert(idx)
+                }
+                if let focusedNodeID,
+                   let focusedCardID = AccessibilityNodeID.taskCardID(from: focusedNodeID),
+                   let idx = indexByCardID[focusedCardID]
+                {
+                    pinnedIndices.insert(idx)
+                }
+                scrollController.onVerticalScrollChange = { offset, height in
+                    if abs(offset - viewportOffsetY) > 0.5 {
+                        viewportOffsetY = offset
+                    }
+                    if height > 0, abs(height - observedViewportHeight) > 0.5 {
+                        observedViewportHeight = height
+                    }
+                }
+            }()
+            let visibleRange = max(0, viewportOffsetY) ... (max(0, viewportOffsetY) + viewportHeight)
+            let mountedIndices = plan.visibleIndices(
+                in: visibleRange,
+                overscan: 360,
+                pinnedIndices: pinnedIndices
             )
-            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            WorkbenchScrollView(
+                accessibilityRevealTopInset: 0,
+                accessibilityRevealBottomInset: bottomInset,
+                controller: scrollController,
+                lazyTextItems: lazyTextItems
+            ) {
+                WorkbenchVerticalListLayout(totalHeight: plan.totalHeight) {
+                    ForEach(mountedIndices, id: \.self) { index in
+                        cardContent(index)
+                            .layoutValue(key: WorkbenchVerticalListSlotKey.self, value: plan.slots[index])
+                    }
+                }
+                .workbenchAccessibilityFocusRange(
+                    id: "taskPanel.cards",
+                    source: .slots(slotIDs),
+                    ownsReveal: true,
+                    onFocusChange: { nodeID in
+                        focusedNodeID = nodeID
+                    },
+                    reveal: { nodeID, _ in
+                        focusedNodeID = nodeID
+                        guard let cardID = AccessibilityNodeID.taskCardID(from: nodeID),
+                              let index = indexByCardID[cardID],
+                              plan.slots.indices.contains(index)
+                        else {
+                            return
+                        }
+                        let slot = plan.slots[index]
+                        scrollController.scroll(
+                            to: .range(minY: slot.minY, maxY: slot.maxY),
+                            alignment: .minimal(topPadding: 0, bottomPadding: bottomInset),
+                            expectedMinContentHeight: expectedContentHeight
+                        )
+                    }
+                )
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.bottom, bottomInset)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
         }
-        .id(tasks.selectedTab)
+        .id(tabID)
     }
 }
 
@@ -379,9 +515,11 @@ private struct TaskCurrentCard: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let cardID: String
     let entry: TaskQueueEntry
+    let cardHeight: CGFloat
     let isCardMenuOpen: Bool
     let isButtonMenuOpen: Bool
     let isRightClickEnabled: Bool
+    let onTap: () -> Void
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
@@ -392,7 +530,9 @@ private struct TaskCurrentCard: View {
             isCardMenuOpen: isCardMenuOpen,
             isButtonMenuOpen: isButtonMenuOpen,
             isRightClickEnabled: isRightClickEnabled,
+            cardAccessibilityNodeID: AccessibilityNodeID.taskCard(cardID),
             moreAccessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
+            onTap: onTap,
             onOpenButtonMenu: onOpenButtonMenu,
             onOpenContextMenu: onOpenContextMenu
         ) {
@@ -406,6 +546,7 @@ private struct TaskCurrentCard: View {
                 }
             }
         }
+        .frame(height: cardHeight, alignment: .topLeading)
     }
 }
 
@@ -466,9 +607,11 @@ private struct TaskHistoryCard: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let cardID: String
     let record: TaskRecord
+    let cardHeight: CGFloat
     let isCardMenuOpen: Bool
     let isButtonMenuOpen: Bool
     let isRightClickEnabled: Bool
+    let onTap: () -> Void
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
@@ -479,7 +622,9 @@ private struct TaskHistoryCard: View {
             isCardMenuOpen: isCardMenuOpen,
             isButtonMenuOpen: isButtonMenuOpen,
             isRightClickEnabled: isRightClickEnabled,
+            cardAccessibilityNodeID: AccessibilityNodeID.taskCard(cardID),
             moreAccessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
+            onTap: onTap,
             onOpenButtonMenu: onOpenButtonMenu,
             onOpenContextMenu: onOpenContextMenu
         ) {
@@ -512,6 +657,7 @@ private struct TaskHistoryCard: View {
                 }
             }
         }
+        .frame(height: cardHeight, alignment: .topLeading)
     }
 }
 

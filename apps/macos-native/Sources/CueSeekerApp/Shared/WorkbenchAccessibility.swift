@@ -79,6 +79,7 @@ enum AccessibilityNodeID {
     static let renameConfirm = "rename.confirm"
     static func remoteFolderCard(_ itemID: String) -> String { "remote.folder.card.\(itemID)" }
     static func remoteFolderEnter(_ itemID: String) -> String { "remote.folder.enter.\(itemID)" }
+    static func taskCard(_ cardID: String) -> String { "task.card.\(cardID)" }
     static func taskCardAction(_ cardID: String) -> String { "task.card.action.\(cardID)" }
 
     static let workbenchNoFolderGoToFile = "workbench.empty.noFolderGoToFile"
@@ -89,6 +90,7 @@ enum AccessibilityNodeID {
 
     static func workbenchFileCard(_ path: String) -> String { "workbench.file.card.\(path)" }
     static func workbenchFileCardMore(_ path: String) -> String { "workbench.file.cardMore.\(path)" }
+    static func workbenchFileRow(_ path: String) -> String { "workbench.file.row.\(path)" }
     static func workbenchFileRowMore(_ path: String) -> String { "workbench.file.rowMore.\(path)" }
 
     static func workbenchMediaCard(_ cardID: String) -> String { "workbench.media.card.\(cardID)" }
@@ -151,11 +153,14 @@ enum AccessibilityNodeID {
     }
 
     static func taskCardID(from nodeID: String) -> String? {
-        nodeID.hasPrefix("task.card.action.") ? String(nodeID.dropFirst("task.card.action.".count)) : nil
+        for prefix in ["task.card.action.", "task.card."] where nodeID.hasPrefix(prefix) {
+            return String(nodeID.dropFirst(prefix.count))
+        }
+        return nil
     }
 
     static func workbenchFileItemPath(from nodeID: String) -> String? {
-        for prefix in ["workbench.file.card.", "workbench.file.cardMore.", "workbench.file.rowMore."]
+        for prefix in ["workbench.file.cardMore.", "workbench.file.card.", "workbench.file.rowMore.", "workbench.file.row."]
             where nodeID.hasPrefix(prefix)
         {
             return String(nodeID.dropFirst(prefix.count))
@@ -417,6 +422,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         var group: Int
         var subOrder: Int
         var source: AccessibilityRangeSource
+        var ownsReveal: Bool = false
         var reveal: (_ nodeID: String, _ forward: Bool) -> Void
         var onFocusChange: ((_ nodeID: String?) -> Void)?
         var onActivateSlot: ((_ nodeID: String) -> Bool)?
@@ -953,6 +959,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         group: Int = 0,
         subOrder: Int = 0,
         source: AccessibilityRangeSource,
+        ownsReveal: Bool = false,
         reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void,
         onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
         onActivateSlot: ((_ nodeID: String) -> Bool)? = nil
@@ -965,6 +972,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             group: group,
             subOrder: subOrder,
             source: source,
+            ownsReveal: ownsReveal,
             reveal: reveal,
             onFocusChange: onFocusChange,
             onActivateSlot: onActivateSlot
@@ -1134,10 +1142,10 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             unfocusAllTextInputs(in: scope.windowDomain)
         }
         if let node, previous != nextFocus { node.onVisualFocusChange(true) }
-        if let mediaGridRange = ranges[scope]?.values.first(where: {
-            $0.source.gridDescriptor != nil && $0.source.contains(nodeID)
+        if let ownedRange = ranges[scope]?.values.first(where: {
+            ($0.source.gridDescriptor != nil || $0.ownsReveal) && $0.source.contains(nodeID)
         }) {
-            mediaGridRange.reveal(nodeID, forwardRevealHint)
+            ownedRange.reveal(nodeID, forwardRevealHint)
         } else if let node, Self.canRevealMountedNode(node) {
             revealMountedNode(node)
         } else if let parentID = AccessibilityNodeID.workbenchMediaParentCardNodeID(for: nodeID),
@@ -1551,7 +1559,7 @@ extension NSView {
 
 fileprivate enum AccessibilityProbeKind {
     case node(isEnabled: Bool, isTextInput: Bool, revealContainer: AccessibilityRevealContainerBox?, onVisualFocusChange: (Bool) -> Void, onActivate: () -> Bool)
-    case range(source: AccessibilityRangeSource, reveal: (_ nodeID: String, _ forward: Bool) -> Void, onFocusChange: ((_ nodeID: String?) -> Void)?)
+    case range(source: AccessibilityRangeSource, ownsReveal: Bool, reveal: (_ nodeID: String, _ forward: Bool) -> Void, onFocusChange: ((_ nodeID: String?) -> Void)?)
 }
 
 @MainActor
@@ -1559,7 +1567,7 @@ fileprivate final class AccessibilityProbeView: NSView {
     weak var coordinator: WorkbenchAccessibilityCoordinator?
     var scope: AccessibilityScope?
     var entryID = "", section = 1, group = 0, subOrder = 0
-    var kind: AccessibilityProbeKind = .range(source: .slots([]), reveal: { _, _ in }, onFocusChange: nil)
+    var kind: AccessibilityProbeKind = .range(source: .slots([]), ownsReveal: false, reveal: { _, _ in }, onFocusChange: nil)
     private var registeredScope: AccessibilityScope?, registeredID: String?, registeredAsRange = false
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1589,10 +1597,10 @@ fileprivate final class AccessibilityProbeView: NSView {
                 ownerToken: ObjectIdentifier(self), view: self, revealBox: revealBox, section: section, group: group, subOrder: subOrder,
                 isEnabled: isEnabled, isTextInput: isTextInput, onVisualFocusChange: onVisualFocusChange, onActivate: onActivate
             ))
-        case .range(let source, let reveal, let onFocusChange):
+        case .range(let source, let ownsReveal, let reveal, let onFocusChange):
             coordinator.registerRange(
                 entryID, in: scope, ownerToken: ObjectIdentifier(self), view: self,
-                section: section, group: group, subOrder: subOrder, source: source, reveal: reveal, onFocusChange: onFocusChange
+                section: section, group: group, subOrder: subOrder, source: source, ownsReveal: ownsReveal, reveal: reveal, onFocusChange: onFocusChange
             )
         }
     }
@@ -1629,7 +1637,7 @@ private struct AccessibilityProbeRepresentable: NSViewRepresentable {
     }
     static func dismantleNSView(_ nsView: AccessibilityProbeView, coordinator _: Void) {
         nsView.unregister()
-        nsView.kind = .range(source: .slots([]), reveal: { _, _ in }, onFocusChange: nil)
+        nsView.kind = .range(source: .slots([]), ownsReveal: false, reveal: { _, _ in }, onFocusChange: nil)
     }
 }
 
@@ -1708,7 +1716,7 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
                                 isEnabled: (isEnabledOverride ?? true) && envIsEnabled, isTextInput: isTextInput,
                                 revealContainer: revealContainer,
                                 onVisualFocusChange: { focused in
-                                    if isProbeFocused != focused { isProbeFocused = focused }
+                                    isProbeFocused = focused
                                     onAccessibilityFocusChange?(focused)
                                 },
                                 onActivate: onActivate
@@ -1717,10 +1725,13 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
                         .onAppear {
                             guard let coordinator else { return }
                             let focused = coordinator.isScopedNodeFocused(id, in: scope)
-                            if isProbeFocused != focused { isProbeFocused = focused }
+                            isProbeFocused = focused
                             onAccessibilityFocusChange?(focused)
                         }
-                        .onDisappear { if isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
+                        .onDisappear {
+                            isProbeFocused = false
+                            onAccessibilityFocusChange?(false)
+                        }
                     }
                 }
                 .transaction { if !isActive { $0.animation = nil } }
@@ -1730,13 +1741,19 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
                     WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, style: style)
                 }
             }
-            .onChange(of: isActive) { if !$0, isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
+            .onChange(of: isActive) { active in
+                if !active {
+                    isProbeFocused = false
+                    onAccessibilityFocusChange?(false)
+                }
+            }
     }
 }
 
 private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
     let id: String, section: Int?, group: Int?, subOrder: Int
     let source: AccessibilityRangeSource
+    var ownsReveal: Bool = false
     let reveal: (_ nodeID: String, _ forward: Bool, _ scrollProxy: ScrollViewProxy?) -> Void
     let onFocusChange: ((_ nodeID: String?) -> Void)?
     @Environment(\.workbenchAccessibility) private var coordinator
@@ -1751,7 +1768,7 @@ private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
                 AccessibilityProbeRepresentable(
                     coordinator: coordinator, scope: scope, entryID: id,
                     section: section ?? envSection, group: group ?? envGroup, subOrder: subOrder,
-                    kind: .range(source: source, reveal: { reveal($0, $1, scrollProxy) }, onFocusChange: onFocusChange)
+                    kind: .range(source: source, ownsReveal: ownsReveal, reveal: { reveal($0, $1, scrollProxy) }, onFocusChange: onFocusChange)
                 )
             }
         }
@@ -1777,24 +1794,26 @@ extension View {
     func workbenchAccessibilityFocusRange(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
         source: AccessibilityRangeSource,
+        ownsReveal: Bool = false,
         onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
         reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void = { _, _ in }
     ) -> some View {
         modifier(WorkbenchAccessibilityRangeModifier(
             id: id, section: section, group: group, subOrder: subOrder,
-            source: source, reveal: { id, forward, _ in reveal(id, forward) }, onFocusChange: onFocusChange
+            source: source, ownsReveal: ownsReveal, reveal: { id, forward, _ in reveal(id, forward) }, onFocusChange: onFocusChange
         ))
     }
 
     func workbenchAccessibilityFocusRange(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
         slots: [String],
+        ownsReveal: Bool = false,
         onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
         reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void = { _, _ in }
     ) -> some View {
         workbenchAccessibilityFocusRange(
             id: id, section: section, group: group, subOrder: subOrder,
-            source: .slots(slots), onFocusChange: onFocusChange, reveal: reveal
+            source: .slots(slots), ownsReveal: ownsReveal, onFocusChange: onFocusChange, reveal: reveal
         )
     }
 

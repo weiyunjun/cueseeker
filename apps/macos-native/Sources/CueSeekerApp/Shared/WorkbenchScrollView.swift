@@ -10,6 +10,7 @@ final class WorkbenchScrollViewController {
 
     enum ScrollAlignment {
         case centered
+        case topAligned(topPadding: CGFloat = 0)
         case minimal(topPadding: CGFloat = 0, bottomPadding: CGFloat = 0)
 
         static func minimal(edgePadding: CGFloat) -> ScrollAlignment {
@@ -17,9 +18,16 @@ final class WorkbenchScrollViewController {
         }
     }
 
+    struct PendingScroll {
+        let target: ScrollTarget
+        let alignment: ScrollAlignment
+        let expectedMinContentHeight: CGFloat
+        let onApplied: (() -> Void)?
+    }
+
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
     fileprivate weak var bridge: WorkbenchScrollViewBridge?
-    fileprivate var pendingScroll: (target: ScrollTarget, alignment: ScrollAlignment)?
+    fileprivate var pendingScroll: PendingScroll?
 
     static func verticalOffset(
         rowMinY: CGFloat,
@@ -36,6 +44,8 @@ final class WorkbenchScrollViewController {
         switch alignment {
         case .centered:
             targetOffset = (rowMinY + rowMaxY) * 0.5 - viewportHeight * 0.5
+        case .topAligned(let topPadding):
+            targetOffset = max(0, rowMinY - max(0, topPadding))
         case .minimal(let topPadding, let bottomPadding):
             let slack = max(0, viewportHeight - max(0, rowMaxY - rowMinY))
             let rawTop = max(0, topPadding), rawBottom = max(0, bottomPadding)
@@ -94,14 +104,136 @@ final class WorkbenchScrollViewController {
         bridge?.currentViewportHeight ?? 0
     }
 
-    func scroll(to target: ScrollTarget, alignment: ScrollAlignment) {
-        pendingScroll = (target, alignment)
-        bridge?.updatePresentation()
+    func scroll(
+        to target: ScrollTarget,
+        alignment: ScrollAlignment,
+        expectedMinContentHeight: CGFloat = 0,
+        fromSwiftUIUpdate: Bool = false,
+        onApplied: (() -> Void)? = nil
+    ) {
+        pendingScroll = PendingScroll(
+            target: target,
+            alignment: alignment,
+            expectedMinContentHeight: expectedMinContentHeight,
+            onApplied: onApplied
+        )
+        bridge?.updatePresentation(fromSwiftUIUpdate: fromSwiftUIUpdate)
     }
 
     func scrollToTop() {
         pendingScroll = nil
         bridge?.scrollToTop()
+    }
+}
+
+struct WorkbenchVerticalListSlot: Equatable {
+    let index: Int
+    let minY: CGFloat
+    let height: CGFloat
+    var maxY: CGFloat { minY + height }
+}
+
+struct WorkbenchVerticalListPlan: Equatable {
+    let slots: [WorkbenchVerticalListSlot]
+    let totalHeight: CGFloat
+
+    static func make(
+        itemHeights: [CGFloat],
+        spacing: CGFloat,
+        sectionBreakBeforeIndex: Int? = nil,
+        sectionBreakSpacing: CGFloat = 0
+    ) -> WorkbenchVerticalListPlan {
+        guard !itemHeights.isEmpty else {
+            return WorkbenchVerticalListPlan(slots: [], totalHeight: 0)
+        }
+        var slots: [WorkbenchVerticalListSlot] = []
+        slots.reserveCapacity(itemHeights.count)
+        var cursorY: CGFloat = 0
+        for (index, rawHeight) in itemHeights.enumerated() {
+            if index > 0 {
+                cursorY += (sectionBreakBeforeIndex == index) ? sectionBreakSpacing : spacing
+            }
+            let height = max(0, rawHeight)
+            slots.append(WorkbenchVerticalListSlot(index: index, minY: cursorY, height: height))
+            cursorY += height
+        }
+        return WorkbenchVerticalListPlan(slots: slots, totalHeight: cursorY)
+    }
+
+    func visibleIndices(
+        in visibleRange: ClosedRange<CGFloat>,
+        overscan: CGFloat,
+        pinnedIndices: Set<Int> = []
+    ) -> [Int] {
+        guard !slots.isEmpty else { return [] }
+        let minY = visibleRange.lowerBound - max(0, overscan)
+        let maxY = visibleRange.upperBound + max(0, overscan)
+
+        var lo = 0
+        var hi = slots.count
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if slots[mid].maxY < minY { lo = mid + 1 } else { hi = mid }
+        }
+        let first = lo
+        lo = first
+        hi = slots.count
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if slots[mid].minY <= maxY { lo = mid + 1 } else { hi = mid }
+        }
+        let lastExclusive = lo
+
+        var result: [Int] = []
+        if first < lastExclusive {
+            result.reserveCapacity((lastExclusive - first) + pinnedIndices.count)
+            result.append(contentsOf: first ..< lastExclusive)
+        }
+        if !pinnedIndices.isEmpty {
+            let validPinned = pinnedIndices.filter {
+                slots.indices.contains($0) && !($0 >= first && $0 < lastExclusive)
+            }
+            if !validPinned.isEmpty {
+                result.append(contentsOf: validPinned)
+                result.sort()
+            }
+        }
+        if result.isEmpty {
+            result.append(0)
+        }
+        return result
+    }
+}
+
+struct WorkbenchVerticalListSlotKey: LayoutValueKey {
+    static let defaultValue: WorkbenchVerticalListSlot? = nil
+}
+
+struct WorkbenchVerticalListLayout: Layout {
+    let totalHeight: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: totalHeight)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        for subview in subviews {
+            guard let slot = subview[WorkbenchVerticalListSlotKey.self] else { continue }
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + slot.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: slot.height)
+            )
+        }
     }
 }
 
@@ -522,6 +654,10 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         self.bindingView = bindingView
         self.accessibilityRevealTopInset = max(0, config.accessibilityRevealTopInset)
         self.accessibilityRevealBottomInset = max(0, config.accessibilityRevealBottomInset)
+        if self.controller !== config.controller {
+            lastReportedOffset = -1
+            lastReportedViewportHeight = -1
+        }
         self.controller = config.controller
         self.layerContext = config.layerContext
         self.dialogID = config.dialogID
@@ -535,7 +671,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         config.controller?.bridge = self
         bindingView.bridge = self
-        resolveScrollView(for: bindingView)
+        resolveScrollView(for: bindingView, fromSwiftUIUpdate: true)
     }
 
     fileprivate func register(
@@ -553,7 +689,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             axes: { [weak self] in self?.scrollbarAxes ?? [] },
             afterDrag: { [weak self] in self?.updatePresentation() }
         )
-        activateIfReady()
+        activateIfReady(fromSwiftUIUpdate: true)
     }
 
     fileprivate func remove(overlayView: TableScrollbarOverlayView) {
@@ -567,23 +703,26 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         detachScrollView()
     }
 
-    fileprivate func resolveScrollView(for bindingView: WorkbenchScrollViewBindingView) {
+    fileprivate func resolveScrollView(
+        for bindingView: WorkbenchScrollViewBindingView,
+        fromSwiftUIUpdate: Bool = false
+    ) {
         guard self.bindingView === bindingView,
               let resolvedScrollView = bindingView.enclosingScrollView
         else {
             return
         }
         guard scrollView !== resolvedScrollView else {
-            activateIfReady()
+            activateIfReady(fromSwiftUIUpdate: fromSwiftUIUpdate)
             return
         }
         detachScrollView()
         scrollView = resolvedScrollView
         Self.bridgesByScrollView.setObject(self, forKey: resolvedScrollView)
-        activateIfReady()
+        activateIfReady(fromSwiftUIUpdate: fromSwiftUIUpdate)
     }
 
-    private func activateIfReady() {
+    private func activateIfReady(fromSwiftUIUpdate: Bool = false) {
         guard let scrollView, overlayView != nil else { return }
 
         if !isObserving {
@@ -594,7 +733,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             isObserving = true
         }
 
-        updatePresentation()
+        updatePresentation(fromSwiftUIUpdate: fromSwiftUIUpdate)
     }
 
     private func startObserving(_ scrollView: NSScrollView) {
@@ -650,6 +789,8 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         observedDocumentView = nil
         isObserving = false
         scrollView = nil
+        lastReportedOffset = -1
+        lastReportedViewportHeight = -1
         detachedScrollView.map { WorkbenchStaticTextSelectionCoordinator.shared.handleScrollViewDetached($0) }
     }
 
@@ -658,7 +799,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         updatePresentation()
     }
 
-    func updatePresentation() {
+    func updatePresentation(fromSwiftUIUpdate: Bool = false) {
         refreshDocumentObservation()
         applyPendingScrollIfReady()
         if let controller,
@@ -676,7 +817,13 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
                 if abs(offset - lastReportedOffset) > 0.1 || abs(viewport - lastReportedViewportHeight) > 0.1 {
                     lastReportedOffset = offset
                     lastReportedViewportHeight = viewport
-                    controller.onVerticalScrollChange?(offset, viewport)
+                    if fromSwiftUIUpdate {
+                        DispatchQueue.main.async { [weak controller] in
+                            controller?.onVerticalScrollChange?(offset, viewport)
+                        }
+                    } else {
+                        controller.onVerticalScrollChange?(offset, viewport)
+                    }
                 }
             }
         }
@@ -699,11 +846,15 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         let visibleRect = scrollView.documentVisibleRect
         let viewportHeight = visibleRect.height
         let contentHeight = documentView.bounds.height
-        guard viewportHeight > 0, contentHeight > 0 else {
+        guard viewportHeight > 0,
+              contentHeight > 0,
+              contentHeight >= pending.expectedMinContentHeight - 1.0
+        else {
             return
         }
         guard contentHeight - viewportHeight > 0.5 else {
             controller.pendingScroll = nil
+            pending.onApplied?()
             return
         }
         guard let range = resolvedRange(for: pending.target, in: documentView) else {
@@ -715,7 +866,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             visibleRect: visibleRect,
             documentView: documentView
         )
-        guard let targetOffset = WorkbenchScrollViewController.verticalOffset(
+        if let targetOffset = WorkbenchScrollViewController.verticalOffset(
             rowMinY: range.minY,
             rowMaxY: range.maxY,
             alignment: pending.alignment,
@@ -724,10 +875,13 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             viewportHeight: viewportHeight
         ),
         abs(targetOffset - currentOffset) > 0.01
-        else {
-            return
+        {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            scrollView.setScrollbarVerticalOffset(targetOffset)
+            CATransaction.commit()
         }
-        scrollView.setScrollbarVerticalOffset(targetOffset)
+        pending.onApplied?()
     }
 
     private func resolvedRange(

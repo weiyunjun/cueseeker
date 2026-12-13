@@ -40,9 +40,6 @@ extension SubtitleTableView.Coordinator {
 
     func headerPointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
         guard !isPointerFrozen, !isPointOccluded(windowPoint) else { return .arrow }
-        if isDraggingFlowTextSelection {
-            return .iBeam
-        }
         if hasSecondaryOrMiddleMousePress
             || headerView?.hasActivePress == true
             || pendingRowSelectionTarget != nil
@@ -76,9 +73,6 @@ extension SubtitleTableView.Coordinator {
     func pointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
         guard !isPointerFrozen, !isPointOccluded(windowPoint), let documentView else {
             return .arrow
-        }
-        if isDraggingFlowTextSelection {
-            return .iBeam
         }
         if hasSecondaryOrMiddleMousePress {
             return .arrow
@@ -122,8 +116,7 @@ extension SubtitleTableView.Coordinator {
         {
             return .arrow
         }
-        if !hasArmedOrActiveTextDrag,
-           !model.cueState.isUnavailable,
+        if !model.cueState.isUnavailable,
            let cueRect = cellContentHoverRectInDocument(row: row, columnID: "cues")
         {
             let clippedCueRect = cueRect.intersection(visibleRect)
@@ -159,6 +152,13 @@ extension SubtitleTableView.Coordinator {
             }
         }
         return .arrow
+    }
+
+    func cancelPendingCueLinkForTextDrag() {
+        guard case .cueTextLink = pendingRowSelectionTarget else { return }
+        pendingRowSelectionTarget = nil
+        clearHover()
+        headerView?.clearHoverState()
     }
 
     private func bodyInteractiveControlHit(
@@ -374,6 +374,21 @@ extension SubtitleTableView.Coordinator {
             pendingRowSelectionTarget = controlHit.target
             if let pressedRow = controlHit.updatesPressedActionRow {
                 updatePressedRowActionRow(pressedRow)
+            }
+            if case .cueTextLink = controlHit.target,
+               let anchor = textPosition(atDocumentPoint: point, requiresTextHit: true)
+                ?? textPosition(atDocumentPoint: point, requiresTextHit: false)
+            {
+                WorkbenchStaticTextSelectionCoordinator.shared.armTableDrag(
+                    coordinator: self,
+                    startWindowPoint: windowPoint,
+                    anchor: anchor,
+                    clearsExistingSelectionImmediately: false,
+                    defersConsumptionUntilActivated: true,
+                    onDragActivate: { [weak self] in
+                        self?.cancelPendingCueLinkForTextDrag()
+                    }
+                )
             }
             return true
         }

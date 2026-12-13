@@ -13,6 +13,7 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
     var isRightClickEnabled: Bool = true
     var cardAccessibilityNodeID: String? = nil
     var moreAccessibilityNodeID: String? = nil
+    var showsFocusRingOverlay: Bool = true
     var onTap: (() -> Void)? = nil
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
@@ -20,16 +21,14 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
 
     @State private var moreMenuAnchor = MenuAnchorHandle()
     @State private var isHovered = false
-    @State private var isPressed = false
+    @State private var isMoreButtonHovered = false
+    @State private var isCardFocused = false
 
     private var rowCornerRadius: CGFloat {
         showsCardChrome ? WorkbenchControlMetrics.redesignCornerRadius : 0
     }
 
     private var cardBackgroundColor: Color {
-        if onTap != nil && isPressed {
-            return WorkbenchRedesignColors.fileFolderCardBgPressed
-        }
         if isHovered || isCardMenuOpen {
             return WorkbenchRedesignColors.rowHover
         }
@@ -44,7 +43,7 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
 
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(onTap == nil)
+                .environment(\.workbenchInsideClickableRowCard, onTap != nil)
 
             Spacer(minLength: 0)
 
@@ -56,6 +55,7 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
                     isRevealed: isHovered || isCardMenuOpen,
                     suppressesHoverHighlight: isCardMenuOpen && !isButtonMenuOpen,
                     accessibilityNodeID: moreAccessibilityNodeID,
+                    onHoverChange: { isMoreButtonHovered = $0 },
                     action: { onOpenButtonMenu(moreMenuAnchor) }
                 )
                 .background(MenuAnchorProbe(handle: moreMenuAnchor))
@@ -78,35 +78,33 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
             minHeight: WorkbenchControlMetrics.redesignCardBaselineHeight,
             alignment: .topLeading
         )
-        .background {
-            ZStack {
-                shape.fill(cardBackgroundColor)
-
-                if let onTap {
-                    Button(action: onTap) { Color.clear.contentShape(shape) }
-                        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-                        .focusable(false)
-                }
-            }
-        }
+        .background(shape.fill(cardBackgroundColor))
         .overlay(
             shape
                 .strokeBorder(
                     WorkbenchRedesignColors.borderControl,
-                    lineWidth: showsCardChrome ? WorkbenchControlMetrics.redesignControlBorderWidth : 0
+                    lineWidth: (showsCardChrome && !isCardFocused)
+                        ? WorkbenchControlMetrics.redesignControlBorderWidth
+                        : 0
                 )
                 .allowsHitTesting(false)
         )
         .contentShape(shape)
         .workbenchCardInteractionSurface(
-            tracksDragRegion: onTap != nil,
+            tracksDragRegion: false,
+            showsHand: onTap != nil && !isMoreButtonHovered,
+            keepsHoverDuringTextDrag: onTap != nil,
             focusRingCornerRadius: rowCornerRadius,
             focusRingStyle: .inner,
+            showsFocusRingOverlay: showsFocusRingOverlay,
             accessibilityNodeID: cardAccessibilityNodeID,
             isAccessibilityEnabled: true,
             onHoverChange: { isHovered = $0 },
+            onAccessibilityFocusChange: { isCardFocused = $0 },
             rightClickEnabled: isRightClickEnabled,
             onRightClick: onOpenContextMenu,
+            onCardTap: onTap,
+            excludedTapAnchor: moreMenuAnchor,
             onAccessibilityActivate: {
                 guard let onTap else { return false }
                 onTap()

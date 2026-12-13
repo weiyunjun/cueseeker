@@ -990,18 +990,160 @@ struct WorkbenchAccessibilityStateTests {
         #expect(idSubB == "file-episode-group:12")
 
         let revealMap = WorkbenchFileView.episodeGroupRevealMap(for: [withVideo, subtitleOnlyA, subtitleOnlyB])
-        let videoRowNode = AccessibilityNodeID.workbenchFileRowMore(withVideo.videoPath)
-        let sub1Node = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[0].path)
-        let sub2Node = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[1].path)
-        let subANode = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyA.subtitles[0].path)
-        let subBNode = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyB.subtitles[0].path)
+        let videoRowCard = AccessibilityNodeID.workbenchFileRow(withVideo.videoPath)
+        let videoRowMore = AccessibilityNodeID.workbenchFileRowMore(withVideo.videoPath)
+        let sub1Card = AccessibilityNodeID.workbenchFileRow(withVideo.subtitles[0].path)
+        let sub1More = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[0].path)
+        let sub2Card = AccessibilityNodeID.workbenchFileRow(withVideo.subtitles[1].path)
+        let sub2More = AccessibilityNodeID.workbenchFileRowMore(withVideo.subtitles[1].path)
+        let subACard = AccessibilityNodeID.workbenchFileRow(subtitleOnlyA.subtitles[0].path)
+        let subAMore = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyA.subtitles[0].path)
+        let subBCard = AccessibilityNodeID.workbenchFileRow(subtitleOnlyB.subtitles[0].path)
+        let subBMore = AccessibilityNodeID.workbenchFileRowMore(subtitleOnlyB.subtitles[0].path)
 
-        #expect(revealMap.slots == [videoRowNode, sub1Node, sub2Node, subANode, subBNode])
-        #expect(revealMap.groupScrollIDByNodeID[videoRowNode] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub1Node] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[sub2Node] == idWithVideo)
-        #expect(revealMap.groupScrollIDByNodeID[subANode] == idSubA)
-        #expect(revealMap.groupScrollIDByNodeID[subBNode] == idSubB)
+        #expect(revealMap.slots == [
+            videoRowCard, videoRowMore,
+            sub1Card, sub1More,
+            sub2Card, sub2More,
+            subACard, subAMore,
+            subBCard, subBMore,
+        ])
+        #expect(revealMap.groupScrollIDByNodeID[videoRowCard] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[videoRowMore] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub1Card] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub1More] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub2Card] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[sub2More] == idWithVideo)
+        #expect(revealMap.groupScrollIDByNodeID[subACard] == idSubA)
+        #expect(revealMap.groupScrollIDByNodeID[subAMore] == idSubA)
+        #expect(revealMap.groupScrollIDByNodeID[subBCard] == idSubB)
+        #expect(revealMap.groupScrollIDByNodeID[subBMore] == idSubB)
+
+        #expect(AccessibilityNodeID.workbenchFileItemPath(from: videoRowCard) == withVideo.videoPath)
+        #expect(AccessibilityNodeID.workbenchFileItemPath(from: videoRowMore) == withVideo.videoPath)
+        #expect(AccessibilityNodeID.taskCardID(from: AccessibilityNodeID.taskCard("current-1")) == "current-1")
+        #expect(AccessibilityNodeID.taskCardID(from: AccessibilityNodeID.taskCardAction("current-1")) == "current-1")
+    }
+
+    @Test
+    func verticalWindowedListPlanAndTopRevealAlignWithShiftTabAndClampAtBottom() {
+        let plan = WorkbenchVerticalListPlan.make(
+            itemHeights: [68, 88, 68, 120, 140],
+            spacing: 16,
+            sectionBreakBeforeIndex: 3,
+            sectionBreakSpacing: 24
+        )
+        #expect(plan.slots.count == 5)
+        #expect(plan.slots[0].minY == 0 && plan.slots[0].maxY == 68)
+        #expect(plan.slots[1].minY == 84 && plan.slots[1].maxY == 172)
+        #expect(plan.slots[2].minY == 188 && plan.slots[2].maxY == 256)
+        #expect(plan.slots[3].minY == 280 && plan.slots[3].maxY == 400)
+        #expect(plan.slots[4].minY == 416 && plan.slots[4].maxY == 556)
+        #expect(plan.totalHeight == 556)
+
+        // Windowing mounts only intersecting slots plus pinned indices.
+        let visible = plan.visibleIndices(in: 260 ... 410, overscan: 10, pinnedIndices: [0])
+        #expect(visible == [0, 2, 3, 4])
+
+        // Top-aligned cross-page scroll matches upward Shift+Tab minimal reveal exactly.
+        let contentHeight: CGFloat = 1200
+        let viewportHeight: CGFloat = 400
+        let maxOffset = contentHeight - viewportHeight
+        for targetSlot in [plan.slots[0], plan.slots[3], WorkbenchVerticalListSlot(index: 9, minY: 980, height: 100)] {
+            let crossPage = WorkbenchScrollViewController.verticalOffset(
+                rowMinY: targetSlot.minY,
+                rowMaxY: targetSlot.maxY,
+                alignment: .topAligned(topPadding: 0),
+                currentOffset: 0,
+                contentHeight: contentHeight,
+                viewportHeight: viewportHeight
+            )
+            let shiftTabFromBottom = WorkbenchScrollViewController.verticalOffset(
+                rowMinY: targetSlot.minY,
+                rowMaxY: targetSlot.maxY,
+                alignment: .minimal(topPadding: 0, bottomPadding: 20),
+                currentOffset: maxOffset,
+                contentHeight: contentHeight,
+                viewportHeight: viewportHeight
+            ) ?? maxOffset
+            #expect(crossPage == min(max(0, targetSlot.minY), maxOffset))
+            if targetSlot.minY < maxOffset {
+                #expect(crossPage == shiftTabFromBottom)
+            } else {
+                #expect(crossPage == maxOffset)
+            }
+        }
+
+        // Library grid top-reveal offset matches PlaybackMediaSelectionStore Shift+Tab upward offset.
+        let gridContentHeight: CGFloat = 1600
+        let gridViewportHeight: CGFloat = 500
+        let gridMaxOffset = gridContentHeight - gridViewportHeight
+        for (slotMinY, isFirstRow) in [(CGFloat(0), true), (CGFloat(420), false), (CGFloat(1300), false)] {
+            let crossPage = LibraryGridScrollCoordinator.topRevealTargetScrollOffset(
+                slotMinY: slotMinY,
+                isFirstRow: isFirstRow,
+                topInset: 0,
+                revealTopInset: 0,
+                contentHeight: gridContentHeight,
+                viewportHeight: gridViewportHeight
+            )
+            let shiftTabRaw = PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: slotMinY, width: 200, height: 180),
+                isFirstRow: isFirstRow,
+                currentOffsetY: gridMaxOffset,
+                viewportHeight: gridViewportHeight,
+                topPadding: 0,
+                bottomPadding: 20
+            )
+            let shiftTabClamped = shiftTabRaw.map { min(max(0, $0), gridMaxOffset) } ?? gridMaxOffset
+            #expect(crossPage == shiftTabClamped)
+        }
+
+        // Bottom-only continuous rounded rect keeps sharp 0px top corners and exact inset bounds.
+        let baseRect = CGRect(x: 0, y: 0, width: 400, height: 68)
+        let sharpPath = WorkbenchBottomRoundedRectShape(bottomRadius: 0).inset(by: 1).path(in: baseRect)
+        #expect(sharpPath.boundingRect == CGRect(x: 1, y: 1, width: 398, height: 66))
+        let roundedPath = WorkbenchBottomRoundedRectShape(
+            bottomRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius
+        ).inset(by: 1).path(in: baseRect)
+        let roundedBounds = roundedPath.boundingRect
+        #expect(abs(roundedBounds.minX - 1) <= 0.1)
+        #expect(abs(roundedBounds.minY - 1) <= 0.1)
+        #expect(abs(roundedBounds.maxX - 399) <= 0.1)
+        #expect(abs(roundedBounds.maxY - 67) <= 0.1)
+        #expect(roundedPath.contains(CGPoint(x: 1.5, y: 1.5)))
+        #expect(roundedPath.contains(CGPoint(x: 398.5, y: 1.5)))
+        #expect(!roundedPath.contains(CGPoint(x: 1.5, y: 66.5)))
+        #expect(!roundedPath.contains(CGPoint(x: 398.5, y: 66.5)))
+    }
+
+    @Test
+    func ownsRevealRangeHandlesRevealDirectlyWithoutPendingUnmountedReveal() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        let owner = NSObject()
+        let scope = AccessibilityScope.dialog(.taskPanel)
+        let slots = [
+            AccessibilityNodeID.taskCard("history-1"),
+            AccessibilityNodeID.taskCardAction("history-1"),
+        ]
+        var revealed: [(nodeID: String, forward: Bool)] = []
+        coordinator.registerRange(
+            "taskPanel.cards",
+            in: scope,
+            ownerToken: ObjectIdentifier(owner),
+            view: nil,
+            section: 1,
+            source: .slots(slots),
+            ownsReveal: true,
+            reveal: { nodeID, forward in
+                revealed.append((nodeID, forward))
+            }
+        )
+
+        coordinator.setScopedFocus(slots[0], in: scope, forwardRevealHint: false)
+        #expect(revealed.count == 1)
+        #expect(revealed[0].nodeID == slots[0] && revealed[0].forward == false)
+        #expect(coordinator.pendingUnmountedRevealFocus == nil)
     }
 
     @Test

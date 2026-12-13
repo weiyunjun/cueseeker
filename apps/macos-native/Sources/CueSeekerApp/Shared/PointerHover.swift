@@ -798,6 +798,9 @@ final class PointerHoverSession: ObservableObject {
         let key = ObjectIdentifier(window)
         guard var context = windowPressContexts[key], !context.state.hasActivatedTextSelection else { return }
         context.state.hasActivatedTextSelection = true
+        context.state.originSessionIDs = context.state.originSessionIDs.filter { sessionID in
+            registeredSessions[sessionID]?.value?.keepsHoverDuringTextDrag == true
+        }
         windowPressContexts[key] = context
         syncSessionsDuringPress(in: window, atWindowPoint: window.mouseLocationOutsideOfEventStream)
         SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
@@ -1068,6 +1071,7 @@ final class PointerHoverSession: ObservableObject {
     var ignoresLayerFreeze = false
     var tracksLocation = false
     var showsHand = false
+    var keepsHoverDuringTextDrag = false
     var isTooltip = false
     var action: ((Bool) -> Void)?
     var locationAction: ((CGPoint?) -> Void)?
@@ -1164,12 +1168,14 @@ final class PointerHoverSession: ObservableObject {
         layerContext: InterfaceLayerContext,
         tracksLocation: Bool = false,
         showsHand: Bool = false,
+        keepsHoverDuringTextDrag: Bool = false,
         ignoresLayerFreeze: Bool = false,
         isTooltip: Bool = false
     ) {
         let ignoresFreeze = !tracksLocation && ignoresLayerFreeze
         self.tracksLocation = tracksLocation
         self.showsHand = showsHand
+        self.keepsHoverDuringTextDrag = keepsHoverDuringTextDrag
         self.isTooltip = isTooltip
         self.ignoresLayerFreeze = ignoresFreeze
         self.registry = registry
