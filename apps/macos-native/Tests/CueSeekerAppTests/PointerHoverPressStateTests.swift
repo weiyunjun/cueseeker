@@ -683,7 +683,8 @@ struct PointerHoverPressStateTests {
         #expect(submenu.openParent == nil)
         #expect(highlight.highlightedPosition == 2)
 
-        // Exiting the safe area onto empty padding clears the submenu once the synchronous pass finishes.
+        // Exiting the safe area onto parent blank padding keeps the submenu open;
+        // moving outside parentMenuFrame closes it immediately.
         await Task { @MainActor in }.value
         PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
         submenu.noteItemHover(false, at: 2, trigger: nil, highlight: highlight)
@@ -698,6 +699,10 @@ struct PointerHoverPressStateTests {
         submenu.notePointer(CGPoint(x: 30, y: 95), timestamp: 2.04, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(false, at: 1, trigger: nil, highlight: highlight)
         await Task { @MainActor in }.value
+        #expect(submenu.openParent == .first)
+        #expect(highlight.highlightedPosition == 0)
+
+        submenu.notePointer(CGPoint(x: -5, y: 95), timestamp: 2.06, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         #expect(submenu.openParent == nil)
         #expect(highlight.highlightedPosition == nil)
     }
@@ -772,6 +777,18 @@ struct PointerHoverPressStateTests {
         #expect(submenu.openParent == .second)
         try? await Task.sleep(nanoseconds: 140_000_000)
         #expect(submenu.openParent == .second)
+
+        // 5. A pending hover task skipped by active scroll clears its slot so a later hover still opens.
+        submenu.reset()
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        PointerHoverScrollState.shared.noteScrolled()
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == nil)
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == .first)
     }
 
     @Test
@@ -855,6 +872,68 @@ struct PointerHoverPressStateTests {
         #expect(!submenu.isPointerInSafeArea)
         #expect(submenu.openParent == .second)
         #expect(highlight.highlightedPosition == 2)
+    }
+
+    @Test
+    @MainActor
+    func submenuDirectCorridorStaysOpenAcrossSlowPaddingMovesPauseAndReversal() async {
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        let highlight = MenuHighlightModel()
+        highlight.open(selectablePositions: [0, 1, 2])
+        let submenu = MenuSubmenuState<TestSubmenu>()
+        submenu.parentHighlight = highlight
+
+        // Trigger row 1 sits below row 0 with 6pt parent padding; submenu aligns its item 0 via -6pt offset.
+        let parentMenu = CGRect(x: 0, y: 0, width: 120, height: 120)
+        let triggerFrame = CGRect(x: 6, y: 34, width: 108, height: 28)
+        let submenuFrame = CGRect(x: 120, y: 28, width: 120, height: 100)
+
+        // Left-side submenu corridor geometry is symmetric across the parent's 6pt left padding.
+        #expect(MenuSubmenuSafeArea.containsInCorridor(
+            CGPoint(x: 123, y: 40),
+            triggerFrame: CGRect(x: 126, y: 34, width: 108, height: 28),
+            parentMenuFrame: CGRect(x: 120, y: 0, width: 120, height: 120),
+            submenuFrame: CGRect(x: 0, y: 28, width: 120, height: 100)
+        ))
+
+        submenu.notePointer(CGPoint(x: 90, y: 35), timestamp: 1.0, parentMenuFrame: parentMenu, triggerFrame: nil, submenuFrame: nil)
+        submenu.noteItemHover(true, at: 1, trigger: .first, highlight: highlight)
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == .first)
+
+        // Slowly cross parentMenu's 6pt right padding near the trigger's upper edge (< 100 pt/s),
+        // reverse horizontally inside the corridor, and rest > 50ms: submenu must never close.
+        submenu.notePointer(CGPoint(x: 115, y: 35), timestamp: 1.50, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.noteItemHover(false, at: 1, trigger: .first, highlight: highlight)
+        #expect(submenu.openParent == .first)
+        #expect(highlight.highlightedPosition == 1)
+
+        submenu.notePointer(CGPoint(x: 117, y: 35), timestamp: 1.60, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.notePointer(CGPoint(x: 116, y: 36), timestamp: 1.70, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(submenu.openParent == .first)
+        #expect(highlight.highlightedPosition == 1)
+
+        // Arriving in submenu keeps it open; resting in trapezoid outside parentMenu closes after 50ms.
+        submenu.notePointer(CGPoint(x: 126, y: 36), timestamp: 1.85, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        #expect(submenu.openParent == .first)
+
+        let compactParent = CGRect(x: 0, y: 40, width: 120, height: 40)
+        let compactTrigger = CGRect(x: 6, y: 46, width: 108, height: 28)
+        let tallSubmenu = CGRect(x: 120, y: 0, width: 120, height: 140)
+        submenu.notePointer(CGPoint(x: 60, y: 60), timestamp: 2.0, parentMenuFrame: compactParent, triggerFrame: compactTrigger, submenuFrame: tallSubmenu)
+        submenu.noteItemHover(true, at: 1, trigger: .first, highlight: highlight)
+        submenu.notePointer(CGPoint(x: 100, y: 20), timestamp: 2.02, parentMenuFrame: compactParent, triggerFrame: compactTrigger, submenuFrame: tallSubmenu)
+        submenu.noteItemHover(false, at: 1, trigger: .first, highlight: highlight)
+        #expect(submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == .first)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(!submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == nil)
+        #expect(highlight.highlightedPosition == nil)
     }
 
     @Test

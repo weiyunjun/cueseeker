@@ -298,14 +298,21 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
         let didClearWait = waitsForPointerMove
         waitsForPointerMove = false
-        if triggerFrame.contains(point) {
+        let isInTrigger = triggerFrame.contains(point)
+        if isInTrigger
+            || MenuSubmenuSafeArea.containsInCorridor(
+                point,
+                triggerFrame: triggerFrame,
+                parentMenuFrame: parentMenuFrame,
+                submenuFrame: submenuFrame
+            ) {
             // The crossing starts wherever the pointer last stood on the
-            // trigger, so the safe area follows it along that item.
+            // trigger or direct corridor, so the safe area follows it there.
             clearSafeArea()
             cancelPendingCrossingSettle()
             safeAreaAnchor = point
             isMovingTowardSubmenu = true
-            if didClearWait { schedulePendingCrossingSettle() }
+            if didClearWait, isInTrigger { schedulePendingCrossingSettle() }
             return
         }
         if submenuFrame.contains(point) {
@@ -327,7 +334,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             cancelPendingCrossingSettle()
             isPointerInSafeArea = true
             safeAreaVelocitySample = (point, timestamp)
-            restartSafeAreaTimeout()
+            restartSafeAreaTimeout(isInParentMenu: parentMenuFrame.contains(point))
             return
         }
         // Out of the area, turned away, or slowed below the crossing speed:
@@ -394,15 +401,14 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         cancelPendingHoverOpen()
         pendingHoverOpen = (trigger, Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.hoverOpenDelayNanoseconds)
-            guard !Task.isCancelled, let self,
-                  self.pendingHoverOpen?.trigger == trigger,
-                  self.openParent == nil, !self.waitsForPointerMove,
+            guard !Task.isCancelled, let self, self.pendingHoverOpen?.trigger == trigger else { return }
+            self.pendingHoverOpen = nil
+            guard self.openParent == nil, !self.waitsForPointerMove,
                   !PointerHoverScrollState.shared.isScrolling,
                   self.parentHighlight?.isSuppressedByKeyboard != true,
                   let current = self.hoveredItem,
                   current.position == item.position, current.trigger == trigger
             else { return }
-            self.pendingHoverOpen = nil
             self.openFromHover(current, trigger: trigger)
         })
     }
@@ -412,30 +418,32 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         pendingHoverOpen = nil
     }
 
-    /// The crossing ended over the menu: the item the pointer rests on takes
-    /// effect as if the pointer had just reached it, and resting on no item
-    /// closes the submenu.
-    private func settleCrossing() {
+    /// The crossing ended: apply whichever item the pointer now rests on.
+    /// Blank padding inside the parent menu keeps the open submenu intact,
+    /// whereas stopping outside the parent menu closes it.
+    private func settleCrossing(closesWhenUnhovered: Bool) {
         if let hoveredItem {
             apply(hoveredItem, isHovered: true)
-        } else {
+        } else if closesWhenUnhovered {
             closeSubmenuForPointerExit()
         }
     }
 
-    private func restartSafeAreaTimeout() {
+    private func restartSafeAreaTimeout(isInParentMenu: Bool) {
         safeAreaTimeout?.cancel()
         safeAreaTimeout = Task { [weak self] in
             try? await Task.sleep(
                 nanoseconds: MenuSubmenuSafeArea.pointerRestLimitNanoseconds
             )
-            guard !Task.isCancelled, let self, self.isPointerInSafeArea,
+            guard !Task.isCancelled, let self else { return }
+            self.safeAreaTimeout = nil
+            guard self.isPointerInSafeArea,
                   self.parentHighlight?.isSuppressedByKeyboard != true else {
                 return
             }
             // The pointer stopped inside the area instead of crossing it.
             self.clearSafeArea()
-            self.settleCrossing()
+            self.settleCrossing(closesWhenUnhovered: !isInParentMenu)
         }
     }
 
@@ -471,7 +479,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         else {
             return
         }
-        settleCrossing()
+        settleCrossing(closesWhenUnhovered: false)
     }
 
     private func updateOpenParent(_ action: Parent?) {
@@ -500,11 +508,10 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     }
 }
 
-/// The area the pointer may cross without the open submenu closing: the
-/// triangle from where it left the trigger to the submenu's near edge, plus
-/// whatever gap separates the two menus. Inside it, moving toward the submenu,
-/// the pointer is on its way there, so the rows it passes over are not what it
-/// means.
+/// The area the pointer may cross without the open submenu closing: a direct
+/// horizontal corridor from the trigger across parent padding to the submenu,
+/// plus a 4-point trapezoid from where the pointer left to the submenu's near
+/// edge so diagonal crossing over sibling items stays protected.
 enum MenuSubmenuSafeArea {
     /// How long the pointer may stand still inside the area before it counts
     /// as having stopped there rather than crossing it.
@@ -527,70 +534,61 @@ enum MenuSubmenuSafeArea {
         return dx * dx + dy * dy < threshold * threshold
     }
 
+    /// Direct horizontal corridor bridging the trigger's near edge to the
+    /// submenu's near edge (with 1pt overlap on each side) across the trigger's
+    /// vertical span, covering the parent menu's near padding and any gap.
+    static func containsInCorridor(
+        _ point: CGPoint,
+        triggerFrame: CGRect,
+        parentMenuFrame: CGRect,
+        submenuFrame: CGRect
+    ) -> Bool {
+        guard submenuFrame.width > 0, submenuFrame.height > 0,
+              point.y >= triggerFrame.minY, point.y <= triggerFrame.maxY
+        else { return false }
+        let isRight = submenuFrame.midX >= parentMenuFrame.midX
+        let minX = isRight ? triggerFrame.maxX - 1 : submenuFrame.maxX - 1
+        let maxX = isRight ? submenuFrame.minX + 1 : triggerFrame.minX + 1
+        return maxX > minX && point.x >= minX && point.x <= maxX
+    }
+
     static func contains(
         _ point: CGPoint,
         anchor: CGPoint?,
         parentMenuFrame: CGRect,
         submenuFrame: CGRect
     ) -> Bool {
-        guard let anchor,
-              submenuFrame.width > 0,
-              submenuFrame.height > 0
-        else {
+        guard let anchor, submenuFrame.width > 0, submenuFrame.height > 0 else {
             return false
         }
-        if let gap = gapRect(
-            parentMenuFrame: parentMenuFrame,
-            submenuFrame: submenuFrame
-        ), gap.contains(point) {
-            return true
+        let isRight = submenuFrame.midX >= parentMenuFrame.midX
+        let edgeX = isRight ? submenuFrame.minX : submenuFrame.maxX
+        let anchorX = isRight ? anchor.x - 1 : anchor.x + 1
+        guard isRight ? anchorX < edgeX : anchorX > edgeX else {
+            return false
         }
-        let edgeX = submenuFrame.midX >= parentMenuFrame.midX
-            ? submenuFrame.minX
-            : submenuFrame.maxX
-        return triangleContains(
+        return quadContains(
             point,
-            anchor,
+            CGPoint(x: anchorX, y: anchor.y - 2),
             CGPoint(x: edgeX, y: submenuFrame.minY),
-            CGPoint(x: edgeX, y: submenuFrame.maxY)
+            CGPoint(x: edgeX, y: submenuFrame.maxY),
+            CGPoint(x: anchorX, y: anchor.y + 2)
         )
     }
 
-    /// The strip between the two menus, as wide as they are apart and as tall
-    /// as the submenu. Nil when they touch, which is how this table places
-    /// them.
-    private static func gapRect(
-        parentMenuFrame: CGRect,
-        submenuFrame: CGRect
-    ) -> CGRect? {
-        let leading = submenuFrame.midX >= parentMenuFrame.midX
-            ? parentMenuFrame.maxX
-            : submenuFrame.maxX
-        let trailing = submenuFrame.midX >= parentMenuFrame.midX
-            ? submenuFrame.minX
-            : parentMenuFrame.minX
-        guard trailing > leading else {
-            return nil
-        }
-        return CGRect(
-            x: leading,
-            y: submenuFrame.minY,
-            width: trailing - leading,
-            height: submenuFrame.height
-        )
-    }
-
-    private static func triangleContains(
+    private static func quadContains(
         _ point: CGPoint,
         _ a: CGPoint,
         _ b: CGPoint,
-        _ c: CGPoint
+        _ c: CGPoint,
+        _ d: CGPoint
     ) -> Bool {
         let d1 = cross(point, a, b)
         let d2 = cross(point, b, c)
-        let d3 = cross(point, c, a)
-        let hasNegative = d1 < 0 || d2 < 0 || d3 < 0
-        let hasPositive = d1 > 0 || d2 > 0 || d3 > 0
+        let d3 = cross(point, c, d)
+        let d4 = cross(point, d, a)
+        let hasNegative = d1 < 0 || d2 < 0 || d3 < 0 || d4 < 0
+        let hasPositive = d1 > 0 || d2 > 0 || d3 > 0 || d4 > 0
         return !(hasNegative && hasPositive)
     }
 
@@ -634,7 +632,7 @@ enum MenuSubmenuGeometry {
             x = minX
         }
 
-        var y = parentMenuFrame.minY + parentItemFrame.minY
+        var y = parentMenuFrame.minY + parentItemFrame.minY - MenuMetrics.padding
         if y < minY {
             y = minY
         }

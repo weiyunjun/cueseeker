@@ -227,6 +227,39 @@ struct MenuPlacementTests {
         )
         #expect(defaultInsetFrame.minY == 0)
         #expect(defaultInsetFrame.height == visibleRect.height)
+
+        // Default vertical alignment shifts up by MenuMetrics.padding so submenu item 0 aligns horizontally with the trigger.
+        let midParentFrame = CGRect(x: 40, y: 60, width: 220, height: 200)
+        let midTriggerFrame = CGRect(x: 6, y: 40, width: 208, height: 32)
+        let compactSubmenuSize = CGSize(width: 180, height: 120)
+        let alignedFrame = MenuSubmenuGeometry.frame(
+            parentMenuFrame: midParentFrame,
+            parentItemFrame: midTriggerFrame,
+            submenuSize: compactSubmenuSize,
+            visibleRect: visibleRect,
+            edgeInset: inset
+        )
+        #expect(alignedFrame.minX == midParentFrame.maxX)
+        #expect(alignedFrame.minY == midParentFrame.minY + midTriggerFrame.minY - MenuMetrics.padding)
+
+        // Top and bottom boundary clamping remain enforced after applying the -MenuMetrics.padding offset.
+        let topClampedFrame = MenuSubmenuGeometry.frame(
+            parentMenuFrame: CGRect(x: 40, y: 10, width: 220, height: 200),
+            parentItemFrame: CGRect(x: 6, y: 6, width: 208, height: 32),
+            submenuSize: compactSubmenuSize,
+            visibleRect: visibleRect,
+            edgeInset: 12
+        )
+        #expect(topClampedFrame.minY == 12)
+
+        let bottomClampedFrame = MenuSubmenuGeometry.frame(
+            parentMenuFrame: CGRect(x: 40, y: 200, width: 220, height: 180),
+            parentItemFrame: CGRect(x: 6, y: 140, width: 208, height: 32),
+            submenuSize: compactSubmenuSize,
+            visibleRect: visibleRect,
+            edgeInset: inset
+        )
+        #expect(bottomClampedFrame.maxY == visibleRect.maxY - inset)
     }
 
     @Test
