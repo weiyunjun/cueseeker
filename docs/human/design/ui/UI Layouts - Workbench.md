@@ -537,7 +537,7 @@
 - Cover Summary 内容：
   - Supporting Content 第 1 行为当前单层文件夹（不含子文件夹）视频与已配对入库有效字幕真实总数（`1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles` 各自按是否为 `1` 独立区分单复数，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中定位该文件夹，父目录回退与失效拦截详见 [`Library and File.md` §8.3](../workbench/Library%20and%20File.md)，Hover 显示同色下划线与 Grab 指针）。
   - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（按秒向下取整，目标视频总时长达 `1` 小时时两侧全程补零为 `HH:MM:SS / HH:MM:SS`，同 `C-08.3 Cover Badge`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
-  - Action Row：`Resume` / `Play`、`View in File`（图标 `folder`，跳转至对应的 `File` 二/三级页面，目标文件夹已不在媒体库时拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
+  - Action Row：`Resume` / `Play`、`View in File`（图标 `folder`，跳转至承载该文件夹卡片的 `File` 一/二级列表页并首帧对齐目标文件夹卡片位置，目标文件夹已不在媒体库时拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
 
 #### Spacing
 
@@ -645,8 +645,8 @@
 - Card Container：
   - Baseline Height：68px（标准双行文本时）
   - Padding：`--spacing-4`
-  - Standalone Folder Card：圆角 `--radius-control`，边框 `--color-border-control`，默认背景 `--color-table-bg`，Hover 背景 `--color-row-hover`，Pressed 背景 `--color-file-folder-card-bg-pressed`
-  - Episode Group File Row（单集容器内视频/字幕行）：无独立外边框与圆角，默认背景透明（透出外层单集卡片 `--color-table-bg`），Hover 背景 `--color-row-hover`（无 Pressed 态）
+  - Standalone Folder Card：圆角 `--radius-control`，边框 `--color-border-control`，默认背景 `--color-table-bg`，Hover 背景 `--color-row-hover`（无整卡 Pressed 态；除右侧 `dots-three` 按钮外主体指针为 `Grab`，左键单击进入下一级目录，支持原地拖选文字）
+  - Episode Group File Row（单集容器内视频/字幕卡片）：无独立外边框与圆角，默认背景透明（透出外层单集卡片 `--color-table-bg`），Hover 背景 `--color-row-hover`（无整卡 Pressed 态；除右侧 `dots-three` 按钮外主体指针为 `Grab`，左键单击执行与右键菜单首项一致的 `Play` / `Resume`［字幕卡片在当次播放会话挂载该条字幕］，支持原地拖选文字）
 - Anatomy：Icon Container + `--spacing-4` + Text Column + Spacer + Trailing Actions
 - Alignment：
   - 基准态（双行文本 36px）：图标底容器（36×36px）与文本列顶部对齐（距顶 16px）；右侧操作区（高 32px）垂直居中（上下各 18px，右边距 16px）
@@ -1337,7 +1337,7 @@
 - Dynamic Row Height：`16px`
 - Radius：`--radius-control`
 - Background：`--color-table-bg`
-- Hover Background：`--color-row-hover`
+- Hover Background：`--color-row-hover`（无整卡 Pressed 态；除右侧 `dots-three` 按钮外主体指针为 `Grab`，左键单击直接打开该任务的 `Task Info` 详情弹窗，支持原地拖选文字）
 - Border Color：`--color-border-control`
 - Alignment：
   - 基准态：以两行文本（Title 1 行 + Line 2 1 行 = 36px）为设计基准，图标底容器（36×36px）与文本列顶部对齐（距顶 16px）；右侧操作按钮（32px）垂直居中（上下各 18px，右边距 16px）
