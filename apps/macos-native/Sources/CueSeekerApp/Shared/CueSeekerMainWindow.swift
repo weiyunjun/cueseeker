@@ -160,6 +160,15 @@ class CueSeekerWindow: NSWindow {
         }
     }
 
+    override var acceptsMouseMovedEvents: Bool {
+        get { super.acceptsMouseMovedEvents }
+        set {
+            if !super.acceptsMouseMovedEvents {
+                super.acceptsMouseMovedEvents = true
+            }
+        }
+    }
+
     override init(
         contentRect: NSRect,
         styleMask style: NSWindow.StyleMask,
@@ -173,6 +182,7 @@ class CueSeekerWindow: NSWindow {
             defer: flag
         )
         isReleasedWhenClosed = false
+        super.acceptsMouseMovedEvents = true
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleApplicationWillResignActive(_:)),
@@ -775,11 +785,8 @@ class CueSeekerWindow: NSWindow {
                 }
             }
             if hasUncoveredMarkedText() { return true }
-            let openLayersBefore = interfaceLayers?.openLayers ?? []
             let outcome = onKeyDown?(event) ?? .unhandled
-            let closedLocalLayer = !openLayersBefore.subtracting(interfaceLayers?.openLayers ?? [])
-                .intersection([.commandPanel, .dialog, .stackedDialog]).isEmpty
-            preservesTooltip = outcome.preservesTooltip || closedLocalLayer
+            preservesTooltip = outcome.preservesTooltip
             return !outcome.handled
         }
         var didInterceptInPreDispatch = false
@@ -1012,7 +1019,11 @@ class CueSeekerWindow: NSWindow {
     private func finishMouseButtonReleaseIfNeeded(releasingMask: Int = 0) {
         guard (Int(NSEvent.pressedMouseButtons) & ~releasingMask) == 0 else { return }
         PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
-        PointerHoverScrollState.shared.syncAfterMouseButtonReleased(atScreenLocation: NSEvent.mouseLocation)
+        PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
+            atScreenLocation: NSEvent.mouseLocation,
+            in: self,
+            recheckCards: true
+        )
     }
 
     @MainActor

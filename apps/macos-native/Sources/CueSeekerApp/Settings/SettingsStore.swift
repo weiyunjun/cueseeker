@@ -830,7 +830,7 @@ final class SettingsStore: ObservableObject {
     }
 
     private func performSettingsCategorySwitchCleanup() {
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .settings)
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .settings)
         shortcutRecorder.stop()
         activeSubtitleColorPopover = nil
         onCategorySwitchCleanup()

@@ -1334,14 +1334,12 @@ struct PointerHoverPressStateTests {
 
     @MainActor
     @Test
-    func overlayAndMenuClosePreservesSuppressionOnRevealedLayerTransitionAndRestoresOtherwise() {
+    func interfaceLayerHoverSuppressionScopesToMenusCommandPanelAndKeyboardNavigation() {
         let scrollState = PointerHoverScrollState.shared
         scrollState.settleScroll(recalculate: false)
-        scrollState.setWorkbenchTransitionTrackingActive(false)
         scrollState.clearSuppressionForOverlayClose(recalculate: false)
         defer {
             scrollState.settleScroll(recalculate: false)
-            scrollState.setWorkbenchTransitionTrackingActive(false)
             scrollState.clearSuppressionForOverlayClose(recalculate: false)
         }
 
@@ -1352,7 +1350,8 @@ struct PointerHoverPressStateTests {
         cardModel.noteHover(true, id: "card-1")
         #expect(cardModel.hoveredID == "card-1")
 
-        // 1. In-place menu close (even after keyboard nav inside menu) restores hover immediately.
+        // 1. Opening a popup menu suppresses stationary hover and freezes the owning layer;
+        //    closing the menu restores the revealed layer immediately even after keyboard nav or refresh.
         var menuToken: InterfaceLayerRegistry.OpenMenuToken? = registry.registerOpenMenu(ownedBy: .workbenchPage)
         #expect(menuToken != nil)
         #expect(registry.isFrozen(.workbenchPage))
@@ -1365,33 +1364,58 @@ struct PointerHoverPressStateTests {
         #expect(!scrollState.isSuppressedByKeyboardOrController)
         #expect(cardModel.hoveredID == "card-1")
 
-        // 2. Menu close after workbench selection-mode or page transition keeps suppression
-        //    while unfreezing the lower layer and clearing stale frozen card hover.
+        // 2. Opening Command Panel enters stationary hover suppression; closing clears it.
         cardModel.noteHover(true, id: "card-2")
-        #expect(cardModel.hoveredID == "card-2")
-        menuToken = registry.registerOpenMenu(ownedBy: .workbenchPage)
-        scrollState.suppressHoverUntilMouseMoves(for: .main, notesWorkbenchPageTransition: true)
-        menuToken = nil
-        #expect(!registry.isFrozen(.workbenchPage))
-        #expect(!cardModel.isFrozen)
-        #expect(cardModel.hoveredID == nil)
+        registry.setOpen(.commandPanel, true)
+        #expect(registry.isFrozen(.workbenchPage))
         #expect(scrollState.isSuppressedByKeyboardOrController)
+        registry.setOpen(.commandPanel, false)
+        #expect(!registry.isFrozen(.workbenchPage))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(cardModel.hoveredID == "card-2")
 
-        // 3. Dialog close after workbench page navigation stays suppressed until presentation completes and mouse moves.
-        scrollState.clearSuppressionForOverlayClose(recalculate: false)
-        cardModel.noteHover(true, id: "card-3")
+        // 3. Opening/closing dialogs and stacked dialogs does not suppress hover,
+        //    and clears stale keyboard suppression from lower layers.
+        scrollState.noteSelectionMovedByKeyboardOrController()
+        #expect(scrollState.isSuppressedByKeyboardOrController)
         registry.setOpen(.dialog, true)
         #expect(registry.isFrozen(.workbenchPage))
-        scrollState.setWorkbenchTransitionTrackingActive(true)
-        let navRevision = scrollState.beginWorkbenchTransitionSuppression()
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
+        scrollState.noteSelectionMovedByKeyboardOrController()
+        registry.setOpen(.stackedDialog, true)
+        #expect(registry.isFrozen(.dialog))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
+        registry.setOpen(.stackedDialog, false)
+        #expect(!registry.isFrozen(.dialog))
+        #expect(registry.isFrozen(.workbenchPage))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
         registry.setOpen(.dialog, false)
         #expect(!registry.isFrozen(.workbenchPage))
         #expect(!cardModel.isFrozen)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
+        // 4. Full-window switches (.playbackPage / .playbackOverlay) clear residual hover on both sides
+        //    without entering stationary hover suppression.
+        cardModel.noteHover(true, id: "card-3")
+        #expect(cardModel.hoveredID == "card-3")
+        registry.setOpen(.playbackPage, true)
         #expect(cardModel.hoveredID == nil)
-        #expect(scrollState.isSuppressedByKeyboardOrController)
-        #expect(scrollState.isAwaitingWorkbenchTransitionPresentation)
-        scrollState.completeWorkbenchTransitionSuppression(through: navRevision)
-        scrollState.setWorkbenchTransitionTrackingActive(false)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        registry.setOpen(.playbackOverlay, true)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        registry.setOpen(.playbackOverlay, false)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        registry.setOpen(.playbackPage, false)
+        #expect(!registry.isFrozen(.workbenchPage))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
+        // 5. Scroll debounce settle preserves active keyboard suppression until physical pointer movement.
+        scrollState.noteSelectionMovedByKeyboardOrController()
+        scrollState.noteScrolled()
+        scrollState.settleScroll(recalculate: true)
         #expect(scrollState.isSuppressedByKeyboardOrController)
         let wakeOrigin = NSEvent.mouseLocation
         _ = scrollState.notePointerMoved(
@@ -1400,23 +1424,14 @@ struct PointerHoverPressStateTests {
         )
         #expect(!scrollState.isSuppressedByKeyboardOrController)
 
-        // 4. Suppression inside upper dialogs (segment switch / typing) and stackedDialog -> dialog close
-        //    do not block restoring unchanged lower layers.
-        cardModel.noteHover(true, id: "card-4")
-        registry.setOpen(.dialog, true)
-        scrollState.suppressHoverUntilMouseMoves(for: .main)
-        registry.setOpen(.stackedDialog, true)
-        scrollState.suppressHoverUntilMouseMoves(for: .main)
-        registry.setOpen(.stackedDialog, false)
-        #expect(!registry.isFrozen(.dialog))
-        #expect(registry.isFrozen(.workbenchPage))
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
-
-        scrollState.suppressHoverUntilMouseMoves(for: .main)
-        registry.setOpen(.dialog, false)
-        #expect(!registry.isFrozen(.workbenchPage))
-        #expect(!cardModel.isFrozen)
-        #expect(!scrollState.isSuppressedByKeyboardOrController)
-        #expect(cardModel.hoveredID == "card-4")
+        // 6. Disappeared PointerHoverSession clears delivered hover immediately and ignores late evaluate().
+        let session = PointerHoverSession()
+        var hoverEvents: [Bool] = []
+        session.action = { hoverEvents.append($0) }
+        _ = session.gate.report(.hovered, isFrozen: false)
+        session.handleViewDisappeared()
+        #expect(hoverEvents == [false])
+        session.evaluate()
+        #expect(hoverEvents == [false])
     }
 }

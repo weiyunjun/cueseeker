@@ -272,6 +272,9 @@ struct PlaybackCommandPanel: View {
             prepare: appState.preparePlaybackCommandPanelPageForPresentation,
             onPrepared: {
                 asyncPreparedPageRevision &+= 1
+                if page != .root {
+                    PointerHoverScrollState.shared.recalculateHoverAfterInterfaceChange(for: .main)
+                }
             }
         )
     }

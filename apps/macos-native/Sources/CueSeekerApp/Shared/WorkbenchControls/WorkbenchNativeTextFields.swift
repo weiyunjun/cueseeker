@@ -755,7 +755,9 @@ final class WorkbenchSingleLineFieldCoordinator: NSObject, NSTextFieldDelegate {
         if handlers.getText() != normalized {
             handlers.setText(normalized)
             if !field.isApplyingClearAction {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                TooltipCenter.shared.hideImmediately(
+                    for: (field.window as? CueSeekerWindow)?.tooltipSurface
+                )
             }
         }
     }

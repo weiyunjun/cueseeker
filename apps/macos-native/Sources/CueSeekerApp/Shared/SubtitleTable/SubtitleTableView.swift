@@ -727,10 +727,7 @@ extension SubtitleTableView {
                 clearHover(ignoringFreeze: true)
                 updatePressedRowActionRow(nil)
                 headerView?.clearHoverState(ignoringFreeze: true)
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
-                    for: .main,
-                    notesWorkbenchPageTransition: interfaceLayerContext.layer == .workbenchPage
-                )
+                TooltipCenter.shared.hideImmediately(for: .main)
                 if isMenuOpen {
                     dismissMenuDeferred()
                 }
@@ -776,6 +773,14 @@ extension SubtitleTableView {
             }
             if columnVisibilityChanged || selectionModeChanged || selectionHeaderChanged || selectionAvailabilityChanged {
                 refreshMountedRowViews(forceRedraw: columnVisibilityChanged)
+            }
+            if selectionModeChanged, !isCoveredByHigherLayer {
+                reevaluateHoverFromCurrentPointer()
+                headerView?.refreshHoverFromWindow()
+                headerView?.refreshHeaderHosts()
+                if let window = documentView?.window ?? headerView?.window {
+                    AppPointerShape.reevaluateAfterInterfaceChange(in: window)
+                }
             }
             invalidateRows(for: effectiveRowsUpdate, rowsChanged: rowsChanged)
             syncVirtualTableAccessibilityRange()

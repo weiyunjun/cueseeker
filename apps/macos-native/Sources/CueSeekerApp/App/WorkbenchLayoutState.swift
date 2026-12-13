@@ -188,7 +188,6 @@ enum WorkbenchRoute: Equatable {
 
 @MainActor
 final class WorkbenchRouteState: ObservableObject {
-    private(set) var transitionRevision: UInt64 = 0
     @Published fileprivate(set) var panelMode: WorkbenchPanelMode {
         didSet {
             if panelMode != oldValue {
@@ -255,8 +254,7 @@ final class WorkbenchRouteState: ObservableObject {
     var onRecentSectionChanged: (() -> Void)?
 
     private func noteRoutePropertyChanged() {
-        transitionRevision = PointerHoverScrollState.shared.beginWorkbenchTransitionSuppression()
-        AppPointerShape.reevaluateAfterInterfaceChange()
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
     }
 
     init(panelMode: WorkbenchPanelMode) {
@@ -619,7 +617,10 @@ final class WorkbenchLayoutState: ObservableObject {
     @Published var isSidebarVisible: Bool {
         didSet {
             if isSidebarVisible != oldValue {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                TooltipCenter.shared.hideImmediately(for: .main)
+                if !PointerHoverScrollState.shared.isTransitionHoverSuppressed(for: .main) {
+                    PointerHoverScrollState.shared.recalculateHoverAfterInterfaceChange(for: .main)
+                }
             }
         }
     }

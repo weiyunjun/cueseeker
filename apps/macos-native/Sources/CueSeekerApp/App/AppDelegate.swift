@@ -594,7 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let targetCategory = appState.settings.selectedSettingsCategory.rawValue
         AppLogger.shared.info(.app, "Settings window opened")
         appState.workbenchLayout.isSettingsWindowOpen = true
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .settings)
 
         if let settingsWindow {
             refreshSettledWindowSizeSnapshot(for: settingsWindow)

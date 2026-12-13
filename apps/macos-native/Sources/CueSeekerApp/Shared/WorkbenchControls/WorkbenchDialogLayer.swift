@@ -154,7 +154,11 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
                !stackedChanged,
                newDialogIDs.last != oldDialogIDs.last
             {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                let surface = (interfaceLayers?.window as? CueSeekerWindow)?.tooltipSurface ?? .main
+                PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(
+                    for: surface,
+                    in: interfaceLayers?.window
+                )
             }
         }
         .onChange(of: baseDialogIDs.isEmpty) { isEmpty in

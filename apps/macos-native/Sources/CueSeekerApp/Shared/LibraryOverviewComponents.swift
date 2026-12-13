@@ -2718,6 +2718,8 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     }
 
     func dismantle() {
+        hoverSession?.handleViewDisappeared()
+        hoverSession = nil
         unregisterFromRegistry()
         if isRightClickRegistered { Self.registeredRightClickProbes.remove(self); isRightClickRegistered = false }
         if isClickableCardRegistered { Self.registeredClickableCards.remove(self); isClickableCardRegistered = false }

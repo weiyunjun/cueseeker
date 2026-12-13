@@ -11,10 +11,6 @@ struct WorkbenchRecentView: View {
     @EnvironmentObject private var excerpt: ExcerptStore
     @EnvironmentObject private var playbackRouteVisibility: PlaybackRouteVisibilityStore
     var presentedSection: WorkbenchRecentSection? = nil
-    /// One highlight for the page: only one card may be lit at a time.
-    @StateObject private var highlight = CardHighlightModel(
-        keepsCurrentWhenPointerLeaves: false
-    )
 
     private var activeSection: WorkbenchRecentSection {
         presentedSection ?? routeState.selectedRecentSection
@@ -41,22 +37,26 @@ struct WorkbenchRecentView: View {
                     Group {
                         switch activeSection {
                         case .videos:
-                            RecentWatchingGrid(
-                                items: library.testRecentWatchingItems,
-                                highlight: highlight,
-                                onOpen: { item in
-                                    Task {
-                                        await appState.openRecentLibraryWatching(item)
+                            WorkbenchCardHighlightScope { highlight in
+                                RecentWatchingGrid(
+                                    items: library.testRecentWatchingItems,
+                                    highlight: highlight,
+                                    onOpen: { item in
+                                        Task {
+                                            await appState.openRecentLibraryWatching(item)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         case .excerpts:
-                            ExcerptListCardGrid(
-                                summaries: excerpt.recentListSummaries,
-                                highlight: highlight,
-                                groupsByRecentSection: true
-                            ) { summary in
-                                appState.openExcerptListPlayback(summary)
+                            WorkbenchCardHighlightScope { highlight in
+                                ExcerptListCardGrid(
+                                    summaries: excerpt.recentListSummaries,
+                                    highlight: highlight,
+                                    groupsByRecentSection: true
+                                ) { summary in
+                                    appState.openExcerptListPlayback(summary)
+                                }
                             }
                         }
                     }
@@ -78,9 +78,7 @@ struct WorkbenchRecentView: View {
             }
         }
         .background(WorkbenchRedesignColors.bgSurface)
-        .cardHighlightFreeze(highlight)
         .onChange(of: activeSection) { _ in
-            highlight.reset()
             excerpt.refreshOnReappearanceIfNeeded()
             appState.refreshRecentOnReappearanceIfNeeded()
         }

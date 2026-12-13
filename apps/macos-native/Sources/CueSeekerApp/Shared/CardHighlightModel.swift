@@ -244,9 +244,7 @@ final class CardHighlightModel: ObservableObject {
             objectWillChange.send()
             selectedID = nil
         }
-        rawHoveredID = nil
-        hoveredActionButtonCardID = nil
-        setHoveredID(nil)
+        clearHoverOnDisappear()
     }
 
     /// Freezes or unfreezes `Hover` updates when a menu or covering layer opens
@@ -315,9 +313,13 @@ final class CardHighlightModel: ObservableObject {
     }
 
     func clearHoverOnDisappear() {
+        let hadHovered = hoveredID != nil
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
         setHoveredID(nil)
+        if hadHovered {
+            AppPointerShape.reevaluate(in: registry?.window)
+        }
     }
 
     private func noteSelectionMovedByKeyboardOrController(clearsFrozenHover: Bool = false) {
@@ -401,6 +403,21 @@ struct CardPointerHoverScope<Content: View>: View {
         subscriptionBox.subscription = model.subscribeHover(for: cardID) { hovered in
             if hoveredBinding.wrappedValue != hovered { hoveredBinding.wrappedValue = hovered }
         }
+    }
+}
+
+/// Hosts an isolated `CardHighlightModel` bound to the owning view subtree's
+/// lifetime so switching sub-interfaces never races `reset()` against mounted
+/// cards' hover sessions.
+struct WorkbenchCardHighlightScope<Content: View>: View {
+    @StateObject private var highlight = CardHighlightModel(
+        keepsCurrentWhenPointerLeaves: false
+    )
+    @ViewBuilder let content: (_ highlight: CardHighlightModel) -> Content
+
+    var body: some View {
+        content(highlight)
+            .cardHighlightFreeze(highlight)
     }
 }
 

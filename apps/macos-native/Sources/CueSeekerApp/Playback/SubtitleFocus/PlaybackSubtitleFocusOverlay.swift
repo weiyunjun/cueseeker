@@ -162,6 +162,7 @@ struct PlaybackOverlay: View {
             },
             onPrepared: {
                 asyncPreparedModuleRevision &+= 1
+                PointerHoverScrollState.shared.recalculateHoverAfterInterfaceChange(for: .main)
             }
         )
     }

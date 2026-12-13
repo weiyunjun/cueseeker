@@ -12,11 +12,6 @@ struct WorkbenchLibraryView: View {
     @EnvironmentObject private var library: LibraryStore
     private let presentedFolderPath: String?
     private let usesPresentedFolderPath: Bool
-    /// The folder list and one folder's detail are two interfaces sharing this
-    /// view, so entering the detail starts with nothing lit.
-    @StateObject private var highlight = CardHighlightModel(
-        keepsCurrentWhenPointerLeaves: false
-    )
     @StateObject private var detailScrollBridge = WorkbenchScrollViewBridge()
 
     @State private var folderSummaryMoreMenuAnchor = MenuAnchorHandle()
@@ -61,10 +56,6 @@ struct WorkbenchLibraryView: View {
             }
         }
         .background(WorkbenchRedesignColors.bgSurface)
-        .cardHighlightFreeze(highlight)
-        .onChange(of: activeFolderPath) { _ in
-            highlight.reset()
-        }
         .task {
             library.hydrateCompleteLibraryAsync()
         }
@@ -112,15 +103,17 @@ struct WorkbenchLibraryView: View {
                     ? L("library.overview.search_no_results")
                     : nil
             ) {
-                CompleteLibraryFolderGrid(
-                    folders: displayedFolders,
-                    highlight: highlight,
-                    onOpen: { folder in
-                        appState.navigateWorkbench(
-                            to: .libraryFolder(folderPath: folder.folderPath)
-                        )
-                    }
-                )
+                WorkbenchCardHighlightScope { highlight in
+                    CompleteLibraryFolderGrid(
+                        folders: displayedFolders,
+                        highlight: highlight,
+                        onOpen: { folder in
+                            appState.navigateWorkbench(
+                                to: .libraryFolder(folderPath: folder.folderPath)
+                            )
+                        }
+                    )
+                }
             }
             .onChange(of: library.overviewSearchDraft) { _ in
                 if routeState.heldNoFolderSurface == .libraryRoot, indexing.selectedFolders.isEmpty {
@@ -231,19 +224,21 @@ struct WorkbenchLibraryView: View {
                     accessibilityRevealBottomInset: WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding,
                     bridge: detailScrollBridge
                 ) {
-                    CompleteLibraryEpisodeGrid(
-                        folderTitle: detail.folderTitle,
-                        videos: detail.videos,
-                        highlight: highlight,
-                        scrollTarget: episodeScrollTarget,
-                        onOpen: { video in
-                            library.prepareLibraryNavigationVideos(detail.videos)
-                            appState.openLibraryVideo(
-                                video.libraryVideo,
-                                displayTitle: video.displayTitle
-                            )
-                        }
-                    )
+                    WorkbenchCardHighlightScope { highlight in
+                        CompleteLibraryEpisodeGrid(
+                            folderTitle: detail.folderTitle,
+                            videos: detail.videos,
+                            highlight: highlight,
+                            scrollTarget: episodeScrollTarget,
+                            onOpen: { video in
+                                library.prepareLibraryNavigationVideos(detail.videos)
+                                appState.openLibraryVideo(
+                                    video.libraryVideo,
+                                    displayTitle: video.displayTitle
+                                )
+                            }
+                        )
+                    }
                     .environment(\.workbenchAccessibilityGroup, 1)
                     .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                     .frame(

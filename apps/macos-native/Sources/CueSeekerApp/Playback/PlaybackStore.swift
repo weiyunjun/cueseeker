@@ -408,7 +408,11 @@ final class PlaybackStore: ObservableObject {
             if let page = commandPanelPresentation?.page,
                let previousPage = oldValue?.page,
                page != previousPage {
-                AppPointerShape.reevaluateAfterInterfaceChange()
+                if page == .root {
+                    PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
+                } else {
+                    PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
+                }
             }
             guard (commandPanelPresentation != nil) != (oldValue != nil) else {
                 return
@@ -702,9 +706,6 @@ final class PlaybackStore: ObservableObject {
             closeFooterMenus(on: .commandPanel)
             commandPanelHeldPage = nil
             commandPanelRecentCardSelection.reset()
-            if commandPanelPresentation != nil {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-            }
         } else if !presentation.page.showsRecentCardGrid {
             commandPanelRecentCardSelection.reset()
         }

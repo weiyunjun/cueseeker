@@ -272,24 +272,19 @@ struct WorkbenchLayoutStateTests {
             state.clearSuppressionForOverlayClose(recalculate: false)
         }
 
-        let origin = CGPoint(x: 300, y: 300)
-        state.setDiscreteSizeTransitionActive(true, for: .settings, atScreenLocation: origin)
+        state.setDiscreteSizeTransitionActive(true, for: .settings)
         #expect(state.isTransitionHoverSuppressed(for: .settings))
         #expect(!state.isTransitionHoverSuppressed(for: .main))
 
-        // Moving pointer while `.settings` transition is active keeps `.settings` suppressed.
+        // Moving pointer while `.settings` transition is active keeps `.settings` frozen.
         _ = state.notePointerMoved(atScreenLocation: CGPoint(x: 320, y: 300), deferWindowEvaluation: true)
         #expect(state.isTransitionHoverSuppressed(for: .settings))
         #expect(!state.isTransitionHoverSuppressed(for: .main))
 
-        // Settling `.settings` keeps stationary pointer suppressed until >= 0.5pt movement.
-        let settlePoint = CGPoint(x: 320, y: 300)
-        state.setDiscreteSizeTransitionActive(false, for: .settings, atScreenLocation: settlePoint)
-        _ = state.notePointerMoved(atScreenLocation: CGPoint(x: 320.2, y: 300), deferWindowEvaluation: true)
-        #expect(state.isTransitionHoverSuppressed(for: .settings))
-
-        _ = state.notePointerMoved(atScreenLocation: CGPoint(x: 321.0, y: 300), deferWindowEvaluation: true)
+        // Settling `.settings` immediately releases transition suppression without waiting for mouse motion.
+        state.setDiscreteSizeTransitionActive(false, for: .settings)
         #expect(!state.isTransitionHoverSuppressed(for: .settings))
+        #expect(!state.activeDiscreteTransitionSurfaces.contains(.settings))
     }
 
     @Test
@@ -304,10 +299,8 @@ struct WorkbenchLayoutStateTests {
             state.clearSuppressionForOverlayClose(recalculate: false)
         }
 
-        let origin = CGPoint(x: 400, y: 400)
-        state.setDiscreteSizeTransitionActive(true, for: .main, atScreenLocation: origin)
-        state.setDiscreteSizeTransitionActive(true, for: .settings, atScreenLocation: origin)
-        state.setDiscreteSizeTransitionActive(false, for: .settings, atScreenLocation: origin)
+        state.setDiscreteSizeTransitionActive(true, for: .main)
+        state.setDiscreteSizeTransitionActive(true, for: .settings)
         #expect(state.isTransitionHoverSuppressed(for: .settings))
         #expect(state.isTransitionHoverSuppressed(for: .main))
 
@@ -317,11 +310,12 @@ struct WorkbenchLayoutStateTests {
         #expect(state.isTransitionHoverSuppressed(for: .main))
         #expect(state.activeDiscreteTransitionSurfaces.contains(.main))
 
-        state.setDiscreteSizeTransitionActive(true, for: .settings, atScreenLocation: origin)
+        state.setDiscreteSizeTransitionActive(true, for: .settings)
         #expect(state.activeDiscreteTransitionSurfaces.contains(.settings))
-        state.clearTransitionHoverSuppression(for: .settings)
+        state.setDiscreteSizeTransitionActive(false, for: .settings)
         #expect(!state.activeDiscreteTransitionSurfaces.contains(.settings))
         #expect(!state.isTransitionHoverSuppressed(for: .settings))
+        #expect(state.activeDiscreteTransitionSurfaces.contains(.main))
 
         state.clearTransitionHoverSuppression(for: .main)
         #expect(!state.isDiscreteSizeTransitionActive)

@@ -39,6 +39,9 @@ extension AppCoordinator {
         presentation.selectedOrdinal = 0
         presentation.currentCueText = playback.resolveCurrentCueTextForCommandPanel()
         playback.presentCommandPanel(presentation)
+        if wasRootPresented {
+            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
+        }
         AppLogger.shared.info(
             .playback,
             "Command panel opened",
@@ -169,6 +172,7 @@ extension AppCoordinator {
         updated.query = normalizedQuery
         updated.selectedOrdinal = 0
         playback.presentCommandPanel(updated)
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
         updatePlaybackCommandPanelLiveSearchIfNeeded(normalizedQuery)
     }
 
@@ -501,6 +505,8 @@ extension AppCoordinator {
         else {
             return false
         }
+        let previousQuery = presentation.query
+        let previousOrdinal = presentation.selectedOrdinal
         if workbenchAccessibility.focusedPlaybackScope == .commandPanel(.root) {
             _ = workbenchAccessibility.exitAccessibilityFromUserEscape(in: .commandPanel(.root))
         }
@@ -518,6 +524,11 @@ extension AppCoordinator {
            updated.selectedOrdinal != 0 {
             updated.selectedOrdinal = 0
             playback.presentCommandPanel(updated)
+        }
+        if let current = playback.commandPanelPresentation,
+           current.page == .root,
+           current.query != previousQuery || previousOrdinal != 0 {
+            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
         }
         return true
     }

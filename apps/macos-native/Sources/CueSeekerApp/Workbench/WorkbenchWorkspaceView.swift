@@ -77,11 +77,6 @@ enum WorkbenchPresentedSurface: Equatable {
     }
 }
 
-private struct WorkbenchSurfacePreparationTrigger: Equatable {
-    let surface: WorkbenchPresentedSurface
-    let transitionRevision: UInt64
-}
-
 private struct WorkbenchCoveredFreezeLayout: Layout {
     let isFrozen: Bool
 
@@ -150,13 +145,6 @@ struct WorkbenchWorkspaceView: View {
         WorkbenchPresentedSurface.current(from: routeState)
     }
 
-    private var surfacePreparationTrigger: WorkbenchSurfacePreparationTrigger {
-        WorkbenchSurfacePreparationTrigger(
-            surface: targetSurface,
-            transitionRevision: routeState.transitionRevision
-        )
-    }
-
     private var activeSurface: WorkbenchPresentedSurface? {
         _ = asyncPreparedRevision
         return transitionTracker.resolvedDestination(
@@ -200,38 +188,28 @@ struct WorkbenchWorkspaceView: View {
         // This is where the playback page is routed over the whole
         // workbench, so this is where that layer is registered.
         .onAppear {
-            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(
-                !showsPlaybackRoute
-            )
-            scheduleSurfacePreparationIfNeeded(for: surfacePreparationTrigger)
+            scheduleSurfacePreparationIfNeeded(for: targetSurface)
             appState.interfaceLayers.setOpen(
                 .playbackPage,
                 showsPlaybackRoute
             )
         }
-        .onChange(of: surfacePreparationTrigger) { newTrigger in
-            scheduleSurfacePreparationIfNeeded(for: newTrigger)
+        .onChange(of: targetSurface) { newSurface in
+            scheduleSurfacePreparationIfNeeded(for: newSurface)
         }
         .onChange(of: asyncPreparedRevision) { _ in
             guard activeSurface == targetSurface else {
                 return
             }
-            let revision = routeState.transitionRevision
-            DispatchQueue.main.async {
-                PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
-                    through: revision
-                )
-            }
+            PointerHoverScrollState.shared.recalculateHoverAfterInterfaceChange(for: .main)
         }
         .onDisappear {
-            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(false)
             transitionTracker.cancelPreparation()
             #if DEBUG
             DebugGridScrollDiagnostics.cancelWorkbenchNavigationTracking()
             #endif
         }
         .onChange(of: showsPlaybackRoute) { isOpen in
-            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
             appState.interfaceLayers.setOpen(.playbackPage, isOpen)
             if isOpen {
                 LibraryCoverImagePipeline.shared.cancelPrewarm(domain: "workbench")
@@ -242,10 +220,8 @@ struct WorkbenchWorkspaceView: View {
     }
 
     private func scheduleSurfacePreparationIfNeeded(
-        for trigger: WorkbenchSurfacePreparationTrigger
+        for surface: WorkbenchPresentedSurface
     ) {
-        let surface = trigger.surface
-        let transitionRevision = trigger.transitionRevision
         transitionTracker.schedulePreparationIfNeeded(
             for: surface,
             domain: "workbench",
@@ -255,13 +231,6 @@ struct WorkbenchWorkspaceView: View {
             isReady: appState.isWorkbenchSurfaceReadyForPresentation,
             cachedCoverStats: appState.cachedFirstScreenCoverStats,
             prepare: appState.prepareWorkbenchSurfaceForPresentation,
-            onImmediateReady: {
-                DispatchQueue.main.async {
-                    PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
-                        through: transitionRevision
-                    )
-                }
-            },
             onPrepared: {
                 asyncPreparedRevision &+= 1
             }

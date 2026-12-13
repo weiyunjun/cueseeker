@@ -77,7 +77,9 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
             }
             if parent.text != textView.string {
                 parent.text = textView.string
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                TooltipCenter.shared.hideImmediately(
+                    for: (textView.window as? CueSeekerWindow)?.tooltipSurface
+                )
             }
         }
 

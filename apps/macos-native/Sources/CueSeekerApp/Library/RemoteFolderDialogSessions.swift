@@ -231,7 +231,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         isLoadingDirectory = false
         directoryErrorPayload = nil
         step = .browser
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
     }
 
     func toggleFolderSelection(_ item: WebDAVBrowserItem) {
@@ -266,7 +266,7 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         isLoadingDirectory = false
         directoryErrorPayload = nil
         step = .connection
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
     }
 
     func cancelValidation() {
@@ -603,7 +603,7 @@ extension LibraryDialogCenter {
         } else {
             session.breadcrumbNodes.append(targetNode)
         }
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
         loadRemoteBrowserDirectory(
             at: targetNode.url,
             in: session,
@@ -625,7 +625,7 @@ extension LibraryDialogCenter {
 
         session.existingRootFolders = selectedFolders
         if targetIndex < session.breadcrumbNodes.count - 1 {
-            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+            PointerHoverScrollState.shared.refreshHoverAfterInterfaceChange(for: .main)
         }
         session.breadcrumbNodes = Array(session.breadcrumbNodes.prefix(targetIndex + 1))
         loadRemoteBrowserDirectory(
