@@ -1022,7 +1022,7 @@ private struct WorkbenchExcerptTableContent: View {
         persistSelection()
         isSelectionMode = true
         appState.workbenchAccessibility.isTableInSelectionMode = true
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .workbenchPage)
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, notesWorkbenchPageTransition: true)
     }
 
     private func exitSelectionMode() {
@@ -1035,7 +1035,7 @@ private struct WorkbenchExcerptTableContent: View {
         rowSelection.reset()
         persistSelection()
         if didLeaveSelectionMode {
-            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .workbenchPage)
+            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, notesWorkbenchPageTransition: true)
         }
     }
 

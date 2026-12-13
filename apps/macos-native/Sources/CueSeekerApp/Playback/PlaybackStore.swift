@@ -703,7 +703,7 @@ final class PlaybackStore: ObservableObject {
             commandPanelHeldPage = nil
             commandPanelRecentCardSelection.reset()
             if commandPanelPresentation != nil {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .commandPanel)
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
             }
         } else if !presentation.page.showsRecentCardGrid {
             commandPanelRecentCardSelection.reset()

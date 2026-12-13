@@ -1037,7 +1037,6 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                 gate: resolvedGate,
                 owner: active.owner,
                 kind: active.config.kind,
-                openID: active.openID,
                 menuFrame: active.menuFrame,
                 submenuFrame: resolvedSubmenu?.frame,
                 anchorFrame: active.anchorFrame,
@@ -1082,10 +1081,7 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                     _ = active.highlight.clearAccessibility()
                     _ = coordinator.submenuHighlight.clearAccessibility()
                 },
-                dismiss: { _ in dismiss() },
-                onClientViewReady: { [weak coordinator] clientView in
-                    coordinator?.attachClientView(clientView, for: active.openID)
-                }
+                dismiss: { _ in dismiss() }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
@@ -1133,7 +1129,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         var hostContainerSize: CGSize = .zero
         var placementEdgeInset: CGFloat = 0
         var hasResolvedAnchor = false
-        weak var clientView: MenuGateClientView.ClientView?
     }
 
     @Published private(set) var geometrySyncRevision: UInt64 = 0
@@ -1142,10 +1137,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     let inertSubmenuState = MenuSubmenuState<SubmenuParent>()
     private var active: Active?
     private var hasPendingGeometrySync = false
-
-    func attachClientView(_ clientView: MenuGateClientView.ClientView, for openID: UUID) {
-        if active?.openID == openID { active?.clientView = clientView }
-    }
 
     var needsAnchorResolution: Bool { active?.hasResolvedAnchor == false }
 
@@ -1433,7 +1424,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         guard let current = active, current.openID == openID else { return }
         active = nil
         hasPendingGeometrySync = false
-        current.clientView?.closeSession()
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()
@@ -1448,7 +1438,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
     ) {
         highlight.close()
         guard active == nil || active?.openID == openID else { return }
-        active?.clientView?.closeSession()
         hasPendingGeometrySync = false
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
@@ -1463,7 +1452,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         guard let current = active else { return }
         active = nil
         hasPendingGeometrySync = false
-        current.clientView?.closeSession()
         submenuState?.onOpenParentChange = nil
         submenuState?.reset()
         submenuHighlight.close()

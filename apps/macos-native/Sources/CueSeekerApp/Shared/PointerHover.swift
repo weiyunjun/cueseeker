@@ -43,7 +43,7 @@ final class PointerHoverScrollState {
     private var isWorkbenchTransitionTrackingActive = false
     private var pendingWorkbenchTransitionRevision: UInt64 = 0
     private var completedWorkbenchTransitionRevision: UInt64 = 0
-    private var layerContentTransitionGenerations: [TooltipSurface: [InterfaceLayer: UInt64]] = [:]
+    private(set) var workbenchPageTransitionGeneration: UInt64 = 0
     private var debounceTask: Task<Void, Never>?
     nonisolated(unsafe) private var focusObserverTokens: [NSObjectProtocol] = []
 
@@ -148,17 +148,9 @@ final class PointerHoverScrollState {
         }
     }
 
-    func layerContentTransitionGeneration(for surface: TooltipSurface, layer: InterfaceLayer) -> UInt64 {
-        layerContentTransitionGenerations[surface]?[layer] ?? 0
-    }
-
-    func layerContentTransitionGenerationsSnapshot(for surface: TooltipSurface) -> [InterfaceLayer: UInt64] {
-        layerContentTransitionGenerations[surface] ?? [:]
-    }
-
     @discardableResult
     func beginWorkbenchTransitionSuppression() -> UInt64 {
-        suppressHoverUntilMouseMoves(for: .main, clearsFrozenHover: true, transitionLayer: .workbenchPage)
+        suppressHoverUntilMouseMoves(for: .main, clearsFrozenHover: true, notesWorkbenchPageTransition: true)
         guard isWorkbenchTransitionTrackingActive else {
             return completedWorkbenchTransitionRevision
         }
@@ -205,11 +197,9 @@ final class PointerHoverScrollState {
     func suppressHoverUntilMouseMoves(
         for surface: TooltipSurface? = nil,
         clearsFrozenHover: Bool = false,
-        transitionLayer: InterfaceLayer? = nil
+        notesWorkbenchPageTransition: Bool = false
     ) {
-        if let transitionLayer {
-            layerContentTransitionGenerations[surface ?? .main, default: [:]][transitionLayer, default: 0] &+= 1
-        }
+        if notesWorkbenchPageTransition { workbenchPageTransitionGeneration &+= 1 }
         wakeOriginScreenLocation = NSEvent.mouseLocation
         let didChange = !isSuppressedByKeyboardOrController
         if didChange {

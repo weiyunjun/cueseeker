@@ -115,7 +115,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     @Published private(set) var selectedModule: PlaybackOverlayModule? = .current {
         didSet {
             if selectedModule != oldValue {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .playbackOverlay)
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
                 AppPointerShape.reevaluateAfterInterfaceChange()
             }
         }

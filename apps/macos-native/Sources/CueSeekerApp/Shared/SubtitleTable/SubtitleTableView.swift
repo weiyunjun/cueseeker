@@ -728,8 +728,8 @@ extension SubtitleTableView {
                 updatePressedRowActionRow(nil)
                 headerView?.clearHoverState(ignoringFreeze: true)
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
-                    for: (hostWindow as? CueSeekerWindow)?.tooltipSurface ?? .main,
-                    transitionLayer: interfaceLayerContext.layer
+                    for: .main,
+                    notesWorkbenchPageTransition: interfaceLayerContext.layer == .workbenchPage
                 )
                 if isMenuOpen {
                     dismissMenuDeferred()
