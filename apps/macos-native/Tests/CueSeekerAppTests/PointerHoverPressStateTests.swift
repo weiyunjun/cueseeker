@@ -1026,4 +1026,133 @@ struct PointerHoverPressStateTests {
         model.noteHover(true, id: "card-1")
         #expect(secondEvents == [true, false])
     }
+
+    @MainActor
+    @Test
+    func overlayAndMenuClosePreservesSuppressionOnRevealedLayerTransitionAndRestoresOtherwise() {
+        let scrollState = PointerHoverScrollState.shared
+        scrollState.settleScroll(recalculate: false)
+        scrollState.setWorkbenchTransitionTrackingActive(false)
+        scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            scrollState.settleScroll(recalculate: false)
+            scrollState.setWorkbenchTransitionTrackingActive(false)
+            scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let mainRegistry = InterfaceLayerRegistry(surface: .main)
+        let cardModel = CardHighlightModel()
+        cardModel.registry = mainRegistry
+        cardModel.layer = .workbenchPage
+        cardModel.noteHover(true, id: "card-1")
+        #expect(cardModel.hoveredID == "card-1")
+
+        // 1. In-place menu close (even after keyboard nav inside menu) restores hover immediately.
+        var menuToken: InterfaceLayerRegistry.OpenMenuToken? = mainRegistry.registerOpenMenu(ownedBy: .workbenchPage)
+        #expect(menuToken != nil)
+        #expect(mainRegistry.isFrozen(.workbenchPage))
+        #expect(cardModel.isFrozen)
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+        scrollState.noteSelectionMovedByKeyboardOrController()
+        menuToken = nil
+        #expect(!mainRegistry.isFrozen(.workbenchPage))
+        #expect(!cardModel.isFrozen)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(cardModel.hoveredID == "card-1")
+
+        // 2. Synchronous MenuGate.Session.close() before action transition makes later teardown a no-op.
+        var gateSession: MenuGate.Session? = mainRegistry.menuGate.open(
+            MenuGate.Client(
+                owner: .workbenchPage,
+                kind: .cardMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _, _ in false },
+                dismiss: { _ in }
+            )
+        )
+        #expect(mainRegistry.isFrozen(.workbenchPage))
+        gateSession?.close()
+        #expect(!mainRegistry.isFrozen(.workbenchPage))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        scrollState.setWorkbenchTransitionTrackingActive(true)
+        let navRevision = scrollState.beginWorkbenchTransitionSuppression()
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+        #expect(scrollState.isAwaitingWorkbenchTransitionPresentation)
+        #expect(cardModel.hoveredID == nil)
+        gateSession = nil
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+        #expect(scrollState.isAwaitingWorkbenchTransitionPresentation)
+        scrollState.completeWorkbenchTransitionSuppression(through: navRevision)
+        #expect(!scrollState.isAwaitingWorkbenchTransitionPresentation)
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+        let wakeOrigin = NSEvent.mouseLocation
+        _ = scrollState.notePointerMoved(
+            atScreenLocation: CGPoint(x: wakeOrigin.x + 1.0, y: wakeOrigin.y),
+            deferWindowEvaluation: true
+        )
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        scrollState.setWorkbenchTransitionTrackingActive(false)
+
+        // 3. Menu or dialog close after revealed-layer transition (page nav or selection mode) stays suppressed
+        //    while unfreezing the lower layer and clearing stale frozen card hover.
+        cardModel.noteHover(true, id: "card-2")
+        #expect(cardModel.hoveredID == "card-2")
+        menuToken = mainRegistry.registerOpenMenu(ownedBy: .workbenchPage)
+        scrollState.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .workbenchPage)
+        menuToken = nil
+        #expect(!mainRegistry.isFrozen(.workbenchPage))
+        #expect(!cardModel.isFrozen)
+        #expect(cardModel.hoveredID == nil)
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+
+        scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        cardModel.noteHover(true, id: "card-3")
+        mainRegistry.setOpen(.dialog, true)
+        #expect(mainRegistry.isFrozen(.workbenchPage))
+        scrollState.setWorkbenchTransitionTrackingActive(true)
+        let deleteNavRevision = scrollState.beginWorkbenchTransitionSuppression()
+        mainRegistry.setOpen(.dialog, false)
+        #expect(!mainRegistry.isFrozen(.workbenchPage))
+        #expect(!cardModel.isFrozen)
+        #expect(cardModel.hoveredID == nil)
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+        #expect(scrollState.isAwaitingWorkbenchTransitionPresentation)
+        scrollState.completeWorkbenchTransitionSuppression(through: deleteNavRevision)
+        scrollState.setWorkbenchTransitionTrackingActive(false)
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+
+        // 4. Switching tabs/typing inside upper dialogs (including stackedDialog -> dialog)
+        //    does not block restoring unchanged lower layers.
+        scrollState.clearSuppressionForOverlayClose(recalculate: false)
+        cardModel.noteHover(true, id: "card-4")
+        mainRegistry.setOpen(.dialog, true)
+        scrollState.suppressHoverUntilMouseMoves(for: .main) // e.g. Task Panel segment switch or dialog typing
+        mainRegistry.setOpen(.stackedDialog, true)
+        scrollState.suppressHoverUntilMouseMoves(for: .main)
+        mainRegistry.setOpen(.stackedDialog, false)
+        #expect(!mainRegistry.isFrozen(.dialog))
+        #expect(mainRegistry.isFrozen(.workbenchPage))
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+
+        scrollState.suppressHoverUntilMouseMoves(for: .main)
+        // Transition on independent Settings surface does not affect main window's workbenchPage snapshot.
+        scrollState.suppressHoverUntilMouseMoves(for: .settings, transitionLayer: .workbenchPage)
+        mainRegistry.setOpen(.dialog, false)
+        #expect(!mainRegistry.isFrozen(.workbenchPage))
+        #expect(!cardModel.isFrozen)
+        #expect(!scrollState.isSuppressedByKeyboardOrController)
+        #expect(cardModel.hoveredID == "card-4")
+
+        // 5. Settings window tracks its own surface transitions independently.
+        let settingsRegistry = InterfaceLayerRegistry(surface: .settings)
+        var settingsMenuToken: InterfaceLayerRegistry.OpenMenuToken? = settingsRegistry.registerOpenMenu(
+            ownedBy: .workbenchPage
+        )
+        #expect(settingsMenuToken != nil)
+        scrollState.suppressHoverUntilMouseMoves(for: .settings, transitionLayer: .workbenchPage)
+        settingsMenuToken = nil
+        #expect(!settingsRegistry.isFrozen(.workbenchPage))
+        #expect(scrollState.isSuppressedByKeyboardOrController)
+    }
 }

@@ -264,7 +264,7 @@ final class SettingsStore: ObservableObject {
         interfaceLayers: InterfaceLayerRegistry? = nil
     ) {
         self.userDefaults = userDefaults
-        self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry()
+        self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry(surface: .settings)
         let hasStoredAutoPausePreference = userDefaults.object(
             forKey: Self.autoPauseAfterCueFinishesEnabledKey
         ) != nil
@@ -830,7 +830,7 @@ final class SettingsStore: ObservableObject {
     }
 
     private func performSettingsCategorySwitchCleanup() {
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .settings)
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .settings, transitionLayer: .workbenchPage)
         shortcutRecorder.stop()
         activeSubtitleColorPopover = nil
         onCategorySwitchCleanup()

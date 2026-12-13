@@ -821,7 +821,7 @@ struct WorkbenchSearchView: View {
         persistSelection()
         isSelectionMode = true
         appState.workbenchAccessibility.isTableInSelectionMode = true
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .workbenchPage)
     }
 
     private func exitSelectionMode() {
@@ -834,7 +834,7 @@ struct WorkbenchSearchView: View {
         rowSelection.reset()
         persistSelection()
         if didLeaveSelectionMode {
-            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+            PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main, transitionLayer: .workbenchPage)
         }
     }
 

@@ -484,6 +484,7 @@ struct MenuGateClientView: NSViewRepresentable {
     let gate: MenuGate?
     let owner: InterfaceLayer
     let kind: MenuGate.Kind
+    let openID: UUID
     let menuFrame: CGRect
     /// The open submenu, which counts as part of the menu.
     var submenuFrame: CGRect?
@@ -496,12 +497,14 @@ struct MenuGateClientView: NSViewRepresentable {
     var handleControllerButton: ((_ button: ControllerButton, _ isRepeat: Bool) -> Bool)? = nil
     var clearAccessibility: (() -> Void)? = nil
     let dismiss: (_ forwarding: Bool) -> Void
+    var onClientViewReady: ((ClientView) -> Void)? = nil
 
     func makeNSView(context _: Context) -> ClientView {
         ClientView()
     }
 
     func updateNSView(_ nsView: ClientView, context _: Context) {
+        onClientViewReady?(nsView)
         nsView.update(gate: gate, representable: self)
     }
 
@@ -513,6 +516,7 @@ struct MenuGateClientView: NSViewRepresentable {
         private weak var gate: MenuGate?
         private var session: MenuGate.Session?
         private var didApplyBarrier = false
+        private var currentOpenID: UUID?
         private var isDismissed = false
         private(set) var menuFrame = CGRect.zero
         private var submenuFrame: CGRect?
@@ -544,7 +548,8 @@ struct MenuGateClientView: NSViewRepresentable {
             representable: MenuGateClientView
         ) {
             self.gate = gate
-            if isDismissed, menuFrame != representable.menuFrame {
+            if currentOpenID != representable.openID {
+                currentOpenID = representable.openID
                 isDismissed = false
             }
             menuFrame = representable.menuFrame
@@ -598,7 +603,6 @@ struct MenuGateClientView: NSViewRepresentable {
                         self?.clearAccessibility?()
                     },
                     dismiss: { [weak self] forwarding in
-                        self?.isDismissed = true
                         self?.closeSession()
                         self?.dismiss(forwarding)
                     }
@@ -608,6 +612,7 @@ struct MenuGateClientView: NSViewRepresentable {
         }
 
         func closeSession() {
+            isDismissed = true
             session?.close()
             session = nil
             didApplyBarrier = false

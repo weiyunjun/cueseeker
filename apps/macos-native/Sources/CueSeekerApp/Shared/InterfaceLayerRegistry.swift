@@ -83,12 +83,40 @@ final class InterfaceLayerRegistry: ObservableObject {
     private(set) var windowOcclusionRegions: [String: WindowOcclusionRegion] = [:]
     var hasWindowOcclusionRegions: Bool { !windowOcclusionRegions.isEmpty }
 
+    private let defaultSurface: TooltipSurface
+    private var layerOpenTransitionSnapshots: [InterfaceLayer: [InterfaceLayer: UInt64]] = [:]
+
+    init(surface: TooltipSurface = .main) { self.defaultSurface = surface }
+
     var hasOpenDialog: Bool {
         openLayers.contains { $0.isDialog }
     }
 
     private var tooltipSurface: TooltipSurface? {
         (window as? CueSeekerWindow)?.tooltipSurface
+    }
+
+    private var effectiveSurface: TooltipSurface { tooltipSurface ?? defaultSurface }
+
+    private func finishLocalOverlayClose(
+        revealing layer: InterfaceLayer,
+        snapshotGeneration: UInt64,
+        canUnsuppress: Bool
+    ) {
+        let scrollState = PointerHoverScrollState.shared
+        let shouldUnsuppress = canUnsuppress
+            && !(effectiveSurface == .main && scrollState.isAwaitingWorkbenchTransitionPresentation)
+            && scrollState.layerContentTransitionGeneration(for: effectiveSurface, layer: layer) == snapshotGeneration
+        if shouldUnsuppress {
+            scrollState.clearSuppressionForOverlayClose(for: tooltipSurface, recalculate: false)
+        }
+        syncHoverFreezeStates()
+        if shouldUnsuppress {
+            scrollState.clearSuppressionForOverlayClose(for: tooltipSurface, recalculate: true)
+        }
+        if canUnsuppress {
+            AppPointerShape.reevaluateAfterInterfaceChange()
+        }
     }
 
     func setWindowOcclusionRegion(_ region: WindowOcclusionRegion?, forKey key: String) {
@@ -132,6 +160,10 @@ final class InterfaceLayerRegistry: ObservableObject {
         let isFullWindowSwitch = layer == .playbackPage || layer == .playbackOverlay
         if isOpen {
             openLayers.insert(layer)
+            if !isFullWindowSwitch {
+                layerOpenTransitionSnapshots[layer] = PointerHoverScrollState.shared
+                    .layerContentTransitionGenerationsSnapshot(for: effectiveSurface)
+            }
             menuGate.dismissOpenMenus(below: layer)
             if isFullWindowSwitch {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
@@ -155,6 +187,7 @@ final class InterfaceLayerRegistry: ObservableObject {
             AppPointerShape.reevaluateAfterInterfaceChange()
         } else {
             openLayers.remove(layer)
+            let openSnapshot = layerOpenTransitionSnapshots.removeValue(forKey: layer)
             if layer != .workbenchPage {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
                     in: window,
@@ -173,15 +206,11 @@ final class InterfaceLayerRegistry: ObservableObject {
                 syncHoverFreezeStates()
             } else {
                 TooltipCenter.shared.dismiss(for: tooltipSurface)
-                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
-                    for: tooltipSurface,
-                    recalculate: false
-                )
-                AppPointerShape.reevaluateAfterInterfaceChange()
-                syncHoverFreezeStates()
-                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
-                    for: tooltipSurface,
-                    recalculate: true
+                let revealedLayer = openLayers.max() ?? .workbenchPage
+                finishLocalOverlayClose(
+                    revealing: revealedLayer,
+                    snapshotGeneration: openSnapshot?[revealedLayer] ?? 0,
+                    canUnsuppress: revealedLayer < layer && !isFrozen(revealedLayer)
                 )
             }
         }
@@ -257,35 +286,26 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// still open — takes the menu out of the registry, so no teardown path
     /// can leave a menu registered forever.
     func registerOpenMenu(ownedBy owner: InterfaceLayer) -> OpenMenuToken {
+        let ownerGeneration = PointerHoverScrollState.shared.layerContentTransitionGeneration(
+            for: effectiveSurface,
+            layer: owner
+        )
         openMenuCounts[owner, default: 0] += 1
         syncHoverFreezeStates()
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: tooltipSurface)
-        return OpenMenuToken(registry: self, owner: owner)
+        return OpenMenuToken(registry: self, owner: owner, ownerTransitionGeneration: ownerGeneration)
     }
 
-    fileprivate func menuDidClose(ownedBy owner: InterfaceLayer) {
+    fileprivate func menuDidClose(ownedBy owner: InterfaceLayer, ownerTransitionGeneration: UInt64) {
         guard let count = openMenuCounts[owner] else {
             return
         }
-        if count <= 1 {
-            openMenuCounts[owner] = nil
-        } else {
-            openMenuCounts[owner] = count - 1
-        }
-        let shouldUnsuppressOwner = isOpen(owner) && !isFrozen(owner)
-        if shouldUnsuppressOwner {
-            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
-                for: tooltipSurface,
-                recalculate: false
-            )
-        }
-        syncHoverFreezeStates()
-        if shouldUnsuppressOwner {
-            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
-                for: tooltipSurface,
-                recalculate: true
-            )
-        }
+        openMenuCounts[owner] = count <= 1 ? nil : count - 1
+        finishLocalOverlayClose(
+            revealing: owner,
+            snapshotGeneration: ownerTransitionGeneration,
+            canUnsuppress: isOpen(owner) && !isFrozen(owner)
+        )
     }
 
     private func syncHoverFreezeStates() {
@@ -340,19 +360,20 @@ final class InterfaceLayerRegistry: ObservableObject {
     final class OpenMenuToken {
         nonisolated(unsafe) private weak var registry: InterfaceLayerRegistry?
         private let owner: InterfaceLayer
+        private let ownerTransitionGeneration: UInt64
 
-        fileprivate init(registry: InterfaceLayerRegistry, owner: InterfaceLayer) {
+        fileprivate init(registry: InterfaceLayerRegistry, owner: InterfaceLayer, ownerTransitionGeneration: UInt64) {
             self.registry = registry
             self.owner = owner
+            self.ownerTransitionGeneration = ownerTransitionGeneration
         }
 
         deinit {
             // Menu owners live on the main actor, so the token is released
             // there too.
-            let registry = registry
-            let owner = owner
+            let (registry, owner, generation) = (registry, owner, ownerTransitionGeneration)
             MainActor.assumeIsolated {
-                registry?.menuDidClose(ownedBy: owner)
+                registry?.menuDidClose(ownedBy: owner, ownerTransitionGeneration: generation)
             }
         }
     }

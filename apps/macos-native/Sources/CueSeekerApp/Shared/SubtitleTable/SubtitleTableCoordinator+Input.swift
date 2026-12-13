@@ -750,9 +750,16 @@ extension SubtitleTableView.Coordinator {
         guard !isPointerFrozen,
               !AppCursorVisibility.isCursorHidden,
               let window = documentView?.window,
-              !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
               !window.isWindowChromeDragging
         else {
+            return
+        }
+        if PointerHoverScrollState.shared.isSuppressed(in: window) {
+            clearHover()
+            headerView?.clearHoverState()
+            return
+        }
+        guard !PointerHoverScrollState.shared.isScrolling else {
             return
         }
         guard allowsBodyHoverUpdate() else {

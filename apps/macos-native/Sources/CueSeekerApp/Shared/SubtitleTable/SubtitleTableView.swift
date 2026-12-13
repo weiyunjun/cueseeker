@@ -724,13 +724,13 @@ extension SubtitleTableView {
             if selectionModeChanged {
                 cancelPendingTextInteraction()
                 headerView?.endActivePress(clearsHover: true)
-                updateHoveredRow(nil)
-                updateHoveredColumnID(nil)
-                updateHoveredBodyTooltipTarget(nil)
-                updateHoveredRowActionRow(nil)
+                clearHover(ignoringFreeze: true)
                 updatePressedRowActionRow(nil)
-                headerView?.clearHoverState()
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                headerView?.clearHoverState(ignoringFreeze: true)
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
+                    for: (hostWindow as? CueSeekerWindow)?.tooltipSurface ?? .main,
+                    transitionLayer: interfaceLayerContext.layer
+                )
                 if isMenuOpen {
                     dismissMenuDeferred()
                 }

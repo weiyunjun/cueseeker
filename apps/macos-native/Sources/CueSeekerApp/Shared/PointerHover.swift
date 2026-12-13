@@ -43,6 +43,7 @@ final class PointerHoverScrollState {
     private var isWorkbenchTransitionTrackingActive = false
     private var pendingWorkbenchTransitionRevision: UInt64 = 0
     private var completedWorkbenchTransitionRevision: UInt64 = 0
+    private var layerContentTransitionGenerations: [TooltipSurface: [InterfaceLayer: UInt64]] = [:]
     private var debounceTask: Task<Void, Never>?
     nonisolated(unsafe) private var focusObserverTokens: [NSObjectProtocol] = []
 
@@ -147,9 +148,17 @@ final class PointerHoverScrollState {
         }
     }
 
+    func layerContentTransitionGeneration(for surface: TooltipSurface, layer: InterfaceLayer) -> UInt64 {
+        layerContentTransitionGenerations[surface]?[layer] ?? 0
+    }
+
+    func layerContentTransitionGenerationsSnapshot(for surface: TooltipSurface) -> [InterfaceLayer: UInt64] {
+        layerContentTransitionGenerations[surface] ?? [:]
+    }
+
     @discardableResult
     func beginWorkbenchTransitionSuppression() -> UInt64 {
-        suppressHoverUntilMouseMoves(for: .main, clearsFrozenHover: true)
+        suppressHoverUntilMouseMoves(for: .main, clearsFrozenHover: true, transitionLayer: .workbenchPage)
         guard isWorkbenchTransitionTrackingActive else {
             return completedWorkbenchTransitionRevision
         }
@@ -195,8 +204,12 @@ final class PointerHoverScrollState {
 
     func suppressHoverUntilMouseMoves(
         for surface: TooltipSurface? = nil,
-        clearsFrozenHover: Bool = false
+        clearsFrozenHover: Bool = false,
+        transitionLayer: InterfaceLayer? = nil
     ) {
+        if let transitionLayer {
+            layerContentTransitionGenerations[surface ?? .main, default: [:]][transitionLayer, default: 0] &+= 1
+        }
         wakeOriginScreenLocation = NSEvent.mouseLocation
         let didChange = !isSuppressedByKeyboardOrController
         if didChange {
@@ -231,7 +244,9 @@ final class PointerHoverScrollState {
             transitionSuppressedSurfaces.formIntersection(activeDiscreteTransitionSurfaces)
             transitionWakeOrigins = transitionWakeOrigins.filter { activeDiscreteTransitionSurfaces.contains($0.key) }
         }
-        completedWorkbenchTransitionRevision = pendingWorkbenchTransitionRevision
+        if surface == nil || surface == .main {
+            completedWorkbenchTransitionRevision = pendingWorkbenchTransitionRevision
+        }
         isSuppressedByKeyboardOrController = false
         TooltipCenter.shared.clearInteractionSuppression(for: surface)
         let didUnsuppressMenus = MenuHighlightModel.clearInitialHoverCheckpoints()

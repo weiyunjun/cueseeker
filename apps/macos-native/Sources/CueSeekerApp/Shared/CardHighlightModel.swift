@@ -256,8 +256,14 @@ final class CardHighlightModel: ObservableObject {
             return
         }
         self.isFrozen = isFrozen
-        if !isFrozen, !isScrolling, !isSuppressedByKeyboard {
-            syncHoveredID()
+        if !isFrozen {
+            if isSuppressedByKeyboard {
+                rawHoveredID = nil
+                hoveredActionButtonCardID = nil
+                setHoveredID(nil)
+            } else if !isScrolling {
+                syncHoveredID()
+            }
         }
     }
 
