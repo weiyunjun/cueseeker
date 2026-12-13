@@ -673,15 +673,7 @@ private struct WorkbenchExcerptTableContent: View {
     }
 
     private var rowActionDestinations: [SubtitleTableRowActionDestination] {
-        excerptStore.listOverview.lists.compactMap { summary in
-            guard summary.id != excerptStore.activeListID else {
-                return nil
-            }
-            return SubtitleTableRowActionDestination(
-                id: summary.id,
-                title: summary.list.name
-            )
-        }
+        excerptStore.destinationLists(excludingListID: excerptStore.activeListID)
     }
 
     private func isExcerptValid(_ item: Excerpt, row: SubtitleTableRow) -> Bool {

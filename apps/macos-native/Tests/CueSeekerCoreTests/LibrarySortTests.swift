@@ -381,3 +381,71 @@ func recentWatchingSortUsesUnifiedNaturalAndBoundaryOrderForNeverPlayedAndTimest
         "/Root1/Season 10"
     ])
 }
+
+@Test
+func librarySortOrderFewestAndMostVideosBreakTiesByDefaultOrderAscending() {
+    let root1 = URL(fileURLWithPath: "/Root1")
+    let root2 = URL(fileURLWithPath: "/Root2")
+    let selectedRoots = [root1, root2]
+    let folders = [
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Zeta",
+            folderTitle: "Zeta",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2,
+            indexedAt: "2026-10-01T10:00:00Z"
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root2/Ave Mujica",
+            folderTitle: "Ave Mujica",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2,
+            indexedAt: "2026-10-02T10:00:00Z"
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Ave Mujica",
+            folderTitle: "Ave Mujica",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2,
+            indexedAt: "2026-10-03T10:00:00Z"
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Single",
+            folderTitle: "Single",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 1,
+            indexedAt: "2026-10-04T10:00:00Z"
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Long Series",
+            folderTitle: "Long Series",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 12,
+            indexedAt: "2026-10-05T10:00:00Z"
+        ),
+    ]
+
+    let fewest = folders.sorted(by: .fewestVideos, selectedRoots: selectedRoots)
+    let most = folders.sorted(by: .mostVideos, selectedRoots: selectedRoots)
+
+    #expect(fewest.map(\.folderPath) == [
+        "/Root1/Single",
+        "/Root1/Ave Mujica",
+        "/Root2/Ave Mujica",
+        "/Root1/Zeta",
+        "/Root1/Long Series",
+    ])
+    // Equal-count tie group keeps the exact same ascending Default Order in Most to Fewest too.
+    #expect(most.map(\.folderPath) == [
+        "/Root1/Long Series",
+        "/Root1/Ave Mujica",
+        "/Root2/Ave Mujica",
+        "/Root1/Zeta",
+        "/Root1/Single",
+    ])
+}

@@ -20,7 +20,7 @@ public struct DatabaseBootstrapResult: Equatable, Sendable {
 }
 
 public enum DatabaseBootstrap {
-    public static let currentSchemaVersion = 73
+    public static let currentSchemaVersion = 74
 
     @discardableResult
     public static func prepare(at path: URL) throws -> DatabaseBootstrapResult {
@@ -53,13 +53,19 @@ extension DatabaseBootstrap {
             try migrateSchema70To71(on: database)
             try migrateSchema71To72(on: database)
             try migrateSchema72To73(on: database)
+            try migrateSchema73To74(on: database)
             return false
         case 71:
             try migrateSchema71To72(on: database)
             try migrateSchema72To73(on: database)
+            try migrateSchema73To74(on: database)
             return false
         case 72:
             try migrateSchema72To73(on: database)
+            try migrateSchema73To74(on: database)
+            return false
+        case 73:
+            try migrateSchema73To74(on: database)
             return false
         case 0:
             break
@@ -117,6 +123,7 @@ extension DatabaseBootstrap {
                     description TEXT NOT NULL DEFAULT '',
                     cover_path TEXT,
                     created_at TEXT NOT NULL,
+                    edited_at TEXT NOT NULL DEFAULT '',
                     recent_cue_id INTEGER,
                     recent_sort_order TEXT,
                     recent_played_at TEXT
@@ -638,6 +645,39 @@ extension DatabaseBootstrap {
             .database,
             "Database schema migrated",
             details: "from=72 to=73"
+        )
+    }
+
+    private static func migrateSchema73To74(on database: SQLiteDatabase) throws {
+        try database.withImmediateTransaction {
+            let excerptListColumns = try columnNames(of: "excerpt_lists", in: database)
+            if !excerptListColumns.isEmpty {
+                if !excerptListColumns.contains("edited_at") {
+                    try database.execute(
+                        "ALTER TABLE excerpt_lists ADD COLUMN edited_at TEXT NOT NULL DEFAULT '';"
+                    )
+                }
+                try database.execute(
+                    """
+                    UPDATE excerpt_lists
+                    SET edited_at = MAX(
+                        created_at,
+                        COALESCE(
+                            (SELECT MAX(s.created_at) FROM excerpts s WHERE s.list_id = excerpt_lists.id),
+                            created_at
+                        )
+                    )
+                    WHERE edited_at = '';
+                    """
+                )
+            }
+
+            try database.execute("PRAGMA user_version = 74;")
+        }
+        AppLogger.shared.info(
+            .database,
+            "Database schema migrated",
+            details: "from=73 to=74"
         )
     }
 

@@ -156,13 +156,19 @@ extension AppCoordinator {
 
     @discardableResult
     func requestPlaybackSubtitleFocusAction(
-        _ action: PlaybackSubtitleFocusAction
+        _ action: PlaybackSubtitleFocusAction,
+        highlightsFirstMenuItem: Bool = false
     ) -> Bool {
+        let resolvedHighlightsFirstMenuItem = highlightsFirstMenuItem
+            || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
         guard let session = playback.subtitleFocusSession else {
             return false
         }
 
-        switch session.requestKeyboardAction(action) {
+        switch session.requestKeyboardAction(
+            action,
+            highlightsFirstMenuItem: resolvedHighlightsFirstMenuItem
+        ) {
         case .rejected:
             return false
         case .deferred:
@@ -241,6 +247,7 @@ extension AppCoordinator {
                 subtitlePath: execution.target.subtitlePath,
                 cueID: execution.target.cueID,
                 actionContext: execution.target.actionContext,
+                highlightsFirstMenuItem: execution.highlightsFirstMenuItem,
                 isTargetInLibrary: { [weak self] in
                     !(self?.overlayTargetLeftLibrary(execution.target) ?? true)
                 }

@@ -109,7 +109,7 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
         $0.name == "Archive"
     })
     #expect(app.excerpt.listOverview.lists.map(\.id) == [created.id, second.id])
-    #expect(app.excerpt.recentListSummaries.map(\.id) == [created.id, second.id])
+    #expect(app.excerpt.recentListSummaries.map(\.id) == [second.id, created.id])
 
     app.excerpt.presentEditExcerptListEditor(created)
     let editSession = try #require(app.excerpt.listEditorSession)
@@ -123,6 +123,7 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
     #expect(updated.name == "Study Queue")
     #expect(updated.description.isEmpty)
     #expect(app.excerpt.listOverview.lists.first?.list == updated)
+    #expect(app.excerpt.recentListSummaries.map(\.id) == [updated.id, second.id])
     #expect(!loadedStates.contains(false))
 
     #expect(app.deleteExcerptList(id: second.id))
@@ -234,7 +235,6 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.saveDestinations.isEmpty)
     #expect(ExcerptDestinationMenu.selectablePositions(destinationCount: app.excerpt.saveDestinations.count) == [0])
-    #expect(ExcerptDestinationMenu.defaultPosition(destinations: app.excerpt.saveDestinations) == nil)
 
     app.excerpt.beginCreatingExcerptList(
         pendingTransfer: ExcerptListEditorPendingTransfer(

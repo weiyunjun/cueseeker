@@ -531,6 +531,11 @@ private func tableSandboxCueGroupSnapshotTexts(_ content: String) -> [String] {
 
 private enum SharedExcerptDateFormatters {
     static let lock = NSLock()
+    nonisolated(unsafe) static let fractionalISO8601: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
     nonisolated(unsafe) static let iso8601 = ISO8601DateFormatter()
     static let dateTime = makeDisplayFormatter(dateFormat: "yyyy-MM-dd HH:mm:ss")
     static let dateOnly = makeDisplayFormatter(dateFormat: "yyyy-MM-dd")
@@ -559,7 +564,7 @@ private enum SharedExcerptDateFormatters {
     ) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard let date = iso8601.date(from: value) else {
+        guard let date = fractionalISO8601.date(from: value) ?? iso8601.date(from: value) else {
             return nil
         }
         return formatLocked(date: date, formatter: formatter, timeZone: timeZone)

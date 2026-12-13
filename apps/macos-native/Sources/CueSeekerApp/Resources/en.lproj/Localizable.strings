@@ -97,12 +97,12 @@
 "table.toolbar.copy_table" = "Copy Table";
 "table.toolbar.exit" = "Exit";
 "search.sort.default" = "Default Order";
-"search.sort.most_characters" = "Most Characters";
-"search.sort.fewest_characters" = "Fewest Characters";
-"excerpt.sort.earliest_date_added" = "Earliest Date Added";
-"excerpt.sort.latest_date_added" = "Latest Date Added";
-"excerpt.sort.most_characters" = "Most Characters";
-"excerpt.sort.fewest_characters" = "Fewest Characters";
+"search.sort.fewest_characters" = "Character Count: Fewest to Most";
+"search.sort.most_characters" = "Character Count: Most to Fewest";
+"excerpt.sort.earliest_date_added" = "Date Added: Oldest to Newest";
+"excerpt.sort.latest_date_added" = "Date Added: Newest to Oldest";
+"excerpt.sort.fewest_characters" = "Character Count: Fewest to Most";
+"excerpt.sort.most_characters" = "Character Count: Most to Fewest";
 
 /* Row action menu */
 "row_menu.play" = "Play";
@@ -175,8 +175,10 @@
 "recent.section.never_played" = "Never Played";
 "library.activate" = "Activate";
 "library.sort.default" = "Default Order";
-"library.sort.latest_added" = "Latest Added";
-"library.sort.oldest_added" = "Oldest Added";
+"library.sort.latest_added" = "Date Added: Newest to Oldest";
+"library.sort.oldest_added" = "Date Added: Oldest to Newest";
+"library.sort.fewest_videos" = "Video Count: Fewest to Most";
+"library.sort.most_videos" = "Video Count: Most to Fewest";
 "library.folder_count.one" = "1 folder";
 "library.folder_count.other" = "%d folders";
 "library.overview.search_placeholder" = "Search folders";
@@ -195,8 +197,10 @@
 "excerpt.overview.search_placeholder" = "Search excerpt lists";
 "excerpt.overview.search_no_results" = "No matching excerpt lists found.";
 "excerpt.overview.empty_hint" = "Create an excerpt list to save cues.";
-"excerpt.overview.sort.oldest_created" = "Oldest Created";
-"excerpt.overview.sort.latest_created" = "Latest Created";
+"excerpt.overview.sort.latest_edited" = "Date Edited: Newest to Oldest";
+"excerpt.overview.sort.oldest_edited" = "Date Edited: Oldest to Newest";
+"excerpt.overview.sort.latest_created" = "Date Created: Newest to Oldest";
+"excerpt.overview.sort.oldest_created" = "Date Created: Oldest to Newest";
 "excerpt.list_count.one" = "1 excerpt list";
 "excerpt.list_count.other" = "%d excerpt lists";
 "excerpt.cue_count.one" = "1 cue";

@@ -100,7 +100,14 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     @Published private(set) var state: PlaybackSubtitleFocusState = .opening
     @Published private(set) var keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
         = nil
-    @Published private(set) var pendingKeyboardAction: PlaybackSubtitleFocusAction? = nil
+    @Published private(set) var pendingKeyboardAction: PlaybackSubtitleFocusAction? = nil {
+        didSet {
+            if pendingKeyboardAction == nil {
+                pendingKeyboardActionHighlightsFirstMenuItem = false
+            }
+        }
+    }
+    private var pendingKeyboardActionHighlightsFirstMenuItem = false
     @Published private(set) var activeKeyboardAction: PlaybackSubtitleFocusActionExecution? = nil
     @Published private(set) var completeCueBatch: SubtitleFocusCueBatch? = nil
     @Published private(set) var availableModules: [PlaybackOverlayModule]
@@ -768,7 +775,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     }
 
     func requestKeyboardAction(
-        _ action: PlaybackSubtitleFocusAction
+        _ action: PlaybackSubtitleFocusAction,
+        highlightsFirstMenuItem: Bool = false
     ) -> PlaybackSubtitleFocusKeyboardActionRequestResult {
         guard isSessionActive,
               selectedModule?.usesSharedCueShortcuts == true,
@@ -782,10 +790,14 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             || isCueReelMotionActive
             || isScrollbarDragging {
             pendingKeyboardAction = action
+            pendingKeyboardActionHighlightsFirstMenuItem = highlightsFirstMenuItem
             return .deferred
         }
 
-        guard let execution = beginKeyboardAction(action) else {
+        guard let execution = beginKeyboardAction(
+            action,
+            highlightsFirstMenuItem: highlightsFirstMenuItem
+        ) else {
             return .rejected
         }
         return .ready(execution)
@@ -806,8 +818,12 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             return nil
         }
 
+        let highlightsFirstMenuItem = pendingKeyboardActionHighlightsFirstMenuItem
         pendingKeyboardAction = nil
-        return beginKeyboardAction(action)
+        return beginKeyboardAction(
+            action,
+            highlightsFirstMenuItem: highlightsFirstMenuItem
+        )
     }
 
     @discardableResult
@@ -874,7 +890,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     }
 
     private func beginKeyboardAction(
-        _ action: PlaybackSubtitleFocusAction
+        _ action: PlaybackSubtitleFocusAction,
+        highlightsFirstMenuItem: Bool = false
     ) -> PlaybackSubtitleFocusActionExecution? {
         guard isSessionActive,
               pendingKeyboardAction == nil,
@@ -891,13 +908,15 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             execution = PlaybackSubtitleFocusActionExecution(
                 action: action,
                 context: context,
-                generation: keyboardActionGeneration
+                generation: keyboardActionGeneration,
+                highlightsFirstMenuItem: highlightsFirstMenuItem
             )
         case .playlist(let item):
             execution = PlaybackSubtitleFocusActionExecution(
                 action: action,
                 playlistItem: item,
-                generation: keyboardActionGeneration
+                generation: keyboardActionGeneration,
+                highlightsFirstMenuItem: highlightsFirstMenuItem
             )
         }
         activeKeyboardAction = execution

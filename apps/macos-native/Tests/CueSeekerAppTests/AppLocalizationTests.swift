@@ -547,6 +547,45 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test
+    func fourSortMenusTrilingualCopyOrderAndUnchangedBoundaries() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(LibrarySortOrder.allCases == [.default, .latestAdded, .oldestAdded, .fewestVideos, .mostVideos])
+        #expect(ExcerptOverviewSortOrder.allCases == [.latestEdited, .oldestEdited, .latestCreated, .oldestCreated])
+        #expect(SearchSortOrder.allCases == [.default, .fewestCharacters, .mostCharacters])
+        #expect(ExcerptSortOrder.allCases == [.earliestDateAdded, .latestDateAdded, .fewestCharacters, .mostCharacters])
+
+        let expectedSortEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("library.sort.default", "Default Order", "默认排序", "預設排序"),
+            ("library.sort.latest_added", "Date Added: Newest to Oldest", "入库时间：从晚到早", "入庫時間：從晚到早"),
+            ("library.sort.oldest_added", "Date Added: Oldest to Newest", "入库时间：从早到晚", "入庫時間：從早到晚"),
+            ("library.sort.fewest_videos", "Video Count: Fewest to Most", "视频数量：从少到多", "影片數量：從少到多"),
+            ("library.sort.most_videos", "Video Count: Most to Fewest", "视频数量：从多到少", "影片數量：從多到少"),
+            ("excerpt.overview.sort.latest_edited", "Date Edited: Newest to Oldest", "编辑时间：从晚到早", "編輯時間：從晚到早"),
+            ("excerpt.overview.sort.oldest_edited", "Date Edited: Oldest to Newest", "编辑时间：从早到晚", "編輯時間：從早到晚"),
+            ("excerpt.overview.sort.latest_created", "Date Created: Newest to Oldest", "创建时间：从晚到早", "建立時間：從晚到早"),
+            ("excerpt.overview.sort.oldest_created", "Date Created: Oldest to Newest", "创建时间：从早到晚", "建立時間：從早到晚"),
+            ("search.sort.default", "Default Order", "默认排序", "預設排序"),
+            ("search.sort.fewest_characters", "Character Count: Fewest to Most", "字符数量：从少到多", "字元數量：從少到多"),
+            ("search.sort.most_characters", "Character Count: Most to Fewest", "字符数量：从多到少", "字元數量：從多到少"),
+            ("excerpt.sort.earliest_date_added", "Date Added: Oldest to Newest", "添加时间：从早到晚", "加入時間：從早到晚"),
+            ("excerpt.sort.latest_date_added", "Date Added: Newest to Oldest", "添加时间：从晚到早", "加入時間：從晚到早"),
+            ("excerpt.sort.fewest_characters", "Character Count: Fewest to Most", "字符数量：从少到多", "字元數量：從少到多"),
+            ("excerpt.sort.most_characters", "Character Count: Most to Fewest", "字符数量：从多到少", "字元數量：從多到少"),
+            // Unchanged non-regression boundaries
+            ("table.column.date_added", "Date Added", "添加日期", "加入日期"),
+            ("facet.character", "Characters", "字符数", "字元數"),
+        ]
+        for entry in expectedSortEntries {
+            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
+            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
+            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

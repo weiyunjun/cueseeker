@@ -145,7 +145,8 @@ struct SettingsSubtitleFontMenu: View {
             availableFonts: availableFonts,
             systemFontTitle: systemFontTitle,
             dividerHeight: resolvedDividerHeight,
-            maximumHeight: maximumHeight
+            maximumHeight: maximumHeight,
+            prefersTopSlice: highlight.revealPosition != nil
         )
     }
 
@@ -335,9 +336,11 @@ struct SettingsSubtitleFontMenu: View {
         availableFonts: [SettingsSubtitleFontOption],
         systemFontTitle: String,
         dividerHeight: CGFloat = defaultDividerHeight,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight
+        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
+        prefersTopSlice: Bool = false
     ) -> Int {
-        guard !availableFonts.isEmpty,
+        guard !prefersTopSlice,
+              !availableFonts.isEmpty,
               let position = checkedPosition(
                   selectedFontName: selectedFontName,
                   availableFonts: availableFonts,

@@ -350,8 +350,11 @@ extension AppCoordinator {
     @discardableResult
     func requestPlaybackCommandPanelSearchAction(
         _ action: PlaybackSubtitleFocusAction,
-        ordinal requestedOrdinal: Int? = nil
+        ordinal requestedOrdinal: Int? = nil,
+        highlightsFirstMenuItem: Bool = false
     ) -> Bool {
+        let resolvedHighlightsFirstMenuItem = highlightsFirstMenuItem
+            || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
         // The result is the one the page shows, which a database change may
         // have left behind the search results.
         guard let presentation = playback.commandPanelPresentation,
@@ -375,6 +378,7 @@ extension AppCoordinator {
                 subtitlePath: result.subtitlePath,
                 cueID: result.entryID,
                 actionContext: item.actionContext,
+                highlightsFirstMenuItem: resolvedHighlightsFirstMenuItem,
                 isTargetInLibrary: { [weak self] in
                     self?.isCueInLibrary(result.entryID) ?? false
                 }

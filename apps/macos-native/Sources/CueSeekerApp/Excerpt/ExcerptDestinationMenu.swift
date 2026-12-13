@@ -23,15 +23,6 @@ struct ExcerptDestinationMenu: View {
         Array(0...destinationCount)
     }
 
-    /// The list saved to most recently takes the highlight when the menu opens.
-    /// Absent — never saved, or that list is gone — the menu falls back to its
-    /// first item the way every other menu does.
-    static func defaultPosition(
-        destinations: [SubtitleTableRowActionDestination]
-    ) -> Int? {
-        destinations.firstIndex(where: \.isRecentSaveTarget)
-    }
-
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
         WorkbenchPopoverPanel(
@@ -79,9 +70,6 @@ struct ExcerptDestinationMenu: View {
 }
 
 extension ExcerptStore {
-    /// Every list, in creation order, as a `Save to Excerpt` destination. Saving
-    /// has no current list to leave out, and the list saved to most recently
-    /// carries the flag the menu opens its highlight on.
     /// What the destination menu calls this list. Empty when the overview does
     /// not have it, which is the same state that leaves the menu without it.
     func listName(id: Int64) -> String {
@@ -89,12 +77,6 @@ extension ExcerptStore {
     }
 
     var saveDestinations: [SubtitleTableRowActionDestination] {
-        listOverview.lists.map { summary in
-            SubtitleTableRowActionDestination(
-                id: summary.id,
-                title: summary.list.name,
-                isRecentSaveTarget: summary.id == recentSaveListID
-            )
-        }
+        destinationLists()
     }
 }

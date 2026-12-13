@@ -88,25 +88,30 @@ struct PlaybackSubtitleFocusActionExecution: Equatable, Sendable {
     let action: PlaybackSubtitleFocusAction
     let target: PlaybackSubtitleFocusActionTarget
     let generation: Int
+    let highlightsFirstMenuItem: Bool
 
     init(
         action: PlaybackSubtitleFocusAction,
         context: PlaybackSubtitleFocusActionContext,
-        generation: Int
+        generation: Int,
+        highlightsFirstMenuItem: Bool = false
     ) {
         self.action = action
         target = .current(context)
         self.generation = generation
+        self.highlightsFirstMenuItem = highlightsFirstMenuItem
     }
 
     init(
         action: PlaybackSubtitleFocusAction,
         playlistItem: PlaybackPlaylistItem,
-        generation: Int
+        generation: Int,
+        highlightsFirstMenuItem: Bool = false
     ) {
         self.action = action
         target = .playlist(playlistItem)
         self.generation = generation
+        self.highlightsFirstMenuItem = highlightsFirstMenuItem
     }
 
     /// Compatibility accessor for Current-only callers and tests.

@@ -32,12 +32,65 @@ public struct ExcerptListValidation: Equatable, Sendable {
     }
 }
 
+public enum ExcerptTimestamp {
+    public static func format(_ date: Date) -> String {
+        RecentTimeSection.formatFractionalTimestamp(date)
+    }
+
+    public static func compareAscending(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        MediaSorting.compareParsedTimestampsAscending(
+            lhsText: lhs,
+            lhsDate: lhs.isEmpty ? nil : RecentTimeSection.parseTimestamp(lhs),
+            rhsText: rhs,
+            rhsDate: rhs.isEmpty ? nil : RecentTimeSection.parseTimestamp(rhs)
+        )
+    }
+
+    public static func later(_ lhs: String, _ rhs: String) -> String {
+        compareAscending(lhs, rhs) == .orderedDescending ? lhs : rhs
+    }
+
+    /// Produces a UTC ISO8601 fractional-second timestamp strictly greater
+    /// than `ceiling` in both chronological `Date` order and SQLite `TEXT`
+    /// comparison order (accounting for legacy second-precision `...Z` rows
+    /// where ASCII `'.'` < `'Z'`).
+    public static func nextMonotonic(
+        base: Date = Date(),
+        strictlyAfter ceiling: String? = nil
+    ) -> String {
+        var candidateDate = base
+        let ceilingDate = ceiling.flatMap(RecentTimeSection.parseTimestamp)
+        if let ceilingDate, candidateDate <= ceilingDate {
+            candidateDate = ceilingDate.addingTimeInterval(0.001)
+        }
+        var candidateText = format(candidateDate)
+        if let ceiling, !ceiling.isEmpty, let ceilingDate {
+            var attempts = 0
+            while candidateText <= ceiling, attempts < 4 {
+                attempts += 1
+                if !ceiling.contains(".") {
+                    let baseSeconds = max(
+                        candidateDate.timeIntervalSince1970,
+                        ceilingDate.timeIntervalSince1970
+                    )
+                    candidateDate = Date(timeIntervalSince1970: floor(baseSeconds) + 1.0)
+                } else {
+                    candidateDate = candidateDate.addingTimeInterval(0.001)
+                }
+                candidateText = format(candidateDate)
+            }
+        }
+        return candidateText
+    }
+}
+
 public struct ExcerptList: Equatable, Sendable, Identifiable {
     public let id: Int64
     public let name: String
     public let description: String
     public let coverPath: String?
     public let createdAt: String
+    public let editedAt: String
     public let recentCueID: Int64?
     public let recentSortOrder: String?
     public let recentPlayedAt: String?
@@ -48,6 +101,7 @@ public struct ExcerptList: Equatable, Sendable, Identifiable {
         description: String,
         coverPath: String?,
         createdAt: String,
+        editedAt: String? = nil,
         recentCueID: Int64? = nil,
         recentSortOrder: String? = nil,
         recentPlayedAt: String? = nil
@@ -57,6 +111,7 @@ public struct ExcerptList: Equatable, Sendable, Identifiable {
         self.description = description
         self.coverPath = coverPath
         self.createdAt = createdAt
+        self.editedAt = (editedAt?.isEmpty == false) ? editedAt! : createdAt
         self.recentCueID = recentCueID
         self.recentSortOrder = recentSortOrder
         self.recentPlayedAt = recentPlayedAt
@@ -69,16 +124,54 @@ public struct ExcerptList: Equatable, Sendable, Identifiable {
             description: description,
             coverPath: coverPath,
             createdAt: createdAt,
+            editedAt: editedAt,
             recentCueID: nil,
             recentSortOrder: recentSortOrder,
             recentPlayedAt: recentPlayedAt
         )
     }
+
+    public func updatingEditedAt(_ editedAt: String) -> ExcerptList {
+        ExcerptList(
+            id: id,
+            name: name,
+            description: description,
+            coverPath: coverPath,
+            createdAt: createdAt,
+            editedAt: editedAt,
+            recentCueID: recentCueID,
+            recentSortOrder: recentSortOrder,
+            recentPlayedAt: recentPlayedAt
+        )
+    }
+
+    public static func ordersBeforeInRecentSummaries(_ lhs: ExcerptList, _ rhs: ExcerptList) -> Bool {
+        switch (lhs.recentPlayedAt, rhs.recentPlayedAt) {
+        case (.some(let lhsPlayedAt), .some(let rhsPlayedAt)):
+            let cmp = ExcerptTimestamp.compareAscending(lhsPlayedAt, rhsPlayedAt)
+            if cmp != .orderedSame {
+                return cmp == .orderedDescending
+            }
+            return lhs.id > rhs.id
+        case (.some, .none):
+            return true
+        case (.none, .some):
+            return false
+        case (.none, .none):
+            let cmp = ExcerptTimestamp.compareAscending(lhs.editedAt, rhs.editedAt)
+            if cmp != .orderedSame {
+                return cmp == .orderedDescending
+            }
+            return lhs.id > rhs.id
+        }
+    }
 }
 
 public enum ExcerptOverviewSortOrder: String, CaseIterable, Identifiable, Sendable {
-    case oldestCreated = "oldest_created"
+    case latestEdited = "latest_edited"
+    case oldestEdited = "oldest_edited"
     case latestCreated = "latest_created"
+    case oldestCreated = "oldest_created"
 
     public var id: String { rawValue }
 }
@@ -122,22 +215,29 @@ public struct ExcerptListSummary: Equatable, Sendable, Identifiable {
 
 extension Array where Element == ExcerptListSummary {
     public func sorted(by order: ExcerptOverviewSortOrder) -> [ExcerptListSummary] {
-        switch order {
-        case .oldestCreated:
-            return sorted {
-                if $0.list.createdAt != $1.list.createdAt {
-                    return $0.list.createdAt < $1.list.createdAt
-                }
-                return $0.id < $1.id
-            }
-        case .latestCreated:
-            return sorted {
-                if $0.list.createdAt != $1.list.createdAt {
-                    return $0.list.createdAt > $1.list.createdAt
-                }
-                return $0.id > $1.id
-            }
+        let usesEditedAt = order == .latestEdited || order == .oldestEdited
+        let isDescending = order == .latestEdited || order == .latestCreated
+        return map { summary in
+            let text = usesEditedAt ? summary.list.editedAt : summary.list.createdAt
+            return (
+                summary: summary,
+                text: text,
+                date: text.isEmpty ? nil : RecentTimeSection.parseTimestamp(text)
+            )
         }
+        .sorted { lhs, rhs in
+            let comparison = MediaSorting.compareParsedTimestampsAscending(
+                lhsText: lhs.text,
+                lhsDate: lhs.date,
+                rhsText: rhs.text,
+                rhsDate: rhs.date
+            )
+            if comparison != .orderedSame {
+                return isDescending ? comparison == .orderedDescending : comparison == .orderedAscending
+            }
+            return isDescending ? lhs.summary.id > rhs.summary.id : lhs.summary.id < rhs.summary.id
+        }
+        .map(\.summary)
     }
 
     public func filteredAndSorted(
@@ -535,8 +635,8 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
 public enum ExcerptSortOrder: String, CaseIterable, Identifiable, Codable, Equatable, Sendable {
     case earliestDateAdded = "earliest_date_added"
     case latestDateAdded = "latest_date_added"
-    case mostCharacters = "most_characters"
     case fewestCharacters = "fewest_characters"
+    case mostCharacters = "most_characters"
 
     public var id: String { rawValue }
 }

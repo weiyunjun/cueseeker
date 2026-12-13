@@ -299,7 +299,7 @@ func legacyRenameTaskRecordsAreSilentlyIgnoredOnReadAtSchema72() throws {
     let (database, databaseURL) = try makeTaskRecordDatabase()
     defer { removeTemporaryDatabase(at: databaseURL) }
 
-    #expect(DatabaseBootstrap.currentSchemaVersion == 73)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 74)
 
     try executeDatabaseTestSQLite(
         at: databaseURL,

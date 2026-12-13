@@ -6,8 +6,12 @@ import SwiftUI
 /// `docs/human/requirements/20261022-UI-Unify Popup Menu Hover And Select And
 /// Suppress Hover After Keyboard Or Controller Navigation.md`.
 ///
-/// - Popup menus and submenus open with no item highlighted by default
+/// - Pointer-opened popup menus and submenus open with no item highlighted
 ///   (`highlightedPosition == nil`).
+/// - Keyboard/controller/accessibility-opened menus and submenus open with the
+///   first selectable item highlighted (`highlightedPosition == selectablePositions.first`,
+///   `accessibilityPosition == nil`) while suppressing stationary pointer hover
+///   until the mouse actually moves.
 /// - Pointer hover and keyboard / controller directional navigation share the
 ///   same `highlightedPosition` state and render using the unified `Hover`
 ///   visual style.
@@ -24,6 +28,32 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     private static var instances: [WeakBox] = []
+    private static var armedNonPointerMenuOpenToken: UInt64?
+    private static var nextArmedNonPointerMenuOpenToken: UInt64 = 0
+
+    static func armNextMenuOpenAsNonPointer() {
+        nextArmedNonPointerMenuOpenToken &+= 1
+        let token = nextArmedNonPointerMenuOpenToken
+        armedNonPointerMenuOpenToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if armedNonPointerMenuOpenToken == token {
+                armedNonPointerMenuOpenToken = nil
+            }
+        }
+    }
+
+    @discardableResult
+    static func consumeArmedNonPointerMenuOpen() -> Bool {
+        guard armedNonPointerMenuOpenToken != nil else {
+            return false
+        }
+        armedNonPointerMenuOpenToken = nil
+        return true
+    }
+
+    static func clearArmedNonPointerMenuOpen() {
+        armedNonPointerMenuOpenToken = nil
+    }
 
     @discardableResult
     static func syncAllForPointerMove(wasGloballySuppressed: Bool) -> Bool {
@@ -90,9 +120,12 @@ final class MenuHighlightModel: ObservableObject {
         PointerHoverScrollState.shared.isScrolling
     }
     var isSuppressedByKeyboard: Bool {
-        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController || initialHoverCheckpoint != nil
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+            || initialHoverCheckpoint != nil
+            || keyboardInitialHighlightCheckpoint != nil
     }
     private var initialHoverCheckpoint: UInt64?
+    private var keyboardInitialHighlightCheckpoint: UInt64?
     private(set) var pinnedPosition: Int?
     private var rawHoveredPosition: Int?
 
@@ -113,24 +146,35 @@ final class MenuHighlightModel: ObservableObject {
         accessibilityPosition == position
     }
 
-    /// Opens the surface with no item highlighted by default (`highlightedPosition == nil`,
-    /// `accessibilityPosition == nil`).
+    /// Opens the surface. Pointer opens leave `highlightedPosition == nil`;
+    /// keyboard/accessibility/controller opens (`highlightsFirstItem == true`)
+    /// highlight the first selectable item without activating accessibility
+    /// focus and suppress stationary pointer hover until real mouse movement.
     func open(
         selectablePositions: [Int],
         selectableItemIDs: [Int: String] = [:],
-        initiallySuppressed: Bool = false
+        initiallySuppressed: Bool = false,
+        highlightsFirstItem: Bool = false
     ) {
         self.selectablePositions = selectablePositions
         self.selectableItemIDs = selectableItemIDs
         isOpen = true
-        if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
-            initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
-        } else {
+        let initialHighlight = highlightsFirstItem ? selectablePositions.first : nil
+        if initialHighlight != nil {
+            PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+            keyboardInitialHighlightCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
             initialHoverCheckpoint = nil
+        } else {
+            keyboardInitialHighlightCheckpoint = nil
+            if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
+                initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+            } else {
+                initialHoverCheckpoint = nil
+            }
         }
         pinnedPosition = nil
         rawHoveredPosition = nil
-        setPositions(highlighted: nil, accessibility: nil)
+        setPositions(highlighted: initialHighlight, accessibility: nil)
     }
 
     func updateSelectablePositions(
@@ -161,6 +205,7 @@ final class MenuHighlightModel: ObservableObject {
         pinnedPosition = nil
         rawHoveredPosition = nil
         initialHoverCheckpoint = nil
+        keyboardInitialHighlightCheckpoint = nil
         setPositions(highlighted: nil, accessibility: nil)
     }
 
@@ -349,13 +394,20 @@ final class MenuHighlightModel: ObservableObject {
         guard isOpen else {
             return false
         }
-        let hadInitialCheckpoint = initialHoverCheckpoint != nil
+        let hadInitialCheckpoint = initialHoverCheckpoint != nil || keyboardInitialHighlightCheckpoint != nil
         if let checkpoint = initialHoverCheckpoint,
            PointerHoverScrollState.shared.pointerMoveGeneration != checkpoint
         {
             initialHoverCheckpoint = nil
         }
-        let wasLocallySuppressed = hadInitialCheckpoint && initialHoverCheckpoint == nil
+        if let checkpoint = keyboardInitialHighlightCheckpoint,
+           PointerHoverScrollState.shared.pointerMoveGeneration != checkpoint
+        {
+            keyboardInitialHighlightCheckpoint = nil
+        }
+        let wasLocallySuppressed = hadInitialCheckpoint
+            && initialHoverCheckpoint == nil
+            && keyboardInitialHighlightCheckpoint == nil
         let wasSuppressed = wasGloballySuppressed || wasLocallySuppressed
         if wasSuppressed, rawHoveredPosition == nil {
             return true

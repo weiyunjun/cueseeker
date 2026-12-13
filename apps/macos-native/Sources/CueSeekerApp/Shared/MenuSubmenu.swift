@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     @Published private(set) var openParent: Parent?
+    private(set) var opensSubmenuHighlightingFirstItem = false
     var onOpenParentChange: ((Parent?) -> Void)?
     weak var parentHighlight: MenuHighlightModel?
     /// Set while the pointer is crossing to the open submenu. The items it
@@ -75,7 +76,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         apply(item, isHovered: isHovered)
     }
 
-    func open(_ action: Parent) {
+    func open(_ action: Parent, highlightsFirstSubmenuItem: Bool = false) {
         cancelPendingCrossingSettle()
         if openParent != nil, openParent != action {
             parentHighlight?.setPinnedPosition(nil)
@@ -89,6 +90,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
                 parentHighlight.setPinnedPosition(position)
             }
         }
+        opensSubmenuHighlightingFirstItem = highlightsFirstSubmenuItem
         updateOpenParent(action)
         waitsForPointerMove = true
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
@@ -206,7 +208,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
                parentHighlight.selectablePositions.contains(position),
                let trigger = submenuTriggerForPosition(position)
             {
-                open(trigger)
+                open(trigger, highlightsFirstSubmenuItem: true)
             }
             return true
         case 123:
@@ -226,7 +228,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
                 return true
             }
             if let trigger = submenuTriggerForPosition(position) {
-                open(trigger)
+                open(trigger, highlightsFirstSubmenuItem: true)
             } else {
                 onActivateParent(position)
             }
@@ -353,6 +355,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
         item.highlight?.clearAccessibility()
         item.highlight?.setPinnedPosition(item.position)
+        opensSubmenuHighlightingFirstItem = false
         updateOpenParent(trigger)
     }
 
@@ -423,6 +426,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         let startedAt = ProcessInfo.processInfo.systemUptime
         openParent = action
         if action == nil {
+            opensSubmenuHighlightingFirstItem = false
             waitsForPointerMove = false
             clearSafeArea()
             cancelPendingCrossingSettle()

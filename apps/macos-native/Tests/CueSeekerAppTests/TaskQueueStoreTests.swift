@@ -1192,7 +1192,7 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     let databaseURL = taskQueueTestDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
-    #expect(DatabaseBootstrap.currentSchemaVersion == 73)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 74)
 
     let cases: [(name: String, error: Error, requiredArgs: [String])] = [
         ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),

@@ -21,7 +21,8 @@ final class ExcerptStore: ObservableObject {
         return _database
     }
     let coverStorage: ExcerptListCoverStorage
-    private static let overviewSortOrderUserDefaultsKey = "excerpt_overview_sort_order"
+    private static let legacyOverviewSortOrderUserDefaultsKey = "excerpt_overview_sort_order"
+    private static let overviewSortOrderUserDefaultsKey = "excerpt_overview_sort_order_v2"
     private var cueContentChangesCancellable: AnyCancellable?
     private var isTableProjectionResponseActive = true
     private var pendingCueContentChange: CueContentStoreChange?
@@ -40,7 +41,7 @@ final class ExcerptStore: ObservableObject {
         uniqueCueCount: 0
     )
     @Published var overviewSearchDraft = ""
-    @Published var overviewSortOrder: ExcerptOverviewSortOrder = .oldestCreated {
+    @Published var overviewSortOrder: ExcerptOverviewSortOrder = .latestEdited {
         didSet {
             userDefaults.set(
                 overviewSortOrder.rawValue,
@@ -62,10 +63,6 @@ final class ExcerptStore: ObservableObject {
     }
     @Published private(set) var hasLoadedListOverview = false
     @Published private(set) var activeListID: Int64?
-    /// The list the last successful `Save to Excerpt` went to, loaded from
-    /// settings at launch. Only the destination menu's opening highlight reads
-    /// it; a list that is gone by then is cleared rather than tracked here.
-    @Published private(set) var recentSaveListID: Int64?
     let listEditorDialog = ExcerptListEditorDialogCenter()
     var listEditorSession: ExcerptListEditorSession? {
         get { listEditorDialog.session }
@@ -246,11 +243,14 @@ final class ExcerptStore: ObservableObject {
         self.databaseURL = databaseURL
         self._database = database
         self.coverStorage = coverStorage ?? ExcerptListCoverStorage(coverDirectory: defaultCoverDir)
+        resolvedUserDefaults.removeObject(
+            forKey: Self.legacyOverviewSortOrderUserDefaultsKey
+        )
         let savedOverviewSortOrder = resolvedUserDefaults.string(
             forKey: Self.overviewSortOrderUserDefaultsKey
         )
         self.overviewSortOrder = savedOverviewSortOrder
-            .flatMap(ExcerptOverviewSortOrder.init(rawValue:)) ?? .oldestCreated
+            .flatMap(ExcerptOverviewSortOrder.init(rawValue:)) ?? .latestEdited
         cueContentChangesCancellable = resolvedCueContentStore.changes.sink {
             [weak self] change in
             self?.receiveCueContentChange(change)
@@ -280,13 +280,22 @@ final class ExcerptStore: ObservableObject {
         if !hasLoadedListOverview {
             hasLoadedListOverview = true
         }
-        // A deleted list's id is handed to the next list created, so the
-        // remembered save target is dropped the moment its list leaves the
-        // overview rather than when a menu next asks for it.
-        if let recentSaveListID,
-           !overview.lists.contains(where: { $0.id == recentSaveListID }) {
-            self.recentSaveListID = nil
-        }
+    }
+
+    func destinationLists(
+        excludingListID: Int64? = nil
+    ) -> [SubtitleTableRowActionDestination] {
+        listOverview.lists
+            .sorted(by: overviewSortOrder)
+            .compactMap { summary in
+                if let excludingListID, summary.id == excludingListID {
+                    return nil
+                }
+                return SubtitleTableRowActionDestination(
+                    id: summary.id,
+                    title: summary.list.name
+                )
+            }
     }
 
     func clearListOverviewForReload() {
@@ -329,6 +338,7 @@ final class ExcerptStore: ObservableObject {
                     resumeExcerpt: recent.resumeExcerpt,
                     resumePosition: recent.resumePosition
                 )
+                updatedRecent.sort(by: Self.ordersBeforeInRecentListSummaries)
                 installRecentListSummaries(updatedRecent)
             }
         } else {
@@ -356,22 +366,7 @@ final class ExcerptStore: ObservableObject {
         _ lhs: ExcerptListSummary,
         _ rhs: ExcerptListSummary
     ) -> Bool {
-        switch (lhs.list.recentPlayedAt, rhs.list.recentPlayedAt) {
-        case (.some(let lhsPlayedAt), .some(let rhsPlayedAt)):
-            if lhsPlayedAt != rhsPlayedAt {
-                return lhsPlayedAt > rhsPlayedAt
-            }
-            return lhs.id > rhs.id
-        case (.some, .none):
-            return true
-        case (.none, .some):
-            return false
-        case (.none, .none):
-            if lhs.list.createdAt != rhs.list.createdAt {
-                return lhs.list.createdAt < rhs.list.createdAt
-            }
-            return lhs.id < rhs.id
-        }
+        ExcerptList.ordersBeforeInRecentSummaries(lhs.list, rhs.list)
     }
 
     @discardableResult
@@ -402,11 +397,33 @@ final class ExcerptStore: ObservableObject {
         return true
     }
 
+    private func maximumLoadedListTimestamp() -> String? {
+        var ceiling: String?
+        func consider(_ value: String) {
+            guard !value.isEmpty else { return }
+            if let current = ceiling {
+                ceiling = ExcerptTimestamp.later(current, value)
+            } else {
+                ceiling = value
+            }
+        }
+        for summary in listOverview.lists {
+            consider(summary.list.createdAt)
+            consider(summary.list.editedAt)
+        }
+        for summary in recentListSummaries {
+            consider(summary.list.createdAt)
+            consider(summary.list.editedAt)
+        }
+        return ceiling
+    }
+
     @discardableResult
     func adjustListCueCounts(
         _ deltas: [Int64: Int],
         addedCueIDsByListID: [Int64: Set<Int64>] = [:],
         removedCueIDsByListID: [Int64: Set<Int64>] = [:],
+        editedListOrder: [Int64] = [],
         uniqueCueCount: Int? = nil
     ) -> Bool {
         guard hasLoadedListOverview,
@@ -416,18 +433,31 @@ final class ExcerptStore: ObservableObject {
         else {
             return false
         }
+        var optimisticEditedAtByListID: [Int64: String] = [:]
+        if !editedListOrder.isEmpty {
+            var ceiling = maximumLoadedListTimestamp()
+            for listID in editedListOrder {
+                let next = ExcerptTimestamp.nextMonotonic(strictlyAfter: ceiling)
+                optimisticEditedAtByListID[listID] = next
+                ceiling = next
+            }
+        }
         let lists = listOverview.lists.map { summary in
             let delta = deltas[summary.id] ?? 0
             let added = addedCueIDsByListID[summary.id] ?? []
             let removed = removedCueIDsByListID[summary.id] ?? []
-            guard delta != 0 || !added.isEmpty || !removed.isEmpty else {
+            let nextEditedAt = optimisticEditedAtByListID[summary.id]
+            guard delta != 0 || !added.isEmpty || !removed.isEmpty || nextEditedAt != nil else {
                 return summary
             }
             var updatedValidCueIDs = summary.validCueIDs
             updatedValidCueIDs.subtract(removed)
             updatedValidCueIDs.formUnion(added)
             let clearsRecentCue = summary.list.recentCueID.map { removed.contains($0) } == true
-            let updatedList = clearsRecentCue ? summary.list.clearingRecentCue() : summary.list
+            var updatedList = clearsRecentCue ? summary.list.clearingRecentCue() : summary.list
+            if let nextEditedAt {
+                updatedList = updatedList.updatingEditedAt(nextEditedAt)
+            }
             return ExcerptListSummary(
                 list: updatedList,
                 cueCount: max(0, summary.cueCount + delta),
@@ -450,11 +480,12 @@ final class ExcerptStore: ObservableObject {
             lists: lists,
             uniqueCueCount: resolvedUniqueCueCount
         ))
-        let updatedRecent = recentListSummaries.map { summary -> ExcerptListSummary in
+        var updatedRecent = recentListSummaries.map { summary -> ExcerptListSummary in
             let delta = deltas[summary.id] ?? 0
             let added = addedCueIDsByListID[summary.id] ?? []
             let removed = removedCueIDsByListID[summary.id] ?? []
-            guard delta != 0 || !added.isEmpty || !removed.isEmpty else {
+            let nextEditedAt = optimisticEditedAtByListID[summary.id]
+            guard delta != 0 || !added.isEmpty || !removed.isEmpty || nextEditedAt != nil else {
                 return summary
             }
             let nextCueCount = max(0, summary.cueCount + delta)
@@ -462,7 +493,10 @@ final class ExcerptStore: ObservableObject {
             updatedValidCueIDs.subtract(removed)
             updatedValidCueIDs.formUnion(added)
             let clearsRecentCue = summary.list.recentCueID.map { removed.contains($0) } == true
-            let updatedList = clearsRecentCue ? summary.list.clearingRecentCue() : summary.list
+            var updatedList = clearsRecentCue ? summary.list.clearingRecentCue() : summary.list
+            if let nextEditedAt {
+                updatedList = updatedList.updatingEditedAt(nextEditedAt)
+            }
             let keepsResume = nextCueCount > 0 && !clearsRecentCue
             return ExcerptListSummary(
                 list: updatedList,
@@ -471,6 +505,9 @@ final class ExcerptStore: ObservableObject {
                 resumeExcerpt: keepsResume ? summary.resumeExcerpt : nil,
                 resumePosition: keepsResume ? summary.resumePosition : nil
             )
+        }
+        if !optimisticEditedAtByListID.isEmpty {
+            updatedRecent.sort(by: Self.ordersBeforeInRecentListSummaries)
         }
         installRecentListSummaries(updatedRecent)
         return true
@@ -495,13 +532,6 @@ final class ExcerptStore: ObservableObject {
             lists: updated,
             uniqueCueCount: listOverview.uniqueCueCount
         ))
-    }
-
-    func setRecentSaveListID(_ listID: Int64?) {
-        guard recentSaveListID != listID else {
-            return
-        }
-        recentSaveListID = listID
     }
 
     func setActiveListID(_ listID: Int64?) {
@@ -901,10 +931,14 @@ final class ExcerptStore: ObservableObject {
 extension ExcerptOverviewSortOrder {
     var title: String {
         switch self {
-        case .oldestCreated:
-            L("excerpt.overview.sort.oldest_created")
+        case .latestEdited:
+            L("excerpt.overview.sort.latest_edited")
+        case .oldestEdited:
+            L("excerpt.overview.sort.oldest_edited")
         case .latestCreated:
             L("excerpt.overview.sort.latest_created")
+        case .oldestCreated:
+            L("excerpt.overview.sort.oldest_created")
         }
     }
 

@@ -83,7 +83,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func upsertExcerpt(
         selection: SubtitleCueTextSelection,
         listID requestedListID: Int64? = nil,
-        createdAt: Date = Date()
+        createdAt: Date? = nil
     ) throws -> Excerpt {
         guard let cueID = selection.cueLineID else {
             throw SQLiteDatabaseError.stepFailed("Excerpt requires a CueID")
@@ -98,35 +98,45 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func upsertExcerpt(
         cueID: Int64,
         listID requestedListID: Int64? = nil,
-        createdAt: Date = Date()
+        createdAt: Date? = nil
     ) throws -> Excerpt {
-        guard let listID = try requestedListID ?? firstExcerptListID() else {
-            throw SQLiteDatabaseError.stepFailed("Excerpt requires a destination list")
-        }
+        try database.withImmediateTransaction {
+            guard let listID = try requestedListID ?? firstExcerptListID() else {
+                throw SQLiteDatabaseError.stepFailed("Excerpt requires a destination list")
+            }
 
-        let statement = try database.prepare(
-            """
-            INSERT INTO excerpts(list_id, cue_id, created_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(list_id, cue_id) DO NOTHING;
-            """
-        )
-        try statement.bind(listID, at: 1)
-        try statement.bind(cueID, at: 2)
-        try statement.bind(ISO8601DateFormatter().string(from: createdAt), at: 3)
-        try statement.run()
+            let existedBefore = try excerptRelationExists(cueID: cueID, listID: listID)
+            if !existedBefore {
+                let statement = try database.prepare(
+                    """
+                    INSERT INTO excerpts(list_id, cue_id, created_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(list_id, cue_id) DO NOTHING;
+                    """
+                )
+                try statement.bind(listID, at: 1)
+                try statement.bind(cueID, at: 2)
+                try statement.bind(ISO8601DateFormatter().string(from: createdAt ?? Date()), at: 3)
+                try statement.run()
 
-        guard let savedExcerpt = try excerpt(cueID: cueID, listID: listID) else {
-            throw SQLiteDatabaseError.stepFailed("Inserted Excerpt could not be loaded")
+                try touchExcerptListEditedAt(
+                    listID: listID,
+                    explicitDate: createdAt
+                )
+            }
+
+            guard let savedExcerpt = try excerpt(cueID: cueID, listID: listID) else {
+                throw SQLiteDatabaseError.stepFailed("Inserted Excerpt could not be loaded")
+            }
+            return savedExcerpt
         }
-        return savedExcerpt
     }
 
     @discardableResult
     public func upsertExcerpts(
         cueIDs: [Int64],
         listID requestedListID: Int64? = nil,
-        createdAt: Date = Date()
+        createdAt: Date? = nil
     ) throws -> ExcerptBatchSaveResult {
         var seen = Set<Int64>()
         let orderedCueIDs = cueIDs.filter { seen.insert($0).inserted }
@@ -148,7 +158,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                     skippedDuplicateCueIDs: skippedDuplicateCueIDs
                 )
             }
-            let createdAtText = ISO8601DateFormatter().string(from: createdAt)
+            let createdAtText = ISO8601DateFormatter().string(from: createdAt ?? Date())
             for start in stride(from: 0, to: insertedCueIDs.count, by: 250) {
                 let batch = insertedCueIDs[start..<min(start + 250, insertedCueIDs.count)]
                 let valuesSQL = batch.map { _ in "(?, ?, ?)" }.joined(separator: ", ")
@@ -167,6 +177,10 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 }
                 try statement.run()
             }
+            try touchExcerptListEditedAt(
+                listID: listID,
+                explicitDate: createdAt
+            )
             return ExcerptBatchSaveResult(
                 insertedCueIDs: insertedCueIDs,
                 skippedDuplicateCueIDs: skippedDuplicateCueIDs
@@ -224,7 +238,9 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try deleteExcerpts(ids: existingIDs)
             try deleteUnreferencedTombstones(cueIDs: Array(Set(relations.map(\.cueID))))
             let affectedListIDs = Set(relations.map(\.listID)).sorted()
+            let editedAt = try nextMonotonicListTimestamp()
             for listID in affectedListIDs {
+                try setExcerptListEditedAt(editedAt, forListID: listID)
                 try reconcileRecentExcerptPlayback(forListID: listID)
             }
             return relations.count
@@ -282,7 +298,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func excerptLists() throws -> [ExcerptList] {
         let statement = try database.prepare(
             """
-            SELECT id, name, description, cover_path, created_at,
+            SELECT id, name, description, cover_path, created_at, edited_at,
                    recent_cue_id, recent_sort_order, recent_played_at
             FROM excerpt_lists
             ORDER BY created_at ASC, id ASC;
@@ -298,7 +314,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func excerptList(id: Int64) throws -> ExcerptList? {
         let statement = try database.prepare(
             """
-            SELECT id, name, description, cover_path, created_at,
+            SELECT id, name, description, cover_path, created_at, edited_at,
                    recent_cue_id, recent_sort_order, recent_played_at
             FROM excerpt_lists
             WHERE id = ?;
@@ -343,7 +359,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
 
         let statement = try database.prepare(
             """
-            SELECT l.id, l.name, l.description, l.cover_path, l.created_at,
+            SELECT l.id, l.name, l.description, l.cover_path, l.created_at, l.edited_at,
                    l.recent_cue_id, l.recent_sort_order, l.recent_played_at,
                    COUNT(vf.id)
             FROM excerpt_lists l
@@ -362,7 +378,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             let list = excerptList(from: statement)
             lists.append(ExcerptListSummary(
                 list: list,
-                cueCount: statement.intColumn(8),
+                cueCount: statement.intColumn(9),
                 validCueIDs: validCueIDsByListID[list.id] ?? []
             ))
         }
@@ -409,19 +425,20 @@ public final class ExcerptDatabase: @unchecked Sendable {
         try database.withReadTransaction {
             let statement = try database.prepare(
                 """
-                SELECT id, name, description, cover_path, created_at,
+                SELECT id, name, description, cover_path, created_at, edited_at,
                        recent_cue_id, recent_sort_order, recent_played_at
                 FROM excerpt_lists
                 ORDER BY CASE WHEN recent_played_at IS NOT NULL THEN 0 ELSE 1 END ASC,
                          CASE WHEN recent_played_at IS NOT NULL THEN recent_played_at END DESC,
                          CASE WHEN recent_played_at IS NOT NULL THEN id END DESC,
-                         created_at ASC, id ASC;
+                         COALESCE(NULLIF(edited_at, ''), created_at) DESC, id DESC;
                 """
             )
             var recentLists: [ExcerptList] = []
             while try statement.step() {
                 recentLists.append(excerptList(from: statement))
             }
+            recentLists.sort(by: ExcerptList.ordersBeforeInRecentSummaries)
 
             var summaries: [ExcerptListSummary] = []
             summaries.reserveCapacity(recentLists.count)
@@ -529,7 +546,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
         name rawName: String,
         description: String = "",
         coverPath: String? = nil,
-        createdAt: Date = Date()
+        createdAt: Date? = nil
     ) throws -> ExcerptList {
         try database.withImmediateTransaction {
             let validation = try validateExcerptList(
@@ -539,6 +556,11 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try Self.throwFirstValidationError(in: validation)
 
             let name = Self.trimmedListName(rawName)
+            let timestamp = if let createdAt {
+                ExcerptTimestamp.format(createdAt)
+            } else {
+                try nextMonotonicListTimestamp()
+            }
             let statement = try database.prepare(
                 """
                 INSERT INTO excerpt_lists(
@@ -546,16 +568,18 @@ public final class ExcerptDatabase: @unchecked Sendable {
                     normalized_name,
                     description,
                     cover_path,
-                    created_at
+                    created_at,
+                    edited_at
                 )
-                VALUES (?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?);
                 """
             )
             try statement.bind(name, at: 1)
             try statement.bind(Self.normalizedListName(name), at: 2)
             try statement.bind(description, at: 3)
             try statement.bind(coverPath, at: 4)
-            try statement.bind(ISO8601DateFormatter().string(from: createdAt), at: 5)
+            try statement.bind(timestamp, at: 5)
+            try statement.bind(timestamp, at: 6)
             try statement.run()
 
             guard let list = try excerptList(id: database.lastInsertRowID()) else {
@@ -573,7 +597,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
         coverPath: String?
     ) throws -> ExcerptList {
         try database.withImmediateTransaction {
-            guard try excerptList(id: id) != nil else {
+            guard let existing = try excerptList(id: id) else {
                 throw ExcerptListMutationError.listNotFound
             }
             let validation = try validateExcerptList(
@@ -584,10 +608,17 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try Self.throwFirstValidationError(in: validation)
 
             let name = Self.trimmedListName(rawName)
+            guard existing.name != name
+                || existing.description != description
+                || existing.coverPath != coverPath
+            else {
+                return existing
+            }
+            let editedAt = try nextMonotonicListTimestamp()
             let statement = try database.prepare(
                 """
                 UPDATE excerpt_lists
-                SET name = ?, normalized_name = ?, description = ?, cover_path = ?
+                SET name = ?, normalized_name = ?, description = ?, cover_path = ?, edited_at = ?
                 WHERE id = ?;
                 """
             )
@@ -595,7 +626,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try statement.bind(Self.normalizedListName(name), at: 2)
             try statement.bind(description, at: 3)
             try statement.bind(coverPath, at: 4)
-            try statement.bind(id, at: 5)
+            try statement.bind(editedAt, at: 5)
+            try statement.bind(id, at: 6)
             try statement.run()
 
             guard let list = try excerptList(id: id) else {
@@ -1202,7 +1234,13 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 let delete = try database.prepare("DELETE FROM excerpts WHERE id = ?;")
                 try delete.bind(source.id, at: 1)
                 try delete.run()
+                let sourceEditedAt = try nextMonotonicListTimestamp()
+                let destinationEditedAt = try nextMonotonicListTimestamp(strictlyAfter: sourceEditedAt)
+                try setExcerptListEditedAt(sourceEditedAt, forListID: source.listID)
+                try setExcerptListEditedAt(destinationEditedAt, forListID: destinationListID)
                 try reconcileRecentExcerptPlayback(forListID: source.listID)
+            } else {
+                try setExcerptListEditedAt(try nextMonotonicListTimestamp(), forListID: destinationListID)
             }
 
             guard let destination = try excerptRelation(id: destinationExcerptID) else {
@@ -1276,9 +1314,15 @@ public final class ExcerptDatabase: @unchecked Sendable {
             if removesSource {
                 try deleteExcerpts(ids: transferredSources.map(\.id))
                 let affectedSourceListIDs = Set(transferredSources.map(\.listID)).sorted()
+                let sourceEditedAt = try nextMonotonicListTimestamp()
+                let destinationEditedAt = try nextMonotonicListTimestamp(strictlyAfter: sourceEditedAt)
                 for listID in affectedSourceListIDs {
+                    try setExcerptListEditedAt(sourceEditedAt, forListID: listID)
                     try reconcileRecentExcerptPlayback(forListID: listID)
                 }
+                try setExcerptListEditedAt(destinationEditedAt, forListID: destinationListID)
+            } else {
+                try setExcerptListEditedAt(try nextMonotonicListTimestamp(), forListID: destinationListID)
             }
 
             return ExcerptBatchTransferResult(
@@ -1386,10 +1430,70 @@ public final class ExcerptDatabase: @unchecked Sendable {
             description: statement.stringColumn(2),
             coverPath: statement.nullableStringColumn(3),
             createdAt: statement.stringColumn(4),
-            recentCueID: statement.nullableInt64Column(5),
-            recentSortOrder: statement.nullableStringColumn(6),
-            recentPlayedAt: statement.nullableStringColumn(7)
+            editedAt: statement.stringColumn(5),
+            recentCueID: statement.nullableInt64Column(6),
+            recentSortOrder: statement.nullableStringColumn(7),
+            recentPlayedAt: statement.nullableStringColumn(8)
         )
+    }
+
+    private func maximumListTimestamp() throws -> String? {
+        let statement = try database.prepare(
+            """
+            SELECT MAX(ts) FROM (
+                SELECT created_at AS ts FROM excerpt_lists WHERE created_at != ''
+                UNION ALL
+                SELECT edited_at AS ts FROM excerpt_lists WHERE edited_at != ''
+            );
+            """
+        )
+        return try statement.step() ? statement.nullableStringColumn(0) : nil
+    }
+
+    private func nextMonotonicListTimestamp(strictlyAfter extraCeiling: String? = nil) throws -> String {
+        let dbCeiling = try maximumListTimestamp()
+        let ceiling: String? = switch (dbCeiling, extraCeiling) {
+        case (.some(let a), .some(let b)):
+            ExcerptTimestamp.later(a, b)
+        case (.some(let a), .none):
+            a
+        case (.none, .some(let b)):
+            b
+        case (.none, .none):
+            nil
+        }
+        return ExcerptTimestamp.nextMonotonic(strictlyAfter: ceiling)
+    }
+
+    private func touchExcerptListEditedAt(
+        listID: Int64,
+        explicitDate: Date?
+    ) throws {
+        let editedAt: String
+        if let explicitDate {
+            let formatted = ExcerptTimestamp.format(explicitDate)
+            if let existing = try excerptList(id: listID) {
+                editedAt = ExcerptTimestamp.later(existing.editedAt, formatted)
+            } else {
+                editedAt = formatted
+            }
+        } else {
+            editedAt = try nextMonotonicListTimestamp()
+        }
+        try setExcerptListEditedAt(editedAt, forListID: listID)
+    }
+
+    private func setExcerptListEditedAt(_ editedAt: String, forListID listID: Int64) throws {
+        let statement = try database.prepare(
+            """
+            UPDATE excerpt_lists
+            SET edited_at = ?
+            WHERE id = ?;
+            """
+        )
+        try statement.bind(editedAt, at: 1)
+        try statement.bind(listID, at: 2)
+        try statement.run()
     }
 
     private func reconcileRecentExcerptPlayback(forListID listID: Int64) throws {

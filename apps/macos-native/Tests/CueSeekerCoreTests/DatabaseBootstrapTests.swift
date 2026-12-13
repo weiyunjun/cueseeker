@@ -13,7 +13,8 @@ func createsFreshDatabaseAtCurrentSchemaVersion() throws {
 
     #expect(result.didCreateSchema)
     #expect(try sqliteSchemaVersion(at: databaseURL) == DatabaseBootstrap.currentSchemaVersion)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
+    #expect(try sqliteColumnNames(in: "excerpt_lists", databaseURL: databaseURL).contains("edited_at"))
     #expect(try sqliteColumnNames(in: "video_files", databaseURL: databaseURL).contains("hdr_metadata"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
@@ -102,7 +103,7 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("video_count"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("folder_count"))
@@ -119,10 +120,10 @@ func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
     #expect(records.allSatisfy { $0.videoCount == 0 })
     #expect(records.allSatisfy { $0.changeDetails == nil })
 
-    // Running prepare again on migrated v73 is a no-op.
+    // Running prepare again on migrated v74 is a no-op.
     let secondResult = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!secondResult.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
 }
 
 @Test
@@ -172,7 +173,7 @@ func migratesSchema71To72AddingVolumeIdentityAndTaskVideoCount() throws {
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
 
     let records = try TaskRecordDatabase(path: databaseURL).records()
     #expect(records.count == 1)
@@ -185,10 +186,10 @@ func migratesSchema71To72AddingVolumeIdentityAndTaskVideoCount() throws {
     let indexingDB = try IndexingDatabase(path: databaseURL)
     #expect(try indexingDB.rootFolderVolumeIdentity(for: URL(fileURLWithPath: "/Volumes/External/Anime")) == nil)
 
-    // Re-running prepare on v73 is idempotent.
+    // Re-running prepare on v74 is idempotent.
     let second = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!second.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
 }
 
 @Test
@@ -232,7 +233,7 @@ func migratesSchema72To73BackfillingFolderCountAndAddingChangeDetailsWithoutRedu
 
     let result = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!result.didCreateSchema)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 73)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("folder_count"))
     #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("change_details"))
 
@@ -243,12 +244,69 @@ func migratesSchema72To73BackfillingFolderCountAndAddingChangeDetailsWithoutRedu
     #expect(records[0].itemCount == 5)
     #expect(records[0].changeDetails == nil)
 
-    // Subsequent verification on a complete Schema 73 database executes zero write transactions.
+    // Subsequent verification on a complete Schema 74 database executes zero write transactions.
     let readOnlyDB = try SQLiteDatabase(path: databaseURL, access: .readOnly)
     let schemaVersionBefore = try readOnlyDB.intPragma("schema_version")
     let didCreateOnReadOnly = try DatabaseBootstrap.prepareSchema(on: readOnlyDB)
     #expect(!didCreateOnReadOnly)
     #expect(try readOnlyDB.intPragma("schema_version") == schemaVersionBefore)
+}
+
+@Test
+func migratesSchema73To74AddingEditedAtAndBackfillingExistingExcerptLists() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        CREATE TABLE excerpt_lists (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            normalized_name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            cover_path TEXT,
+            created_at TEXT NOT NULL,
+            recent_cue_id INTEGER,
+            recent_sort_order TEXT,
+            recent_played_at TEXT
+        );
+        CREATE TABLE excerpts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            list_id INTEGER NOT NULL,
+            cue_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(list_id, cue_id),
+            FOREIGN KEY(list_id) REFERENCES excerpt_lists(id) ON DELETE CASCADE
+        );
+        INSERT INTO excerpt_lists(id, name, normalized_name, description, cover_path, created_at) VALUES
+            (1, 'Empty', 'empty', '', NULL, '2026-11-01T10:00:00Z'),
+            (2, 'Populated', 'populated', '', NULL, '2026-11-01T08:00:00Z'),
+            (3, 'NewerListOlderCue', 'newerlistoldercue', '', NULL, '2026-12-01T00:00:00Z');
+        INSERT INTO excerpts(list_id, cue_id, created_at) VALUES
+            (2, 101, '2026-11-05T12:00:00Z'),
+            (2, 102, '2026-11-10T09:00:00Z'),
+            (3, 103, '2026-10-01T00:00:00Z');
+        PRAGMA user_version = 73;
+        """
+    )
+
+    let result = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!result.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
+    #expect(try sqliteColumnNames(in: "excerpt_lists", databaseURL: databaseURL).contains("edited_at"))
+
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+    let listsByID = Dictionary(uniqueKeysWithValues: try excerptDB.excerptLists().map { ($0.id, $0) })
+    #expect(listsByID[1]?.editedAt == "2026-11-01T10:00:00Z")
+    #expect(listsByID[2]?.editedAt == "2026-11-10T09:00:00Z")
+    #expect(listsByID[3]?.editedAt == "2026-12-01T00:00:00Z")
+
+    let second = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!second.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 74)
 }
 
 @Test
@@ -459,7 +517,7 @@ func permanentIdentitySchemaIncludesLibraryRelativePathsAndIDReferences() throws
     ])
     #expect(try sqliteTableExists("excerpt_lists", databaseURL: databaseURL))
     #expect(try sqliteColumnNames(in: "excerpt_lists", databaseURL: databaseURL) == Set([
-        "id", "name", "normalized_name", "description", "cover_path", "created_at",
+        "id", "name", "normalized_name", "description", "cover_path", "created_at", "edited_at",
         "recent_cue_id", "recent_sort_order", "recent_played_at"
     ]))
 }

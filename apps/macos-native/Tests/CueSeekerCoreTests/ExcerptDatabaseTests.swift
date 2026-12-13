@@ -449,7 +449,8 @@ func recentExcerptListSummariesIncludesNeverPlayedPlayableListsOrderedByCreatedA
     )
 
     let summaries = try database.recentExcerptListSummaries()
-    #expect(summaries.map(\.id) == [playedList.id, defaultList.id, secondList.id, emptyList.id])
+    // Never Played lists order by Date Edited: Newest to Oldest (secondList saved after defaultList; emptyList untouched).
+    #expect(summaries.map(\.id) == [playedList.id, secondList.id, defaultList.id, emptyList.id])
     #expect(summaries[0].resumeExcerpt?.id == playedExcerpt.id)
     #expect(summaries[0].resumePosition == 1)
     #expect(summaries[1].list.recentPlayedAt == nil)
@@ -2323,4 +2324,110 @@ func excerptDatabaseFormatsMillisecondTimeRangesByVideoDurationAndFallbackForUna
     #expect(snapByContent["Hour missing"] == "00:59:58.050 - 01:00:02.400")
     #expect(snapByContent["Short missing"] == "15:18.120 - 15:21.450")
     #expect(snapshot.cueContents.first?.timeRange == "00:15:18.120 - 00:15:21.450")
+}
+
+@Test
+func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+
+    let subtitleFile = URL(fileURLWithPath: "/Media/EditedAt/Ep1.srt")
+    let videoFile = URL(fileURLWithPath: "/Media/EditedAt/Ep1.mkv")
+    try indexingDB.replaceEntries(
+        subtitleFile: subtitleFile,
+        videoFile: videoFile,
+        entries: [
+            SubtitleEntry(sequenceNumber: 1, startTimecode: "00:00:01,000", endTimecode: "00:00:02,000", startMilliseconds: 1_000, endMilliseconds: 2_000, text: "Cue One"),
+            SubtitleEntry(sequenceNumber: 2, startTimecode: "00:00:03,000", endTimecode: "00:00:04,000", startMilliseconds: 3_000, endMilliseconds: 4_000, text: "Cue Two"),
+            SubtitleEntry(sequenceNumber: 3, startTimecode: "00:00:05,000", endTimecode: "00:00:06,000", startMilliseconds: 5_000, endMilliseconds: 6_000, text: "Cue Three"),
+        ]
+    )
+    let playbackDB = try PlaybackSubtitleDatabase(path: databaseURL)
+    let cueIDs = try playbackDB.cueLineRecords(forSubtitleFile: subtitleFile).map(\.id)
+    #expect(cueIDs.count == 3)
+
+    // 1. Creation sets editedAt == createdAt and is strictly monotonic across rapid calls.
+    let listA = try excerptDB.createExcerptList(name: "Alpha")
+    let listB = try excerptDB.createExcerptList(name: "Bravo")
+    let listC = try excerptDB.createExcerptList(name: "Charlie")
+    #expect(listA.editedAt == listA.createdAt)
+    #expect(listB.editedAt == listB.createdAt)
+    #expect(listC.editedAt == listC.createdAt)
+    #expect(ExcerptTimestamp.compareAscending(listA.editedAt, listB.editedAt) == .orderedAscending)
+    #expect(ExcerptTimestamp.compareAscending(listB.editedAt, listC.editedAt) == .orderedAscending)
+
+    // 2. Saving Edit Excerpt List with unchanged trimmed fields leaves editedAt untouched; changing cover updates it.
+    let unchangedA = try excerptDB.updateExcerptList(id: listA.id, name: "  Alpha  ", description: "", coverPath: nil)
+    #expect(unchangedA.editedAt == listA.editedAt)
+    let editedA = try excerptDB.updateExcerptList(id: listA.id, name: "Alpha", description: "", coverPath: "/Covers/a.jpg")
+    #expect(ExcerptTimestamp.compareAscending(listC.editedAt, editedA.editedAt) == .orderedAscending)
+    #expect(try excerptDB.excerptListOverview().lists.sorted(by: .latestEdited).map(\.id) == [listA.id, listC.id, listB.id])
+
+    // 3. Save new cue updates editedAt; duplicate save does not.
+    let savedB1 = try excerptDB.upsertExcerpt(cueID: cueIDs[0], listID: listB.id)
+    let bAfterSave = try #require(try excerptDB.excerptList(id: listB.id))
+    #expect(ExcerptTimestamp.compareAscending(editedA.editedAt, bAfterSave.editedAt) == .orderedAscending)
+    _ = try excerptDB.upsertExcerpt(cueID: cueIDs[0], listID: listB.id)
+    #expect(try excerptDB.excerptList(id: listB.id)?.editedAt == bAfterSave.editedAt)
+
+    // 4. Duplicate to updates destination only; duplicate failure leaves both unchanged.
+    _ = try excerptDB.duplicateExcerpt(id: savedB1.id, toListID: listC.id)
+    let cAfterDup = try #require(try excerptDB.excerptList(id: listC.id))
+    #expect(try excerptDB.excerptList(id: listB.id)?.editedAt == bAfterSave.editedAt)
+    #expect(ExcerptTimestamp.compareAscending(bAfterSave.editedAt, cAfterDup.editedAt) == .orderedAscending)
+    #expect(throws: ExcerptTransferError.destinationAlreadyContainsCue(listID: listC.id)) {
+        _ = try excerptDB.duplicateExcerpt(id: savedB1.id, toListID: listC.id)
+    }
+    #expect(try excerptDB.excerptList(id: listC.id)?.editedAt == cAfterDup.editedAt)
+
+    // 5. Move to updates both source and destination with source.editedAt < destination.editedAt.
+    let c2 = try excerptDB.upsertExcerpt(cueID: cueIDs[1], listID: listC.id)
+    _ = try excerptDB.moveExcerpt(id: c2.id, toListID: listA.id)
+    let aAfterMove = try #require(try excerptDB.excerptList(id: listA.id))
+    let cAfterMove = try #require(try excerptDB.excerptList(id: listC.id))
+    #expect(ExcerptTimestamp.compareAscending(cAfterMove.editedAt, aAfterMove.editedAt) == .orderedAscending)
+    let overviewAfterMove = try excerptDB.excerptListOverview().lists
+    #expect(overviewAfterMove.sorted(by: .latestEdited).map(\.id) == [listA.id, listC.id, listB.id])
+    #expect(overviewAfterMove.sorted(by: .oldestEdited).map(\.id) == [listB.id, listC.id, listA.id])
+
+    // 6. Batch move preserves source.editedAt < destination.editedAt as well.
+    let batchSaved = try excerptDB.upsertExcerpts(cueIDs: [cueIDs[2]], listID: listB.id)
+    #expect(batchSaved.insertedCueIDs == [cueIDs[2]])
+    let bRelations = try excerptDB.excerptRelations(listID: listB.id)
+    _ = try excerptDB.moveExcerpts(ids: bRelations.map(\.id), toListID: listC.id)
+    let bAfterBatchMove = try #require(try excerptDB.excerptList(id: listB.id))
+    let cAfterBatchMove = try #require(try excerptDB.excerptList(id: listC.id))
+    #expect(ExcerptTimestamp.compareAscending(bAfterBatchMove.editedAt, cAfterBatchMove.editedAt) == .orderedAscending)
+
+    // 7. Recording playback does not change editedAt; removing an excerpt (even unavailable) updates editedAt.
+    try excerptDB.recordRecentExcerptPlayback(listID: listA.id, cueID: cueIDs[1])
+    #expect(try excerptDB.excerptList(id: listA.id)?.editedAt == aAfterMove.editedAt)
+    let aRelations = try excerptDB.excerptRelations(listID: listA.id)
+    #expect(try excerptDB.removeExcerpts(ids: aRelations.map(\.id)) == aRelations.count)
+    let aAfterRemove = try #require(try excerptDB.excerptList(id: listA.id))
+    #expect(ExcerptTimestamp.compareAscending(cAfterBatchMove.editedAt, aAfterRemove.editedAt) == .orderedAscending)
+
+    // 8. Legacy second-precision ceiling (...Z) vs fractional nextMonotonic beats both Date and TEXT order.
+    let legacySecond = "2026-12-13T10:00:00Z"
+    let baseWithinSameSecond = try #require(RecentTimeSection.parseTimestamp("2026-12-13T10:00:00.250Z"))
+    let nextTs = ExcerptTimestamp.nextMonotonic(base: baseWithinSameSecond, strictlyAfter: legacySecond)
+    #expect(nextTs > legacySecond)
+    #expect(ExcerptTimestamp.compareAscending(legacySecond, nextTs) == .orderedAscending)
+
+    // 9. Same-timestamp tie-breakers follow id DESC for newest-first and id ASC for oldest-first.
+    let sameTime = "2026-12-13T12:00:00.000Z"
+    let tieSummaries = [
+        ExcerptListSummary(list: ExcerptList(id: 1, name: "First", description: "", coverPath: nil, createdAt: sameTime, editedAt: sameTime), cueCount: 0),
+        ExcerptListSummary(list: ExcerptList(id: 2, name: "Second", description: "", coverPath: nil, createdAt: sameTime, editedAt: sameTime), cueCount: 0),
+    ]
+    #expect(tieSummaries.sorted(by: .latestEdited).map(\.id) == [2, 1])
+    #expect(tieSummaries.sorted(by: .oldestEdited).map(\.id) == [1, 2])
+    #expect(tieSummaries.sorted(by: .latestCreated).map(\.id) == [2, 1])
+    #expect(tieSummaries.sorted(by: .oldestCreated).map(\.id) == [1, 2])
 }

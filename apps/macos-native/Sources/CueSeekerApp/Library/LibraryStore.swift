@@ -467,6 +467,10 @@ extension LibrarySortOrder {
             return L("library.sort.latest_added")
         case .oldestAdded:
             return L("library.sort.oldest_added")
+        case .fewestVideos:
+            return L("library.sort.fewest_videos")
+        case .mostVideos:
+            return L("library.sort.most_videos")
         }
     }
 

@@ -1071,4 +1071,173 @@ struct MenuPlacementTests {
         cueMenuSession.close()
         #expect(!gate.routeControllerInput(.button(.west, isRepeat: false)))
     }
+
+    @Test
+    @MainActor
+    func keyboardOpenedMenuHighlightsFirstSelectableItemSuppressesStationaryHoverAndSupportsTransitions() {
+        defer {
+            MenuHighlightModel.clearArmedNonPointerMenuOpen()
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+
+        // 1. Pointer open leaves highlightedPosition == nil; keyboard open highlights first selectable item (skipping disabled/dividers).
+        let pointerModel = MenuHighlightModel()
+        pointerModel.open(selectablePositions: [2, 4, 5], highlightsFirstItem: false)
+        #expect(pointerModel.highlightedPosition == nil)
+        #expect(pointerModel.accessibilityPosition == nil)
+
+        let keyboardModel = MenuHighlightModel()
+        keyboardModel.open(selectablePositions: [2, 4, 5], highlightsFirstItem: true)
+        #expect(keyboardModel.highlightedPosition == 2)
+        #expect(keyboardModel.accessibilityPosition == nil)
+        #expect(keyboardModel.activeTriggerPosition == 2)
+        #expect(keyboardModel.isSuppressedByKeyboard)
+
+        // 2. Previous menu closing (clearSuppressionForOverlayClose + clearInitialHoverCheckpoints) does NOT break stationary hover suppression on the new keyboard-opened menu.
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        _ = MenuHighlightModel.clearInitialHoverCheckpoints()
+        #expect(keyboardModel.isSuppressedByKeyboard)
+        keyboardModel.noteHover(true, at: 5)
+        #expect(keyboardModel.highlightedPosition == 2)
+
+        // 3. Key transitions from initial first-item highlight: Up stays on first, Down goes to second, Esc dismisses in 1 press when accessibility ring is off.
+        #expect(keyboardModel.moveHighlight(by: -1))
+        #expect(keyboardModel.highlightedPosition == 2)
+        #expect(keyboardModel.moveHighlight(by: 1))
+        #expect(keyboardModel.highlightedPosition == 4)
+
+        keyboardModel.open(selectablePositions: [2, 4, 5], highlightsFirstItem: true)
+        var dismissed = false
+        #expect(keyboardModel.handleStandardMenuKey(keyCode: 53, onActivate: {}, onDismiss: { dismissed = true }))
+        #expect(dismissed)
+
+        // 4. Tab activates accessibility ring on first selectable item; Shift+Tab moves to last selectable item with ring.
+        keyboardModel.open(selectablePositions: [2, 4, 5], highlightsFirstItem: true)
+        #expect(keyboardModel.moveAccessibility(forward: true))
+        #expect(keyboardModel.highlightedPosition == 2)
+        #expect(keyboardModel.accessibilityPosition == 2)
+
+        keyboardModel.open(selectablePositions: [2, 4, 5], highlightsFirstItem: true)
+        #expect(keyboardModel.moveAccessibility(forward: false))
+        #expect(keyboardModel.highlightedPosition == 5)
+        #expect(keyboardModel.accessibilityPosition == 5)
+
+        // 5. All-disabled menu (empty selectablePositions) keeps highlight nil.
+        keyboardModel.open(selectablePositions: [], highlightsFirstItem: true)
+        #expect(keyboardModel.highlightedPosition == nil)
+        #expect(keyboardModel.accessibilityPosition == nil)
+
+        // 6. Armed non-pointer token consumes once and clears cleanly on mouse down.
+        MenuHighlightModel.armNextMenuOpenAsNonPointer()
+        #expect(MenuHighlightModel.consumeArmedNonPointerMenuOpen())
+        #expect(!MenuHighlightModel.consumeArmedNonPointerMenuOpen())
+        MenuHighlightModel.armNextMenuOpenAsNonPointer()
+        MenuHighlightModel.clearArmedNonPointerMenuOpen()
+        #expect(!MenuHighlightModel.consumeArmedNonPointerMenuOpen())
+    }
+
+    @Test
+    @MainActor
+    func submenuOpenTriggerDeterminesFirstItemHighlightIndependentlyFromParent() {
+        enum SubmenuTrigger: Hashable { case save, move }
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+
+        let parentHighlight = MenuHighlightModel()
+        let submenuHighlight = MenuHighlightModel()
+        let submenuState = MenuSubmenuState<SubmenuTrigger>()
+        submenuState.parentHighlight = parentHighlight
+        submenuState.onOpenParentChange = { parent in
+            if parent != nil {
+                submenuHighlight.open(
+                    selectablePositions: [0, 1],
+                    initiallySuppressed: true,
+                    highlightsFirstItem: submenuState.opensSubmenuHighlightingFirstItem
+                )
+            } else {
+                submenuHighlight.close()
+            }
+        }
+
+        // 1. Mouse-opened parent -> keyboard Right arrow opens submenu -> submenu highlights first item.
+        parentHighlight.open(selectablePositions: [0, 1], highlightsFirstItem: false)
+        #expect(parentHighlight.moveHighlight(by: 1))
+        #expect(submenuState.handleMenuKey(
+            keyCode: 124,
+            isRepeat: false,
+            parentHighlight: parentHighlight,
+            submenuHighlight: submenuHighlight,
+            submenuTriggerForPosition: { $0 == 0 ? .save : nil },
+            onActivateParent: { _ in },
+            onActivateSubmenu: { _, _ in },
+            onDismiss: {}
+        ))
+        #expect(submenuState.openParent == .save)
+        #expect(submenuState.opensSubmenuHighlightingFirstItem == true)
+        #expect(submenuHighlight.highlightedPosition == 0)
+        #expect(submenuHighlight.accessibilityPosition == nil)
+
+        // Closing submenu resets flag and keeps parent trigger highlighted.
+        #expect(submenuState.closeSubmenu())
+        #expect(submenuState.opensSubmenuHighlightingFirstItem == false)
+        #expect(!submenuHighlight.isOpen)
+
+        // 2. Keyboard Return on submenu trigger also highlights submenu first item.
+        #expect(submenuState.handleMenuKey(
+            keyCode: 36,
+            isRepeat: false,
+            parentHighlight: parentHighlight,
+            submenuHighlight: submenuHighlight,
+            submenuTriggerForPosition: { $0 == 0 ? .save : nil },
+            onActivateParent: { _ in },
+            onActivateSubmenu: { _, _ in },
+            onDismiss: {}
+        ))
+        #expect(submenuHighlight.highlightedPosition == 0)
+        #expect(submenuState.closeSubmenu())
+
+        // 3. Mouse click on submenu trigger (open(_:) default false) opens submenu with NO highlight.
+        submenuState.open(.move)
+        #expect(submenuState.openParent == .move)
+        #expect(submenuState.opensSubmenuHighlightingFirstItem == false)
+        #expect(submenuHighlight.highlightedPosition == nil)
+
+        // 4. Keyboard-opened parent -> pointer hover onto trigger opens submenu with NO highlight.
+        submenuState.reset()
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        parentHighlight.open(selectablePositions: [0, 1], highlightsFirstItem: false)
+        submenuState.noteItemHover(true, at: 0, trigger: .save, highlight: parentHighlight)
+        #expect(submenuState.openParent == .save)
+        #expect(submenuState.opensSubmenuHighlightingFirstItem == false)
+        #expect(submenuHighlight.highlightedPosition == nil)
+    }
+
+    @Test
+    func settingsSubtitleFontMenuPrefersTopSliceWhenHighlightingFirstItem() {
+        let fonts = (0..<200).map { index in
+            let name = String(format: "Font %03d", index)
+            return SettingsSubtitleFontOption(
+                id: name,
+                title: name,
+                fontName: name
+            )
+        }
+        let mouseStart = SettingsSubtitleFontMenu.initialQuantizedWindowStart(
+            selectedFontName: "Font 150",
+            availableFonts: fonts,
+            systemFontTitle: "System Font",
+            prefersTopSlice: false
+        )
+        let keyboardStart = SettingsSubtitleFontMenu.initialQuantizedWindowStart(
+            selectedFontName: "Font 150",
+            availableFonts: fonts,
+            systemFontTitle: "System Font",
+            prefersTopSlice: true
+        )
+        #expect(mouseStart > 0)
+        #expect(keyboardStart == 0)
+    }
 }

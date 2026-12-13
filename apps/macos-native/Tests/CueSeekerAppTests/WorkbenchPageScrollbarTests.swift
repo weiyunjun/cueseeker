@@ -63,6 +63,9 @@ struct WorkbenchPageScrollbarTests {
                 == ["Show A", "Show B"]
         )
 
+        // Pre-populate legacy sort key to verify one-time upgrade reset to latestEdited.
+        defaults.set("oldest_created", forKey: "excerpt_overview_sort_order")
+
         let excerptStore = ExcerptStore(
             cueContentStore: CueContentStore(),
             userDefaults: defaults,
@@ -72,7 +75,8 @@ struct WorkbenchPageScrollbarTests {
                 coverDirectory: URL(fileURLWithPath: "/tmp/cueseeker-test-covers")
             )
         )
-        #expect(excerptStore.overviewSortOrder == .oldestCreated)
+        #expect(excerptStore.overviewSortOrder == .latestEdited)
+        #expect(defaults.object(forKey: "excerpt_overview_sort_order") == nil)
 
         excerptStore.installListOverview(
             ExcerptListOverview(
@@ -83,7 +87,8 @@ struct WorkbenchPageScrollbarTests {
                             name: "Study List",
                             description: "Daily",
                             coverPath: nil,
-                            createdAt: "2026-10-01T00:00:00Z"
+                            createdAt: "2026-10-01T00:00:00Z",
+                            editedAt: "2026-10-05T00:00:00Z"
                         ),
                         cueCount: 2,
                         validCueIDs: [10, 20]
@@ -94,7 +99,8 @@ struct WorkbenchPageScrollbarTests {
                             name: "Study Finals",
                             description: "Exam",
                             coverPath: nil,
-                            createdAt: "2026-10-02T00:00:00Z"
+                            createdAt: "2026-10-02T00:00:00Z",
+                            editedAt: "2026-10-02T00:00:00Z"
                         ),
                         cueCount: 2,
                         validCueIDs: [20, 30]
@@ -105,7 +111,8 @@ struct WorkbenchPageScrollbarTests {
                             name: "Comedy",
                             description: "Study in description only",
                             coverPath: nil,
-                            createdAt: "2026-10-03T00:00:00Z"
+                            createdAt: "2026-10-03T00:00:00Z",
+                            editedAt: "2026-10-03T00:00:00Z"
                         ),
                         cueCount: 1,
                         validCueIDs: [40]
@@ -121,10 +128,14 @@ struct WorkbenchPageScrollbarTests {
         excerptStore.overviewSearchDraft = "study"
         #expect(excerptStore.displayedListSummaries.map(\.id) == [1, 2])
         #expect(excerptStore.displayedUniqueCueCount == 3)
+        // Destination menus follow overviewSortOrder and ignore overviewSearchDraft.
+        #expect(excerptStore.saveDestinations.map(\.id) == [1, 3, 2])
+        #expect(excerptStore.destinationLists(excludingListID: 3).map(\.id) == [1, 2])
 
         excerptStore.overviewSortOrder = .latestCreated
         #expect(excerptStore.displayedListSummaries.map(\.id) == [2, 1])
-        #expect(defaults.string(forKey: "excerpt_overview_sort_order") == "latest_created")
+        #expect(excerptStore.saveDestinations.map(\.id) == [3, 2, 1])
+        #expect(defaults.string(forKey: "excerpt_overview_sort_order_v2") == "latest_created")
 
         _ = excerptStore.upsertListSummary(
             ExcerptList(

@@ -1165,11 +1165,11 @@ extension ExcerptStore {
             invalidateCachedResidentSnapshot(forListID: destinationListID)
             if !adjustListCueCounts(
                 [destinationListID: 1],
-                addedCueIDsByListID: [destinationListID: [cueID]]
+                addedCueIDsByListID: [destinationListID: [cueID]],
+                editedListOrder: [destinationListID]
             ) {
                 reloadListOverview()
             }
-            setRecentSaveListID(destinationListID)
             reportExcerptSave(
                 ExcerptToastRequest.saveSucceeded(listName: destination.name),
                 report
@@ -1197,6 +1197,7 @@ extension ExcerptStore {
                     self.invalidateCachedResidentSnapshot(forListID: destinationListID)
                     _ = self.adjustListCueCounts([destinationListID: 0], uniqueCueCount: uniqueCueCount)
                     self.installRecentListSummaries(recentSummaries)
+                    self.syncOverviewListMetadata(from: recentSummaries)
                 } catch {
                     AppLogger.shared.error(
                         .database,
@@ -1284,11 +1285,11 @@ extension ExcerptStore {
             invalidateCachedResidentSnapshot(forListID: destinationListID)
             if !adjustListCueCounts(
                 [destinationListID: insertedCueIDs.count],
-                addedCueIDsByListID: [destinationListID: Set(insertedCueIDs)]
+                addedCueIDsByListID: [destinationListID: Set(insertedCueIDs)],
+                editedListOrder: [destinationListID]
             ) {
                 reloadListOverview()
             }
-            setRecentSaveListID(destinationListID)
             reportExcerptSave(
                 ExcerptToastRequest.saveSucceeded(listName: destination.name),
                 report
@@ -1317,6 +1318,7 @@ extension ExcerptStore {
                     self.invalidateCachedResidentSnapshot(forListID: destinationListID)
                     _ = self.adjustListCueCounts([destinationListID: 0], uniqueCueCount: uniqueCueCount)
                     self.installRecentListSummaries(recentSummaries)
+                    self.syncOverviewListMetadata(from: recentSummaries)
                 } catch {
                     AppLogger.shared.error(
                         .database,
@@ -1403,7 +1405,8 @@ extension ExcerptStore {
                     destinationListID: 1,
                 ],
                 addedCueIDsByListID: cueIDSet.isEmpty ? [:] : [destinationListID: cueIDSet],
-                removedCueIDsByListID: cueIDSet.isEmpty ? [:] : [sourceID: cueIDSet]
+                removedCueIDsByListID: cueIDSet.isEmpty ? [:] : [sourceID: cueIDSet],
+                editedListOrder: [sourceID, destinationListID]
             )
         } ?? false
         if !didUpdateOverview {
@@ -1536,7 +1539,8 @@ extension ExcerptStore {
                     destinationListID: moveCount,
                 ],
                 addedCueIDsByListID: movedCueIDs.isEmpty ? [:] : [destinationListID: movedCueIDs],
-                removedCueIDsByListID: movedCueIDs.isEmpty ? [:] : [sourceID: movedCueIDs]
+                removedCueIDsByListID: movedCueIDs.isEmpty ? [:] : [sourceID: movedCueIDs],
+                editedListOrder: [sourceID, destinationListID]
             )
         } ?? false
         if !didUpdateOverview {
@@ -1641,7 +1645,8 @@ extension ExcerptStore {
         let addedCueIDs: [Int64: Set<Int64>] = relation.map { [destinationListID: [$0.cueID]] } ?? [:]
         if !adjustListCueCounts(
             [destinationListID: 1],
-            addedCueIDsByListID: addedCueIDs
+            addedCueIDsByListID: addedCueIDs,
+            editedListOrder: [destinationListID]
         ) {
             reloadListOverview()
         }
@@ -1764,7 +1769,8 @@ extension ExcerptStore {
             : [destinationListID: duplicatedCueIDs]
         if !adjustListCueCounts(
             [destinationListID: duplicateCount],
-            addedCueIDsByListID: addedCueIDs
+            addedCueIDsByListID: addedCueIDs,
+            editedListOrder: [destinationListID]
         ) {
             reloadListOverview()
         }
@@ -1844,7 +1850,8 @@ extension ExcerptStore {
                 : [sourceListID: removedCueIDSet]
             _ = adjustListCueCounts(
                 [sourceListID: cueCountDelta],
-                removedCueIDsByListID: removedCueIDs
+                removedCueIDsByListID: removedCueIDs,
+                editedListOrder: [sourceListID]
             )
         } else if !needsReloadAfterIndexedContentMutation {
             reloadListOverview()
@@ -1940,6 +1947,7 @@ extension ExcerptStore {
             description: list.description,
             coverPath: list.coverPath,
             createdAt: list.createdAt,
+            editedAt: list.editedAt,
             recentCueID: cueID,
             recentSortOrder: "created_at_desc",
             recentPlayedAt: ISO8601DateFormatter().string(from: playedAt)

@@ -728,6 +728,8 @@ public enum LibrarySortOrder: String, CaseIterable, Identifiable, Sendable {
     case `default` = "default"
     case latestAdded = "latest_added"
     case oldestAdded = "oldest_added"
+    case fewestVideos = "fewest_videos"
+    case mostVideos = "most_videos"
 
     public var id: String { rawValue }
 }
@@ -1020,6 +1022,22 @@ extension Array where Element == CompleteLibraryFolderSummaryPresentation {
             .map(\.folder)
         case .latestAdded:
             return Array(sorted(by: .oldestAdded, selectedRoots: selectedRoots).reversed())
+        case .fewestVideos, .mostVideos:
+            let prefersMost = order == .mostVideos
+            return sorted { lhs, rhs in
+                if lhs.episodeCount != rhs.episodeCount {
+                    return prefersMost
+                        ? lhs.episodeCount > rhs.episodeCount
+                        : lhs.episodeCount < rhs.episodeCount
+                }
+                return MediaSorting.compareFolders(
+                    lhsPath: lhs.folderPath,
+                    lhsTitle: lhs.folderTitle,
+                    rhsPath: rhs.folderPath,
+                    rhsTitle: rhs.folderTitle,
+                    selectedRoots: selectedRoots
+                ) == .orderedAscending
+            }
         }
     }
 }

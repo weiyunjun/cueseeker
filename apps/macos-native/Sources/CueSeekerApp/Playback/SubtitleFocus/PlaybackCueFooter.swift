@@ -283,6 +283,7 @@ struct PlaybackExcerptDestinationMenu: Identifiable, Equatable {
     let surface: PlaybackCueFooterSurface
     let cueID: Int64
     let destinations: [SubtitleTableRowActionDestination]
+    var highlightsFirstItem: Bool = false
 
     var id: PlaybackCueFooterSurface {
         surface
@@ -293,13 +294,17 @@ struct PlaybackFooterMoreMenu: Identifiable, Equatable {
     let openID = UUID()
     let surface: PlaybackCueFooterSurface
     let shortcutSurface: PlaybackShortcutSurface
+    var highlightsFirstItem: Bool = false
     let buildItems: @MainActor () -> [WorkbenchCardMenuItem]
 
     @MainActor var items: [WorkbenchCardMenuItem] { buildItems() }
     var id: PlaybackCueFooterSurface { surface }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.openID == rhs.openID && lhs.surface == rhs.surface && lhs.shortcutSurface == rhs.shortcutSurface
+        lhs.openID == rhs.openID
+            && lhs.surface == rhs.surface
+            && lhs.shortcutSurface == rhs.shortcutSurface
+            && lhs.highlightsFirstItem == rhs.highlightsFirstItem
     }
 }
 
@@ -599,6 +604,7 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                     destinationCount: menu.destinations.count
                 ),
                 initiallySuppressed: true,
+                highlightsFirstItem: menu.highlightsFirstItem,
                 telemetry: ("footer_excerpt_destination_menu", "footer_save_to_excerpt"),
                 handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
                     handleKey(
@@ -638,6 +644,7 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                 selectablePositions: WorkbenchCardMenuItem.selectablePositions(in: items),
                 selectableItemIDs: WorkbenchCardMenuItem.selectableItemIDs(in: items),
                 initiallySuppressed: true,
+                highlightsFirstItem: menu.highlightsFirstItem,
                 telemetry: ("footer_more_menu", "footer_more"),
                 handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
                     handleKey(

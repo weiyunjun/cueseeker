@@ -413,8 +413,8 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     let searchOptions = SearchSortOrder.workbenchSortOptions
     #expect(searchOptions.map(\.id) == [
         SearchSortOrder.default.rawValue,
-        SearchSortOrder.mostCharacters.rawValue,
         SearchSortOrder.fewestCharacters.rawValue,
+        SearchSortOrder.mostCharacters.rawValue,
     ])
     for order in SearchSortOrder.allCases {
         #expect(
@@ -430,8 +430,8 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     #expect(excerptOptions.map(\.id) == [
         ExcerptSortOrder.earliestDateAdded.rawValue,
         ExcerptSortOrder.latestDateAdded.rawValue,
-        ExcerptSortOrder.mostCharacters.rawValue,
         ExcerptSortOrder.fewestCharacters.rawValue,
+        ExcerptSortOrder.mostCharacters.rawValue,
     ])
     for order in ExcerptSortOrder.allCases {
         #expect(

@@ -1208,7 +1208,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 }
                 return true
             }
-            return node.onActivate()
+            MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            let activated = node.onActivate()
+            if !activated {
+                MenuHighlightModel.clearArmedNonPointerMenuOpen()
+            }
+            return activated
         }
         for range in (ranges[scope] ?? [:]).values where range.source.contains(nodeID) {
             guard let view = range.view,
@@ -1217,7 +1222,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             else {
                 continue
             }
-            return activate(nodeID)
+            MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            let activated = activate(nodeID)
+            if !activated {
+                MenuHighlightModel.clearArmedNonPointerMenuOpen()
+            }
+            return activated
         }
         return false
     }

@@ -784,6 +784,7 @@ class CueSeekerWindow: NSWindow {
         }
         var didInterceptInPreDispatch = false
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            MenuHighlightModel.clearArmedNonPointerMenuOpen()
             if !isSizeTransitionFrozen() {
                 didInterceptInPreDispatch = onPreDispatchMouseDown?(event) ?? false
             }

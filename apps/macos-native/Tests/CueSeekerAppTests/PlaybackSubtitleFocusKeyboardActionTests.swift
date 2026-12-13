@@ -1174,8 +1174,48 @@ func subtitleFocusExcerptOpensTheDestinationMenuAndSavingRemembersTheList() asyn
         #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
         #expect(!app.excerpt.tableRowsNeedReload)
         #expect(app.excerpt.tableTotalSavedRowCount == 7)
-        #expect(app.excerpt.recentSaveListID == ExcerptListIdentity.defaultListID)
-        #expect(app.settings.recentExcerptSaveListID == ExcerptListIdentity.defaultListID)
+
+        // Mouse-opened footer More menu leaves highlightsFirstItem false; switching via S / M shortcuts sets true.
+        #expect(app.requestPlaybackSubtitleFocusAction(.openMoreMenu))
+        #expect(app.playback.footerMoreMenu?.highlightsFirstItem == false)
+        var didDismiss = false
+        #expect(app.playback.handleOpenFooterMenuKey(
+            PlaybackShortcutKey(keyCode: 1, modifierFlags: []),
+            surface: .playbackOverlay,
+            isRepeat: false,
+            shortcuts: .defaults,
+            dismiss: {
+                didDismiss = true
+                app.playback.closeFooterMoreMenu()
+            }
+        ))
+        #expect(didDismiss)
+        #expect(app.playback.excerptDestinationMenu?.highlightsFirstItem == true)
+
+        didDismiss = false
+        #expect(app.playback.handleOpenFooterMenuKey(
+            PlaybackShortcutKey(keyCode: 46, modifierFlags: []),
+            surface: .playbackOverlay,
+            isRepeat: false,
+            shortcuts: .defaults,
+            dismiss: {
+                didDismiss = true
+                app.playback.closeExcerptDestinationMenu()
+            }
+        ))
+        #expect(didDismiss)
+        #expect(app.playback.footerMoreMenu?.highlightsFirstItem == true)
+        app.playback.closeFooterMoreMenu()
+
+        // Deferred cue action preserves highlightsFirstMenuItem across reel motion settling.
+        session.noteCueReelMotion(true)
+        #expect(app.playback.performFooterShortcut(.saveToExcerpt, on: .playbackOverlay, isRepeat: false))
+        #expect(session.pendingKeyboardAction == .excerpt)
+        session.noteCueReelMotion(false)
+        let deferredExecution = try #require(session.consumeDeferredKeyboardActionIfReady())
+        #expect(deferredExecution.highlightsFirstMenuItem == true)
+        #expect(app.executePlaybackSubtitleFocusAction(deferredExecution))
+        #expect(app.playback.excerptDestinationMenu?.highlightsFirstItem == true)
     }
 }
 

@@ -72,7 +72,6 @@ final class SettingsStore: ObservableObject {
     private static let searchSortOrderKey = "searchSortOrder"
     private static let excerptFacetExclusionsKey = "excerptFacetExclusionsByListID"
     private static let excerptSortOrderByListIDKey = "excerptSortOrderByListID"
-    private static let recentExcerptSaveListKey = "recentExcerptSaveListID"
     private static let ankiExportFrontItemsKey = "ankiExportFrontItems"
     private static let ankiExportBackItemsKey = "ankiExportBackItems"
     private static let ankiExportFolderPathKey = "ankiExportFolderPath"
@@ -456,21 +455,6 @@ final class SettingsStore: ObservableObject {
             return .earliestDateAdded
         }
         return sortOrder
-    }
-
-    /// The list the last successful `Save to Excerpt` went to. Kept across
-    /// launches so the destination menu opens on it again.
-    var recentExcerptSaveListID: Int64? {
-        (userDefaults.object(forKey: Self.recentExcerptSaveListKey) as? Int)
-            .map(Int64.init)
-    }
-
-    func setRecentExcerptSaveListID(_ listID: Int64?) {
-        guard let listID else {
-            userDefaults.removeObject(forKey: Self.recentExcerptSaveListKey)
-            return
-        }
-        userDefaults.set(Int(listID), forKey: Self.recentExcerptSaveListKey)
     }
 
     /// The Export to Anki dialog's card layout (front and back items), as

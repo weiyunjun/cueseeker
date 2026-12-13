@@ -517,7 +517,6 @@ final class AppCoordinator: ObservableObject {
             return
         }
 
-        excerpt.setRecentSaveListID(settings.recentExcerptSaveListID)
         if indexing.discardUnfinishedFolderAdditions(tasks.loadPersistedRecords()) {
             search.reloadEmptySearchFacetDistribution()
         }
@@ -594,16 +593,6 @@ final class AppCoordinator: ObservableObject {
 
         search.$emptySearchFacetDistribution
             .assign(to: &excerpt.$libraryFacetDistribution)
-
-        // The remembered save target is answered from the store, and settings
-        // keep whatever it currently is — both the list a save just went to and
-        // the nil left behind when that list is deleted.
-        excerpt.$recentSaveListID
-            .removeDuplicates()
-            .sink { [settings] listID in
-                settings.setRecentExcerptSaveListID(listID)
-            }
-            .store(in: &settingsCancellables)
 
         // A playlist the Playback Overlay or the Command Panel kept showing
         // through a database change drops what left the library once both are

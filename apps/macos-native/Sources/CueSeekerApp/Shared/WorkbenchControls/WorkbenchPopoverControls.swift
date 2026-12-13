@@ -486,11 +486,9 @@ struct WorkbenchPopoverPanel<Content: View>: View {
                 }
             }
         )
-        // The item highlighted when the menu opens can already be out of
-        // reach — `Save to Excerpt` opens on the list saved to most
-        // recently — so opening reveals it the same way a keyboard move
-        // does. The wheel and the scrollbar bump neither signal, so they
-        // never pull the menu back to the highlight.
+        // Reveal the initially highlighted item (e.g. keyboard/accessibility open)
+        // or center the checked radio item on pointer-opened scrolling menus.
+        // The wheel and scrollbar bump neither signal, so they never pull back.
         .onAppear {
             if let position = highlight.revealPosition {
                 resolvedScrollController.scroll(
@@ -780,6 +778,7 @@ struct WorkbenchPopoverConfiguration {
     var selectablePositions: [Int] = []
     var selectableItemIDs: [Int: String] = [:]
     var initiallySuppressed: Bool = false
+    var highlightsFirstItem: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
     var resolveWrappedSizeAndLayout: ((_ roomWidth: CGFloat, _ boundsHeight: CGFloat, _ anchorWidth: CGFloat) -> (size: CGSize, layout: WorkbenchPopoverLayout))? = nil
@@ -1199,11 +1198,14 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             }
             next = existing
         } else {
+            let highlightsFirstItem = config.highlightsFirstItem
+                || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
             let highlight = MenuHighlightModel()
             highlight.open(
                 selectablePositions: config.selectablePositions,
                 selectableItemIDs: config.selectableItemIDs,
-                initiallySuppressed: config.initiallySuppressed
+                initiallySuppressed: config.initiallySuppressed,
+                highlightsFirstItem: highlightsFirstItem
             )
             submenuState?.onOpenParentChange = nil
             submenuState?.reset()
@@ -1223,12 +1225,20 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         if let submenuState, let subConfig = next.submenuConfig {
             submenuState.parentHighlight = next.highlight
             let openID = next.openID
-            submenuState.onOpenParentChange = { [weak self] openParent in
-                guard let self, let current = self.active, current.openID == openID else { return }
-                self.syncSubmenuHighlight(for: openParent, submenuConfig: current.submenuConfig)
+            submenuState.onOpenParentChange = { [weak self, weak submenuState] openParent in
+                guard let self, let submenuState, let current = self.active, current.openID == openID else { return }
+                self.syncSubmenuHighlight(
+                    for: openParent,
+                    submenuState: submenuState,
+                    submenuConfig: current.submenuConfig
+                )
             }
             if let openParent = submenuState.openParent, !submenuHighlight.isOpen {
-                syncSubmenuHighlight(for: openParent, submenuConfig: subConfig)
+                syncSubmenuHighlight(
+                    for: openParent,
+                    submenuState: submenuState,
+                    submenuConfig: subConfig
+                )
             }
         }
 
@@ -1286,6 +1296,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
 
     private func syncSubmenuHighlight(
         for openParent: SubmenuParent?,
+        submenuState: MenuSubmenuState<SubmenuParent>,
         submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?
     ) {
         guard let openParent, let submenuConfig else {
@@ -1294,7 +1305,8 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         }
         submenuHighlight.open(
             selectablePositions: submenuConfig.selectablePositions(openParent),
-            initiallySuppressed: submenuConfig.initiallySuppressed
+            initiallySuppressed: submenuConfig.initiallySuppressed,
+            highlightsFirstItem: submenuState.opensSubmenuHighlightingFirstItem
         )
     }
 
