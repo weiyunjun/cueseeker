@@ -217,7 +217,7 @@
 
 #### Structure
 
-1. Category List：General、Play、Shortcuts、Subtitle、About；常规入口首次打开时选中 General，系统菜单栏 `About CueSeeker` 打开时定位至 About
+1. Category List：General、Playback、Shortcuts、Subtitle、About；常规入口首次打开时选中 General，系统菜单栏 `About CueSeeker` 打开时定位至 About
 
 #### Components
 
@@ -247,7 +247,7 @@
 #### Groups
 
 - General：Appearance、Search、Language
-- Play：Play、Decode
+- Playback：General Playback、Cue Queue Playback
 - 没有原标题的 Group 使用原分类名
 
 #### Row
@@ -755,7 +755,7 @@
 - Cover Summary、Toolbar 与 Table Content Region 使用相同宽度和水平边界。
 - Cover Summary 宽度跟随页面可用宽度变化，并在 Split Form 与 Backdrop Form 之间切换。
 - Cover Summary 内容：
-  - Supporting Content 第 1 行为完整有效台词总数量与创建时间（`xx cues  Created on yyyy-MM-dd`，不受列表内搜索与筛选影响，中间以 2 个英文空格分隔），第 2 行为摘录列表描述（未填写时显示占位文案 `No description`；仅当描述发生单行截断或包含换行时支持点击在原地展开详情浮层，Hover 显示同色下划线与 Grab 指针）。
+  - Supporting Content 第 1 行为完整有效台词总数量与创建时间（`xx cues  Created on yyyy-MM-dd`，不受列表内搜索与筛选影响，中间以 2 个英文空格分隔），第 2 行为摘录列表描述（未填写或仅含空白/换行时直接留白；仅当描述发生单行截断或包含换行时支持点击在原地展开详情浮层，Hover 显示同色下划线与 Grab 指针）。
   - Progress（`Resume` 与 `Play` 态均显示，`Disabled` 态隐藏）：Progress Label 为 `#x / yy  台词内容`，Progress Bar 比例为 `x / yy`（`yy` 为当前搜索与筛选下的有效台词数，与下方 Toolbar 统计一致；`Resume` 态对应命中的目标台词及其在当前搜索、筛选、排序下的序号 `x`，`Play` 态统一为 `#1 / yy` 及当前第 1 条有效台词；序号与台词内容之间以 2 个英文空格分隔，超出单行或遇换行均在末尾以 `...` 截断）。
   - Action Row：`Resume` / `Play`（已同步状态下当前搜索与筛选无有效台词时为 Disabled `Play`；未刷新冻结状态下后台在当前搜索与筛选下已无有效台词时点击拦截并弹出右下角 3 秒 `No Available Cues` Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`；确认删除当前摘录集后自动退回 Excerpt 一级界面）。
 
@@ -1060,7 +1060,7 @@
 
 #### Layout
 
-- Step 1 Width：`--width-dialog-medium`；Form Region 为左 Label（宽度 `--width-form-label`）、右输入框的双列水平布局；`Address` 必填（粘贴百分号编码链接时即时还原为可读字符；`WebDAV Folder`、`SMB Folder`、`FTP Folder` 与 `NFS Folder` 未带对应协议前缀时点击 `Connect` 自动补全 `http://`、`smb://`、`ftp://` 或 `nfs://` 解析，不修改输入框内容；`NFS Folder` 支持斜杠路径或 `主机:/导出路径` 写法并由后台自动连接标准 `2049` 端口），`SMB Folder` 与 `FTP Folder` 的 `Port` 必填且分别默认预填 `445` 与 `21`，`Username` 与 `Password` 选填（留空以匿名/访客方式访问），均无占位提示；仅最下方输入框下预留 1 行 Validation Message（左边缘与输入框内文本左对齐），成功加载初始目录列表前的任何报错均停留在 Step 1 显示红字。
+- Step 1 Width：`--width-dialog-medium`；Form Region 为左 Label（宽度取当前应用语言下该表单最长单行标签的自然宽度）、右输入框的双列水平布局；`Address` 必填（粘贴百分号编码链接时即时还原为可读字符；`WebDAV Folder`、`SMB Folder`、`FTP Folder` 与 `NFS Folder` 未带对应协议前缀时点击 `Connect` 自动补全 `http://`、`smb://`、`ftp://` 或 `nfs://` 解析，不修改输入框内容；`NFS Folder` 支持斜杠路径或 `主机:/导出路径` 写法并由后台自动连接标准 `2049` 端口），`SMB Folder` 与 `FTP Folder` 的 `Port` 必填且分别默认预填 `445` 与 `21`，`Username` 与 `Password` 选填（留空以匿名/访客方式访问），均无占位提示；仅最下方输入框下预留 1 行 Validation Message（左边缘与输入框内文本左对齐），成功加载初始目录列表前的任何报错均停留在 Step 1 显示红字。
 - Step 2 Width：`--width-dialog-x-large`，Height：`--height-task-panel`；Header、Breadcrumb 与 Footer 固定，中间列表垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内（从 Header 下方跨过 Breadcrumb 贯通至 Footer 上方）。
 - Breadcrumb Navigation：以 Step 1 所填地址对应的目录名称或主机名称为起点（不展示或回退至更上层父目录）。
 - Browser Card List：仅展示文件夹（或 SMB 顶层共享文件夹、NFS 顶层导出目录）、受支持的视频与字幕文件（文件夹在上、文件在下，按名称排序）。文件夹行拆分为左侧文件夹主卡片与右侧独立的 `>` 进入按钮（间距 `--spacing-4`）：左侧主卡片复用 `L-04.6 File Card Layout` 单行形态（高度 `68px`、内边距 `--spacing-4`、图标底容器 `36×36px`、标题 `--font-size-body` Medium 单行尾部截断；已添加文件夹在主卡片内部右侧展示复用 `Watch Status Badge` `Finished` 样式的 `Added` / `已添加` / `已加入` 胶囊标签）；右侧 `>` 按钮与主卡片等高（圆角 `--radius-control`、边框 `--color-border-control`、水平内边距 `--padding-control-x`、居中 `caret-right` 图标 `--size-card-chevron`，右边缘与底部主按钮右边缘对齐）。文件卡片无右侧 `>` 按钮，右边框与上方文件夹主卡片右边框对齐。
@@ -1071,7 +1071,7 @@
 - Region Gap：`--spacing-4`（Step 2 列表滚动区顶、底无额外 `--spacing-1` 光圈预留，紧贴上方面包屑与下方 Footer 各 `--spacing-4` 边界裁切）
 - Step 1 Field Gap：`--spacing-5`（仅作用于相邻输入行之间，不增加末行到底部按钮区的距离）
 - Step 2 Card Gap / Enter Button Gap：`--spacing-4`
-- Label to Field Gap：`--spacing-3`
+- Label to Field Gap：`--spacing-4`
 - Footer Action Gap：`--spacing-4`
 
 #### States
@@ -1095,7 +1095,7 @@
       1. Front：标题行（`Front` 标题与右侧紧邻的 `+` 添加按钮）与下方白色卡片放置区
       2. Back：标题行（`Back` 标题与右侧紧邻的 `+` 添加按钮）与下方白色卡片放置区
    2. File Name Field
-   3. Location Field：Text Field 与 Icon Button / Default（`folder`）
+   3. Location Field：Text Field 与 Icon Button / Default（`folder-open`）
 3. Footer
    1. Cancel
    2. Export
@@ -1122,7 +1122,7 @@
   - 数据对象高度 `--height-filter-chip`（`32px`），左侧为 6 点拖拽手柄（`dots-six-vertical`，`--size-anki-export-drag-handle: 12px`），右侧为删除按钮（`✕`，容器 `--size-anki-export-badge-remove-button: 20px`，图标 `--size-anki-export-badge-remove-icon: 12px`，圆角 `--radius-anki-export-badge-remove-button: 9999px`，右缘与顶/底各距条目边缘 `6px` 等距，Hover 时显示 `--color-bg-hover` 背景，Pressed 时显示 `--color-bg-pressed` 背景，图标颜色保持 `--color-text-muted` 不变）。
   - 数据对象仅在所属白色卡片内部沿垂直方向（一维）上下拖拽排序；拖拽中数据对象本体呈半透明（`--opacity-anki-export-dragging: 0.5`）跟随移动，越过相邻项时实时换位。
 - 导出排版（所见即所得）：卡片正面与背面内容严格按 Front、Back 区域内自上而下的视觉顺序渲染；未放入卡片的不导出。
-- File Name 与 Location 为左 Label（宽度 `--width-form-label`）、右输入框的双列水平布局；Location 为单行 Text Field，两项下方均预留 1 行 Validation Message（左边缘与输入框内文本左对齐）；文件夹按钮在 Location 输入框右侧（间距 `--spacing-2`），字形墨迹右缘与内容右缘对齐。
+- File Name 与 Location 为左 Label（宽度取当前应用语言下该表单最长单行标签的自然宽度）、右输入框的双列水平布局；Location 为单行 Text Field，两项下方均预留 1 行 Validation Message（左边缘与输入框内文本左对齐）；文件夹按钮（`32×32px` 容器，图标 `folder-open`）位于 Location 输入框右侧，容器左边缘距 Location 输入框右边框 `--spacing-1`（`4px`），且容器右边缘向右超出上方 File Name 输入框右边框 `--spacing-1`（`4px`）。
 - 默认：Front 放置 `Audio`，Back 放置 `Cue Text`；Location 为上次选择的文件夹。卡片布局与 Location 重新启动后保留，Search 与 Excerpt 共用；File Name 每次打开时按本地时间重新生成为 `CueSeeker - yyyy-MM-dd HH-mm-ss.apkg`。
 
 #### Spacing
@@ -1132,7 +1132,8 @@
 - Field Gap：`--spacing-3`
 - Label to Content Gap：`--spacing-2`
 - Side Title to Add Button Gap：`--spacing-1`
-- Label to Field Gap：`--spacing-3`
+- Label to Field Gap：`--spacing-4`
+- Location Field to Folder Button Gap：`--spacing-1`
 - Card Layout Column Gap：`--spacing-5`
 - Badge Gap：`--spacing-3`
 - Footer Action Gap：`--spacing-4`

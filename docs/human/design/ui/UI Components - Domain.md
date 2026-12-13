@@ -696,6 +696,8 @@
   - Content Layout：Icon above Label
   - Content Gap：`--spacing-2`
   - Content Alignment：Center
+- Pressed
+  - Overlay Color：`--color-library-cover-edit-overlay-pressed`（其余内容与几何尺寸保持 Hover 态不变）
 - Focused
   - Additional Visual：None
 - Crop Editing
@@ -945,7 +947,7 @@
   - Font Weight：`600`
   - Color：`--color-player-text-primary`
 - Right Time Button（右侧时间模式切换按钮）
-  - 模式与格式（跨应用重启本地持久化，默认**总时间**；不设 `Settings -> Play` 选项）：
+  - 模式与格式（跨应用重启本地持久化，默认**总时间**；不设 `Settings -> Playback` 选项）：
     - 总时间：`MM:SS` 或 `HH:MM:SS`（拖动进度条期间保持总时长不变；`No Duration` 或加载失败显示 `00:00`）
     - 剩余时间：`-MM:SS` 或 `-HH:MM:SS`（拖动进度条期间随目标时间实时更新剩余秒数；`No Duration` 或加载失败显示 `-00:00`）
   - 槽位与对齐：按**「负号 + 当前视频时间格式最大字符宽度」**固定预留等宽槽位（`6` 或 `9+` 字符宽），槽位内**右对齐**（显示总时间时左侧留出 `1` 个等宽负号空位）；按钮点击热区及 `Hover` / `Pressed` 圆角底框完整包住整个固定预留槽位
@@ -1165,7 +1167,7 @@
 
 ##### Interaction
 
-- 与 `Settings -> Play` 中的台词队列播放设置实时双向同步，联动约束与基于 `gap` / `非 gap` 状态的即时生效规则详见 [`Playback Core.md`](../playback/Playback%20Core.md)（`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
+- 与 `Settings -> Playback` 中的台词队列播放设置实时双向同步，联动约束与基于 `gap` / `非 gap` 状态的即时生效规则详见 [`Playback Core.md`](../playback/Playback%20Core.md)（`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
 - 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / `Deep Link`），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip（长短来源切换后按当前实际截断状态实时恢复或收起）
 - 显隐完全跟随 `Player UI`（无独立固定常驻开关，详见 [`UI Interaction Rules.md`](UI%20Interaction%20Rules.md) `# 10`）
 - 步进按钮步长 `100ms`，范围 `0 ~ 10000 ms`

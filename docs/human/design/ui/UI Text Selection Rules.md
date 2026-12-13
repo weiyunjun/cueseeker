@@ -22,7 +22,7 @@
      1. `Search` 与 `Excerpt` 二级页表格普通模式（非 `Select Mode`）下，有效数据行 `Cues` 列的主台词与 `Cue Group` 附加字幕（`C-06.4 Interactive Text`）：单击跳转播放；
      2. `File` 页面顶部操作栏（及一级空状态下方）除从未索引 `Last Updated: -` 外的可点击状态文字（`C-08.5 Workbench Status Indicator`，左侧图标除外）：单击打开对应任务的 `Task Info` 弹窗；
      3. `Library` 二级详情页 `C-11.2 Cover Summary` 第 2 行的本地文件夹路径文字（远程文件夹路径不可点击，归入纯静态 `I-beam` 文本）：单击在 Finder 中打开；
-     4. `Library` 二级与 `Excerpt` 二级详情页 `C-11.2 Cover Summary` 实际发生单行截断的主标题，以及 `Excerpt` 二级第 2 行发生单行截断或包含换行的摘录列表描述文字（完整单行主标题、完整单行描述与 `No description` 占位文案不可点击，归入纯静态 `I-beam` 文本）：单击原地展开对应 `Title / Description Detail Popover`；
+     4. `Library` 二级与 `Excerpt` 二级详情页 `C-11.2 Cover Summary` 实际发生单行截断的主标题，以及 `Excerpt` 二级第 2 行发生单行截断或包含换行的摘录列表描述文字（完整单行主标题与完整单行描述不可点击，归入纯静态 `I-beam` 文本；未填写描述时直接留白）：单击原地展开对应 `Title / Description Detail Popover`；
      5. `Settings -> About` 页 `Repository` 行右侧的 `GitHub Repository` 链接文字（与右侧 `link-simple` 图标组成统一点击与 Hover 热区，图标自身不可选）：单击在默认浏览器中打开项目仓库。
    - **指针与交互规则**：上述 5 处链接悬停时显示与当前文字同色的下划线（线宽 `--width-interactive-text-underline`，自当前行字体默认下划线位置向下偏移 `--offset-interactive-text-underline`）及 `Grab` 手型指针，均不响应双击与三击选词。`C-05.6 Breadcrumb` 面包屑左侧可点击上级节点保持默认箭头指针与无下划线外观，且与上述 5 处链接共享同一超链接起选规则：直接从热区内按下左键拖动绝不起选文字，移出热区取消下划线与手型、移回恢复，仅在热区内松开触发单击动作（其中表格有效行 `Cues` 移出文字矩形热区但留在同行时保持整行 `Hover`、移出该行则同步取消行 `Hover`）；仅当从外部空白（含表格 `Cues` 单元格文字旁空白、面包屑 `caret-right` 分隔符与行留白）或周边静态可选文字起手拖动划过时才正常选中其文字并锁定 `I-beam` 指针（途经期间不点亮下划线与手型）。
 
@@ -47,7 +47,7 @@
      - 在当前最上层可交互界面内，除输入框与播放字幕流外，同一逻辑承载面内的全部可选展示文本（含 `I-beam` 纯静态文本、`Grab` 链接文本，以及 `Search` / `Excerpt` 二级详情页普通模式下的虚拟表格固定表头数据列标题 `Display Title` / `Cues` / `Time Range` / `Date Added` 与表体数据列单元格）归入同一连续阅读流，按**「纵向从上到下、同一水平行内从左到右」**的视觉阅读顺序跨行、跨元素、跨页面上方静态文字与下方表格连续双向划选，起止位置之间夹杂的图标、按钮、进度条、表格 `#`/序号槽位、失效行 `?` 图标与行尾 `dots-three` 按钮等不可选元素自动跳过。
      - 全应用共 **5 类独立逻辑承载面**：
        1. 主窗口当前工作台页面内容区（`Recent`、`Library`、`File`、`Search` 页面文字与普通模式表格、`Excerpt` 页面文字/`Cover Summary` 与普通模式表格）；
-       2. 独立 `Settings` 窗口右侧当前分类内容区（`General`、`Play`、`Shortcuts`、`Subtitle`、`About`）；
+       2. 独立 `Settings` 窗口右侧当前分类内容区（`General`、`Playback`、`Shortcuts`、`Subtitle`、`About`）；
        3. 当前最上层模态对话框或 `Task Panel` 内容区（多层对话框叠加时仅最上层接受新选词，并与同窗口下层共享单窗口唯一选区）；
        4. 展开态 `Cover Summary` 详情浮层（`Title / Description Detail Popover`）内部（遵循菜单模态，与下层 `Cover Summary` 隔离）；
        5. `Playback Overlay` 或 `Command Panel` 的非字幕流静态区（如 `Command Panel` 二级页顶栏标题、时间分组标题、空状态提示语与底部 `Playback Footer` 左侧状态计数）。
@@ -144,13 +144,13 @@
 | **File 一/二/三级**（`L-04.5` / `L-04.6`） | 顶部状态文字中 `Last Updated: -`（`I-beam`）与其余可点击状态文字（`Grab`，单击打开 `Task Info`）；一级 `All Folders` 标题；二/三级 `C-05.6 Breadcrumb` 当前目录末级节点（`I-beam`）与上级可点击节点（默认箭头，单击返回上级，外部拖过可连选）；二/三级单集分组顶部 `Display Title` 标题栏、单集内视频/字幕文件行的文件名与副标题；空状态提示语（`I-beam`） | `Add Folder` / `Index All` 按钮、状态指示器左侧图标、面包屑 `caret-right` 分隔符图标（支持起手拖选）、一/二级独立文件夹卡片整体、文件行左侧大图标与右侧 `dots-three` 按钮 |
 | **Search**（`L-05.4` / `L-05.5`） | 搜索框（输入 `I-beam`）；工具栏 `xx results`、`Select Mode` 下 `xx / yy rows selected` 与批量选择提示文案、空状态提示语、普通模式表头数据列标题、表体 `Display Title` / `Time Range` 及失效行 `Cues` 文本（页面连续流 `I-beam`），有效行 `Cues` 文本（页面连续流 `Grab`，单击播放） | 工具栏全部按钮、`Select Mode` 下整张表格、普通模式表头与行首 `#` 字符/序号及正中央 `Checkbox` 圆圈控件、失效行 `?` 图标、行尾 `dots-three` 按钮 |
 | **Excerpt 一级**（`L-05.1`） | 搜索框（输入 `I-beam`）；`xx excerpt lists  yy cues` 统计文字、空状态提示语（`I-beam`） | 排序按钮、`+ New Excerpt List` 按钮、全部摘录集封面卡片 |
-| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 完整单行主标题、`xx cues  Created on ...`、完整单行描述 / `No description`、进度文字（页面连续流 `I-beam`）；单行截断主标题及截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Title / Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
+| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 完整单行主标题、`xx cues  Created on ...`、完整单行描述（未填写描述时留白）、进度文字（页面连续流 `I-beam`）；单行截断主标题及截断或含换行的描述（页面连续流 `Grab`，单击展开浮层）；展开态 `Title / Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列，与上方 `Cover Summary` 连续贯通）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列元素同 `Search` |
 
 ## 5.2 Settings 设置窗口（`L-02.1` ~ `L-02.6`）
 
 | 界面 / 模块 | 可选文本（及指针） | 不可选边界 |
 | --- | --- | --- |
-| **General / Play / Shortcuts / Subtitle** | 右侧当前分类内所有分组标题（`Group Title`）、每行左侧设置项名称或快捷键功能名称、`Shortcuts` 校验报错红字（分类页连续文本流 `I-beam`）；`Text Field` / `Text Area` / `Number Field` / `Color Well Hex Input`（输入 `I-beam`） | 设置窗口顶栏（红绿灯、前后退、顶栏分类标题）、左侧分类 `Sidebar`、开关/复选框/分段控制器/下拉按钮、颜色色块与预设面板、`C-01.5 Shortcut Field`（及内部 `Keycap`）、恢复默认图标按钮与底部 `Restore Defaults` 按钮 |
+| **General / Playback / Shortcuts / Subtitle** | 右侧当前分类内所有分组标题（`Group Title`）、每行左侧设置项名称或快捷键功能名称、`Shortcuts` 校验报错红字（分类页连续文本流 `I-beam`）；`Text Field` / `Text Area` / `Number Field` / `Color Well Hex Input`（输入 `I-beam`） | 设置窗口顶栏（红绿灯、前后退、顶栏分类标题）、左侧分类 `Sidebar`、开关/复选框/分段控制器/下拉按钮、颜色色块与预设面板、`C-01.5 Shortcut Field`（及内部 `Keycap`）、恢复默认图标按钮与底部 `Restore Defaults` 按钮 |
 | **About**（`L-02.6`） | 应用名称、版本号、项目简介、每行左侧名称、更新状态提示文字（分类页连续文本流 `I-beam`）；`GitHub Repository` 链接文字（`Grab`，单击打开仓库） | 顶部应用图标、状态提示左侧图标、右侧更新操作按钮、`GitHub Repository` 右侧 `link-simple` 图标 |
 
 ## 5.3 模态对话框与任务面板（`L-06.1` ~ `L-06.11`）

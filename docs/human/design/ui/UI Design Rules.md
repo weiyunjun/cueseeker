@@ -10,7 +10,7 @@
 ## 1.1 按下态（Pressed）组件白名单与视觉约束
 - **白名单原则**：仅针对按钮类触发器、筛选筹码与可点击文件夹卡片引入 `Pressed` 视觉反馈；其余容器、列表与导航组件保持按住不改变外观。
 - **允许拥有按下态的组件白名单**：
-  1. **按钮与快捷动作**：`C-03.1 Button`（`Neutral`、`Cover Summary`、`Primary`、`Destructive` 及设置页字体下拉触发器）、`C-02.3 Color Well` 色块触发按钮、`C-03.2 Icon Button`（含 `C-05.2 Sidebar Toggle`、卡片与表格行 `dots-three` 按钮、设置页恢复默认按钮、导出 Anki 的 `+` 与条目 `✕` 按钮）、`C-01.4 Number Field` 两侧 `−` / `+` 步进按钮、`C-03.3 Shortcut Action Button` 与未处于 `Recording` 态的 `C-01.5 Shortcut Field`（内部 `C-08.9 Keycap` 同步进入 `Pressed`）、`L-06.8 File Detail Dialog Layout` 中 `File Info` 顶部文件切换触发器。
+  1. **按钮与快捷动作**：`C-03.1 Button`（`Neutral`、`Cover Summary`、`Primary`、`Destructive` 及设置页字体下拉触发器）、`C-02.3 Color Well` 色块触发按钮、`C-03.2 Icon Button`（含 `C-05.2 Sidebar Toggle`、卡片与表格行 `dots-three` 按钮、设置页恢复默认按钮、导出 Anki 的 `+` 与条目 `✕` 按钮）、`C-01.4 Number Field` 两侧 `−` / `+` 步进按钮、`C-03.3 Shortcut Action Button` 与未处于 `Recording` 态的 `C-01.5 Shortcut Field`（内部 `C-08.9 Keycap` 同步进入 `Pressed`）、`C-11.1 Cover` 未选图预览态选图触发区（`Editor Action`）、`L-06.8 File Detail Dialog Layout` 中 `File Info` 顶部文件切换触发器。
   2. **筛选筹码与文件夹卡片**：`C-02.5 Filter Chip`（未选中与已选中）、`L-04.6 File Card Layout` 中的一级与二级可点击文件夹卡片（按住右侧 `dots-three` 按钮时仅按钮自身进入 `Pressed`，卡片维持 `Hover`）、`L-06.4` 远程目录浏览中的未添加文件夹主卡片与右侧独立 `>` 按钮。
   3. **播放控制按钮**：`C-12.1 Player Speed Button`、`C-12.2 Player Time Display` 右侧时间切换按钮、播放页顶底栏 `Icon Button`、`C-12.5 Player Volume Control` 左侧静音喇叭按钮（拖拽音量滑块不触发按钮 `Pressed`）、`C-12.7 Player Cue Queue Control Bar` 内部按钮。
 - **几何零缩放与 `Open` / 抑制态衔接**：`Pressed` 态严禁缩放几何尺寸或偏移内容，仅将背景色在 `Hover` 态基础上推进一档（带边框控件保持 `Hover` 边框色）；处于 `Open` 态（外观同 `Hover`）的按钮再次被按住时，同样切换为 `Pressed` 外观；在 Hover 抑制态或指针隐藏期间原地按下并松开后，直接退回未悬停外观，不残留 `Hover` 底色。
@@ -42,7 +42,7 @@
 - **量到看得见的边（Visual Bounds Rule）**：`--inset-dialog` 的测量基准不是排版行框（Line Box）或透明热区（Hit Area），而是**元素的可见墨迹/像素边缘**：
   1. **文字**：水平方向取文本框左/右边缘；顶部方向取首行文字的 **Cap 顶（Cap Height Top）**。
   2. **带边框或背景的控件**（如输入框、普通按钮、分组卡片）：取容器的可见边框或背景外沿。
-  3. **无背景纯图标按钮**（如右上角 `Dialog Close` 关闭按钮、`Export to Anki` 中 `Location` 右侧的文件夹选择按钮）：取**图标字形的实际墨迹边缘（Glyph Ink Bounds）**，而非按钮透明热区边框。
+  3. **无背景纯图标按钮**（如右上角 `Dialog Close` 关闭按钮）：取**图标字形的实际墨迹边缘（Glyph Ink Bounds）**，而非按钮透明热区边框。
 - **对齐覆盖范围**：标题与正文的左缘、正文的折行右边界、Footer 最右侧按钮的右缘、Footer 最下方按钮的下缘、右上角关闭按钮字形的右缘与顶缘，均严格贴齐 `--inset-dialog` 视觉边界框。
 
 ## 2.2 双行卡片基准锁定与多行向下延展法则
@@ -89,9 +89,9 @@
 
 ## 4.3 水平双列表单对齐法则
 - 对话框内的水平双列表单（`WebDAV Folder`、`SMB Folder`、`FTP Folder`、`NFS Folder`、`Export to Anki` 底部的 `File Name` 与 `Location`）：
-  - 左侧 Label 列固定宽度 `--width-form-label`（`96px`），左对齐；
-  - Label 列与右侧输入框/内容列水平间距为 `--spacing-3`（`12px`）；相邻表单行之间的垂直行间距在 `WebDAV Folder`、`SMB Folder`、`FTP Folder`、`NFS Folder` 一级连接表单中为 `--spacing-5`（`20px`，仅作用于相邻输入行之间，不增加末行到底部按钮区的距离），在 `Export to Anki` 底部 `File Name` 与 `Location` 中为 `--spacing-3`（`12px`）；
-  - 右侧输入框或尾部图标字形的可见右缘与 Footer 最右侧按钮的右缘严格对齐。
+  - 左侧 Label 列宽由当前弹窗表单在当前应用语言下最长单行标签的自然文字宽度自适应决定（切换语言时实时更新），左对齐；
+  - Label 列右缘与右侧输入框/内容列左缘的水平间距为 `--spacing-4`（`16px`）；相邻表单行之间的垂直行间距在 `WebDAV Folder`、`SMB Folder`、`FTP Folder`、`NFS Folder` 一级连接表单中为 `--spacing-5`（`20px`，仅作用于相邻输入行之间，不增加末行到底部按钮区的距离），在 `Export to Anki` 底部 `File Name` 与 `Location` 中为 `--spacing-3`（`12px`）；
+  - 右侧输入框的可见右缘与 Footer 最右侧按钮的右缘严格对齐（例外：`Export to Anki` 底部 `Location` 行右侧 `32×32px` 文件夹选择按钮容器左边缘距左侧输入框右边框 `--spacing-1`［`4px`］，且容器右边缘向右超出上方 `File Name` 输入框右边框 `--spacing-1`［`4px`］）。
 
 ---
 

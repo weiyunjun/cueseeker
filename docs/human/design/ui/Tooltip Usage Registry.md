@@ -469,7 +469,7 @@
 - 繁体中文：請先開啟「目前台詞結束後自動暫停」。
 - 触发延迟：1秒
 - Scenario ID：disabled.settings.play.auto_switch
-- 所在位置：Settings -> Play -> `Auto Switch to Next Cue in Playlist` 开关
+- 所在位置：Settings -> Playback -> `Auto Switch to Next Cue in Playlist` 开关
 
 ### 36.1 设置 -> 播放“自动切换间隔”步进框禁用（Settings Auto Switch Gap Disabled）
 - 英文：Enable “Auto Switch to Next Cue in Playlist” first.
@@ -477,7 +477,7 @@
 - 繁体中文：請先開啟「自動切換至播放列表中的下一條台詞」。
 - 触发延迟：1秒
 - Scenario ID：disabled.settings.play.auto_switch_gap
-- 所在位置：Settings -> Play -> `Auto Switch Gap` 步进框（`Auto Switch` 关闭时整框触发；可用状态下设置页全部 14 处 Stepper 的 `−` / `+` 按钮不展示 Tooltip）
+- 所在位置：Settings -> Playback -> `Auto Switch Gap` 步进框（`Auto Switch` 关闭时整框触发；可用状态下设置页全部 14 处 Stepper 的 `−` / `+` 按钮不展示 Tooltip）
 
 ### 37. 设置 -> 字幕“恢复默认”按钮禁用（Subtitle Restore Defaults Disabled）
 - 英文：All subtitle settings are already at default values.

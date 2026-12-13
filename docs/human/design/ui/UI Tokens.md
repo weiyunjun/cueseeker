@@ -165,6 +165,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--color-library-cover-crop-accent`: macOS accent color
 - `--color-library-cover-crop-mask`: macOS shadow color with Alpha `0.55`
 - `--color-library-cover-edit-overlay`: Same as `--color-library-cover-crop-mask`
+- `--color-library-cover-edit-overlay-pressed`: macOS shadow color with Alpha `0.68`
 - `--color-library-cover-edit-overlay-content`: Same as `--color-icon-on-dark`
 - `--color-library-media-card-hover-bg`:
   - Light: macOS accent color with Alpha `0.08`
@@ -433,7 +434,6 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--width-dialog-large`: `600px`
 - `--width-dialog-x-large`: `720px`
 - `--width-command-panel-max`: `720px`
-- `--width-form-label`: `96px`
 - `--width-shortcut-field`: `144px`
 - `--size-number-stepper-button`: `24px`
 - `--size-number-stepper-icon`: `14px`

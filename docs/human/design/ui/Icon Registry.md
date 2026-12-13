@@ -56,7 +56,7 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
+| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder |
 | `finder` | 原色 | 在访达中显示（macOS 系统原生访达图标） | 表格行菜单与媒体/File 卡片菜单 / Reveal in Finder |
 | `bookmark-simple` | Regular | Excerpt（圆角顶边与圆润燕尾书签，对齐默认封面造型） | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists |
 | `bookmark-simple` | Fill | 已存入 Excerpt、摘录来源 | Toast 与 Playback Feedback（Save to Excerpt List / Move / Duplicate）；Player Cue Queue Control Bar / Excerpt Source，14px |
@@ -69,6 +69,7 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
+| `folder-open` | Regular | 选择/打开文件夹 | Export to Anki Dialog / Location |
 | `folder-plus` | Regular | 添加文件夹 | File Page / Add Folder；Task Card / Add Folder |
 | `folder-minus` | Regular | 移除文件夹 | File Page / Root Folder Card 菜单 / Remove Folder；Task Card / Remove Folder |
 | `folder-webdav` | Regular | WebDAV 文件夹 | File Page / Add Folder 菜单 / WebDAV Folder；File Page / WebDAV 文件夹卡片 |
@@ -121,7 +122,7 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
-| `play` | Fill | 播放 | 播放控制条 / 播放暂停；Cover Summary / Resume or Play；媒体卡片与 File 单集行菜单 / Play、Resume；表格行菜单 / Play；Settings / Play；Playback Feedback |
+| `play` | Fill | 播放 | 播放控制条 / 播放暂停；Cover Summary / Resume or Play；媒体卡片与 File 单集行菜单 / Play、Resume；表格行菜单 / Play；Settings / Playback；Playback Feedback |
 | `pause` | Fill | 暂停 | 播放控制条 / 播放暂停；Playback Feedback |
 | `skip-back` | Fill | 上一个 | 播放控制条 / 上一个 |
 | `skip-forward` | Fill | 下一个 | 播放控制条 / 下一个 |
