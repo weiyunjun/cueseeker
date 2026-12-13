@@ -298,27 +298,37 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
         let didClearWait = waitsForPointerMove
         waitsForPointerMove = false
-        let isInTrigger = triggerFrame.contains(point)
-        if isInTrigger
-            || MenuSubmenuSafeArea.containsInCorridor(
-                point,
-                triggerFrame: triggerFrame,
-                parentMenuFrame: parentMenuFrame,
-                submenuFrame: submenuFrame
-            ) {
+        if triggerFrame.contains(point) {
             // The crossing starts wherever the pointer last stood on the
-            // trigger or direct corridor, so the safe area follows it there.
+            // trigger, so the safe area follows it along that item.
             clearSafeArea()
             cancelPendingCrossingSettle()
             safeAreaAnchor = point
             isMovingTowardSubmenu = true
-            if didClearWait, isInTrigger { schedulePendingCrossingSettle() }
+            if didClearWait { schedulePendingCrossingSettle() }
             return
         }
         if submenuFrame.contains(point) {
             // Arrived: there is nothing left to cross.
             clearSafeArea()
             cancelPendingCrossingSettle()
+            return
+        }
+        if MenuSubmenuSafeArea.containsInCorridor(
+            point,
+            triggerFrame: triggerFrame,
+            parentMenuFrame: parentMenuFrame,
+            submenuFrame: submenuFrame
+        ) {
+            let preservedAnchor = safeAreaAnchor
+            clearSafeArea()
+            cancelPendingCrossingSettle()
+            let isRight = submenuFrame.midX >= parentMenuFrame.midX
+            safeAreaAnchor = preservedAnchor ?? CGPoint(
+                x: isRight ? triggerFrame.maxX : triggerFrame.minX,
+                y: point.y
+            )
+            isMovingTowardSubmenu = false
             return
         }
         if isMovingTowardSubmenu,
@@ -334,20 +344,19 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             cancelPendingCrossingSettle()
             isPointerInSafeArea = true
             safeAreaVelocitySample = (point, timestamp)
-            restartSafeAreaTimeout(isInParentMenu: parentMenuFrame.contains(point))
+            restartSafeAreaTimeout()
             return
         }
         // Out of the area, turned away, or slowed below the crossing speed:
         // the crossing is over until the pointer comes back to the trigger.
-        let wasInSafeArea = isPointerInSafeArea
         clearSafeArea()
         if !parentMenuFrame.contains(point) {
             cancelPendingCrossingSettle()
             closeSubmenuForPointerExit()
-        } else if wasInSafeArea || didClearWait {
+        } else {
             // MenuGate runs notePointer before PointerHoverSession refreshes
             // hoveredItem; defer settling until after that pass so exiting
-            // the safe area never flashes or sticks on the prior frame's item.
+            // onto another item or non-corridor padding never flashes or stalls.
             schedulePendingCrossingSettle()
         }
     }
@@ -419,18 +428,18 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         pendingHoverOpen = nil
     }
 
-    /// The crossing ended: apply whichever item the pointer now rests on.
-    /// Blank padding inside the parent menu keeps the open submenu intact,
-    /// whereas stopping outside the parent menu closes it.
-    private func settleCrossing(closesWhenUnhovered: Bool) {
+    /// The crossing ended: apply whichever item the pointer now rests on,
+    /// and resting on no item (including non-corridor parent padding) closes
+    /// the submenu and clears parent highlight.
+    private func settleCrossing() {
         if let hoveredItem {
             apply(hoveredItem, isHovered: true)
-        } else if closesWhenUnhovered {
+        } else {
             closeSubmenuForPointerExit()
         }
     }
 
-    private func restartSafeAreaTimeout(isInParentMenu: Bool) {
+    private func restartSafeAreaTimeout() {
         safeAreaTimeout?.cancel()
         safeAreaTimeout = Task { [weak self] in
             try? await Task.sleep(
@@ -444,7 +453,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             }
             // The pointer stopped inside the area instead of crossing it.
             self.clearSafeArea()
-            self.settleCrossing(closesWhenUnhovered: !isInParentMenu)
+            self.settleCrossing()
         }
     }
 
@@ -480,7 +489,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         else {
             return
         }
-        settleCrossing(closesWhenUnhovered: false)
+        settleCrossing()
     }
 
     private func updateOpenParent(_ action: Parent?) {
