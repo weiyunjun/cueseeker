@@ -300,9 +300,12 @@ func migratesSchema73To74AddingEditedAtAndBackfillingExistingExcerptLists() thro
 
     let excerptDB = try ExcerptDatabase(path: databaseURL)
     let listsByID = Dictionary(uniqueKeysWithValues: try excerptDB.excerptLists().map { ($0.id, $0) })
-    #expect(listsByID[1]?.editedAt == "2026-11-01T10:00:00Z")
-    #expect(listsByID[2]?.editedAt == "2026-11-10T09:00:00Z")
-    #expect(listsByID[3]?.editedAt == "2026-12-01T00:00:00Z")
+    #expect(listsByID[1]?.createdAt == "2026-11-01T10:00:00.000Z")
+    #expect(listsByID[1]?.editedAt == "2026-11-01T10:00:00.000Z")
+    #expect(listsByID[2]?.createdAt == "2026-11-01T08:00:00.000Z")
+    #expect(listsByID[2]?.editedAt == "2026-11-10T09:00:00.000Z")
+    #expect(listsByID[3]?.createdAt == "2026-12-01T00:00:00.000Z")
+    #expect(listsByID[3]?.editedAt == "2026-12-01T00:00:00.000Z")
 
     let second = try DatabaseBootstrap.prepare(at: databaseURL)
     #expect(!second.didCreateSchema)

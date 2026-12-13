@@ -75,8 +75,4 @@ extension ExcerptStore {
     func listName(id: Int64) -> String {
         listOverview.lists.first { $0.id == id }?.list.name ?? ""
     }
-
-    var saveDestinations: [SubtitleTableRowActionDestination] {
-        destinationLists()
-    }
 }

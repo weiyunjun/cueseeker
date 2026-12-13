@@ -1246,7 +1246,6 @@ extension PlaybackStore {
         subtitlePath: String,
         cueID: Int64?,
         actionContext: PlaybackSubtitleFocusActionContext?,
-        highlightsFirstMenuItem: Bool = false,
         isTargetInLibrary: @escaping () -> Bool
     ) -> Bool {
         switch action {
@@ -1257,6 +1256,7 @@ extension PlaybackStore {
             if excerptDestinationMenu?.surface != surface,
                cueID != nil,
                !isTargetInLibrary() {
+                MenuHighlightModel.clearArmedNonPointerMenuOpen()
                 if footerMoreMenu?.surface == surface {
                     closeFooterMoreMenu()
                 }
@@ -1264,12 +1264,12 @@ extension PlaybackStore {
             } else {
                 togglePlaybackExcerptDestinationMenu(
                     surface: surface,
-                    context: actionContext,
-                    highlightsFirstItem: highlightsFirstMenuItem
+                    context: actionContext
                 )
             }
             return true
         case .openMoreMenu:
+            let highlightsFirstItem = MenuHighlightModel.consumeArmedNonPointerMenuOpen()
             guard footerMoreMenu?.surface != surface else {
                 closeFooterMoreMenu()
                 return true
@@ -1278,7 +1278,7 @@ extension PlaybackStore {
                 PlaybackFooterMoreMenu(
                     surface: surface,
                     shortcutSurface: shortcutSurface,
-                    highlightsFirstItem: highlightsFirstMenuItem
+                    highlightsFirstItem: highlightsFirstItem
                 ) { [weak self] in
                     self?.cueFooterMoreMenuItems(
                         shortcutSurface: shortcutSurface,
@@ -1544,12 +1544,8 @@ extension PlaybackStore {
         }
     }
 
-    func toggleFooterMoreMenu(
-        on surface: PlaybackCueFooterSurface,
-        highlightsFirstItem: Bool = false
-    ) {
-        let resolvedHighlightsFirstItem = highlightsFirstItem
-            || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
+    func toggleFooterMoreMenu(on surface: PlaybackCueFooterSurface) {
+        let highlightsFirstItem = MenuHighlightModel.consumeArmedNonPointerMenuOpen()
         guard footerMoreMenu?.surface != surface else {
             closeFooterMoreMenu()
             return
@@ -1561,7 +1557,7 @@ extension PlaybackStore {
             PlaybackFooterMoreMenu(
                 surface: surface,
                 shortcutSurface: descriptor.shortcutSurface,
-                highlightsFirstItem: resolvedHighlightsFirstItem,
+                highlightsFirstItem: highlightsFirstItem,
                 buildItems: descriptor.buildItems
             )
         )
@@ -1569,20 +1565,13 @@ extension PlaybackStore {
 
     private func triggerCueAction(
         _ action: PlaybackSubtitleFocusAction,
-        on surface: PlaybackCueFooterSurface,
-        highlightsFirstMenuItem: Bool = false
+        on surface: PlaybackCueFooterSurface
     ) {
         switch surface {
         case .playbackOverlay:
-            _ = coordinator?.requestPlaybackSubtitleFocusAction(
-                action,
-                highlightsFirstMenuItem: highlightsFirstMenuItem
-            )
+            _ = coordinator?.requestPlaybackSubtitleFocusAction(action)
         case .commandPanel:
-            _ = coordinator?.requestPlaybackCommandPanelSearchAction(
-                action,
-                highlightsFirstMenuItem: highlightsFirstMenuItem
-            )
+            _ = coordinator?.requestPlaybackCommandPanelSearchAction(action)
         }
         reconcileAccessibilityFocus()
     }
@@ -1604,16 +1593,20 @@ extension PlaybackStore {
                 return false
             }
             guard !isRepeat else { return true }
-            triggerCueAction(.excerpt, on: surface, highlightsFirstMenuItem: true)
+            MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            defer { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
+            triggerCueAction(.excerpt, on: surface)
             return true
         }
 
         if shortcut == .openMoreMenu {
             guard !isRepeat else { return true }
+            MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            defer { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
             if isOverlayCueSurface {
-                triggerCueAction(.openMoreMenu, on: surface, highlightsFirstMenuItem: true)
+                triggerCueAction(.openMoreMenu, on: surface)
             } else {
-                toggleFooterMoreMenu(on: surface, highlightsFirstItem: true)
+                toggleFooterMoreMenu(on: surface)
                 reconcileAccessibilityFocus()
             }
             return true
@@ -1657,7 +1650,9 @@ extension PlaybackStore {
                shortcuts.effectiveKey(for: .saveToExcerpt) == pressedKey {
                 if !isRepeat {
                     dismiss()
-                    triggerCueAction(.excerpt, on: surface, highlightsFirstMenuItem: true)
+                    MenuHighlightModel.armNextMenuOpenAsNonPointer()
+                    defer { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
+                    triggerCueAction(.excerpt, on: surface)
                 }
                 return true
             }
@@ -1673,7 +1668,9 @@ extension PlaybackStore {
             if shortcuts.effectiveKey(for: .openMoreMenu) == pressedKey {
                 if !isRepeat {
                     dismiss()
-                    triggerCueAction(.openMoreMenu, on: surface, highlightsFirstMenuItem: true)
+                    MenuHighlightModel.armNextMenuOpenAsNonPointer()
+                    defer { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
+                    triggerCueAction(.openMoreMenu, on: surface)
                 }
                 return true
             }
@@ -1700,9 +1697,9 @@ extension PlaybackStore {
     /// closes it when it is already up: the key and the button both toggle it.
     func togglePlaybackExcerptDestinationMenu(
         surface: PlaybackCueFooterSurface,
-        context: PlaybackSubtitleFocusActionContext?,
-        highlightsFirstItem: Bool = false
+        context: PlaybackSubtitleFocusActionContext?
     ) {
+        let highlightsFirstItem = MenuHighlightModel.consumeArmedNonPointerMenuOpen()
         guard excerptDestinationMenu?.surface != surface else {
             closeExcerptDestinationMenu()
             return
@@ -1716,7 +1713,7 @@ extension PlaybackStore {
             PlaybackExcerptDestinationMenu(
                 surface: surface,
                 cueID: context.cue.id,
-                destinations: coordinator?.excerpt.saveDestinations ?? [],
+                destinations: coordinator?.excerpt.destinationLists() ?? [],
                 highlightsFirstItem: highlightsFirstItem
             )
         )

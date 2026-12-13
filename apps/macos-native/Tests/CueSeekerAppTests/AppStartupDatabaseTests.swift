@@ -217,7 +217,7 @@ func libraryAndRecentStartupSkipDisplayCoverBackfillUnrelatedConnectionsAndQueri
         #expect(app.search.emptySearchFacetDistribution != nil)
         await app.excerpt.listOverviewTask?.value
         #expect(app.excerpt.hasLoadedListOverview)
-        #expect(app.excerpt.saveDestinations.map(\.title) == ["Saved List"])
+        #expect(app.excerpt.destinationLists().map(\.title) == ["Saved List"])
         #expect(app.library.indexedContentDatabase != nil)
         #expect(app.playback.playbackSubtitleDatabase != nil)
         #expect(app.cueContentDatabase != nil)

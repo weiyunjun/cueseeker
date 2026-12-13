@@ -1199,6 +1199,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     @discardableResult
     func activateFocusedNode(in scope: AccessibilityScope) -> Bool {
         guard let nodeID = focusedNodeID(in: scope) else { return false }
+        func activateWithNonPointerMenuOpen(_ body: () -> Bool) -> Bool {
+            MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            let activated = body()
+            if !activated { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
+            return activated
+        }
         if let node = mountedNodes[scope]?[nodeID] {
             guard let view = node.view, Self.isProbeVisibleInViewport(view, revealBox: node.revealBox), node.isEnabled else { return false }
             let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
@@ -1208,12 +1214,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 }
                 return true
             }
-            MenuHighlightModel.armNextMenuOpenAsNonPointer()
-            let activated = node.onActivate()
-            if !activated {
-                MenuHighlightModel.clearArmedNonPointerMenuOpen()
-            }
-            return activated
+            return activateWithNonPointerMenuOpen(node.onActivate)
         }
         for range in (ranges[scope] ?? [:]).values where range.source.contains(nodeID) {
             guard let view = range.view,
@@ -1222,12 +1223,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             else {
                 continue
             }
-            MenuHighlightModel.armNextMenuOpenAsNonPointer()
-            let activated = activate(nodeID)
-            if !activated {
-                MenuHighlightModel.clearArmedNonPointerMenuOpen()
-            }
-            return activated
+            return activateWithNonPointerMenuOpen { activate(nodeID) }
         }
         return false
     }

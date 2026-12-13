@@ -2359,20 +2359,20 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     #expect(listA.editedAt == listA.createdAt)
     #expect(listB.editedAt == listB.createdAt)
     #expect(listC.editedAt == listC.createdAt)
-    #expect(ExcerptTimestamp.compareAscending(listA.editedAt, listB.editedAt) == .orderedAscending)
-    #expect(ExcerptTimestamp.compareAscending(listB.editedAt, listC.editedAt) == .orderedAscending)
+    #expect(listA.editedAt < listB.editedAt)
+    #expect(listB.editedAt < listC.editedAt)
 
     // 2. Saving Edit Excerpt List with unchanged trimmed fields leaves editedAt untouched; changing cover updates it.
     let unchangedA = try excerptDB.updateExcerptList(id: listA.id, name: "  Alpha  ", description: "", coverPath: nil)
     #expect(unchangedA.editedAt == listA.editedAt)
     let editedA = try excerptDB.updateExcerptList(id: listA.id, name: "Alpha", description: "", coverPath: "/Covers/a.jpg")
-    #expect(ExcerptTimestamp.compareAscending(listC.editedAt, editedA.editedAt) == .orderedAscending)
+    #expect(listC.editedAt < editedA.editedAt)
     #expect(try excerptDB.excerptListOverview().lists.sorted(by: .latestEdited).map(\.id) == [listA.id, listC.id, listB.id])
 
     // 3. Save new cue updates editedAt; duplicate save does not.
     let savedB1 = try excerptDB.upsertExcerpt(cueID: cueIDs[0], listID: listB.id)
     let bAfterSave = try #require(try excerptDB.excerptList(id: listB.id))
-    #expect(ExcerptTimestamp.compareAscending(editedA.editedAt, bAfterSave.editedAt) == .orderedAscending)
+    #expect(editedA.editedAt < bAfterSave.editedAt)
     _ = try excerptDB.upsertExcerpt(cueID: cueIDs[0], listID: listB.id)
     #expect(try excerptDB.excerptList(id: listB.id)?.editedAt == bAfterSave.editedAt)
 
@@ -2380,7 +2380,7 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     _ = try excerptDB.duplicateExcerpt(id: savedB1.id, toListID: listC.id)
     let cAfterDup = try #require(try excerptDB.excerptList(id: listC.id))
     #expect(try excerptDB.excerptList(id: listB.id)?.editedAt == bAfterSave.editedAt)
-    #expect(ExcerptTimestamp.compareAscending(bAfterSave.editedAt, cAfterDup.editedAt) == .orderedAscending)
+    #expect(bAfterSave.editedAt < cAfterDup.editedAt)
     #expect(throws: ExcerptTransferError.destinationAlreadyContainsCue(listID: listC.id)) {
         _ = try excerptDB.duplicateExcerpt(id: savedB1.id, toListID: listC.id)
     }
@@ -2391,7 +2391,7 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     _ = try excerptDB.moveExcerpt(id: c2.id, toListID: listA.id)
     let aAfterMove = try #require(try excerptDB.excerptList(id: listA.id))
     let cAfterMove = try #require(try excerptDB.excerptList(id: listC.id))
-    #expect(ExcerptTimestamp.compareAscending(cAfterMove.editedAt, aAfterMove.editedAt) == .orderedAscending)
+    #expect(cAfterMove.editedAt < aAfterMove.editedAt)
     let overviewAfterMove = try excerptDB.excerptListOverview().lists
     #expect(overviewAfterMove.sorted(by: .latestEdited).map(\.id) == [listA.id, listC.id, listB.id])
     #expect(overviewAfterMove.sorted(by: .oldestEdited).map(\.id) == [listB.id, listC.id, listA.id])
@@ -2403,7 +2403,7 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     _ = try excerptDB.moveExcerpts(ids: bRelations.map(\.id), toListID: listC.id)
     let bAfterBatchMove = try #require(try excerptDB.excerptList(id: listB.id))
     let cAfterBatchMove = try #require(try excerptDB.excerptList(id: listC.id))
-    #expect(ExcerptTimestamp.compareAscending(bAfterBatchMove.editedAt, cAfterBatchMove.editedAt) == .orderedAscending)
+    #expect(bAfterBatchMove.editedAt < cAfterBatchMove.editedAt)
 
     // 7. Recording playback does not change editedAt; removing an excerpt (even unavailable) updates editedAt.
     try excerptDB.recordRecentExcerptPlayback(listID: listA.id, cueID: cueIDs[1])
@@ -2411,14 +2411,18 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     let aRelations = try excerptDB.excerptRelations(listID: listA.id)
     #expect(try excerptDB.removeExcerpts(ids: aRelations.map(\.id)) == aRelations.count)
     let aAfterRemove = try #require(try excerptDB.excerptList(id: listA.id))
-    #expect(ExcerptTimestamp.compareAscending(cAfterBatchMove.editedAt, aAfterRemove.editedAt) == .orderedAscending)
+    #expect(cAfterBatchMove.editedAt < aAfterRemove.editedAt)
 
-    // 8. Legacy second-precision ceiling (...Z) vs fractional nextMonotonic beats both Date and TEXT order.
+    // 8. Normalizing legacy 20-char second precision (...Z) into 24-char (...000Z) keeps lexical order exact.
     let legacySecond = "2026-12-13T10:00:00Z"
+    let normalizedLegacy = ExcerptTimestamp.normalize(legacySecond)
+    #expect(normalizedLegacy == "2026-12-13T10:00:00.000Z")
     let baseWithinSameSecond = try #require(RecentTimeSection.parseTimestamp("2026-12-13T10:00:00.250Z"))
     let nextTs = ExcerptTimestamp.nextMonotonic(base: baseWithinSameSecond, strictlyAfter: legacySecond)
-    #expect(nextTs > legacySecond)
-    #expect(ExcerptTimestamp.compareAscending(legacySecond, nextTs) == .orderedAscending)
+    #expect(nextTs == "2026-12-13T10:00:00.250Z")
+    #expect(nextTs > normalizedLegacy)
+    let bumpedSameMs = ExcerptTimestamp.nextMonotonic(base: baseWithinSameSecond, strictlyAfter: nextTs)
+    #expect(bumpedSameMs > nextTs)
 
     // 9. Same-timestamp tie-breakers follow id DESC for newest-first and id ASC for oldest-first.
     let sameTime = "2026-12-13T12:00:00.000Z"

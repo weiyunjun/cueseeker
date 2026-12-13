@@ -28,31 +28,21 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     private static var instances: [WeakBox] = []
-    private static var armedNonPointerMenuOpenToken: UInt64?
-    private static var nextArmedNonPointerMenuOpenToken: UInt64 = 0
+    private static var isNextMenuOpenArmedAsNonPointer = false
 
     static func armNextMenuOpenAsNonPointer() {
-        nextArmedNonPointerMenuOpenToken &+= 1
-        let token = nextArmedNonPointerMenuOpenToken
-        armedNonPointerMenuOpenToken = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            if armedNonPointerMenuOpenToken == token {
-                armedNonPointerMenuOpenToken = nil
-            }
-        }
+        isNextMenuOpenArmedAsNonPointer = true
     }
 
     @discardableResult
     static func consumeArmedNonPointerMenuOpen() -> Bool {
-        guard armedNonPointerMenuOpenToken != nil else {
-            return false
-        }
-        armedNonPointerMenuOpenToken = nil
+        guard isNextMenuOpenArmedAsNonPointer else { return false }
+        isNextMenuOpenArmedAsNonPointer = false
         return true
     }
 
     static func clearArmedNonPointerMenuOpen() {
-        armedNonPointerMenuOpenToken = nil
+        isNextMenuOpenArmedAsNonPointer = false
     }
 
     @discardableResult
@@ -119,13 +109,15 @@ final class MenuHighlightModel: ObservableObject {
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling
     }
-    var isSuppressedByKeyboard: Bool {
-        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
-            || initialHoverCheckpoint != nil
-            || keyboardInitialHighlightCheckpoint != nil
+    private enum HoverSuppressionCheckpoint {
+        case pointerOpen(UInt64)
+        case keyboardInitialHighlight(UInt64)
     }
-    private var initialHoverCheckpoint: UInt64?
-    private var keyboardInitialHighlightCheckpoint: UInt64?
+
+    var isSuppressedByKeyboard: Bool {
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController || hoverCheckpoint != nil
+    }
+    private var hoverCheckpoint: HoverSuppressionCheckpoint?
     private(set) var pinnedPosition: Int?
     private var rawHoveredPosition: Int?
 
@@ -162,15 +154,15 @@ final class MenuHighlightModel: ObservableObject {
         let initialHighlight = highlightsFirstItem ? selectablePositions.first : nil
         if initialHighlight != nil {
             PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-            keyboardInitialHighlightCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
-            initialHoverCheckpoint = nil
+            hoverCheckpoint = .keyboardInitialHighlight(
+                PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+            )
+        } else if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
+            hoverCheckpoint = .pointerOpen(
+                PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+            )
         } else {
-            keyboardInitialHighlightCheckpoint = nil
-            if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
-                initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
-            } else {
-                initialHoverCheckpoint = nil
-            }
+            hoverCheckpoint = nil
         }
         pinnedPosition = nil
         rawHoveredPosition = nil
@@ -204,8 +196,7 @@ final class MenuHighlightModel: ObservableObject {
         selectableItemIDs = [:]
         pinnedPosition = nil
         rawHoveredPosition = nil
-        initialHoverCheckpoint = nil
-        keyboardInitialHighlightCheckpoint = nil
+        hoverCheckpoint = nil
         setPositions(highlighted: nil, accessibility: nil)
     }
 
@@ -383,10 +374,10 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     private func clearInitialHoverCheckpoint() -> Bool {
-        guard initialHoverCheckpoint != nil else {
+        guard case .pointerOpen = hoverCheckpoint else {
             return false
         }
-        initialHoverCheckpoint = nil
+        hoverCheckpoint = nil
         return true
     }
 
@@ -394,20 +385,16 @@ final class MenuHighlightModel: ObservableObject {
         guard isOpen else {
             return false
         }
-        let hadInitialCheckpoint = initialHoverCheckpoint != nil || keyboardInitialHighlightCheckpoint != nil
-        if let checkpoint = initialHoverCheckpoint,
-           PointerHoverScrollState.shared.pointerMoveGeneration != checkpoint
-        {
-            initialHoverCheckpoint = nil
+        let hadInitialCheckpoint = hoverCheckpoint != nil
+        switch hoverCheckpoint {
+        case .pointerOpen(let generation), .keyboardInitialHighlight(let generation):
+            if PointerHoverScrollState.shared.pointerMoveGeneration != generation {
+                hoverCheckpoint = nil
+            }
+        case nil:
+            break
         }
-        if let checkpoint = keyboardInitialHighlightCheckpoint,
-           PointerHoverScrollState.shared.pointerMoveGeneration != checkpoint
-        {
-            keyboardInitialHighlightCheckpoint = nil
-        }
-        let wasLocallySuppressed = hadInitialCheckpoint
-            && initialHoverCheckpoint == nil
-            && keyboardInitialHighlightCheckpoint == nil
+        let wasLocallySuppressed = hadInitialCheckpoint && hoverCheckpoint == nil
         let wasSuppressed = wasGloballySuppressed || wasLocallySuppressed
         if wasSuppressed, rawHoveredPosition == nil {
             return true

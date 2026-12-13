@@ -37,50 +37,28 @@ public enum ExcerptTimestamp {
         RecentTimeSection.formatFractionalTimestamp(date)
     }
 
-    public static func compareAscending(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        MediaSorting.compareParsedTimestampsAscending(
-            lhsText: lhs,
-            lhsDate: lhs.isEmpty ? nil : RecentTimeSection.parseTimestamp(lhs),
-            rhsText: rhs,
-            rhsDate: rhs.isEmpty ? nil : RecentTimeSection.parseTimestamp(rhs)
-        )
+    /// Normalizes 20-character second-precision UTC timestamps (`...SSZ`) to
+    /// fixed 24-character millisecond precision (`...SS.000Z`) so lexical order
+    /// always matches chronological order.
+    public static func normalize(_ value: String) -> String {
+        guard value.utf8.count == 20, value.utf8.last == UInt8(ascii: "Z") else {
+            return value
+        }
+        return String(value.dropLast()) + ".000Z"
     }
 
-    public static func later(_ lhs: String, _ rhs: String) -> String {
-        compareAscending(lhs, rhs) == .orderedDescending ? lhs : rhs
-    }
-
-    /// Produces a UTC ISO8601 fractional-second timestamp strictly greater
-    /// than `ceiling` in both chronological `Date` order and SQLite `TEXT`
-    /// comparison order (accounting for legacy second-precision `...Z` rows
-    /// where ASCII `'.'` < `'Z'`).
     public static func nextMonotonic(
         base: Date = Date(),
         strictlyAfter ceiling: String? = nil
     ) -> String {
-        var candidateDate = base
-        let ceilingDate = ceiling.flatMap(RecentTimeSection.parseTimestamp)
-        if let ceilingDate, candidateDate <= ceilingDate {
-            candidateDate = ceilingDate.addingTimeInterval(0.001)
+        let candidate = format(base)
+        guard let ceiling = ceiling.map(normalize), !ceiling.isEmpty, candidate <= ceiling,
+              let ceilingDate = RecentTimeSection.parseTimestamp(ceiling)
+        else {
+            return candidate
         }
-        var candidateText = format(candidateDate)
-        if let ceiling, !ceiling.isEmpty, let ceilingDate {
-            var attempts = 0
-            while candidateText <= ceiling, attempts < 4 {
-                attempts += 1
-                if !ceiling.contains(".") {
-                    let baseSeconds = max(
-                        candidateDate.timeIntervalSince1970,
-                        ceilingDate.timeIntervalSince1970
-                    )
-                    candidateDate = Date(timeIntervalSince1970: floor(baseSeconds) + 1.0)
-                } else {
-                    candidateDate = candidateDate.addingTimeInterval(0.001)
-                }
-                candidateText = format(candidateDate)
-            }
-        }
-        return candidateText
+        let bumped = format(ceilingDate.addingTimeInterval(0.001))
+        return bumped > ceiling ? bumped : format(ceilingDate.addingTimeInterval(0.002))
     }
 }
 
@@ -110,8 +88,11 @@ public struct ExcerptList: Equatable, Sendable, Identifiable {
         self.name = name
         self.description = description
         self.coverPath = coverPath
-        self.createdAt = createdAt
-        self.editedAt = (editedAt?.isEmpty == false) ? editedAt! : createdAt
+        let normalizedCreatedAt = ExcerptTimestamp.normalize(createdAt)
+        self.createdAt = normalizedCreatedAt
+        self.editedAt = (editedAt?.isEmpty == false)
+            ? ExcerptTimestamp.normalize(editedAt!)
+            : normalizedCreatedAt
         self.recentCueID = recentCueID
         self.recentSortOrder = recentSortOrder
         self.recentPlayedAt = recentPlayedAt
@@ -148,21 +129,13 @@ public struct ExcerptList: Equatable, Sendable, Identifiable {
     public static func ordersBeforeInRecentSummaries(_ lhs: ExcerptList, _ rhs: ExcerptList) -> Bool {
         switch (lhs.recentPlayedAt, rhs.recentPlayedAt) {
         case (.some(let lhsPlayedAt), .some(let rhsPlayedAt)):
-            let cmp = ExcerptTimestamp.compareAscending(lhsPlayedAt, rhsPlayedAt)
-            if cmp != .orderedSame {
-                return cmp == .orderedDescending
-            }
-            return lhs.id > rhs.id
+            lhsPlayedAt != rhsPlayedAt ? lhsPlayedAt > rhsPlayedAt : lhs.id > rhs.id
         case (.some, .none):
-            return true
+            true
         case (.none, .some):
-            return false
+            false
         case (.none, .none):
-            let cmp = ExcerptTimestamp.compareAscending(lhs.editedAt, rhs.editedAt)
-            if cmp != .orderedSame {
-                return cmp == .orderedDescending
-            }
-            return lhs.id > rhs.id
+            lhs.editedAt != rhs.editedAt ? lhs.editedAt > rhs.editedAt : lhs.id > rhs.id
         }
     }
 }
@@ -217,27 +190,14 @@ extension Array where Element == ExcerptListSummary {
     public func sorted(by order: ExcerptOverviewSortOrder) -> [ExcerptListSummary] {
         let usesEditedAt = order == .latestEdited || order == .oldestEdited
         let isDescending = order == .latestEdited || order == .latestCreated
-        return map { summary in
-            let text = usesEditedAt ? summary.list.editedAt : summary.list.createdAt
-            return (
-                summary: summary,
-                text: text,
-                date: text.isEmpty ? nil : RecentTimeSection.parseTimestamp(text)
-            )
-        }
-        .sorted { lhs, rhs in
-            let comparison = MediaSorting.compareParsedTimestampsAscending(
-                lhsText: lhs.text,
-                lhsDate: lhs.date,
-                rhsText: rhs.text,
-                rhsDate: rhs.date
-            )
-            if comparison != .orderedSame {
-                return isDescending ? comparison == .orderedDescending : comparison == .orderedAscending
+        return sorted { lhs, rhs in
+            let lhsTime = usesEditedAt ? lhs.list.editedAt : lhs.list.createdAt
+            let rhsTime = usesEditedAt ? rhs.list.editedAt : rhs.list.createdAt
+            if lhsTime != rhsTime {
+                return isDescending ? lhsTime > rhsTime : lhsTime < rhsTime
             }
-            return isDescending ? lhs.summary.id > rhs.summary.id : lhs.summary.id < rhs.summary.id
+            return isDescending ? lhs.id > rhs.id : lhs.id < rhs.id
         }
-        .map(\.summary)
     }
 
     public func filteredAndSorted(

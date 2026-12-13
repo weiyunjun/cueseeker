@@ -233,8 +233,8 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
 
     app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
-    #expect(app.excerpt.saveDestinations.isEmpty)
-    #expect(ExcerptDestinationMenu.selectablePositions(destinationCount: app.excerpt.saveDestinations.count) == [0])
+    #expect(app.excerpt.destinationLists().isEmpty)
+    #expect(ExcerptDestinationMenu.selectablePositions(destinationCount: app.excerpt.destinationLists().count) == [0])
 
     app.excerpt.beginCreatingExcerptList(
         pendingTransfer: ExcerptListEditorPendingTransfer(

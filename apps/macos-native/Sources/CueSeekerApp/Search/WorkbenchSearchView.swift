@@ -512,7 +512,7 @@ struct WorkbenchSearchView: View {
 
     /// Search has no current list, so every list is a destination.
     private var rowActionDestinations: [SubtitleTableRowActionDestination] {
-        excerptStore.saveDestinations
+        excerptStore.destinationLists()
     }
 
     private func saveExcerpt(_ row: SubtitleTableRow, toListID listID: Int64) {

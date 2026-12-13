@@ -438,7 +438,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
             while try statement.step() {
                 recentLists.append(excerptList(from: statement))
             }
-            recentLists.sort(by: ExcerptList.ordersBeforeInRecentSummaries)
 
             var summaries: [ExcerptListSummary] = []
             summaries.reserveCapacity(recentLists.count)
@@ -1235,9 +1234,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 try delete.bind(source.id, at: 1)
                 try delete.run()
                 let sourceEditedAt = try nextMonotonicListTimestamp()
-                let destinationEditedAt = try nextMonotonicListTimestamp(strictlyAfter: sourceEditedAt)
                 try setExcerptListEditedAt(sourceEditedAt, forListID: source.listID)
-                try setExcerptListEditedAt(destinationEditedAt, forListID: destinationListID)
+                try setExcerptListEditedAt(ExcerptTimestamp.nextMonotonic(strictlyAfter: sourceEditedAt), forListID: destinationListID)
                 try reconcileRecentExcerptPlayback(forListID: source.listID)
             } else {
                 try setExcerptListEditedAt(try nextMonotonicListTimestamp(), forListID: destinationListID)
@@ -1313,14 +1311,12 @@ public final class ExcerptDatabase: @unchecked Sendable {
 
             if removesSource {
                 try deleteExcerpts(ids: transferredSources.map(\.id))
-                let affectedSourceListIDs = Set(transferredSources.map(\.listID)).sorted()
                 let sourceEditedAt = try nextMonotonicListTimestamp()
-                let destinationEditedAt = try nextMonotonicListTimestamp(strictlyAfter: sourceEditedAt)
-                for listID in affectedSourceListIDs {
+                for listID in Set(transferredSources.map(\.listID)).sorted() {
                     try setExcerptListEditedAt(sourceEditedAt, forListID: listID)
                     try reconcileRecentExcerptPlayback(forListID: listID)
                 }
-                try setExcerptListEditedAt(destinationEditedAt, forListID: destinationListID)
+                try setExcerptListEditedAt(ExcerptTimestamp.nextMonotonic(strictlyAfter: sourceEditedAt), forListID: destinationListID)
             } else {
                 try setExcerptListEditedAt(try nextMonotonicListTimestamp(), forListID: destinationListID)
             }
@@ -1437,60 +1433,23 @@ public final class ExcerptDatabase: @unchecked Sendable {
         )
     }
 
-    private func maximumListTimestamp() throws -> String? {
-        let statement = try database.prepare(
-            """
-            SELECT MAX(ts) FROM (
-                SELECT created_at AS ts FROM excerpt_lists WHERE created_at != ''
-                UNION ALL
-                SELECT edited_at AS ts FROM excerpt_lists WHERE edited_at != ''
-            );
-            """
-        )
-        return try statement.step() ? statement.nullableStringColumn(0) : nil
-    }
-
-    private func nextMonotonicListTimestamp(strictlyAfter extraCeiling: String? = nil) throws -> String {
-        let dbCeiling = try maximumListTimestamp()
-        let ceiling: String? = switch (dbCeiling, extraCeiling) {
-        case (.some(let a), .some(let b)):
-            ExcerptTimestamp.later(a, b)
-        case (.some(let a), .none):
-            a
-        case (.none, .some(let b)):
-            b
-        case (.none, .none):
-            nil
-        }
+    private func nextMonotonicListTimestamp() throws -> String {
+        let statement = try database.prepare("SELECT MAX(MAX(created_at, edited_at)) FROM excerpt_lists;")
+        let ceiling = try statement.step() ? statement.nullableStringColumn(0) : nil
         return ExcerptTimestamp.nextMonotonic(strictlyAfter: ceiling)
     }
 
-    private func touchExcerptListEditedAt(
-        listID: Int64,
-        explicitDate: Date?
-    ) throws {
-        let editedAt: String
-        if let explicitDate {
-            let formatted = ExcerptTimestamp.format(explicitDate)
-            if let existing = try excerptList(id: listID) {
-                editedAt = ExcerptTimestamp.later(existing.editedAt, formatted)
-            } else {
-                editedAt = formatted
-            }
+    private func touchExcerptListEditedAt(listID: Int64, explicitDate: Date?) throws {
+        let editedAt = if let explicitDate {
+            max(try excerptList(id: listID)?.editedAt ?? "", ExcerptTimestamp.format(explicitDate))
         } else {
-            editedAt = try nextMonotonicListTimestamp()
+            try nextMonotonicListTimestamp()
         }
         try setExcerptListEditedAt(editedAt, forListID: listID)
     }
 
     private func setExcerptListEditedAt(_ editedAt: String, forListID listID: Int64) throws {
-        let statement = try database.prepare(
-            """
-            UPDATE excerpt_lists
-            SET edited_at = ?
-            WHERE id = ?;
-            """
-        )
+        let statement = try database.prepare("UPDATE excerpt_lists SET edited_at = ? WHERE id = ?;")
         try statement.bind(editedAt, at: 1)
         try statement.bind(listID, at: 2)
         try statement.run()

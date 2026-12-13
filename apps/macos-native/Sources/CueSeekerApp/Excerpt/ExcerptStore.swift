@@ -338,7 +338,7 @@ final class ExcerptStore: ObservableObject {
                     resumeExcerpt: recent.resumeExcerpt,
                     resumePosition: recent.resumePosition
                 )
-                updatedRecent.sort(by: Self.ordersBeforeInRecentListSummaries)
+                updatedRecent.sort { ExcerptList.ordersBeforeInRecentSummaries($0.list, $1.list) }
                 installRecentListSummaries(updatedRecent)
             }
         } else {
@@ -352,7 +352,7 @@ final class ExcerptStore: ObservableObject {
             }
             var updatedRecent = recentListSummaries.filter { $0.id != list.id }
             updatedRecent.append(newSummary)
-            updatedRecent.sort(by: Self.ordersBeforeInRecentListSummaries)
+            updatedRecent.sort { ExcerptList.ordersBeforeInRecentSummaries($0.list, $1.list) }
             installRecentListSummaries(updatedRecent)
         }
         installListOverview(ExcerptListOverview(
@@ -360,13 +360,6 @@ final class ExcerptStore: ObservableObject {
             uniqueCueCount: listOverview.uniqueCueCount
         ))
         return true
-    }
-
-    private static func ordersBeforeInRecentListSummaries(
-        _ lhs: ExcerptListSummary,
-        _ rhs: ExcerptListSummary
-    ) -> Bool {
-        ExcerptList.ordersBeforeInRecentSummaries(lhs.list, rhs.list)
     }
 
     @discardableResult
@@ -398,24 +391,10 @@ final class ExcerptStore: ObservableObject {
     }
 
     private func maximumLoadedListTimestamp() -> String? {
-        var ceiling: String?
-        func consider(_ value: String) {
-            guard !value.isEmpty else { return }
-            if let current = ceiling {
-                ceiling = ExcerptTimestamp.later(current, value)
-            } else {
-                ceiling = value
-            }
-        }
-        for summary in listOverview.lists {
-            consider(summary.list.createdAt)
-            consider(summary.list.editedAt)
-        }
-        for summary in recentListSummaries {
-            consider(summary.list.createdAt)
-            consider(summary.list.editedAt)
-        }
-        return ceiling
+        (listOverview.lists + recentListSummaries)
+            .flatMap { [$0.list.createdAt, $0.list.editedAt] }
+            .filter { !$0.isEmpty }
+            .max()
     }
 
     @discardableResult
@@ -442,45 +421,10 @@ final class ExcerptStore: ObservableObject {
                 ceiling = next
             }
         }
-        let lists = listOverview.lists.map { summary in
-            let delta = deltas[summary.id] ?? 0
-            let added = addedCueIDsByListID[summary.id] ?? []
-            let removed = removedCueIDsByListID[summary.id] ?? []
-            let nextEditedAt = optimisticEditedAtByListID[summary.id]
-            guard delta != 0 || !added.isEmpty || !removed.isEmpty || nextEditedAt != nil else {
-                return summary
-            }
-            var updatedValidCueIDs = summary.validCueIDs
-            updatedValidCueIDs.subtract(removed)
-            updatedValidCueIDs.formUnion(added)
-            let clearsRecentCue = summary.list.recentCueID.map { removed.contains($0) } == true
-            var updatedList = clearsRecentCue ? summary.list.clearingRecentCue() : summary.list
-            if let nextEditedAt {
-                updatedList = updatedList.updatingEditedAt(nextEditedAt)
-            }
-            return ExcerptListSummary(
-                list: updatedList,
-                cueCount: max(0, summary.cueCount + delta),
-                validCueIDs: updatedValidCueIDs
-            )
-        }
-        let resolvedUniqueCueCount: Int
-        if let uniqueCueCount {
-            resolvedUniqueCueCount = uniqueCueCount
-        } else if lists.contains(where: { !$0.validCueIDs.isEmpty })
-                    || lists.allSatisfy({ $0.cueCount == 0 }) {
-            resolvedUniqueCueCount = ExcerptListOverview(
-                lists: lists,
-                uniqueCueCount: listOverview.uniqueCueCount
-            ).uniqueCueCount(for: lists)
-        } else {
-            resolvedUniqueCueCount = listOverview.uniqueCueCount
-        }
-        installListOverview(ExcerptListOverview(
-            lists: lists,
-            uniqueCueCount: resolvedUniqueCueCount
-        ))
-        var updatedRecent = recentListSummaries.map { summary -> ExcerptListSummary in
+        func applyAdjustment(
+            to summary: ExcerptListSummary,
+            keepsResume: Bool
+        ) -> ExcerptListSummary {
             let delta = deltas[summary.id] ?? 0
             let added = addedCueIDsByListID[summary.id] ?? []
             let removed = removedCueIDsByListID[summary.id] ?? []
@@ -497,17 +441,35 @@ final class ExcerptStore: ObservableObject {
             if let nextEditedAt {
                 updatedList = updatedList.updatingEditedAt(nextEditedAt)
             }
-            let keepsResume = nextCueCount > 0 && !clearsRecentCue
+            let preserveResume = keepsResume && nextCueCount > 0 && !clearsRecentCue
             return ExcerptListSummary(
                 list: updatedList,
                 cueCount: nextCueCount,
                 validCueIDs: updatedValidCueIDs,
-                resumeExcerpt: keepsResume ? summary.resumeExcerpt : nil,
-                resumePosition: keepsResume ? summary.resumePosition : nil
+                resumeExcerpt: preserveResume ? summary.resumeExcerpt : nil,
+                resumePosition: preserveResume ? summary.resumePosition : nil
             )
         }
+        let lists = listOverview.lists.map { applyAdjustment(to: $0, keepsResume: false) }
+        let resolvedUniqueCueCount: Int
+        if let uniqueCueCount {
+            resolvedUniqueCueCount = uniqueCueCount
+        } else if lists.contains(where: { !$0.validCueIDs.isEmpty })
+                    || lists.allSatisfy({ $0.cueCount == 0 }) {
+            resolvedUniqueCueCount = ExcerptListOverview(
+                lists: lists,
+                uniqueCueCount: listOverview.uniqueCueCount
+            ).uniqueCueCount(for: lists)
+        } else {
+            resolvedUniqueCueCount = listOverview.uniqueCueCount
+        }
+        installListOverview(ExcerptListOverview(
+            lists: lists,
+            uniqueCueCount: resolvedUniqueCueCount
+        ))
+        var updatedRecent = recentListSummaries.map { applyAdjustment(to: $0, keepsResume: true) }
         if !optimisticEditedAtByListID.isEmpty {
-            updatedRecent.sort(by: Self.ordersBeforeInRecentListSummaries)
+            updatedRecent.sort { ExcerptList.ordersBeforeInRecentSummaries($0.list, $1.list) }
         }
         installRecentListSummaries(updatedRecent)
         return true

@@ -668,6 +668,9 @@ extension DatabaseBootstrap {
                         )
                     )
                     WHERE edited_at = '';
+                    UPDATE excerpt_lists
+                    SET created_at = CASE WHEN LENGTH(created_at) = 20 AND substr(created_at, 20, 1) = 'Z' THEN substr(created_at, 1, 19) || '.000Z' ELSE created_at END,
+                        edited_at = CASE WHEN LENGTH(edited_at) = 20 AND substr(edited_at, 20, 1) = 'Z' THEN substr(edited_at, 1, 19) || '.000Z' ELSE edited_at END;
                     """
                 )
             }

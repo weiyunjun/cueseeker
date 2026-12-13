@@ -1198,14 +1198,12 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             }
             next = existing
         } else {
-            let highlightsFirstItem = config.highlightsFirstItem
-                || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
             let highlight = MenuHighlightModel()
             highlight.open(
                 selectablePositions: config.selectablePositions,
                 selectableItemIDs: config.selectableItemIDs,
                 initiallySuppressed: config.initiallySuppressed,
-                highlightsFirstItem: highlightsFirstItem
+                highlightsFirstItem: MenuHighlightModel.consumeArmedNonPointerMenuOpen() || config.highlightsFirstItem
             )
             submenuState?.onOpenParentChange = nil
             submenuState?.reset()
@@ -1227,18 +1225,10 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             let openID = next.openID
             submenuState.onOpenParentChange = { [weak self, weak submenuState] openParent in
                 guard let self, let submenuState, let current = self.active, current.openID == openID else { return }
-                self.syncSubmenuHighlight(
-                    for: openParent,
-                    submenuState: submenuState,
-                    submenuConfig: current.submenuConfig
-                )
+                self.syncSubmenuHighlight(for: openParent, submenuConfig: current.submenuConfig, highlightsFirstItem: submenuState.opensSubmenuHighlightingFirstItem)
             }
             if let openParent = submenuState.openParent, !submenuHighlight.isOpen {
-                syncSubmenuHighlight(
-                    for: openParent,
-                    submenuState: submenuState,
-                    submenuConfig: subConfig
-                )
+                syncSubmenuHighlight(for: openParent, submenuConfig: subConfig, highlightsFirstItem: submenuState.opensSubmenuHighlightingFirstItem)
             }
         }
 
@@ -1296,8 +1286,8 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
 
     private func syncSubmenuHighlight(
         for openParent: SubmenuParent?,
-        submenuState: MenuSubmenuState<SubmenuParent>,
-        submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?
+        submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?,
+        highlightsFirstItem: Bool
     ) {
         guard let openParent, let submenuConfig else {
             submenuHighlight.close()
@@ -1306,7 +1296,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         submenuHighlight.open(
             selectablePositions: submenuConfig.selectablePositions(openParent),
             initiallySuppressed: submenuConfig.initiallySuppressed,
-            highlightsFirstItem: submenuState.opensSubmenuHighlightingFirstItem
+            highlightsFirstItem: highlightsFirstItem
         )
     }
 

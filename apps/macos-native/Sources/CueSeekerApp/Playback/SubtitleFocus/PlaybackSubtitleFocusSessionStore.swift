@@ -100,14 +100,15 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     @Published private(set) var state: PlaybackSubtitleFocusState = .opening
     @Published private(set) var keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
         = nil
-    @Published private(set) var pendingKeyboardAction: PlaybackSubtitleFocusAction? = nil {
-        didSet {
-            if pendingKeyboardAction == nil {
-                pendingKeyboardActionHighlightsFirstMenuItem = false
-            }
-        }
+    private struct PendingKeyboardAction: Equatable {
+        let action: PlaybackSubtitleFocusAction
+        let highlightsFirstMenuItem: Bool
     }
-    private var pendingKeyboardActionHighlightsFirstMenuItem = false
+
+    @Published private var pendingKeyboardActionState: PendingKeyboardAction? = nil
+    var pendingKeyboardAction: PlaybackSubtitleFocusAction? {
+        pendingKeyboardActionState?.action
+    }
     @Published private(set) var activeKeyboardAction: PlaybackSubtitleFocusActionExecution? = nil
     @Published private(set) var completeCueBatch: SubtitleFocusCueBatch? = nil
     @Published private(set) var availableModules: [PlaybackOverlayModule]
@@ -789,8 +790,10 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         if pendingKeyboardNavigationTargetOrdinal != nil
             || isCueReelMotionActive
             || isScrollbarDragging {
-            pendingKeyboardAction = action
-            pendingKeyboardActionHighlightsFirstMenuItem = highlightsFirstMenuItem
+            pendingKeyboardActionState = PendingKeyboardAction(
+                action: action,
+                highlightsFirstMenuItem: highlightsFirstMenuItem
+            )
             return .deferred
         }
 
@@ -808,7 +811,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     ) -> PlaybackSubtitleFocusActionExecution? {
         guard isSessionActive,
               module == nil || selectedModule == module,
-              let action = pendingKeyboardAction,
+              let pending = pendingKeyboardActionState,
               activeKeyboardAction == nil,
               pendingKeyboardNavigationTargetOrdinal == nil,
               !isCueReelMotionActive,
@@ -818,11 +821,10 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             return nil
         }
 
-        let highlightsFirstMenuItem = pendingKeyboardActionHighlightsFirstMenuItem
-        pendingKeyboardAction = nil
+        pendingKeyboardActionState = nil
         return beginKeyboardAction(
-            action,
-            highlightsFirstMenuItem: highlightsFirstMenuItem
+            pending.action,
+            highlightsFirstMenuItem: pending.highlightsFirstMenuItem
         )
     }
 
@@ -1080,7 +1082,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         }
         guard let targetOrdinal = pendingKeyboardNavigationTargetOrdinal else {
             if snapshot.totalCount == 0 {
-                pendingKeyboardAction = nil
+                pendingKeyboardActionState = nil
             }
             return
         }
@@ -1094,7 +1096,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
               let reelDatasetID = playlistWindow?.reelDatasetID,
               let direction = keyboardNavigationRequest?.direction
         else {
-            pendingKeyboardAction = nil
+            pendingKeyboardActionState = nil
             cancelKeyboardNavigationIntent()
             return
         }
@@ -1111,7 +1113,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
 
     private func prepareReelForModuleTransition() {
         _collagePreviewStore?.pendingRevealCueID = nil
-        pendingKeyboardAction = nil
+        pendingKeyboardActionState = nil
         isScrollbarDragging = false
         isCueReelMotionActive = false
         cancelKeyboardNavigationIntent()
@@ -1121,7 +1123,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         let wasPlaying = openSnapshot.wasPlaying
         isSessionActive = false
         clearCollageEditingState()
-        pendingKeyboardAction = nil
+        pendingKeyboardActionState = nil
         activeKeyboardAction = nil
         isScrollbarDragging = false
         isCueReelMotionActive = false

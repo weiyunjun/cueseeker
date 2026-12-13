@@ -129,12 +129,12 @@ struct WorkbenchPageScrollbarTests {
         #expect(excerptStore.displayedListSummaries.map(\.id) == [1, 2])
         #expect(excerptStore.displayedUniqueCueCount == 3)
         // Destination menus follow overviewSortOrder and ignore overviewSearchDraft.
-        #expect(excerptStore.saveDestinations.map(\.id) == [1, 3, 2])
+        #expect(excerptStore.destinationLists().map(\.id) == [1, 3, 2])
         #expect(excerptStore.destinationLists(excludingListID: 3).map(\.id) == [1, 2])
 
         excerptStore.overviewSortOrder = .latestCreated
         #expect(excerptStore.displayedListSummaries.map(\.id) == [2, 1])
-        #expect(excerptStore.saveDestinations.map(\.id) == [3, 2, 1])
+        #expect(excerptStore.destinationLists().map(\.id) == [3, 2, 1])
         #expect(defaults.string(forKey: "excerpt_overview_sort_order_v2") == "latest_created")
 
         _ = excerptStore.upsertListSummary(

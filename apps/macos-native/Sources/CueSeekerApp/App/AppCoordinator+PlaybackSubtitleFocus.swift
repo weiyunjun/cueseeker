@@ -156,18 +156,16 @@ extension AppCoordinator {
 
     @discardableResult
     func requestPlaybackSubtitleFocusAction(
-        _ action: PlaybackSubtitleFocusAction,
-        highlightsFirstMenuItem: Bool = false
+        _ action: PlaybackSubtitleFocusAction
     ) -> Bool {
-        let resolvedHighlightsFirstMenuItem = highlightsFirstMenuItem
-            || MenuHighlightModel.consumeArmedNonPointerMenuOpen()
+        let highlightsFirstMenuItem = MenuHighlightModel.consumeArmedNonPointerMenuOpen()
         guard let session = playback.subtitleFocusSession else {
             return false
         }
 
         switch session.requestKeyboardAction(
             action,
-            highlightsFirstMenuItem: resolvedHighlightsFirstMenuItem
+            highlightsFirstMenuItem: highlightsFirstMenuItem
         ) {
         case .rejected:
             return false
@@ -238,6 +236,10 @@ extension AppCoordinator {
             .playbackOverlayCuePlaylist
         }
         if execution.action != .playFromThisCue {
+            if execution.highlightsFirstMenuItem {
+                MenuHighlightModel.armNextMenuOpenAsNonPointer()
+            }
+            defer { MenuHighlightModel.clearArmedNonPointerMenuOpen() }
             let executed = playback.executeSharedPlaybackCueAction(
                 execution.action,
                 surface: .playbackOverlay,
@@ -247,7 +249,6 @@ extension AppCoordinator {
                 subtitlePath: execution.target.subtitlePath,
                 cueID: execution.target.cueID,
                 actionContext: execution.target.actionContext,
-                highlightsFirstMenuItem: execution.highlightsFirstMenuItem,
                 isTargetInLibrary: { [weak self] in
                     !(self?.overlayTargetLeftLibrary(execution.target) ?? true)
                 }
