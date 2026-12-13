@@ -28,7 +28,7 @@
 2. 跨界面无文件夹引导：当 `File` 无任何已入库文件夹时，`Search`、`Library` 一级、无任何摘录集时的 `Excerpt` 一级、以及当前子标签为空时的工作台 `Recent` 与 `Command Panel -> Recent` 展示带 `Go to File` 按钮的引导空状态（点击进入工作台 `File` 一级界面并计入导航历史）；首个文件夹入库完成后，当前停留的引导界面即时切换为正常默认内容。
 # 7. 文件夹与文件排序规则
 1. 扁平化文件夹默认排序（`Default Order`）：按完整文件夹名称做系统自然排序（根目录自身含视频时取其在 `File` 一级的显示名称，子文件夹取自身名称）。文件夹同名时依次按：① 在 `File` 一级界面（从上到下）最早包含该文件夹的根目录位置（越靠上越前）；② 相对该根目录的层级深度（越浅越前）；③ 自底向上逐层比较父文件夹排序，直至同层级祖先文件夹分出先后。
-2. `Library` 的 `Oldest Added` 与 `Latest Added`：按文件夹首次入库时间排序（同批入库时间一致时，`Oldest Added` 按上述扁平化文件夹默认排序排定先后；`Latest Added` 为 `Oldest Added` 完整序列的严格倒序，同批内部顺序同步反转）。
+2. `Library` 一级其余排序：`入库时间：从早到晚`（`Date Added: Oldest to Newest`）按文件夹首次入库时间从早到晚排列（同批入库时间一致时按上述扁平化文件夹默认排序正序兜底），`入库时间：从晚到早`（`Date Added: Newest to Oldest`）为其完整序列的严格倒序（同批内部顺序同步反转）；`视频数量：从少到多`（`Video Count: Fewest to Most`）与 `视频数量：从多到少`（`Video Count: Most to Fewest`）按单层文件夹内已配对入库视频数量升序或降序排列，视频数量相同时在两种方向下均按扁平化文件夹默认排序正序兜底。
 3. 复用范围：`Library` 一级、`Search`（含 `Command Panel -> Search`）、`Filter` 弹窗 `Folder` 选项列表、`Recent -> Videos` 的 `Never Played` 分组（及已播放分组同时间兜底）、`File` 二级子文件夹列表与远程添加目录弹窗第二步文件夹列表共用上述文件夹排序；同目录视频与远程添加目录弹窗第二步文件列表均先去掉最后 1 级后缀名再做系统自然排序。
 # 8. 跨界面定位与视口置顶规则
 1. 文件夹与摘录集定位：`Library` 一/二级点击 `View in File` 跳转至对应的 `File` 二级页（根目录）或 `File` 三级页（子文件夹）；`File` 一级（自身直属含已配对入库视频的根目录）与二级子文件夹点击 `View in Library` 跳转至对应的 `Library` 二级详情页顶部；工作台 `Recent -> Excerpt Lists` 点击 `Go to Excerpt List` 跳转至对应的 `Excerpt` 二级详情页，均计入顶栏历史栈。

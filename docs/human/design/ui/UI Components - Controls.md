@@ -807,7 +807,7 @@
 
 - Closed
 - Open
-  - Hover（合并键盘/手柄选中）：打开时无默认高亮项，指针悬停与键盘/手柄方向移动共用同一高亮状态并统一呈现 Hover 样式（滚动期间按 `300ms` 防抖，键盘/手柄移动高亮后抑制指针 Hover 直至鼠标实际移动）；无高亮项时按上高亮末项、按下高亮首项、按回车不响应；包含 Radio Menu Item 的菜单内容超出可用高度出现滚动条且存在 Checked 项时，打开瞬间无动画将该项尽量置于菜单可视区垂直居中位置（靠近首尾时贴顶或贴底钳制，不带动外部页面滚动）；仅当菜单内容超出可用高度出现滚动条且键盘/手柄导航后的高亮项未完整位于上下 `--padding-menu` 安全内边距以内时，菜单最小滚动使其完整可见并距菜单上下边缘保留 `--padding-menu` 间距（行高接近或超出视口高度时按剩余空间对称夹紧，不带动画；未出现滚动条或高亮项已满足该安全间距时菜单保持静止）；指针悬停不触发自动滚动；菜单项按住左键滑动时高亮实时跟随落点切换、移出清空，仅拖回起手项松手执行并关闭，在非起手项或菜单外松手不执行且保持打开（拖菜单滚动条滑块或 `Open` 态挂靠触发按钮均不联动菜单高亮，详见 [`UI Interaction Rules.md` §3](UI%20Interaction%20Rules.md)）
+  - Hover（合并键盘/手柄选中）：鼠标打开时无默认高亮项，键盘快捷键、无障碍触发或手柄打开时自动高亮第 1 个可用项并抑制静止指针 Hover 直至鼠标实际移动（详见 [`UI Interaction Rules.md` §4.1](UI%20Interaction%20Rules.md)）；指针悬停与键盘/手柄方向移动共用同一高亮状态并统一呈现 Hover 样式（滚动期间按 `300ms` 防抖，键盘/手柄移动高亮后抑制指针 Hover 直至鼠标实际移动）；无高亮项时按上高亮末项、按下高亮首项、按回车不响应；包含 Radio Menu Item 的菜单内容超出可用高度出现滚动条时，鼠标打开且存在 Checked 项则在打开瞬间无动画将该 Checked 项尽量置于菜单可视区垂直居中位置（靠近首尾时贴顶或贴底钳制，不带动外部页面滚动），键盘/无障碍/手柄打开则停在顶部以完整露出第 1 个高亮项；仅当菜单内容超出可用高度出现滚动条且初始高亮项或键盘/手柄导航后的高亮项未完整位于上下 `--padding-menu` 安全内边距以内时，菜单最小滚动使其完整可见并距菜单上下边缘保留 `--padding-menu` 间距（行高接近或超出视口高度时按剩余空间对称夹紧，不带动画；未出现滚动条或高亮项已满足该安全间距时菜单保持静止）；指针悬停不触发自动滚动；菜单项按住左键滑动时高亮实时跟随落点切换、移出清空，仅拖回起手项松手执行并关闭，在非起手项或菜单外松手不执行且保持打开（拖菜单滚动条滑块或 `Open` 态挂靠触发按钮均不联动菜单高亮，详见 [`UI Interaction Rules.md` §3](UI%20Interaction%20Rules.md)）
   - Modality：同一层级同一时刻最多只能有一个打开的菜单；打开期间挂靠对象处于 `Open` 态（菜单与挂靠对象高亮底色共同构成 `Open` 态表现），下层不出现任何 Hover 或选中的视觉变化；下层原有的焦点在菜单打开时取消（普通下拉菜单与右键菜单保留已有只读文字选区；按键与快捷键模态拦截及 `Playback Footer` 双菜单互切规则详见 [`UI Interaction Rules.md` §3](UI%20Interaction%20Rules.md)）；菜单关闭后挂靠对象立即退出 `Open` 态（收起菜单并清除高亮底色），同时解除冻结并重算下层 Hover；右键点中同一层另一个带右键菜单的对象时，先关闭旧菜单（原挂靠对象同步退出 `Open` 态并清除高亮）、解除冻结并重算 Hover，再弹出新菜单
 
 #### Variants
@@ -871,7 +871,7 @@
 - Closed
 - Open
   - 指针进入 Trigger（含菜单项按住左键拖动期间）即展开，不等待；指针移到另一个 Trigger 时，前一个收起，后一个展开
-  - 点击 Trigger、键盘右方向键与回车同样立即展开；展开时父菜单 Trigger 保持高亮，二级菜单内部初始无默认高亮项；展开后指针移动之前，二级菜单不因指针关闭或切换；按左方向键收起二级菜单后高亮保持在父菜单 Trigger 上
+  - 点击 Trigger、键盘右方向键与回车/空格（及手柄对应按键）同样立即展开；展开时父菜单 Trigger 保持高亮，二级菜单内部在鼠标悬停或点击展开时初始无默认高亮项、在键盘或手柄展开时自动高亮第 1 个可用项；展开后指针移动之前，二级菜单不因指针关闭或切换；按左方向键收起二级菜单后高亮保持在父菜单 Trigger 上
   - Safe Area：指针离开 Trigger 时的位置与二级菜单靠 Menu 那条边的两端围成的区域，连同两个菜单之间的间隙。指针位于其中并朝二级菜单移动时保持展开，途经的 Menu Item 不取得高亮，也不展开自己的二级菜单
   - 指针离开 Safe Area，且不在 Menu 与二级菜单之上时关闭
   - 指针在 Safe Area 中转向或停下 300 毫秒，或离开 Safe Area 回到 Menu 上时，所在的 Menu Item 立即取得 Hover，是 Trigger 时展开它的二级菜单，否则关闭；不在任何 Menu Item 上时同样关闭
@@ -883,7 +883,7 @@
 ##### Excerpt Destination Submenu
 
 - Structure：Excerpt List 项依次排列，末尾是 Menu Divider 与 New Excerpt List 项；没有列表项时不显示 Divider
-- 列表项按创建时间正序，与 Excerpt 一级界面的卡片顺序一致
+- 列表项实时按当前 Excerpt 一级界面选中的排序方式排列（不受 Excerpt 一级界面搜索框临时过滤词的影响，详见 [`Excerpt and Export.md` §1](../workbench/Excerpt%20and%20Export.md)）
 - 由 Move to 与 Duplicate to 展开时不含当前所在的列表；由 Save to Excerpt List 展开时含全部列表
 - 也由 Playback Footer 的 Save to Excerpt List 按钮，以及 Search / Excerpt Toolbar（Select Mode）的 Save to Excerpt List、Move to、Duplicate to 按钮直接弹出，挂靠对应按钮，内容与表格行菜单的同名项相同
 - Item：Menu Item / Action Menu Item，均不带 Leading Icon

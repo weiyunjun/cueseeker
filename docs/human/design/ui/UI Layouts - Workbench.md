@@ -412,7 +412,7 @@
 - 默认选项：Videos。选择在 App 运行期间保留，重新启动后回到默认。
 - 按本地自然日凌晨 `00:00` 划分为 `Last 7 Days`、`Last 30 Days`、`Earlier`、`Never Played` 四个分组，仅展示非空分组；分组标题左边缘与未 Hover 时的卡片封面左边缘齐平。
 - `Excerpt Lists` 收录全部已存在的摘录集（仅在无任何摘录集时展示 Empty State，卡片徽章显示完整有效字幕数），按历史实际播放时间归组，曾播放过的摘录集不因列表清空或摘录全部失效而改变分组；打开在当前搜索与筛选下无有效台词的摘录集时拦截并弹出右下角 `No Available Cues` Toast（持续 3 秒），不进入播放且不更新最近播放时间。
-- `Never Played`：Videos 收录无播放记录的文件夹（默认展示 `EP01`，按扁平化文件夹默认排序排列，详见 `/docs/human/design/workbench/Library and File.md`）；Excerpt Lists 收录从未实际播放过的摘录集（按创建时间正序，当前搜索与筛选下有有效摘录时按列表当前排序从第 1 条有效字幕播放）。
+- `Never Played`：Videos 收录无播放记录的文件夹（默认展示 `EP01`，按扁平化文件夹默认排序排列，详见 `/docs/human/design/workbench/Library and File.md`）；Excerpt Lists 收录从未实际播放过的摘录集（按 `编辑时间：从晚到早` 排列，详见 `/docs/human/design/workbench/Excerpt and Export.md`；当前搜索与筛选下有有效摘录时按列表当前排序从第 1 条有效字幕播放）。
 - 空状态（保留顶栏 `Videos` / `Excerpt Lists` 切换标签）：当前子标签无可显示记录时，若 `File` 无任何已入库文件夹则居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹则分别居中显示图标 `video`（文案 `No recent videos yet.`）或 `excerpt`（文案 `No recent excerpt lists yet.`）的 Empty State。
 
 #### Sizes
@@ -478,8 +478,8 @@
 - Action Bar（含折为两行时）在页面顶部固定置顶并以不透明页面底色遮挡下方滚入内容，保持 `--spacing-8` 水平边距与底部 `--spacing-4` 内边距；下方文件夹网格滚动视口紧贴置顶容器下沿直通窗口底边，滚动内容使用 `--padding-workbench-media-card-grid-inline`、顶部内边距 `0px`、底部内边距 `--spacing-5` 并独立纵向滚动（初始与滚动裁切上边界均距 Action Bar `--spacing-4`）。
 - Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `arrows-down-up`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
 - 搜索框宽度与换行规则：单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与右侧统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，统计文本自动换至第二行靠左显示（行间距 `--spacing-2`），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
-- 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为默认排序、最晚入库、最早入库。
-- 排序规则：默认排序按扁平化文件夹默认排序排列；最早入库按文件夹首次入库时间正序（同批按默认排序兜底），最晚入库为最早入库的严格倒序（详见 `/docs/human/design/workbench/Library and File.md`）。排序选择持久化保存。
+- 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项依次为 `默认排序`（`Default Order`，默认）、`入库时间：从晚到早`（`Date Added: Newest to Oldest`）、`入库时间：从早到晚`（`Date Added: Oldest to Newest`）、`视频数量：从少到多`（`Video Count: Fewest to Most`）、`视频数量：从多到少`（`Video Count: Most to Fewest`）。
+- 排序规则：`默认排序` 按扁平化文件夹默认排序排列；`入库时间：从早到晚` 按文件夹首次入库时间升序（同批按 `默认排序` 正序兜底），`入库时间：从晚到早` 为其严格倒序；`视频数量：从少到多` 与 `视频数量：从多到少` 按单层文件夹内已配对入库视频数量升/降序排列（视频数量相同时均按 `默认排序` 正序兜底，详见 `/docs/human/design/workbench/Library and File.md`）。排序选择持久化保存。
 - 空状态：`File` 无任何已入库文件夹时隐藏 Action Bar，居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；已有已入库文件夹但媒体库无视频文件夹时隐藏 Action Bar 并居中显示 Empty State（图标 `video`）；有文件夹但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Sizes
@@ -692,8 +692,8 @@
 
 #### Ordering
 
-- 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为最早创建（`Oldest Created`）、最晚创建（`Latest Created`）。
-- 排序规则：默认按列表创建时间正序（最早创建在前）；最晚创建按列表创建时间倒序。排序选择持久化保存。
+- 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项依次为 `编辑时间：从晚到早`（`Date Edited: Newest to Oldest`，默认）、`编辑时间：从早到晚`（`Date Edited: Oldest to Newest`）、`创建时间：从晚到早`（`Date Created: Newest to Oldest`）、`创建时间：从早到晚`（`Date Created: Oldest to Newest`）。
+- 排序规则：默认按列表编辑时间从晚到早排列（各时间项在时间相同时按创建先后同向兜底；编辑时间更新边界与目标摘录集菜单排序联动详见 `/docs/human/design/workbench/Excerpt and Export.md`）。排序选择持久化保存。
 
 #### Sizes
 
@@ -843,8 +843,8 @@
 
 #### Ordering
 
-- Search：支持默认排序（按文件夹、视频、Data 中的字幕顺序、Cue 时间升序）、字符数最多、字符数最少；相同条件下按默认排序兜底，首屏与搜索完成后的顺序一致，搜索进行中切换排序立即重新搜索。排序选择持久化保存，并与 Command Panel 搜索结果保持一致
-- Excerpt：支持添加日期最早（默认）、添加日期最晚（与添加日期最早互为倒序；批量保存时按保存前列表从上到下的顺序写入）、字符数最多、字符数最少；相同条件下按添加日期最早兜底。各 Excerpt List 的搜索词、筛选与排序相互独立（筛选与排序持久化保存，搜索词重启后清空）
+- Search：支持 `默认排序`（`Default Order`，默认；按文件夹、视频、Data 中的字幕顺序、Cue 时间升序）、`字符数量：从少到多`（`Character Count: Fewest to Most`）、`字符数量：从多到少`（`Character Count: Most to Fewest`）；相同条件下按 `默认排序` 正序兜底，首屏与搜索完成后的顺序一致，搜索进行中切换排序立即重新搜索。排序选择持久化保存，并与 Command Panel 搜索结果保持一致
+- Excerpt：支持 `添加时间：从早到晚`（`Date Added: Oldest to Newest`，默认）、`添加时间：从晚到早`（`Date Added: Newest to Oldest`，与 `添加时间：从早到晚` 互为倒序；批量保存时按保存前列表从上到下的顺序写入）、`字符数量：从少到多`（`Character Count: Fewest to Most`）、`字符数量：从多到少`（`Character Count: Most to Fewest`）；相同条件下按 `添加时间：从早到晚` 正序兜底（表格第 5 列表头列名保持 `Date Added` / `添加日期` / `加入日期`）。各 Excerpt List 的搜索词、筛选与排序相互独立（筛选与排序持久化保存，搜索词重启后清空）
 
 #### Sizes
 
