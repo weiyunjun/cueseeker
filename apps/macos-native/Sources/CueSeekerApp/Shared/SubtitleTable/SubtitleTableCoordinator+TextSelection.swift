@@ -336,7 +336,7 @@ extension SubtitleTableView.Coordinator {
         case "time":
             return model.timeRange
         case "cues":
-            return model.cues
+            return model.primaryCueText
         case "language":
             return model.tags.map(\.label).joined(separator: ", ")
         default:

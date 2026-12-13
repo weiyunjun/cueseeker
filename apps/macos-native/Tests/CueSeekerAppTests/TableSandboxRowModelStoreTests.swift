@@ -176,7 +176,7 @@ func tableSandboxRowModelStoreProjectsExcerptLifecycleStatesAndExactSnapshot() {
     let unavailableRow = store.snapshot.row(at: 0)
     #expect(unavailableRow?.displayTitle == "Series - 03")
     #expect(unavailableRow?.primaryCueText == "Primary\nmultiline")
-    #expect(unavailableRow?.cueGroupTexts == ["Primary\nmultiline", "Sibling"])
+    #expect(unavailableRow?.additionalCueTexts == ["Sibling"])
     #expect(unavailableRow?.cueState == .unavailable(.cueMissing))
     // A changed Cue still plays, so only the unavailable row is unselectable.
     #expect(store.snapshot.unavailableRows == [0])
@@ -478,7 +478,7 @@ func excerptStoreKeepsTableStateAndRowsForViewRemounts() {
     #expect(store.tableViewportAnchor == TableViewportAnchor(entryID: 1, rowIndex: 0))
     #expect(store.tableSelectionState.headerState(rowCount: 1) == .checked)
     #expect(store.tableSelectionEntryIDs == [1])
-    #expect(store.tableRowStore.snapshot.row(at: 0)?.cues == "cached excerpt")
+    #expect(store.tableRowStore.snapshot.row(at: 0)?.primaryCueText == "cached excerpt")
 }
 
 @MainActor

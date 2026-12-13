@@ -140,7 +140,7 @@ struct SubtitleTableRowHeightCacheTests {
             primaryCueID: 70,
             displayTitle: "Episode 07",
             primaryCueText: "duplicate",
-            cueGroupTexts: ["duplicate", "duplicate"],
+            cueGroupTexts: ["duplicate", "sibling"],
             primaryGroupIndex: 0
         )
         let changedGroup = SubtitleTableRow(
@@ -156,7 +156,7 @@ struct SubtitleTableRowHeightCacheTests {
             primaryCueID: 70,
             displayTitle: "Episode 07",
             primaryCueText: "duplicate",
-            cueGroupTexts: ["duplicate", "duplicate"],
+            cueGroupTexts: ["duplicate", "sibling"],
             primaryGroupIndex: 1
         )
         let changedPrimaryIdentity = SubtitleTableRow(

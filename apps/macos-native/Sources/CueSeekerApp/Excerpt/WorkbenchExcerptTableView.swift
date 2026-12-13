@@ -778,9 +778,12 @@ private struct WorkbenchExcerptTableContent: View {
             return
         }
 
-        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns, showsCueGroup: effectiveShowCueGroup)
-        builder.append(rows: selectedRows.compactMap { rowStore.snapshot.row(at: $0) })
-        SubtitleTableClipboard.copy(representations: builder.representations)
+        let representations = SubtitleTableClipboard.representations(
+            rows: selectedRows.compactMap { rowStore.snapshot.row(at: $0) },
+            columns: columns,
+            showsCueGroup: effectiveShowCueGroup
+        )
+        SubtitleTableClipboard.copy(representations: representations)
         appState.toast.show(TableToastRequest.copyTable)
     }
 

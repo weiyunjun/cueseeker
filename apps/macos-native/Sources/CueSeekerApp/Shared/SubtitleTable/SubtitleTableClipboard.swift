@@ -254,57 +254,8 @@ enum SubtitleTableClipboard {
         }
     }
 
-    struct TSVBuilder {
-        private let columns: [SubtitleTableClipboardColumn]
-        private let cueColumnIndex: Int?
-        private var representationBuilder = RepresentationBuilder()
-
-        init(columns: [SubtitleTableClipboardColumn], showsCueGroup: Bool = false) {
-            self.columns = columns
-            cueColumnIndex = showsCueGroup ? columns.firstIndex { $0.id == "cues" } : nil
-            representationBuilder.append(cells: columns.map(\.title), isHeader: true)
-        }
-
-        mutating func append(rows: [SubtitleTableRow]) {
-            for row in rows {
-                append(row: row)
-            }
-        }
-
-        private mutating func append(row: SubtitleTableRow) {
-            guard !columns.isEmpty else {
-                return
-            }
-            representationBuilder.append(cells: columns.map { $0.value(row) })
-            guard let cueColumnIndex else { return }
-            for cueText in row.additionalCueTexts {
-                var cells = Array(repeating: "", count: columns.count)
-                cells[cueColumnIndex] = cueText
-                representationBuilder.append(cells: cells)
-            }
-        }
-
-        var representations: Representations {
-            representationBuilder.representations
-        }
-
-        var text: String {
-            representations.tabularText ?? representations.plainText
-        }
-    }
-
     static func columns(from visibleColumns: [WorkbenchTableColumn]) -> [SubtitleTableClipboardColumn] {
         visibleColumns.compactMap(SubtitleTableClipboardColumn.make)
-    }
-
-    static func tsv(
-        rows: [SubtitleTableRow],
-        columns: [SubtitleTableClipboardColumn],
-        showsCueGroup: Bool = false
-    ) -> String {
-        var builder = TSVBuilder(columns: columns, showsCueGroup: showsCueGroup)
-        builder.append(rows: rows)
-        return builder.text
     }
 
     static func representations(
@@ -312,19 +263,23 @@ enum SubtitleTableClipboard {
         columns: [SubtitleTableClipboardColumn],
         showsCueGroup: Bool = false
     ) -> Representations {
-        var builder = TSVBuilder(columns: columns, showsCueGroup: showsCueGroup)
-        builder.append(rows: rows)
+        guard !columns.isEmpty else {
+            return Representations(plainText: "", tabularText: nil, html: nil)
+        }
+        let cueColumnIndex = showsCueGroup ? columns.firstIndex { $0.id == "cues" } : nil
+        var builder = RepresentationBuilder()
+        builder.append(cells: columns.map(\.title), isHeader: true)
+        for row in rows {
+            builder.append(cells: columns.map { $0.value(row) })
+            if let cueColumnIndex {
+                for cueText in row.additionalCueTexts {
+                    var cells = Array(repeating: "", count: columns.count)
+                    cells[cueColumnIndex] = cueText
+                    builder.append(cells: cells)
+                }
+            }
+        }
         return builder.representations
-    }
-
-    @discardableResult
-    static func copy(
-        rows: [SubtitleTableRow],
-        columns: [SubtitleTableClipboardColumn],
-        showsCueGroup: Bool = false,
-        to pasteboard: NSPasteboard = .general
-    ) -> Bool {
-        copy(representations: representations(rows: rows, columns: columns, showsCueGroup: showsCueGroup), to: pasteboard)
     }
 
     @discardableResult
@@ -389,17 +344,6 @@ enum SubtitleTableClipboard {
             return htmlDocument
         }
         return String(htmlDocument[bodyStart..<bodyEnd])
-    }
-
-    @discardableResult
-    static func copy(text: String) -> Bool {
-        guard !text.isEmpty else {
-            return false
-        }
-
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        return pasteboard.setString(text, forType: .string)
     }
 
     @discardableResult

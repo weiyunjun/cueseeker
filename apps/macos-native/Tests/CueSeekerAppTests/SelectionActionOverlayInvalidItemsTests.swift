@@ -192,11 +192,10 @@ struct SelectionActionOverlayInvalidItemsTests {
 
         // Copy Table does not filter by library presence
         let columns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.columns)
-        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns)
-        builder.append(rows: rows)
+        let representations = SubtitleTableClipboard.representations(rows: rows, columns: columns)
         toastCenter.show(TableToastRequest.copyTable)
 
-        #expect(!builder.representations.isEmpty)
+        #expect(!representations.isEmpty)
         #expect(toastCenter.visibleItems.last?.request == TableToastRequest.copyTable)
         #expect(selectedRows == [0, 1])
     }
@@ -211,11 +210,10 @@ struct SelectionActionOverlayInvalidItemsTests {
 
         // Copy Table does not filter by validity/library presence
         let columns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.excerptColumns)
-        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns)
-        builder.append(rows: rows)
+        let representations = SubtitleTableClipboard.representations(rows: rows, columns: columns)
         toastCenter.show(TableToastRequest.copyTable)
 
-        #expect(!builder.representations.isEmpty)
+        #expect(!representations.isEmpty)
         #expect(toastCenter.visibleItems.last?.request == TableToastRequest.copyTable)
         #expect(selectedRows == [0, 1])
     }

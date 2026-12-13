@@ -25,7 +25,7 @@ func subtitleTableClipboardCopiesHeadersAndPreservesMultilineCueCell() {
         ),
     ]
 
-    let text = SubtitleTableClipboard.tsv(rows: rows, columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: rows, columns: columns).plainText
     let expected = [
         "Display Title\tTime Range\tCues",
         "Episode 01\t00:01.000 - 00:02.000\t\"line one\nline two\"",
@@ -47,45 +47,13 @@ func subtitleTableClipboardCopiesCrossHourTimeRangeWithFullFormat() {
         cues: "cue"
     )
 
-    let text = SubtitleTableClipboard.tsv(rows: [row], columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: [row], columns: columns).plainText
     let expected = [
         "Time Range",
         "00:15:18.120 - 01:16:32.450",
     ].joined(separator: "\n")
 
     #expect(text == expected)
-}
-
-@Test
-func subtitleTableClipboardBuilderAppendsRows() {
-    let columns = SubtitleTableClipboard.columns(from: [
-        WorkbenchTableColumn(id: "display", title: "Display Title", kind: .text, width: .fixed(300)),
-        WorkbenchTableColumn(id: "cues", title: "Cues", kind: .text, width: .flexible(min: 580)),
-    ])
-    let rows = [
-        SubtitleTableRow(
-            id: 1,
-            displayTitle: "Episode 01",
-            cues: "first\nsecond"
-        ),
-        SubtitleTableRow(
-            id: 2,
-            displayTitle: "Episode 02",
-            cues: "third"
-        ),
-    ]
-
-    var builder = SubtitleTableClipboard.TSVBuilder(columns: columns)
-    builder.append(rows: [rows[0]])
-    builder.append(rows: [rows[1]])
-
-    let expected = [
-        "Display Title\tCues",
-        "Episode 01\t\"first\nsecond\"",
-        "Episode 02\tthird",
-    ].joined(separator: "\n")
-
-    #expect(builder.text == expected)
 }
 
 @Test
@@ -104,7 +72,7 @@ func subtitleTableClipboardPreservesMultilineNonCueCell() {
         ),
     ]
 
-    let text = SubtitleTableClipboard.tsv(rows: rows, columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: rows, columns: columns).plainText
     let expected = [
         "Date Added\tDisplay Title\tCues",
         "2026-06-29\t\"Main Title\nAlias Title\"\tcue",
@@ -128,7 +96,7 @@ func subtitleTableClipboardCopiesLanguageColumnAsText() {
         ]
     )
 
-    let text = SubtitleTableClipboard.tsv(rows: [row], columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: [row], columns: columns).plainText
     let expected = [
         "Language",
         "Japanese, Simplified Chinese",
@@ -149,7 +117,7 @@ func subtitleTableClipboardQuotesTabsAndNormalizesCarriageReturns() {
         cues: "first\r\nsecond\rthird"
     )
 
-    let text = SubtitleTableClipboard.tsv(rows: [row], columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: [row], columns: columns).plainText
     let expected = [
         "\"Display\tTitle\"\tCues",
         "\"Episode\t01\"\t\"first\nsecond\nthird\"",
@@ -183,7 +151,7 @@ func subtitleTableClipboardAlwaysUsesCompletePrimaryCueInsteadOfCueGroup() {
         primaryGroupIndex: 1
     )
 
-    let text = SubtitleTableClipboard.tsv(rows: [row], columns: columns)
+    let text = SubtitleTableClipboard.representations(rows: [row], columns: columns).plainText
 
     #expect(text == "Cues\n\"\(primaryText)\"")
     #expect(!text.contains("extra upper"))
@@ -281,7 +249,7 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
         WorkbenchTableColumn(id: "time", title: "Time Range", kind: .text, width: .fixed(190)),
     ])
     #expect(
-        SubtitleTableClipboard.tsv(rows: [groupRow], columns: nonCueColumns, showsCueGroup: true)
+        SubtitleTableClipboard.representations(rows: [groupRow], columns: nonCueColumns, showsCueGroup: true).plainText
             == "Display Title\tTime Range\nEpisode 01\t00:01.000 - 00:02.000"
     )
 }
@@ -738,7 +706,7 @@ func subtitleTableHeaderIndexCheckboxRectCentersSquareHitArea() {
 
 @Test
 func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() {
-    let searchSingle = SubtitleTableRowActionMenuModel(style: .search, showsCueGroup: false)
+    let searchSingle = SubtitleTableRowActionMenuModel(style: .search, includesCopyCueGroupText: false)
     #expect(searchSingle.actions == [
         .play,
         .openSubtitleFolder,
@@ -747,7 +715,7 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .copyDeepLink,
     ])
 
-    let searchGroup = SubtitleTableRowActionMenuModel(style: .search, showsCueGroup: true)
+    let searchGroup = SubtitleTableRowActionMenuModel(style: .search, includesCopyCueGroupText: true)
     #expect(searchGroup.actions == [
         .play,
         .openSubtitleFolder,
@@ -757,7 +725,7 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .copyDeepLink,
     ])
 
-    let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, showsCueGroup: false)
+    let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, includesCopyCueGroupText: false)
     #expect(excerptSingle.actions == [
         .play,
         .openSubtitleFolder,
@@ -768,7 +736,7 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .removeExcerpt,
     ])
 
-    let excerptGroup = SubtitleTableRowActionMenuModel(style: .excerpt, showsCueGroup: true)
+    let excerptGroup = SubtitleTableRowActionMenuModel(style: .excerpt, includesCopyCueGroupText: true)
     #expect(excerptGroup.actions == [
         .play,
         .openSubtitleFolder,
@@ -889,7 +857,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let remoteSearch = SubtitleTableRowActionMenuModel(
         style: .search,
-        showsCueGroup: false,
+        includesCopyCueGroupText: false,
         includesOpenFolder: false
     )
     #expect(remoteSearch.actions == [
@@ -901,7 +869,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let remoteExcerpt = SubtitleTableRowActionMenuModel(
         style: .excerpt,
-        showsCueGroup: true,
+        includesCopyCueGroupText: true,
         includesOpenFolder: false
     )
     #expect(remoteExcerpt.actions == [
@@ -916,7 +884,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let localExcerpt = SubtitleTableRowActionMenuModel(
         style: .excerpt,
-        showsCueGroup: false,
+        includesCopyCueGroupText: false,
         includesOpenFolder: true
     )
     let unavailableStates: [SubtitleTableCueState] = [

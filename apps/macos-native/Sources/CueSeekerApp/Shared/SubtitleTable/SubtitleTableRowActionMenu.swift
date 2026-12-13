@@ -90,7 +90,7 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
 
     init(
         style: SubtitleTableRowActionMenuStyle,
-        showsCueGroup: Bool,
+        includesCopyCueGroupText: Bool,
         includesOpenFolder: Bool = true
     ) {
         var elements: [SubtitleTableRowActionMenuElement] = [
@@ -106,7 +106,7 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
             .divider,
             .action(.copyCueText),
         ]
-        if showsCueGroup {
+        if includesCopyCueGroupText {
             elements.append(.action(.copyCueGroupText))
         }
         elements.append(.action(.copyDeepLink))

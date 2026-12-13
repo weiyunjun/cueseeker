@@ -76,22 +76,13 @@ struct SubtitleTableRow: Identifiable, Equatable {
     let timeRange: String
     /// Exact source text for the Cue that owns the row and all default actions.
     let primaryCueText: String
-    /// Exact Cue texts in stable source display order for the owning Cue Group.
-    let cueGroupTexts: [String]
-    /// Position of the primary Cue in `cueGroupTexts`, or `nil` for unresolved
-    /// legacy Excerpt snapshots that have no durable Cue identity.
-    let primaryGroupIndex: Int?
+    /// Additional Cue Group texts in stable source display order, excluding the primary Cue.
+    let additionalCueTexts: [String]
     let tags: [WorkbenchTag]
     let cueState: SubtitleTableCueState
     /// 1-based `#` column sequence number for available rows, or `nil` for
     /// unavailable rows (or when falls back to `rowIndex + 1`).
     var displayIndex: Int?
-
-    /// Compatibility alias used by existing table drawing and clipboard paths.
-    /// It intentionally never expands when Show Cue Group is enabled.
-    var cues: String {
-        primaryCueText
-    }
 
     var primaryCueIdentity: SubtitleTablePrimaryCueIdentity {
         primaryCueID.map(SubtitleTablePrimaryCueIdentity.cue) ?? .rowFallback(id)
@@ -101,25 +92,10 @@ struct SubtitleTableRow: Identifiable, Equatable {
         SubtitleTableRowMeasurementDigest(row: self)
     }
 
-    /// Additional Cue texts keep their stable source order. Index-based removal
-    /// is required because two sibling Cues may contain identical text.
-    var additionalCueTexts: [String] {
-        guard let primaryGroupIndex,
-              cueGroupTexts.indices.contains(primaryGroupIndex)
-        else {
-            return []
-        }
-
-        return cueGroupTexts.enumerated().compactMap { index, text in
-            index == primaryGroupIndex ? nil : text
-        }
-    }
-
     /// Clipboard payload for additional Cue Group lines in stable source order,
     /// or `nil` when the row has no additional Cue Group lines.
     var cueGroupCopyText: String? {
-        let texts = additionalCueTexts
-        return texts.isEmpty ? nil : texts.joined(separator: "\n")
+        additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
     }
 
     /// Decoded human-readable subtitle path for the Display Title cell Tooltip.
@@ -159,16 +135,14 @@ struct SubtitleTableRow: Identifiable, Equatable {
         self.dateAdded = dateAdded
         self.displayTitle = displayTitle
         self.timeRange = timeRange
-        let candidateCueGroupTexts = cueGroupTexts.isEmpty ? [primaryCueText] : cueGroupTexts
-        let resolvedPrimaryGroupIndex = primaryGroupIndex.flatMap { index in
-            candidateCueGroupTexts.indices.contains(index) ? index : nil
-        }
-        let resolvedCueGroupTexts = primaryGroupIndex != nil && resolvedPrimaryGroupIndex == nil
-            ? [primaryCueText]
-            : candidateCueGroupTexts
         self.primaryCueText = primaryCueText
-        self.cueGroupTexts = resolvedCueGroupTexts
-        self.primaryGroupIndex = resolvedPrimaryGroupIndex
+        if let primaryGroupIndex, cueGroupTexts.indices.contains(primaryGroupIndex) {
+            var remaining = cueGroupTexts
+            remaining.remove(at: primaryGroupIndex)
+            self.additionalCueTexts = remaining
+        } else {
+            self.additionalCueTexts = []
+        }
         self.tags = tags
         self.cueState = cueState
         self.displayIndex = displayIndex
@@ -216,12 +190,11 @@ struct SubtitleTableRowMeasurementDigest: Equatable {
         var hasher = Hasher()
         hasher.combine(row.id)
         hasher.combine(row.primaryCueID)
-        hasher.combine(row.primaryGroupIndex)
         hasher.combine(row.dateAdded)
         hasher.combine(row.displayTitle)
         hasher.combine(row.timeRange)
         hasher.combine(row.primaryCueText)
-        hasher.combine(row.cueGroupTexts)
+        hasher.combine(row.additionalCueTexts)
         hasher.combine(row.tags)
         hasher.combine(row.cueState)
         contentDigest = hasher.finalize()

@@ -335,7 +335,7 @@ struct SubtitleTableRowMenuPresentation: Identifiable, Equatable {
     var model: SubtitleTableRowActionMenuModel {
         SubtitleTableRowActionMenuModel(
             style: style,
-            showsCueGroup: showsCueGroup && target.cueGroupCopyText != nil,
+            includesCopyCueGroupText: showsCueGroup && target.cueGroupCopyText != nil,
             includesOpenFolder: includesOpenFolder
         )
     }
