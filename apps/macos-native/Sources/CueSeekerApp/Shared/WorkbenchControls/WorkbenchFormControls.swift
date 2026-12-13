@@ -295,187 +295,68 @@ struct WorkbenchFormTextArea: View {
 struct WorkbenchNumberField: View {
     struct DraftState: Equatable {
         private(set) var draft: String
-        private(set) var lastSyncedValue: Int
-
-        init(value: Int) {
-            self.draft = String(value)
-            self.lastSyncedValue = value
-        }
-
-        func effectiveDraft(currentValue: Int, isFocused: Bool) -> String {
-            if currentValue != lastSyncedValue || (!isFocused && draft != String(currentValue)) {
-                return String(currentValue)
-            }
-            return draft
-        }
-
-        mutating func applyEdit(
-            _ rawDraft: String,
-            minimum: Int,
-            maximum: Int
-        ) -> Int? {
-            let normalized = WorkbenchNumberField.normalizeIntegerDraft(rawDraft, maximum: maximum)
-            draft = normalized
-            guard !normalized.isEmpty,
-                  let parsed = Int(normalized),
-                  parsed >= minimum
-            else {
-                return nil
-            }
-            let clamped = min(parsed, maximum)
-            lastSyncedValue = clamped
-            return clamped
-        }
-
-        @discardableResult
-        mutating func commit(
-            currentValue: Int,
-            minimum: Int,
-            maximum: Int
-        ) -> Int? {
-            if currentValue != lastSyncedValue {
-                draft = String(currentValue)
-                lastSyncedValue = currentValue
-                return nil
-            }
-            let normalized = WorkbenchNumberField.normalizeIntegerDraft(draft, maximum: maximum)
-            guard !normalized.isEmpty, let parsed = Int(normalized) else {
-                let resolved = min(max(currentValue, minimum), maximum)
-                draft = String(resolved)
-                lastSyncedValue = resolved
-                return resolved != currentValue ? resolved : nil
-            }
-            let clamped = min(max(parsed, minimum), maximum)
-            draft = String(clamped)
-            lastSyncedValue = clamped
-            return clamped != currentValue ? clamped : nil
-        }
-
-        mutating func syncExternalValue(_ newValue: Int, isFocused: Bool) {
-            if newValue != lastSyncedValue || (!isFocused && draft != String(newValue)) {
-                draft = String(newValue)
-                lastSyncedValue = newValue
-            }
-        }
-
-        @discardableResult
-        mutating func commitAndStep(
-            currentValue: Int,
-            delta: Int,
-            minimum: Int,
-            maximum: Int
-        ) -> Int {
-            let lower = min(minimum, maximum)
-            let upper = max(minimum, maximum)
-            let baseValue = commit(
-                currentValue: currentValue,
-                minimum: lower,
-                maximum: upper
-            ) ?? min(max(currentValue, lower), upper)
-            let nextValue = WorkbenchNumberField.steppedValue(
-                from: baseValue,
-                delta: delta,
-                minimum: lower,
-                maximum: upper
-            )
-            draft = String(nextValue)
-            lastSyncedValue = nextValue
-            return nextValue
-        }
-    }
-
-    struct DecimalDraftState: Equatable {
-        private(set) var draft: String
         private(set) var lastSyncedValue: Double
-        let maxFractionDigits: Int
+        let allowsHundredths: Bool
 
         private func round(_ value: Double) -> Double {
-            WorkbenchNumberField.roundedDecimal(value, maxFractionDigits: maxFractionDigits)
+            WorkbenchNumberField.roundedValue(value, allowsHundredths: allowsHundredths)
         }
 
         private func format(_ value: Double) -> String {
-            WorkbenchNumberField.formatDecimal(value, maxFractionDigits: maxFractionDigits)
+            WorkbenchNumberField.formatValue(value, allowsHundredths: allowsHundredths)
         }
 
-        init(value: Double, maxFractionDigits: Int = 2) {
-            let digits = max(0, maxFractionDigits)
-            let rounded = WorkbenchNumberField.roundedDecimal(value, maxFractionDigits: digits)
-            self.maxFractionDigits = digits
-            self.draft = WorkbenchNumberField.formatDecimal(rounded, maxFractionDigits: digits)
+        init(value: Double, allowsHundredths: Bool = false) {
+            self.allowsHundredths = allowsHundredths
+            let rounded = WorkbenchNumberField.roundedValue(value, allowsHundredths: allowsHundredths)
+            self.draft = WorkbenchNumberField.formatValue(rounded, allowsHundredths: allowsHundredths)
             self.lastSyncedValue = rounded
         }
 
         func effectiveDraft(currentValue: Double, isFocused: Bool) -> String {
             let rounded = round(currentValue)
             let formatted = format(rounded)
-            if rounded != lastSyncedValue || (!isFocused && draft != formatted) {
-                return formatted
-            }
-            return draft
+            return (rounded != lastSyncedValue || (!isFocused && draft != formatted)) ? formatted : draft
         }
 
-        mutating func applyEdit(
-            _ rawDraft: String,
-            minimum: Double,
-            maximum: Double
-        ) -> Double? {
-            let normalized = WorkbenchNumberField.normalizeDecimalDraft(
-                rawDraft,
-                maximum: maximum,
-                maxFractionDigits: maxFractionDigits
+        mutating func applyEdit(_ rawDraft: String, minimum: Double, maximum: Double) -> Double? {
+            let normalized = WorkbenchNumberField.normalizeDraft(
+                rawDraft, maximum: maximum, allowsHundredths: allowsHundredths
             )
             draft = normalized
-            guard !normalized.isEmpty,
-                  normalized != ".",
-                  let parsed = Double(normalized),
-                  parsed.isFinite
-            else {
-                return nil
-            }
+            guard !normalized.isEmpty, normalized != ".",
+                  let parsed = Double(normalized), parsed.isFinite
+            else { return nil }
             let rounded = round(parsed)
-            let lower = round(minimum)
-            let upper = round(maximum)
-            guard rounded >= lower else {
-                return nil
-            }
-            let clamped = min(rounded, upper)
+            guard rounded >= round(minimum) else { return nil }
+            let clamped = min(rounded, round(maximum))
             lastSyncedValue = clamped
             return clamped
         }
 
         @discardableResult
-        mutating func commit(
-            currentValue: Double,
-            minimum: Double,
-            maximum: Double
-        ) -> Double? {
-            let currentRounded = round(currentValue)
-            if currentRounded != lastSyncedValue {
-                draft = format(currentRounded)
-                lastSyncedValue = currentRounded
+        mutating func commit(currentValue: Double, minimum: Double, maximum: Double) -> Double? {
+            let current = round(currentValue)
+            if current != lastSyncedValue {
+                draft = format(current)
+                lastSyncedValue = current
                 return nil
             }
             let lower = round(minimum)
             let upper = round(maximum)
-            let normalized = WorkbenchNumberField.normalizeDecimalDraft(
-                draft,
-                maximum: upper,
-                maxFractionDigits: maxFractionDigits
+            let normalized = WorkbenchNumberField.normalizeDraft(
+                draft, maximum: upper, allowsHundredths: allowsHundredths
             )
-            guard !normalized.isEmpty,
-                  normalized != ".",
-                  let parsed = Double(normalized),
-                  parsed.isFinite
-            else {
-                let resolved = min(max(currentRounded, lower), upper)
-                draft = format(resolved)
-                lastSyncedValue = resolved
-                return resolved != currentRounded ? resolved : nil
+            let resolved: Double
+            if !normalized.isEmpty, normalized != ".",
+               let parsed = Double(normalized), parsed.isFinite {
+                resolved = min(max(round(parsed), lower), upper)
+            } else {
+                resolved = min(max(current, lower), upper)
             }
-            let clamped = min(max(round(parsed), lower), upper)
-            draft = format(clamped)
-            lastSyncedValue = clamped
-            return clamped != currentRounded ? clamped : nil
+            draft = format(resolved)
+            lastSyncedValue = resolved
+            return resolved != current ? resolved : nil
         }
 
         mutating func syncExternalValue(_ newValue: Double, isFocused: Bool) {
@@ -496,22 +377,15 @@ struct WorkbenchNumberField: View {
         ) -> Double {
             let lower = round(min(minimum, maximum))
             let upper = round(max(minimum, maximum))
-            let currentRounded = round(currentValue)
-            let baseValue = commit(
-                currentValue: currentRounded,
-                minimum: lower,
-                maximum: upper
-            ) ?? min(max(currentRounded, lower), upper)
-            let nextValue = WorkbenchNumberField.steppedDecimalValue(
-                from: baseValue,
-                delta: delta,
-                minimum: lower,
-                maximum: upper,
-                maxFractionDigits: maxFractionDigits
+            let current = round(currentValue)
+            let base = commit(currentValue: current, minimum: lower, maximum: upper)
+                ?? min(max(current, lower), upper)
+            let next = WorkbenchNumberField.steppedValue(
+                from: base, delta: delta, minimum: lower, maximum: upper, allowsHundredths: allowsHundredths
             )
-            draft = format(nextValue)
-            lastSyncedValue = nextValue
-            return nextValue
+            draft = format(next)
+            lastSyncedValue = next
+            return next
         }
     }
 
@@ -519,12 +393,12 @@ struct WorkbenchNumberField: View {
     let minimum: Double
     let maximum: Double
     let step: Double
-    let maxFractionDigits: Int
+    let allowsHundredths: Bool
     var unit: String? = nil
     var accessibilityLabel: String = ""
     var accessibilityNodeID: String? = nil
 
-    @State private var draftState: DecimalDraftState
+    @State private var draftState: DraftState
     @State private var isFocused = false
     @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.isEnabled) private var isEnabled
@@ -548,7 +422,7 @@ struct WorkbenchNumberField: View {
             minimum: Double(minimum),
             maximum: Double(maximum),
             step: Double(max(1, step)),
-            maxFractionDigits: 0,
+            allowsHundredths: false,
             unit: unit,
             accessibilityLabel: accessibilityLabel,
             accessibilityNodeID: accessibilityNodeID
@@ -560,121 +434,53 @@ struct WorkbenchNumberField: View {
         minimum: Double,
         maximum: Double,
         step: Double,
-        maxFractionDigits: Int = 2,
+        allowsHundredths: Bool = true,
         unit: String? = nil,
         accessibilityLabel: String = "",
         accessibilityNodeID: String? = nil
     ) {
-        let digits = max(0, maxFractionDigits)
         _value = value
         self.minimum = minimum
         self.maximum = maximum
-        self.step = max(step, pow(10.0, Double(-digits)))
-        self.maxFractionDigits = digits
+        self.step = max(step, allowsHundredths ? 0.01 : 1)
+        self.allowsHundredths = allowsHundredths
         self.unit = unit
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityNodeID = accessibilityNodeID
         _draftState = State(
-            initialValue: DecimalDraftState(value: value.wrappedValue, maxFractionDigits: digits)
+            initialValue: DraftState(value: value.wrappedValue, allowsHundredths: allowsHundredths)
         )
     }
 
-    static func filterIntegerDraft(_ raw: String) -> String {
-        let prefix = raw.prefix { scalar in
-            scalar != "." && !scalar.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) })
-        }
-        return String(prefix.filter { $0.isASCII && ("0"..."9").contains($0) })
-    }
-
-    static func normalizeIntegerDraft(_ raw: String, maximum: Int) -> String {
-        let digitsOnly = filterIntegerDraft(raw)
-        guard !digitsOnly.isEmpty else {
-            return ""
-        }
-        if let parsed = Int(digitsOnly), parsed > maximum {
-            return String(maximum)
-        }
-        if Int(digitsOnly) == nil {
-            return String(maximum)
-        }
-        return digitsOnly
-    }
-
-    static func steppedValue(
-        from currentValue: Int,
-        delta: Int,
-        minimum: Int,
-        maximum: Int
-    ) -> Int {
-        let lower = min(minimum, maximum)
-        let upper = max(minimum, maximum)
-        let clampedCurrent = min(max(currentValue, lower), upper)
-        let target: Int
-        if delta > 0 {
-            target = clampedCurrent > upper - delta ? upper : clampedCurrent + delta
-        } else if delta < 0 {
-            target = clampedCurrent < lower - delta ? lower : clampedCurrent + delta
-        } else {
-            target = clampedCurrent
-        }
-        return min(max(target, lower), upper)
-    }
-
-    static func roundedDecimal(_ value: Double, maxFractionDigits: Int = 2) -> Double {
+    static func roundedValue(_ value: Double, allowsHundredths: Bool) -> Double {
         guard value.isFinite else { return 0 }
-        let digits = max(0, maxFractionDigits)
-        let scale = pow(10.0, Double(digits))
-        return (value * scale).rounded() / scale
+        return allowsHundredths ? (value * 100).rounded() / 100 : value.rounded()
     }
 
-    static func formatDecimal(_ value: Double, maxFractionDigits: Int = 2) -> String {
+    static func formatValue(_ value: Double, allowsHundredths: Bool = false) -> String {
         guard value.isFinite else { return "0" }
-        let digits = max(0, maxFractionDigits)
-        if digits == 0 {
-            return String(Int64(value.rounded()))
-        }
-        let scale = Int64(pow(10.0, Double(digits)).rounded())
-        let scaled = Int64((value * Double(scale)).rounded())
-        let sign = scaled < 0 ? "-" : ""
-        let absScaled = scaled == Int64.min ? UInt64(Int64.max) + 1 : UInt64(abs(scaled))
-        let uScale = UInt64(scale)
-        let whole = absScaled / uScale
-        let frac = absScaled % uScale
-        if frac == 0 {
-            return "\(sign)\(whole)"
-        }
-        var fracString = String(frac)
-        if fracString.count < digits {
-            fracString = String(repeating: "0", count: digits - fracString.count) + fracString
-        }
-        while fracString.last == "0" {
-            fracString.removeLast()
-        }
-        return "\(sign)\(whole).\(fracString)"
+        guard allowsHundredths else { return String(Int(value.rounded())) }
+        let hundredths = Int((value * 100).rounded())
+        let whole = hundredths / 100
+        let frac = abs(hundredths % 100)
+        if frac == 0 { return "\(whole)" }
+        if frac % 10 == 0 { return "\(whole).\(frac / 10)" }
+        return frac < 10 ? "\(whole).0\(frac)" : "\(whole).\(frac)"
     }
 
-    static func filterDecimalDraft(_ raw: String, maxFractionDigits: Int = 2) -> String {
-        let maxFrac = max(0, maxFractionDigits)
+    static func filterDraft(_ raw: String, allowsHundredths: Bool = false) -> String {
         var result = ""
         var seenDot = false
         var fractionCount = 0
         for ch in raw {
-            if ch.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) }) {
-                break
-            }
+            if ch.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) }) { break }
             if ch == "." {
-                if seenDot || maxFrac == 0 {
-                    break
-                }
+                if !allowsHundredths || seenDot { break }
                 seenDot = true
                 result.append(ch)
-                continue
-            }
-            if ch.isASCII, ("0"..."9").contains(ch) {
+            } else if ch.isASCII, ("0"..."9").contains(ch) {
                 if seenDot {
-                    guard fractionCount < maxFrac else {
-                        continue
-                    }
+                    guard fractionCount < 2 else { continue }
                     fractionCount += 1
                 }
                 result.append(ch)
@@ -683,59 +489,43 @@ struct WorkbenchNumberField: View {
         return result
     }
 
-    static func normalizeDecimalDraft(
+    static func normalizeDraft(
         _ raw: String,
         maximum: Double,
-        maxFractionDigits: Int = 2
+        allowsHundredths: Bool = false
     ) -> String {
-        let filtered = filterDecimalDraft(raw, maxFractionDigits: maxFractionDigits)
-        guard !filtered.isEmpty, filtered != "." else {
-            return filtered
+        let filtered = filterDraft(raw, allowsHundredths: allowsHundredths)
+        guard !filtered.isEmpty, filtered != "." else { return filtered }
+        guard let parsed = Double(filtered), parsed.isFinite, parsed <= maximum else {
+            return formatValue(maximum, allowsHundredths: allowsHundredths)
         }
-        if let parsed = Double(filtered), parsed.isFinite {
-            if parsed > maximum {
-                return formatDecimal(maximum, maxFractionDigits: maxFractionDigits)
-            }
-            return filtered
-        }
-        return formatDecimal(maximum, maxFractionDigits: maxFractionDigits)
+        return filtered
     }
 
-    static func steppedDecimalValue(
+    static func steppedValue(
         from currentValue: Double,
         delta: Double,
         minimum: Double,
         maximum: Double,
-        maxFractionDigits: Int = 2
+        allowsHundredths: Bool = false
     ) -> Double {
-        let lower = roundedDecimal(min(minimum, maximum), maxFractionDigits: maxFractionDigits)
-        let upper = roundedDecimal(max(minimum, maximum), maxFractionDigits: maxFractionDigits)
-        let clampedCurrent = min(
-            max(roundedDecimal(currentValue, maxFractionDigits: maxFractionDigits), lower),
-            upper
-        )
-        let target = roundedDecimal(clampedCurrent + delta, maxFractionDigits: maxFractionDigits)
-        return min(max(target, lower), upper)
+        let lower = roundedValue(min(minimum, maximum), allowsHundredths: allowsHundredths)
+        let upper = roundedValue(max(minimum, maximum), allowsHundredths: allowsHundredths)
+        let base = min(max(roundedValue(currentValue, allowsHundredths: allowsHundredths), lower), upper)
+        return min(max(roundedValue(base + delta, allowsHundredths: allowsHundredths), lower), upper)
     }
 
-    static func maxDecimalCharacterCount(
+    static func maxCharacterCount(
         minimum: Double,
         maximum: Double,
-        maxFractionDigits: Int = 2
+        allowsHundredths: Bool = false
     ) -> Int {
-        let lower = min(minimum, maximum)
-        let upper = max(minimum, maximum)
         let wholeDigits = max(
-            String(Int64(floor(abs(lower)))).count,
-            String(Int64(floor(abs(upper)))).count,
+            String(Int(floor(abs(minimum)))).count,
+            String(Int(floor(abs(maximum)))).count,
             1
         )
-        let fractionDigits = max(0, maxFractionDigits)
-        return fractionDigits > 0 ? wholeDigits + 1 + fractionDigits : wholeDigits
-    }
-
-    static func maxDigitCount(minimum: Int, maximum: Int) -> Int {
-        max(String(abs(minimum)).count, String(abs(maximum)).count, 1)
+        return allowsHundredths ? wholeDigits + 3 : wholeDigits
     }
 
     static func measuredDigitsWidth(
@@ -759,41 +549,20 @@ struct WorkbenchNumberField: View {
     }
 
     static func stepperTotalWidth(
-        minimum: Int,
-        maximum: Int,
-        unit: String?
-    ) -> CGFloat {
-        stepperTotalWidth(
-            digitCount: maxDigitCount(minimum: minimum, maximum: maximum),
-            unit: unit
-        )
-    }
-
-    static func stepperTotalWidth(
         minimum: Double,
         maximum: Double,
-        maxFractionDigits: Int = 2,
+        allowsHundredths: Bool = false,
         unit: String?
     ) -> CGFloat {
-        stepperTotalWidth(
-            digitCount: maxDecimalCharacterCount(
+        let digitsWidth = measuredDigitsWidth(
+            digitCount: maxCharacterCount(
                 minimum: minimum,
                 maximum: maximum,
-                maxFractionDigits: maxFractionDigits
-            ),
-            unit: unit
+                allowsHundredths: allowsHundredths
+            )
         )
-    }
-
-    private static func stepperTotalWidth(
-        digitCount: Int,
-        unit: String?
-    ) -> CGFloat {
-        let digitsWidth = measuredDigitsWidth(digitCount: digitCount)
         let unitWidth = measuredUnitWidth(unit)
-        let unitSectionWidth = unitWidth > 0
-            ? WorkbenchControlMetrics.redesignSpacing1 + unitWidth
-            : 0
+        let unitSectionWidth = unitWidth > 0 ? WorkbenchControlMetrics.redesignSpacing1 + unitWidth : 0
         return 2 * WorkbenchControlMetrics.redesignNumberStepperPadding
             + 2 * WorkbenchControlMetrics.redesignNumberStepperButtonSize
             + 2 * WorkbenchControlMetrics.redesignSpacing2
@@ -806,7 +575,7 @@ struct WorkbenchNumberField: View {
     }
 
     private var roundedValue: Double {
-        Self.roundedDecimal(value, maxFractionDigits: maxFractionDigits)
+        Self.roundedValue(value, allowsHundredths: allowsHundredths)
     }
 
     var body: some View {
@@ -814,13 +583,13 @@ struct WorkbenchNumberField: View {
         let totalWidth = Self.stepperTotalWidth(
             minimum: minimum,
             maximum: maximum,
-            maxFractionDigits: maxFractionDigits,
+            allowsHundredths: allowsHundredths,
             unit: normalizedUnit
         )
         let decreaseEnabled = isEnabled
-            && currentValue > Self.roundedDecimal(minimum, maxFractionDigits: maxFractionDigits)
+            && currentValue > Self.roundedValue(minimum, allowsHundredths: allowsHundredths)
         let increaseEnabled = isEnabled
-            && currentValue < Self.roundedDecimal(maximum, maxFractionDigits: maxFractionDigits)
+            && currentValue < Self.roundedValue(maximum, allowsHundredths: allowsHundredths)
         let decreaseNodeID = accessibilityNodeID.map { "\($0).decrease" }
         let increaseNodeID = accessibilityNodeID.map { "\($0).increase" }
 
@@ -858,10 +627,10 @@ struct WorkbenchNumberField: View {
                     usesMonospacedDigits: true,
                     accessibilityLabel: accessibilityLabel,
                     normalizeDraft: { raw in
-                        Self.normalizeDecimalDraft(
+                        Self.normalizeDraft(
                             raw,
                             maximum: maximum,
-                            maxFractionDigits: maxFractionDigits
+                            allowsHundredths: allowsHundredths
                         )
                     },
                     onFocusChange: {

@@ -724,6 +724,39 @@ struct PlaybackShortcutKeymap: Equatable, Sendable {
             !action.surfaces.isDisjoint(with: surface) && effectiveKey(for: action) == key
         }
     }
+
+    /// Shared window-level shortcut gate across Main Workbench, Task Panel, and Settings windows.
+    @MainActor
+    func dispatchWindowShortcut(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        in surface: PlaybackShortcutSurface,
+        isEditableFocused: Bool = false,
+        respectsTextInput: Bool = true,
+        window: NSWindow? = nil,
+        perform: (PlaybackShortcutAction) -> Bool
+    ) -> Bool {
+        let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
+        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: flags)
+        guard !key.isSystemOrWindowKey else { return false }
+        if respectsTextInput {
+            if isEditableFocused, key.isReservedForFocusedTextInput { return false }
+            if flags == .command,
+               keyCode == UInt16(kVK_ANSI_C),
+               CueSeekerWindow.canCopyTextSelection(in: window) {
+                return false
+            }
+        }
+        guard (window as? CueSeekerWindow)?.keyboardActivationState.allows(
+            keyCode: keyCode,
+            modifierFlags: flags,
+            isRepeat: isRepeat
+        ) ?? true else { return false }
+        guard let action = action(for: key, in: surface) else { return false }
+        guard !isRepeat || action.allowsKeyRepeat else { return true }
+        return perform(action)
+    }
 }
 
 /// The keymap as Settings changes it, kept across launches.

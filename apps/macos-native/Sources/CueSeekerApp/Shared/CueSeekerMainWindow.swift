@@ -205,6 +205,15 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
+    func allowsKeyboardActivation(for event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        keyboardActivationState.allows(
+            keyCode: event.keyCode,
+            modifierFlags: flags,
+            isRepeat: event.isARepeat
+        )
+    }
+
+    @MainActor
     private func observeKeyboardStateEvent(_ event: NSEvent) {
         guard isKeyWindow, event.window == nil || event.window === self else { return }
         switch event.type {

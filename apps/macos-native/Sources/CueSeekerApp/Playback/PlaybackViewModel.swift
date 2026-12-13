@@ -972,15 +972,9 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     static func clampedPlaybackSpeed(_ value: Double) -> Double {
-        guard value.isFinite else {
-            return defaultPlaybackSpeed
-        }
-
-        let rounded = (value * 100).rounded() / 100
-        return min(
-            max(rounded, minimumPlaybackSpeed),
-            maximumPlaybackSpeed
-        )
+        guard value.isFinite else { return defaultPlaybackSpeed }
+        let rounded = WorkbenchNumberField.roundedValue(value, allowsHundredths: true)
+        return min(max(rounded, minimumPlaybackSpeed), maximumPlaybackSpeed)
     }
 
     private func updatePlaybackTime(
@@ -1034,17 +1028,8 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     static func formatSpeed(_ speed: Double) -> String {
-        guard speed.isFinite else {
-            return "1×"
-        }
-        let hundredths = Int((speed * 100).rounded())
-        if hundredths % 100 == 0 {
-            return "\(hundredths / 100)×"
-        }
-        if hundredths % 10 == 0 {
-            return String(format: "%.1f×", Double(hundredths) / 100)
-        }
-        return String(format: "%.2f×", Double(hundredths) / 100)
+        guard speed.isFinite else { return "1×" }
+        return "\(WorkbenchNumberField.formatValue(speed, allowsHundredths: true))×"
     }
 }
 

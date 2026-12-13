@@ -898,13 +898,9 @@ extension PlaybackStore {
         case .togglePlaybackSpeed:
             viewModel.togglePlaybackSpeed()
             return true
-        case .speedUp:
+        case .speedUp, .speedDown:
             let step = settings?.playbackSpeedInterval ?? SettingsStore.playbackSpeedIntervalDefault
-            viewModel.adjustSpeed(by: step)
-            return true
-        case .speedDown:
-            let step = settings?.playbackSpeedInterval ?? SettingsStore.playbackSpeedIntervalDefault
-            viewModel.adjustSpeed(by: -step)
+            viewModel.adjustSpeed(by: playbackShortcut == .speedUp ? step : -step)
             return true
         case .returnToWorkbench:
             coordinator?.returnToWorkbenchFromPlayback()

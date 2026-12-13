@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 import CueSeekerCore
@@ -347,8 +346,8 @@ final class SettingsStore: ObservableObject {
             forKey: Self.seekBackwardIntervalSecondsKey,
             from: userDefaults
         )
-        self.playbackSpeedInterval = Self.loadPlaybackSpeedInterval(
-            from: userDefaults
+        self.playbackSpeedInterval = Self.clampedPlaybackSpeedInterval(
+            userDefaults.double(forKey: Self.playbackSpeedIntervalKey)
         )
         self.defaultCurrentCuePreference = Self.loadDefaultCurrentCuePreference(
             from: userDefaults
@@ -724,23 +723,10 @@ final class SettingsStore: ObservableObject {
         )
     }
 
-    private static func loadPlaybackSpeedInterval(
-        from userDefaults: UserDefaults
-    ) -> Double {
-        clampedPlaybackSpeedInterval(
-            userDefaults.double(forKey: playbackSpeedIntervalKey)
-        )
-    }
-
     static func clampedPlaybackSpeedInterval(_ interval: Double) -> Double {
-        guard interval.isFinite else {
-            return playbackSpeedIntervalDefault
-        }
-        let rounded = (interval * 100).rounded() / 100
-        return min(
-            max(rounded, playbackSpeedIntervalMinimum),
-            playbackSpeedIntervalMaximum
-        )
+        guard interval.isFinite else { return playbackSpeedIntervalDefault }
+        let rounded = WorkbenchNumberField.roundedValue(interval, allowsHundredths: true)
+        return min(max(rounded, playbackSpeedIntervalMinimum), playbackSpeedIntervalMaximum)
     }
 
     private static func loadDefaultCurrentCuePreference(
@@ -1059,16 +1045,10 @@ final class SettingsStore: ObservableObject {
     }
 
     @discardableResult
-    func navigateSettingsHistory(
-        isForward: Bool,
-        in window: NSWindow? = nil
-    ) -> Bool {
-        guard canHandleSettingsWindowNavigation else {
-            return false
-        }
-        guard isForward ? canGoForwardInSettings : canGoBackInSettings else {
-            return false
-        }
+    func navigateSettingsHistory(isForward: Bool, in window: NSWindow? = nil) -> Bool {
+        guard canHandleSettingsWindowNavigation,
+              isForward ? canGoForwardInSettings : canGoBackInSettings
+        else { return false }
         let targetWindow = window ?? interfaceLayers.window
         targetWindow?.makeFirstResponder(nil)
         _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
@@ -1084,60 +1064,29 @@ final class SettingsStore: ObservableObject {
         isEditableFocused: Bool,
         window: NSWindow? = nil
     ) -> Bool {
-        guard canHandleSettingsWindowNavigation else {
-            return false
-        }
-        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
-        if isEditableFocused, key.isReservedForFocusedTextInput {
-            return false
-        }
-        if key.modifierFlags == .command,
-           keyCode == UInt16(kVK_ANSI_C),
-           CueSeekerWindow.canCopyTextSelection(in: window)
-        {
-            return false
-        }
-        guard let action = playbackShortcuts.keymap.action(for: key, in: .settingsWindow) else {
-            return false
-        }
-        guard !isRepeat || action.allowsKeyRepeat else {
-            return true
-        }
-        switch action {
-        case .navigateBack:
-            return navigateSettingsHistory(isForward: false, in: window)
-        case .navigateForward:
-            return navigateSettingsHistory(isForward: true, in: window)
-        default:
-            return false
+        guard canHandleSettingsWindowNavigation else { return false }
+        return playbackShortcuts.keymap.dispatchWindowShortcut(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            in: .settingsWindow,
+            isEditableFocused: isEditableFocused,
+            window: window
+        ) { action in
+            switch action {
+            case .navigateBack: navigateSettingsHistory(isForward: false, in: window)
+            case .navigateForward: navigateSettingsHistory(isForward: true, in: window)
+            default: false
+            }
         }
     }
 
-    func handleWindowCommandKeyEquivalent(
-        _ event: NSEvent,
-        in window: NSWindow
-    ) -> Bool {
-        if shortcutRecorder.handleKey(event) {
-            return true
-        }
+    func handleWindowCommandKeyEquivalent(_ event: NSEvent, in window: NSWindow) -> Bool {
+        if shortcutRecorder.handleKey(event) { return true }
         let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
         guard flags.contains(.command),
-              canHandleSettingsWindowNavigation,
               !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
-        else {
-            return false
-        }
-        let shortcutKey = PlaybackShortcutKey(keyCode: event.keyCode, modifierFlags: flags)
-        guard !shortcutKey.isSystemOrWindowKey else {
-            return false
-        }
-        guard (window as? CueSeekerWindow)?.keyboardActivationState.allows(
-            keyCode: event.keyCode,
-            modifierFlags: flags,
-            isRepeat: event.isARepeat
-        ) ?? true else {
-            return false
-        }
+        else { return false }
         return handleSettingsShortcutKey(
             keyCode: event.keyCode,
             modifierFlags: flags,
@@ -1166,14 +1115,8 @@ final class SettingsStore: ObservableObject {
         }
         guard !hasBlockingOpenMenu else { return .unhandled }
         guard (event.keyCode == MenuGate.tabKeyCode && flags == .shift)
-                || (targetWindow as? CueSeekerWindow)?.keyboardActivationState.allows(
-                    keyCode: event.keyCode,
-                    modifierFlags: flags,
-                    isRepeat: event.isARepeat
-                ) ?? true
-        else {
-            return .unhandled
-        }
+                || (targetWindow as? CueSeekerWindow)?.allowsKeyboardActivation(for: event, flags: flags) ?? true
+        else { return .unhandled }
 
         if confirmation.session != nil {
             guard !interfaceLayers.hasUncoveredOpenMenu, let accessibility else { return .unhandled }

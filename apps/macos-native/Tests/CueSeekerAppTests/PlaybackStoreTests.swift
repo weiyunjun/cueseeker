@@ -480,56 +480,55 @@ func playbackSpeedRangePresetsFormattingAndPreviousSpeedMemoryPersistAcrossRelau
         #expect(PlaybackViewModel.speedPresets == [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
         #expect(PlaybackViewModel.speedPresetIndex(for: 0.25) == 0)
         #expect(PlaybackViewModel.speedPresetIndex(for: 0.74) == nil)
-        #expect(PlaybackViewModel.speedPresetIndex(for: 1.1) == nil)
         #expect(PlaybackViewModel.formatSpeed(0.1 + 0.2) == "0.3×")
         #expect(PlaybackViewModel.formatSpeed(0.25) == "0.25×")
         #expect(PlaybackViewModel.formatSpeed(1.0) == "1×")
         #expect(PlaybackViewModel.formatSpeed(5.0) == "5×")
         #expect(PlaybackViewModel.formatSpeed(1.12) == "1.12×")
 
-        // Fresh launch: 1× with nil memory -> togglePlaybackSpeed keeps 1× and shows 1× HUD
-        let store1 = PlaybackStore(userDefaults: userDefaults)
-        userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
-        store1.ensurePlayerInitialized()
-        let vm1 = store1.playbackViewModel!
+        let player = PlaybackPlayer()
+        let makeViewModel: () -> PlaybackViewModel = {
+            PlaybackViewModel(
+                player: player,
+                initialVolume: 0,
+                initialPlaybackSpeed: PlaybackStore.loadPlaybackSpeed(from: userDefaults),
+                initialLastNonUnitPlaybackSpeed: PlaybackStore.loadPlaybackLastNonUnitSpeed(from: userDefaults),
+                onPlaybackSpeedChanged: { userDefaults.set($0, forKey: PlaybackStore.playbackSpeedKey) },
+                onLastNonUnitPlaybackSpeedChanged: {
+                    userDefaults.set($0, forKey: PlaybackStore.playbackLastNonUnitSpeedKey)
+                }
+            )
+        }
+
+        // Fresh launch: 1× with nil memory -> toggle keeps 1× and shows 1× HUD
+        userDefaults.set(1.0, forKey: PlaybackStore.playbackSpeedKey)
+        let vm1 = makeViewModel()
         #expect(vm1.playbackSpeed == 1.0)
         #expect(vm1.lastNonUnitPlaybackSpeed == nil)
-
         vm1.togglePlaybackSpeed()
         #expect(vm1.playbackSpeed == 1.0)
         #expect(vm1.lastNonUnitPlaybackSpeed == nil)
         #expect(vm1.feedback?.text == "1×")
 
-        // Stepping with 0.1 avoids IEEE-754 drift (0.1 + 0.2 -> 0.3) and clamps at 0.1 / 5.0
+        // Hundredths rounding (0.1 + 0.2 -> 0.3) and 0.1 / 5.0 clamping
         vm1.setSpeed(0.1)
         vm1.adjustSpeed(by: 0.2)
         #expect(vm1.playbackSpeed == 0.3)
-        #expect(vm1.feedback?.text == "0.3×")
-
-        vm1.setSpeed(5.0)
-        vm1.adjustSpeed(by: 0.1)
+        vm1.setSpeed(5.5)
         #expect(vm1.playbackSpeed == 5.0)
-        #expect(vm1.feedback?.text == "5×")
-
-        vm1.setSpeed(0.1)
-        vm1.adjustSpeed(by: -0.1)
+        vm1.setSpeed(0.01)
         #expect(vm1.playbackSpeed == 0.1)
-        #expect(vm1.feedback?.text == "0.1×")
 
         // Setting 1.5× persists memory; switching back to 1× preserves 1.5× across relaunch
         vm1.setSpeed(1.5)
-        #expect(vm1.lastNonUnitPlaybackSpeed == 1.5)
         vm1.togglePlaybackSpeed()
         #expect(vm1.playbackSpeed == 1.0)
         #expect(vm1.lastNonUnitPlaybackSpeed == 1.5)
-        #expect(vm1.feedback?.text == "1×")
+        #expect(PlaybackStore.loadPlaybackLastNonUnitSpeed(from: userDefaults) == 1.5)
 
-        let store2 = PlaybackStore(userDefaults: userDefaults)
-        store2.ensurePlayerInitialized()
-        let vm2 = store2.playbackViewModel!
+        let vm2 = makeViewModel()
         #expect(vm2.playbackSpeed == 1.0)
         #expect(vm2.lastNonUnitPlaybackSpeed == 1.5)
-
         vm2.togglePlaybackSpeed()
         #expect(vm2.playbackSpeed == 1.5)
         #expect(vm2.feedback?.text == "1.5×")

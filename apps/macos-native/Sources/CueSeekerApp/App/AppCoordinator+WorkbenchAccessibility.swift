@@ -189,24 +189,22 @@ extension AppCoordinator {
     private func handleTaskPanelShortcutKey(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
-        isRepeat: Bool
+        isRepeat: Bool,
+        window: NSWindow? = nil
     ) -> Bool {
-        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
-        guard let action = settings.playbackShortcuts.keymap.action(for: key, in: .taskPanel) else {
-            return false
-        }
-        guard !isRepeat || action.allowsKeyRepeat else {
-            return true
-        }
-        switch action {
-        case .previousTab:
-            _ = cycleTaskPanelTab(forward: false)
-            return true
-        case .nextTab:
-            _ = cycleTaskPanelTab(forward: true)
-            return true
-        default:
-            return false
+        settings.playbackShortcuts.keymap.dispatchWindowShortcut(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            in: .taskPanel,
+            respectsTextInput: false,
+            window: window
+        ) { action in
+            switch action {
+            case .previousTab: _ = cycleTaskPanelTab(forward: false); return true
+            case .nextTab: _ = cycleTaskPanelTab(forward: true); return true
+            default: return false
+            }
         }
     }
 
@@ -217,44 +215,25 @@ extension AppCoordinator {
         isEditableFocused: Bool,
         window: NSWindow?
     ) -> Bool {
-        let key = PlaybackShortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
-        if isEditableFocused, key.isReservedForFocusedTextInput {
-            return false
-        }
-        if key.modifierFlags == .command,
-           keyCode == UInt16(kVK_ANSI_C),
-           CueSeekerWindow.canCopyTextSelection(in: window)
-        {
-            return false
-        }
         let surface: PlaybackShortcutSurface = workbenchLayout.currentRoute == .recent
-            ? .workbenchRecent
-            : .workbench
-        guard let action = settings.playbackShortcuts.keymap.action(for: key, in: surface) else {
-            return false
-        }
-        guard !isRepeat || action.allowsKeyRepeat else {
-            return true
-        }
-        switch action {
-        case .toggleSidebar:
-            toggleWorkbenchSidebarVisibilityFromUser()
-            return true
-        case .navigateBack:
-            return handleWorkbenchMouseSideNavigation(isForward: false, in: window)
-        case .navigateForward:
-            return handleWorkbenchMouseSideNavigation(isForward: true, in: window)
-        case .openTasks:
-            _ = openTasksFromShortcut()
-            return true
-        case .previousTab:
-            _ = cycleWorkbenchRecentSection(forward: false)
-            return true
-        case .nextTab:
-            _ = cycleWorkbenchRecentSection(forward: true)
-            return true
-        default:
-            return false
+            ? .workbenchRecent : .workbench
+        return settings.playbackShortcuts.keymap.dispatchWindowShortcut(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            in: surface,
+            isEditableFocused: isEditableFocused,
+            window: window
+        ) { action in
+            switch action {
+            case .toggleSidebar: toggleWorkbenchSidebarVisibilityFromUser(); return true
+            case .navigateBack: return handleWorkbenchMouseSideNavigation(isForward: false, in: window)
+            case .navigateForward: return handleWorkbenchMouseSideNavigation(isForward: true, in: window)
+            case .openTasks: _ = openTasksFromShortcut(); return true
+            case .previousTab: _ = cycleWorkbenchRecentSection(forward: false); return true
+            case .nextTab: _ = cycleWorkbenchRecentSection(forward: true); return true
+            default: return false
+            }
         }
     }
 
@@ -288,22 +267,12 @@ extension AppCoordinator {
             )
         }
         guard !interfaceLayers.hasUncoveredOpenMenu,
-              (window as? CueSeekerWindow)?.keyboardActivationState.allows(
-                  keyCode: event.keyCode,
-                  modifierFlags: flags,
-                  isRepeat: event.isARepeat
-              ) ?? true
-        else {
-            return false
-        }
+              (window as? CueSeekerWindow)?.allowsKeyboardActivation(for: event, flags: flags) ?? true
+        else { return false }
         if let dialogID = activeDialogAccessibilityID() {
-            guard dialogID == .taskPanel else {
-                return false
-            }
+            guard dialogID == .taskPanel else { return false }
             return handleTaskPanelShortcutKey(
-                keyCode: event.keyCode,
-                modifierFlags: flags,
-                isRepeat: event.isARepeat
+                keyCode: event.keyCode, modifierFlags: flags, isRepeat: event.isARepeat, window: window
             )
         }
         guard !interfaceLayers.hasOpenDialog else {
@@ -407,14 +376,8 @@ extension AppCoordinator {
             return .unhandled
         }
         guard (event.keyCode == MenuGate.tabKeyCode && flags == .shift)
-                || (window as? CueSeekerWindow)?.keyboardActivationState.allows(
-                    keyCode: event.keyCode,
-                    modifierFlags: flags,
-                    isRepeat: event.isARepeat
-                ) ?? true
-        else {
-            return .unhandled
-        }
+                || (window as? CueSeekerWindow)?.allowsKeyboardActivation(for: event, flags: flags) ?? true
+        else { return .unhandled }
         let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
 
         if let dialogID = activeDialogAccessibilityID() {

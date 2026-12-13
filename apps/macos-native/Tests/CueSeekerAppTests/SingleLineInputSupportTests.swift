@@ -22,13 +22,13 @@ struct SingleLineInputSupportTests {
         #expect(caretAfterStrippedChars == 2)
 
         let numberRaw = "12ab34"
-        let numberNormalized = WorkbenchNumberField.normalizeIntegerDraft(numberRaw, maximum: 9_999)
+        let numberNormalized = WorkbenchNumberField.normalizeDraft(numberRaw, maximum: 9_999)
         #expect(numberNormalized == "1234")
         let numberCaret = WorkbenchSingleLineInputSupport.normalizedSelectionLocation(
             in: numberRaw,
             rawSelectionLocation: 4,
             normalizedText: numberNormalized,
-            normalize: { WorkbenchNumberField.normalizeIntegerDraft($0, maximum: 9_999) }
+            normalize: { WorkbenchNumberField.normalizeDraft($0, maximum: 9_999) }
         )
         #expect(numberCaret == 2)
     }
