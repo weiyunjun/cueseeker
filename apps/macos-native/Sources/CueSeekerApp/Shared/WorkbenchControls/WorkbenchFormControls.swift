@@ -879,26 +879,6 @@ struct WorkbenchFormLabel: View {
     }
 }
 
-private struct WorkbenchDialogFormLabelWidthKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
-}
-
-extension EnvironmentValues {
-    var workbenchDialogFormLabelWidth: CGFloat? {
-        get { self[WorkbenchDialogFormLabelWidthKey.self] }
-        set { self[WorkbenchDialogFormLabelWidthKey.self] = newValue }
-    }
-}
-
-extension View {
-    func workbenchDialogFormLabelColumnWidth(for labels: [String]) -> some View {
-        environment(
-            \.workbenchDialogFormLabelWidth,
-            WorkbenchControlMetrics.dialogFormLabelColumnWidth(for: labels)
-        )
-    }
-}
-
 private struct WorkbenchFormFieldContainer<Content: View>: View {
     let label: String
     let validationMessage: String?
@@ -928,40 +908,43 @@ private struct WorkbenchDialogFormRow<Content: View, TrailingAccessory: View>: V
     let label: String
     let validationMessage: String?
     let reservesValidationLine: Bool
+    var accessibilityIdentifier: String? = nil
     @ViewBuilder let content: Content
     @ViewBuilder let trailingAccessory: TrailingAccessory
 
-    @Environment(\.workbenchDialogFormLabelWidth) private var sharedLabelWidth
-
-    private var resolvedLabelWidth: CGFloat {
-        sharedLabelWidth ?? WorkbenchControlMetrics.dialogFormLabelColumnWidth(for: [label])
-    }
-
     var body: some View {
-        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+        GridRow(alignment: .top) {
             WorkbenchFormLabel(text: label, lineLimit: 1)
                 .frame(
-                    width: resolvedLabelWidth,
                     height: WorkbenchControlMetrics.redesignFieldHeight,
                     alignment: .leading
                 )
 
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                if TrailingAccessory.self == EmptyView.self {
-                    content
-                } else {
-                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                        content
-                        trailingAccessory
-                    }
-                }
-
-                WorkbenchValidationMessage(
-                    text: validationMessage,
-                    reservesLine: reservesValidationLine
-                )
+            if let accessibilityIdentifier {
+                fieldColumn.accessibilityIdentifier(accessibilityIdentifier)
+            } else {
+                fieldColumn
             }
         }
+    }
+
+    private var fieldColumn: some View {
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
+            if TrailingAccessory.self == EmptyView.self {
+                content
+            } else {
+                HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                    content
+                    trailingAccessory
+                }
+            }
+
+            WorkbenchValidationMessage(
+                text: validationMessage,
+                reservesLine: reservesValidationLine
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1083,6 +1066,7 @@ struct WorkbenchDialogFormTextField<TrailingAccessory: View>: View {
     var maxCharacterCount: Int? = nil
     var normalizeDraft: ((String) -> String)? = nil
     var accessibilityNodeID: String? = nil
+    var accessibilityIdentifier: String? = nil
     var onSubmit: (() -> Void)? = nil
     @ViewBuilder var trailingAccessory: () -> TrailingAccessory
 
@@ -1097,6 +1081,7 @@ struct WorkbenchDialogFormTextField<TrailingAccessory: View>: View {
             label: label,
             validationMessage: validationMessage,
             reservesValidationLine: reservesValidationLine,
+            accessibilityIdentifier: accessibilityIdentifier,
             content: {
                 WorkbenchSingleLineTextInput(
                     placeholder: placeholder,
@@ -1137,16 +1122,16 @@ struct WorkbenchDialogFormTextField<TrailingAccessory: View>: View {
                     isEnabled: isEnabled,
                     accessibilityNodeID: accessibilityNodeID
                 )
+                .onDisappear {
+                    workbenchAccessibility?.unregisterTextInput(
+                        accessibilityNodeID,
+                        in: accessibilityScope,
+                        ownerToken: fieldRef.field.map(ObjectIdentifier.init)
+                    )
+                }
             },
             trailingAccessory: trailingAccessory
         )
-        .onDisappear {
-            workbenchAccessibility?.unregisterTextInput(
-                accessibilityNodeID,
-                in: accessibilityScope,
-                ownerToken: fieldRef.field.map(ObjectIdentifier.init)
-            )
-        }
     }
 }
 
@@ -1162,6 +1147,7 @@ extension WorkbenchDialogFormTextField where TrailingAccessory == EmptyView {
         maxCharacterCount: Int? = nil,
         normalizeDraft: ((String) -> String)? = nil,
         accessibilityNodeID: String? = nil,
+        accessibilityIdentifier: String? = nil,
         onSubmit: (() -> Void)? = nil
     ) {
         self.init(
@@ -1175,6 +1161,7 @@ extension WorkbenchDialogFormTextField where TrailingAccessory == EmptyView {
             maxCharacterCount: maxCharacterCount,
             normalizeDraft: normalizeDraft,
             accessibilityNodeID: accessibilityNodeID,
+            accessibilityIdentifier: accessibilityIdentifier,
             onSubmit: onSubmit,
             trailingAccessory: { EmptyView() }
         )
@@ -1190,6 +1177,7 @@ struct WorkbenchDialogFormPasswordField: View {
     var showsErrorBorder: Bool = false
     var maxCharacterCount: Int? = nil
     var accessibilityNodeID: String? = nil
+    var accessibilityIdentifier: String? = nil
     var onSubmit: (() -> Void)?
 
     @State private var isFocused = false
@@ -1203,6 +1191,7 @@ struct WorkbenchDialogFormPasswordField: View {
             label: label,
             validationMessage: validationMessage,
             reservesValidationLine: reservesValidationLine,
+            accessibilityIdentifier: accessibilityIdentifier,
             content: {
                 WorkbenchSecureSingleLineInput(
                     text: $text,
@@ -1236,15 +1225,15 @@ struct WorkbenchDialogFormPasswordField: View {
                     isEnabled: isEnabled,
                     accessibilityNodeID: accessibilityNodeID
                 )
+                .onDisappear {
+                    workbenchAccessibility?.unregisterTextInput(
+                        accessibilityNodeID,
+                        in: accessibilityScope,
+                        ownerToken: fieldRef.field.map(ObjectIdentifier.init)
+                    )
+                }
             },
             trailingAccessory: { EmptyView() }
         )
-        .onDisappear {
-            workbenchAccessibility?.unregisterTextInput(
-                accessibilityNodeID,
-                in: accessibilityScope,
-                ownerToken: fieldRef.field.map(ObjectIdentifier.init)
-            )
-        }
     }
 }

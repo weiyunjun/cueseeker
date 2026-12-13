@@ -27,20 +27,6 @@ enum WorkbenchControlMetrics {
     static let redesignControlPaddingX: CGFloat = 14
     /// --padding-field-x: 10px
     static let redesignFieldPaddingX: CGFloat = 10
-    /// Shared label-column width for horizontal two-column dialog forms: the
-    /// widest single-line label in the current language at 14pt Medium.
-    static func dialogFormLabelColumnWidth(for labels: [String]) -> CGFloat {
-        let font = NSFont.systemFont(
-            ofSize: redesignFontSizeControl,
-            weight: .medium
-        )
-        return labels.reduce(0) { maxWidth, label in
-            max(
-                maxWidth,
-                WorkbenchSelectableTextNSView.measuredSingleLineWidth(for: label, font: font)
-            )
-        }
-    }
     /// Provisional --size-inline-clear-symbol-font-size-macos: 14px icon box (document: 11pt)
     static let inlineClearSymbolFontSizeMacOS: CGFloat = 14
     /// --size-inline-clear-icon: 16px
@@ -75,31 +61,9 @@ enum WorkbenchControlMetrics {
     static let redesignDialogCloseGlyphInk: CGFloat =
         redesignDialogCloseIconSize * 144 / 256
         + (AppIconLineWidth.bySize[redesignDialogCloseIconSize] ?? 0)
-    /// Right-side empty padding between an icon button's box edge and the
-    /// visible stroke ink of a glyph when flush-aligned to dialog bounds.
-    static func iconButtonTrailingInkSlack(
-        for icon: AppIcon,
-        iconSize: CGFloat = redesignControlIconSize,
-        boxSize: CGFloat = redesignIconButtonSize
-    ) -> CGFloat {
-        let glyphGridRightFraction: CGFloat
-        switch icon {
-        case .x:
-            glyphGridRightFraction = 200 / 256
-        default:
-            return 0
-        }
-        let lineWidth = AppIconLineWidth.bySize[iconSize] ?? 0
-        let inkTrailingEdge = iconSize * glyphGridRightFraction + lineWidth / 2
-        return (boxSize - iconSize) / 2 + iconSize - inkTrailingEdge
-    }
     /// The slack the close button's box keeps around its glyph on each side.
     static let redesignDialogCloseBoxSlack: CGFloat =
-        iconButtonTrailingInkSlack(
-            for: .x,
-            iconSize: redesignDialogCloseIconSize,
-            boxSize: redesignDialogCloseButtonSize
-        )
+        (redesignDialogCloseButtonSize - redesignDialogCloseGlyphInk) / 2
     /// --inset-dialog: 24px. Every dialog edge keeps the same visual inset,
     /// measured to what is visible: the text box for a text's horizontal edge,
     /// the cap line for the title's top, the visible border for a control, and

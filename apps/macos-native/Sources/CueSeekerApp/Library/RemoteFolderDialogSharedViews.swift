@@ -47,44 +47,35 @@ private struct WebDAVConnectionFields: View {
     @ObservedObject var session: WebDAVFolderDialogSession
 
     var body: some View {
-        let addressLabel = L("webdav.field.address")
-        let usernameLabel = L("webdav.field.username")
-        let passwordLabel = L("webdav.field.password")
-        Group {
-            WorkbenchDialogFormTextField(
-                label: addressLabel,
-                placeholder: "",
-                text: $session.address,
-                maxCharacterCount: 1024,
-                normalizeDraft: WebDAVAddress.decodedDisplayAddress,
-                accessibilityNodeID: AccessibilityNodeID.remoteAddress
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("webdav-address")
+        WorkbenchDialogFormTextField(
+            label: L("webdav.field.address"),
+            placeholder: "",
+            text: $session.address,
+            maxCharacterCount: 1024,
+            normalizeDraft: WebDAVAddress.decodedDisplayAddress,
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress,
+            accessibilityIdentifier: "webdav-address"
+        )
 
-            WorkbenchDialogFormTextField(
-                label: usernameLabel,
-                placeholder: "",
-                text: $session.username,
-                maxCharacterCount: 256,
-                accessibilityNodeID: AccessibilityNodeID.remoteUsername
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("webdav-username")
+        WorkbenchDialogFormTextField(
+            label: L("webdav.field.username"),
+            placeholder: "",
+            text: $session.username,
+            maxCharacterCount: 256,
+            accessibilityNodeID: AccessibilityNodeID.remoteUsername,
+            accessibilityIdentifier: "webdav-username"
+        )
 
-            WorkbenchDialogFormPasswordField(
-                label: passwordLabel,
-                placeholder: "",
-                text: $session.password,
-                validationMessage: session.validationMessage,
-                reservesValidationLine: true,
-                maxCharacterCount: 256,
-                accessibilityNodeID: AccessibilityNodeID.remotePassword
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("webdav-password")
-        }
-        .workbenchDialogFormLabelColumnWidth(for: [addressLabel, usernameLabel, passwordLabel])
+        WorkbenchDialogFormPasswordField(
+            label: L("webdav.field.password"),
+            placeholder: "",
+            text: $session.password,
+            validationMessage: session.validationMessage,
+            reservesValidationLine: true,
+            maxCharacterCount: 256,
+            accessibilityNodeID: AccessibilityNodeID.remotePassword,
+            accessibilityIdentifier: "webdav-password"
+        )
     }
 }
 
@@ -94,55 +85,44 @@ private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigPr
     let normalizeAddress: (String) -> String
 
     var body: some View {
-        let addressLabel = L("\(schemePrefix).field.address")
-        let portLabel = L("\(schemePrefix).field.port")
-        let usernameLabel = L("\(schemePrefix).field.username")
-        let passwordLabel = L("\(schemePrefix).field.password")
-        Group {
-            WorkbenchDialogFormTextField(
-                label: addressLabel,
-                placeholder: "",
-                text: $session.address,
-                maxCharacterCount: 1024,
-                normalizeDraft: normalizeAddress,
-                accessibilityNodeID: AccessibilityNodeID.remoteAddress
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("\(schemePrefix)-address")
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.address"),
+            placeholder: "",
+            text: $session.address,
+            maxCharacterCount: 1024,
+            normalizeDraft: normalizeAddress,
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress,
+            accessibilityIdentifier: "\(schemePrefix)-address"
+        )
 
-            WorkbenchDialogFormTextField(
-                label: portLabel,
-                placeholder: "",
-                text: $session.port,
-                maxCharacterCount: 5,
-                accessibilityNodeID: AccessibilityNodeID.remotePort
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("\(schemePrefix)-port")
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.port"),
+            placeholder: "",
+            text: $session.port,
+            maxCharacterCount: 5,
+            accessibilityNodeID: AccessibilityNodeID.remotePort,
+            accessibilityIdentifier: "\(schemePrefix)-port"
+        )
 
-            WorkbenchDialogFormTextField(
-                label: usernameLabel,
-                placeholder: "",
-                text: $session.username,
-                maxCharacterCount: 256,
-                accessibilityNodeID: AccessibilityNodeID.remoteUsername
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("\(schemePrefix)-username")
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.username"),
+            placeholder: "",
+            text: $session.username,
+            maxCharacterCount: 256,
+            accessibilityNodeID: AccessibilityNodeID.remoteUsername,
+            accessibilityIdentifier: "\(schemePrefix)-username"
+        )
 
-            WorkbenchDialogFormPasswordField(
-                label: passwordLabel,
-                placeholder: "",
-                text: $session.password,
-                validationMessage: session.validationMessage,
-                reservesValidationLine: true,
-                maxCharacterCount: 256,
-                accessibilityNodeID: AccessibilityNodeID.remotePassword
-            )
-            .disabled(session.isSubmitting)
-            .accessibilityIdentifier("\(schemePrefix)-password")
-        }
-        .workbenchDialogFormLabelColumnWidth(for: [addressLabel, portLabel, usernameLabel, passwordLabel])
+        WorkbenchDialogFormPasswordField(
+            label: L("\(schemePrefix).field.password"),
+            placeholder: "",
+            text: $session.password,
+            validationMessage: session.validationMessage,
+            reservesValidationLine: true,
+            maxCharacterCount: 256,
+            accessibilityNodeID: AccessibilityNodeID.remotePassword,
+            accessibilityIdentifier: "\(schemePrefix)-password"
+        )
     }
 }
 
@@ -159,10 +139,9 @@ private struct NFSConnectionFields: View {
             showsErrorBorder: false,
             maxCharacterCount: 1024,
             normalizeDraft: NFSAddress.decodedDisplayAddress,
-            accessibilityNodeID: AccessibilityNodeID.remoteAddress
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress,
+            accessibilityIdentifier: "nfs-address"
         )
-        .disabled(session.isSubmitting)
-        .accessibilityIdentifier("nfs-address")
     }
 }
 
@@ -205,9 +184,14 @@ struct RemoteFolderDialogContainer<
             spacing: WorkbenchControlMetrics.redesignSpacing4,
             onClose: onClose
         ) {
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing5) {
+            Grid(
+                alignment: .topLeading,
+                horizontalSpacing: WorkbenchControlMetrics.redesignSpacing4,
+                verticalSpacing: WorkbenchControlMetrics.redesignSpacing5
+            ) {
                 connectionFields()
             }
+            .disabled(session.isSubmitting)
         } footer: {
             connectionActions
         }

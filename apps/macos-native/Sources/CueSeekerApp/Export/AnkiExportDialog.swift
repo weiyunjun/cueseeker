@@ -63,11 +63,13 @@ struct AnkiExportDialog: View {
                 }
 
                 // Section 2 & 3: File Name and Location (horizontal form rows)
-                let fileNameLabel = L("anki_export.file_name")
-                let locationLabel = L("anki_export.location")
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                Grid(
+                    alignment: .topLeading,
+                    horizontalSpacing: WorkbenchControlMetrics.redesignSpacing4,
+                    verticalSpacing: WorkbenchControlMetrics.redesignSpacing3
+                ) {
                     WorkbenchDialogFormTextField(
-                        label: fileNameLabel,
+                        label: L("anki_export.file_name"),
                         placeholder: "",
                         text: $session.fileName,
                         validationMessage: session.validationMessage,
@@ -77,13 +79,14 @@ struct AnkiExportDialog: View {
                     )
 
                     WorkbenchDialogFormTextField(
-                        label: locationLabel,
+                        label: L("anki_export.location"),
                         placeholder: "",
                         text: $session.locationPath,
                         validationMessage: session.locationValidationMessage,
                         reservesValidationLine: true,
                         maxCharacterCount: 1024,
-                        accessibilityNodeID: AccessibilityNodeID.ankiLocation
+                        accessibilityNodeID: AccessibilityNodeID.ankiLocation,
+                        accessibilityIdentifier: "anki-export-location"
                     ) {
                         WorkbenchIconButton(
                             icon: .folderOpen,
@@ -100,9 +103,7 @@ struct AnkiExportDialog: View {
                         .accessibilityLabel(L("anki_export.choose_folder"))
                         .padding(.trailing, -WorkbenchControlMetrics.redesignSpacing1)
                     }
-                    .accessibilityIdentifier("anki-export-location")
                 }
-                .workbenchDialogFormLabelColumnWidth(for: [fileNameLabel, locationLabel])
                 .environment(\.workbenchAccessibilityGroup, 2)
             }
         } footer: {
