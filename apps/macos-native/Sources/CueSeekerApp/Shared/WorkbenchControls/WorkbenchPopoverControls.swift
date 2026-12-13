@@ -1041,21 +1041,20 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                 submenuFrame: resolvedSubmenu?.frame,
                 anchorFrame: active.anchorFrame,
                 notePointer: activeSubmenuState.map { trackedState in
-                    { point in
-                        guard let openParent = trackedState.openParent,
-                              let resolvedSubmenu,
-                              let parentItemFrame = trackedState.parentItemFrame(for: openParent)
-                        else {
-                            return
+                    { point, timestamp in
+                        let openParent = trackedState.openParent
+                        let matchingSubmenuFrame = openParent.flatMap {
+                            resolvedSubmenu?.parent == $0 ? resolvedSubmenu?.frame : nil
                         }
+                        let triggerFrame = openParent
+                            .flatMap { trackedState.parentItemFrame(for: $0) }
+                            .map { $0.offsetBy(dx: active.menuFrame.minX, dy: active.menuFrame.minY) }
                         trackedState.notePointer(
                             point,
+                            timestamp: timestamp,
                             parentMenuFrame: active.menuFrame,
-                            triggerFrame: parentItemFrame.offsetBy(
-                                dx: active.menuFrame.minX,
-                                dy: active.menuFrame.minY
-                            ),
-                            submenuFrame: resolvedSubmenu.frame
+                            triggerFrame: triggerFrame,
+                            submenuFrame: matchingSubmenuFrame
                         )
                     }
                 },

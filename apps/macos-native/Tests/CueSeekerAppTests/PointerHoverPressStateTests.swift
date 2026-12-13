@@ -8,7 +8,7 @@ import Testing
 @Suite(.serialized)
 struct PointerHoverPressStateTests {
     private final class SessionToken {}
-    private enum TestSubmenu: Hashable { case first }
+    private enum TestSubmenu: Hashable { case first, second }
 
     @Test
     func allowsHoverFiltersOriginTooltipFrozenAndSecondaryButtons() {
@@ -660,9 +660,15 @@ struct PointerHoverPressStateTests {
         let triggerFrame = CGRect(x: 6, y: 6, width: 108, height: 28)
         let submenuFrame = CGRect(x: 120, y: 6, width: 120, height: 80)
 
+        submenu.notePointer(CGPoint(x: 60, y: 20), timestamp: 1.0, parentMenuFrame: parentMenu, triggerFrame: nil, submenuFrame: nil)
         submenu.noteItemHover(true, at: 0, trigger: .first, highlight: highlight)
-        submenu.notePointer(CGPoint(x: 60, y: 20), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
-        submenu.notePointer(CGPoint(x: 90, y: 40), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        #expect(submenu.openParent == nil)
+        #expect(highlight.highlightedPosition == 0)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        #expect(submenu.openParent == .first)
+
+        // First diagonal step out of trigger after in-place 100ms hover open retains the trigger anchor.
+        submenu.notePointer(CGPoint(x: 90, y: 40), timestamp: 1.15, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(false, at: 0, trigger: .first, highlight: highlight)
         submenu.noteItemHover(true, at: 1, trigger: nil, highlight: highlight)
         #expect(submenu.isPointerInSafeArea)
@@ -670,7 +676,7 @@ struct PointerHoverPressStateTests {
         #expect(highlight.highlightedPosition == 0)
 
         // Exiting the safe area directly to item 2 must not flash item 1 before item 2 reports hover.
-        submenu.notePointer(CGPoint(x: 30, y: 75), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.notePointer(CGPoint(x: 30, y: 75), timestamp: 1.17, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         #expect(highlight.highlightedPosition == 0)
         submenu.noteItemHover(false, at: 1, trigger: nil, highlight: highlight)
         submenu.noteItemHover(true, at: 2, trigger: nil, highlight: highlight)
@@ -681,16 +687,174 @@ struct PointerHoverPressStateTests {
         await Task { @MainActor in }.value
         PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
         submenu.noteItemHover(false, at: 2, trigger: nil, highlight: highlight)
+        highlight.selectPosition(0)
+        submenu.open(.first)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        submenu.notePointer(CGPoint(x: 60, y: 20), timestamp: 2.0, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(true, at: 0, trigger: .first, highlight: highlight)
-        submenu.notePointer(CGPoint(x: 60, y: 20), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
-        submenu.notePointer(CGPoint(x: 90, y: 40), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.notePointer(CGPoint(x: 90, y: 40), timestamp: 2.02, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(false, at: 0, trigger: .first, highlight: highlight)
         submenu.noteItemHover(true, at: 1, trigger: nil, highlight: highlight)
-        submenu.notePointer(CGPoint(x: 30, y: 95), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.notePointer(CGPoint(x: 30, y: 95), timestamp: 2.04, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(false, at: 1, trigger: nil, highlight: highlight)
         await Task { @MainActor in }.value
         #expect(submenu.openParent == nil)
         #expect(highlight.highlightedPosition == nil)
+    }
+
+    @Test
+    @MainActor
+    func submenuHoverOpenDelayCancelsOnSweepAndKeyboardAndSwitchesImmediatelyWhenOpen() async {
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        let parentHighlight = MenuHighlightModel()
+        let submenuHighlight = MenuHighlightModel()
+        parentHighlight.open(selectablePositions: [0, 1, 2])
+        let submenu = MenuSubmenuState<TestSubmenu>()
+        submenu.parentHighlight = parentHighlight
+
+        #expect(MenuSubmenuState<TestSubmenu>.hoverOpenDelayNanoseconds == 100_000_000)
+
+        // 1. Fast sweep across trigger (< 100ms) highlights at 0ms, then cancels without opening.
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        #expect(parentHighlight.highlightedPosition == 0)
+        #expect(submenu.openParent == nil)
+        try? await Task.sleep(nanoseconds: 25_000_000)
+        #expect(submenu.openParent == nil)
+        submenu.noteItemHover(false, at: 0, trigger: .first, highlight: parentHighlight)
+        submenu.noteItemHover(true, at: 2, trigger: nil, highlight: parentHighlight)
+        #expect(parentHighlight.highlightedPosition == 2)
+        try? await Task.sleep(nanoseconds: 130_000_000)
+        #expect(submenu.openParent == nil)
+        #expect(parentHighlight.highlightedPosition == 2)
+
+        // 2. Keyboard navigation during 100ms countdown cancels pending open.
+        submenu.noteItemHover(false, at: 2, trigger: nil, highlight: parentHighlight)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        #expect(submenu.openParent == nil)
+        #expect(submenu.handleMenuKey(
+            keyCode: 125,
+            isRepeat: false,
+            parentHighlight: parentHighlight,
+            submenuHighlight: submenuHighlight,
+            submenuTriggerForPosition: { $0 == 0 ? .first : ($0 == 1 ? .second : nil) },
+            onActivateParent: { _ in },
+            onActivateSubmenu: { _, _ in },
+            onDismiss: {}
+        ))
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == nil)
+
+        // 3. Holding on trigger >= 100ms opens first submenu; moving to adjacent trigger switches at 0ms.
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        submenu.noteItemHover(false, at: 0, trigger: .first, highlight: parentHighlight)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        #expect(submenu.openParent == nil)
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == .first)
+        #expect(parentHighlight.pinnedPosition == 0)
+
+        submenu.noteItemHover(false, at: 0, trigger: .first, highlight: parentHighlight)
+        submenu.noteItemHover(true, at: 1, trigger: .second, highlight: parentHighlight)
+        #expect(submenu.openParent == .second)
+        #expect(parentHighlight.highlightedPosition == 1)
+        #expect(parentHighlight.pinnedPosition == 1)
+
+        // 4. Click / keyboard open works at 0ms and cancels any pending hover open task.
+        submenu.reset()
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: parentHighlight)
+        #expect(submenu.openParent == nil)
+        parentHighlight.selectPosition(1)
+        submenu.open(.second)
+        #expect(submenu.openParent == .second)
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == .second)
+    }
+
+    @Test
+    @MainActor
+    func submenuSafeAreaProtectsFastDiagonalUnlocksOnDecelerationAnd50msRest() async {
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        #expect(MenuSubmenuSafeArea.pointerRestLimitNanoseconds == 50_000_000)
+        #expect(MenuSubmenuSafeArea.minimumPointerSpeedPointsPerSecond == 100)
+        #expect(!MenuSubmenuSafeArea.isMovingSlowly(
+            from: CGPoint(x: 90, y: 40),
+            at: 1.0,
+            to: CGPoint(x: 90.1, y: 40),
+            at: 1.0
+        ))
+        #expect(!MenuSubmenuSafeArea.isMovingSlowly(
+            from: CGPoint(x: 90, y: 40),
+            at: 1.0,
+            to: CGPoint(x: 102.5, y: 40),
+            at: 1.125
+        ))
+        #expect(MenuSubmenuSafeArea.isMovingSlowly(
+            from: CGPoint(x: 90, y: 40),
+            at: 1.0,
+            to: CGPoint(x: 91, y: 40.5),
+            at: 1.02
+        ))
+
+        let highlight = MenuHighlightModel()
+        highlight.open(selectablePositions: [0, 1, 2])
+        let submenu = MenuSubmenuState<TestSubmenu>()
+        submenu.parentHighlight = highlight
+
+        let parentMenu = CGRect(x: 0, y: 0, width: 120, height: 120)
+        let triggerFrame = CGRect(x: 6, y: 6, width: 108, height: 28)
+        let submenuFrame = CGRect(x: 120, y: 6, width: 120, height: 100)
+
+        // Open trigger 0 after 100ms hover, then fast diagonal cross stays protected.
+        submenu.notePointer(CGPoint(x: 60, y: 20), timestamp: 1.0, parentMenuFrame: parentMenu, triggerFrame: nil, submenuFrame: nil)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: highlight)
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        #expect(submenu.openParent == .first)
+
+        // First sample inside safe area never falsely triggers slow unlock even after 140ms pause on trigger.
+        submenu.notePointer(CGPoint(x: 85, y: 40), timestamp: 1.14, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.noteItemHover(false, at: 0, trigger: .first, highlight: highlight)
+        submenu.noteItemHover(true, at: 1, trigger: nil, highlight: highlight)
+        #expect(submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == .first)
+        #expect(highlight.highlightedPosition == 0)
+
+        // Fast continuation (>= 100 pt/s: 12pt in 20ms = 600 pt/s) keeps protection.
+        submenu.notePointer(CGPoint(x: 97, y: 46), timestamp: 1.16, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        #expect(submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == .first)
+
+        // Deceleration below 0.1 pt/ms (1.12pt in 20ms = 56 pt/s) unlocks immediately and settles onto item 1.
+        submenu.notePointer(CGPoint(x: 98, y: 46.5), timestamp: 1.18, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        #expect(!submenu.isPointerInSafeArea)
+        await Task { @MainActor in }.value
+        #expect(submenu.openParent == nil)
+        #expect(highlight.highlightedPosition == 1)
+
+        // Resting inside safe area over another trigger unlocks after 50ms and switches at 0ms.
+        submenu.reset()
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        highlight.selectPosition(0)
+        submenu.open(.first)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        submenu.notePointer(CGPoint(x: 60, y: 20), timestamp: 2.0, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.noteItemHover(true, at: 0, trigger: .first, highlight: highlight)
+        submenu.notePointer(CGPoint(x: 90, y: 40), timestamp: 2.02, parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
+        submenu.noteItemHover(false, at: 0, trigger: .first, highlight: highlight)
+        submenu.noteItemHover(true, at: 2, trigger: .second, highlight: highlight)
+        #expect(submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == .first)
+
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(!submenu.isPointerInSafeArea)
+        #expect(submenu.openParent == .second)
+        #expect(highlight.highlightedPosition == 2)
     }
 
     @Test

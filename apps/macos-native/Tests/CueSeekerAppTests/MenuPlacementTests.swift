@@ -1139,7 +1139,7 @@ struct MenuPlacementTests {
 
     @Test
     @MainActor
-    func submenuOpenTriggerDeterminesFirstItemHighlightIndependentlyFromParent() {
+    func submenuOpenTriggerDeterminesFirstItemHighlightIndependentlyFromParent() async {
         enum SubmenuTrigger: Hashable { case save, move }
         defer {
             PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
@@ -1205,11 +1205,14 @@ struct MenuPlacementTests {
         #expect(submenuState.opensSubmenuHighlightingFirstItem == false)
         #expect(submenuHighlight.highlightedPosition == nil)
 
-        // 4. Keyboard-opened parent -> pointer hover onto trigger opens submenu with NO highlight.
+        // 4. Keyboard-opened parent -> pointer hover onto trigger waits 100ms, then opens submenu with NO highlight.
         submenuState.reset()
         PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
         parentHighlight.open(selectablePositions: [0, 1], highlightsFirstItem: false)
         submenuState.noteItemHover(true, at: 0, trigger: .save, highlight: parentHighlight)
+        #expect(parentHighlight.highlightedPosition == 0)
+        #expect(submenuState.openParent == nil)
+        try? await Task.sleep(nanoseconds: 140_000_000)
         #expect(submenuState.openParent == .save)
         #expect(submenuState.opensSubmenuHighlightingFirstItem == false)
         #expect(submenuHighlight.highlightedPosition == nil)

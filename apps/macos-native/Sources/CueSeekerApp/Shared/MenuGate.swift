@@ -488,8 +488,8 @@ struct MenuGateClientView: NSViewRepresentable {
     /// The open submenu, which counts as part of the menu.
     var submenuFrame: CGRect?
     var anchorFrame: CGRect?
-    /// Where the pointer is, in this view's space, on every move.
-    var notePointer: ((CGPoint) -> Void)?
+    /// Where the pointer is, in this view's space, and the event timestamp.
+    var notePointer: ((CGPoint, TimeInterval) -> Void)?
     var handleKey: (_ keyCode: UInt16, _ modifierFlags: NSEvent.ModifierFlags, _ isRepeat: Bool) -> Bool = { _, _, _ in
         false
     }
@@ -517,7 +517,7 @@ struct MenuGateClientView: NSViewRepresentable {
         private(set) var menuFrame = CGRect.zero
         private var submenuFrame: CGRect?
         private var anchorFrame: CGRect?
-        private var notePointer: ((CGPoint) -> Void)?
+        private var notePointer: ((CGPoint, TimeInterval) -> Void)?
         private var handleKey: (UInt16, NSEvent.ModifierFlags, Bool) -> Bool = { _, _, _ in false }
         private var handleControllerButton: ((ControllerButton, Bool) -> Bool)?
         private var clearAccessibility: (() -> Void)?
@@ -585,7 +585,8 @@ struct MenuGateClientView: NSViewRepresentable {
                             return
                         }
                         self.notePointer?(
-                            self.convert(event.locationInWindow, from: nil)
+                            self.convert(event.locationInWindow, from: nil),
+                            event.timestamp
                         )
                     },
                     handleKey: { [weak self] keyCode, modifierFlags, isRepeat in

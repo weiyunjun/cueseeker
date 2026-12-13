@@ -6,6 +6,8 @@ import SwiftUI
 /// any menu whose items open submenus. `Parent` names the triggers.
 @MainActor
 final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
+    static var hoverOpenDelayNanoseconds: UInt64 { 100_000_000 }
+
     @Published private(set) var openParent: Parent?
     private(set) var opensSubmenuHighlightingFirstItem = false
     var onOpenParentChange: ((Parent?) -> Void)?
@@ -16,11 +18,13 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     private(set) var isPointerInSafeArea = false
     private var parentItemFrames: [Parent: CGRect] = [:]
     private var safeAreaAnchor: CGPoint?
+    private var safeAreaVelocitySample: (point: CGPoint, timestamp: TimeInterval)?
     /// Whether the pointer's last sideways step went toward the submenu. A
     /// step straight up or down keeps what the one before it said.
     private var isMovingTowardSubmenu = true
-    private var lastPointerX: CGFloat?
+    private var lastPointerLocation: CGPoint?
     private var safeAreaTimeout: Task<Void, Never>?
+    private var pendingHoverOpen: (trigger: Parent, task: Task<Void, Never>)?
     private var pendingCrossingSettleTask: Task<Void, Never>?
     /// Set when a click or a key opens the submenu. Until the pointer really
     /// moves, what the items report is the submenu appearing under a pointer
@@ -62,7 +66,8 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         } else if hoveredItem?.position == position {
             hoveredItem = nil
         }
-        if highlight?.isSuppressedByKeyboard == true {
+        if (highlight ?? parentHighlight)?.isSuppressedByKeyboard == true {
+            cancelPendingHoverOpen()
             highlight?.noteHover(isHovered, at: position)
             return
         }
@@ -77,6 +82,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     }
 
     func open(_ action: Parent, highlightsFirstSubmenuItem: Bool = false) {
+        cancelPendingHoverOpen()
         cancelPendingCrossingSettle()
         if openParent != nil, openParent != action {
             parentHighlight?.setPinnedPosition(nil)
@@ -98,6 +104,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
 
     @discardableResult
     func closeSubmenu() -> Bool {
+        cancelPendingHoverOpen()
         cancelPendingCrossingSettle()
         guard openParent != nil else {
             return false
@@ -152,12 +159,14 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         let flags = PlaybackShortcutKey.normalizedModifiers(modifierFlags)
         if keyCode == MenuGate.tabKeyCode {
             let targetHighlight = openParent != nil ? submenuHighlight : parentHighlight
-            return targetHighlight.handleStandardMenuKey(
+            let handled = targetHighlight.handleStandardMenuKey(
                 keyCode: keyCode,
                 modifierFlags: flags,
                 onActivate: {},
                 onDismiss: {}
             )
+            if handled { cancelPendingHoverOpen() }
+            return handled
         }
         guard flags.isEmpty else {
             return false
@@ -203,6 +212,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
 
         switch keyCode {
         case 124:
+            cancelPendingHoverOpen()
             if !isRepeat,
                let position = parentHighlight.activeTriggerPosition,
                parentHighlight.selectablePositions.contains(position),
@@ -214,6 +224,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         case 123:
             return true
         case 125, 126:
+            cancelPendingHoverOpen()
             return parentHighlight.handleStandardMenuKey(
                 keyCode: keyCode,
                 modifierFlags: flags,
@@ -221,6 +232,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
                 onDismiss: {}
             )
         case 36, 76, 49:
+            cancelPendingHoverOpen()
             guard !isRepeat,
                   let position = parentHighlight.activeTriggerPosition,
                   parentHighlight.selectablePositions.contains(position)
@@ -234,6 +246,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             }
             return true
         case 53:
+            cancelPendingHoverOpen()
             guard !isRepeat else {
                 return true
             }
@@ -260,36 +273,39 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     /// container's space.
     func notePointer(
         _ point: CGPoint,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime,
         parentMenuFrame: CGRect,
-        triggerFrame: CGRect,
-        submenuFrame: CGRect
+        triggerFrame: CGRect?,
+        submenuFrame: CGRect?
     ) {
+        let previousPointerLocation = lastPointerLocation
         guard openParent != nil else {
+            lastPointerLocation = point
+            waitsForPointerMove = false
             clearSafeArea()
             cancelPendingCrossingSettle()
+            if !parentMenuFrame.contains(point) { cancelPendingHoverOpen() }
             return
         }
-        if let lastPointerX, point.x != lastPointerX {
+        guard let triggerFrame, let submenuFrame else { return }
+        lastPointerLocation = point
+        if safeAreaAnchor == nil, let previousPointerLocation, triggerFrame.contains(previousPointerLocation) {
+            safeAreaAnchor = previousPointerLocation
+        }
+        if let previousPointerLocation, point.x != previousPointerLocation.x {
             isMovingTowardSubmenu = (submenuFrame.midX >= parentMenuFrame.midX)
-                == (point.x > lastPointerX)
+                == (point.x > previousPointerLocation.x)
         }
-        lastPointerX = point.x
-        var didClearWait = false
-        if waitsForPointerMove {
-            // The first real move since a click or a key opened the submenu:
-            // whatever the pointer rests on takes effect now.
-            waitsForPointerMove = false
-            didClearWait = true
-        }
+        let didClearWait = waitsForPointerMove
+        waitsForPointerMove = false
         if triggerFrame.contains(point) {
             // The crossing starts wherever the pointer last stood on the
             // trigger, so the safe area follows it along that item.
             clearSafeArea()
             cancelPendingCrossingSettle()
             safeAreaAnchor = point
-            if didClearWait {
-                schedulePendingCrossingSettle()
-            }
+            isMovingTowardSubmenu = true
+            if didClearWait { schedulePendingCrossingSettle() }
             return
         }
         if submenuFrame.contains(point) {
@@ -298,26 +314,29 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             cancelPendingCrossingSettle()
             return
         }
-        let wasInSafeArea = isPointerInSafeArea
         if isMovingTowardSubmenu,
            MenuSubmenuSafeArea.contains(
                point,
                anchor: safeAreaAnchor,
                parentMenuFrame: parentMenuFrame,
                submenuFrame: submenuFrame
-           ) {
+           ),
+           safeAreaVelocitySample.map({
+               !MenuSubmenuSafeArea.isMovingSlowly(from: $0.point, at: $0.timestamp, to: point, at: timestamp)
+           }) ?? true {
             cancelPendingCrossingSettle()
             isPointerInSafeArea = true
+            safeAreaVelocitySample = (point, timestamp)
             restartSafeAreaTimeout()
             return
         }
-        // Out of the area or turned away: the crossing is over until the
-        // pointer comes back to the trigger.
+        // Out of the area, turned away, or slowed below the crossing speed:
+        // the crossing is over until the pointer comes back to the trigger.
         clearSafeArea()
         if !parentMenuFrame.contains(point) {
             cancelPendingCrossingSettle()
             closeSubmenuForPointerExit()
-        } else if wasInSafeArea || didClearWait {
+        } else {
             // MenuGate runs notePointer before PointerHoverSession refreshes
             // hoveredItem; defer settling until after that pass so exiting
             // the safe area never flashes or sticks on the prior frame's item.
@@ -326,37 +345,71 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     }
 
     func reset() {
+        cancelPendingHoverOpen()
         cancelPendingCrossingSettle()
         hoveredItem = nil
+        lastPointerLocation = nil
         parentHighlight?.setPinnedPosition(nil)
         updateOpenParent(nil)
         clearSafeArea()
     }
 
-    /// The pointer reaching a trigger opens its submenu there and then. Moving
-    /// between the two triggers closes the one it left before opening the one
-    /// it reached, so the destination highlight starts with no item selected.
-    /// Any other item closes the submenu.
+    /// Hovering a trigger waits `hoverOpenDelayNanoseconds` before opening the
+    /// first submenu, while switching from an already open submenu stays
+    /// immediate. Any other item closes the submenu immediately.
     private func apply(_ item: HoveredItem, isHovered: Bool) {
         item.highlight?.noteHover(isHovered, at: item.position)
         guard let trigger = item.trigger else {
             if isHovered {
+                cancelPendingHoverOpen()
                 parentHighlight?.setPinnedPosition(nil)
                 updateOpenParent(nil)
             }
             return
         }
         guard isHovered else {
+            if pendingHoverOpen?.trigger == trigger { cancelPendingHoverOpen() }
+            return
+        }
+        guard openParent != nil else {
+            schedulePendingHoverOpen(item, trigger: trigger)
             return
         }
         if openParent != trigger {
             parentHighlight?.setPinnedPosition(nil)
             updateOpenParent(nil)
         }
+        openFromHover(item, trigger: trigger)
+    }
+
+    private func openFromHover(_ item: HoveredItem, trigger: Parent) {
         item.highlight?.clearAccessibility()
         item.highlight?.setPinnedPosition(item.position)
         opensSubmenuHighlightingFirstItem = false
         updateOpenParent(trigger)
+    }
+
+    private func schedulePendingHoverOpen(_ item: HoveredItem, trigger: Parent) {
+        guard pendingHoverOpen?.trigger != trigger else { return }
+        cancelPendingHoverOpen()
+        pendingHoverOpen = (trigger, Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.hoverOpenDelayNanoseconds)
+            guard !Task.isCancelled, let self,
+                  self.pendingHoverOpen?.trigger == trigger,
+                  self.openParent == nil, !self.waitsForPointerMove,
+                  !PointerHoverScrollState.shared.isScrolling,
+                  self.parentHighlight?.isSuppressedByKeyboard != true,
+                  let current = self.hoveredItem,
+                  current.position == item.position, current.trigger == trigger
+            else { return }
+            self.pendingHoverOpen = nil
+            self.openFromHover(current, trigger: trigger)
+        })
+    }
+
+    private func cancelPendingHoverOpen() {
+        pendingHoverOpen?.task.cancel()
+        pendingHoverOpen = nil
     }
 
     /// The crossing ended over the menu: the item the pointer rests on takes
@@ -376,7 +429,8 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             try? await Task.sleep(
                 nanoseconds: MenuSubmenuSafeArea.pointerRestLimitNanoseconds
             )
-            guard !Task.isCancelled, let self, self.isPointerInSafeArea else {
+            guard !Task.isCancelled, let self, self.isPointerInSafeArea,
+                  self.parentHighlight?.isSuppressedByKeyboard != true else {
                 return
             }
             // The pointer stopped inside the area instead of crossing it.
@@ -387,6 +441,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
 
     private func clearSafeArea() {
         safeAreaAnchor = nil
+        safeAreaVelocitySample = nil
         isPointerInSafeArea = false
         safeAreaTimeout?.cancel()
         safeAreaTimeout = nil
@@ -431,7 +486,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             clearSafeArea()
             cancelPendingCrossingSettle()
         } else {
-            lastPointerX = nil
             isMovingTowardSubmenu = true
         }
         onOpenParentChange?(action)
@@ -454,7 +508,24 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
 enum MenuSubmenuSafeArea {
     /// How long the pointer may stand still inside the area before it counts
     /// as having stopped there rather than crossing it.
-    static let pointerRestLimitNanoseconds: UInt64 = 300_000_000
+    static let pointerRestLimitNanoseconds: UInt64 = 50_000_000
+
+    /// Minimum crossing speed inside the safe area (0.1 pt/ms = 100 pt/s).
+    static let minimumPointerSpeedPointsPerSecond: CGFloat = 100
+
+    static func isMovingSlowly(
+        from previousPoint: CGPoint,
+        at previousTimestamp: TimeInterval,
+        to point: CGPoint,
+        at timestamp: TimeInterval
+    ) -> Bool {
+        let dt = timestamp - previousTimestamp
+        guard dt > 0 else { return false }
+        let dx = point.x - previousPoint.x
+        let dy = point.y - previousPoint.y
+        let threshold = CGFloat(dt) * minimumPointerSpeedPointsPerSecond
+        return dx * dx + dy * dy < threshold * threshold
+    }
 
     static func contains(
         _ point: CGPoint,
