@@ -211,8 +211,11 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
 
         switch keyCode {
+        case 124, 125, 126, 36, 76, 49, 53: cancelPendingHoverOpen()
+        default: break
+        }
+        switch keyCode {
         case 124:
-            cancelPendingHoverOpen()
             if !isRepeat,
                let position = parentHighlight.activeTriggerPosition,
                parentHighlight.selectablePositions.contains(position),
@@ -224,7 +227,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         case 123:
             return true
         case 125, 126:
-            cancelPendingHoverOpen()
             return parentHighlight.handleStandardMenuKey(
                 keyCode: keyCode,
                 modifierFlags: flags,
@@ -232,7 +234,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
                 onDismiss: {}
             )
         case 36, 76, 49:
-            cancelPendingHoverOpen()
             guard !isRepeat,
                   let position = parentHighlight.activeTriggerPosition,
                   parentHighlight.selectablePositions.contains(position)
@@ -246,7 +247,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             }
             return true
         case 53:
-            cancelPendingHoverOpen()
             guard !isRepeat else {
                 return true
             }
@@ -339,11 +339,12 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
         // Out of the area, turned away, or slowed below the crossing speed:
         // the crossing is over until the pointer comes back to the trigger.
+        let wasInSafeArea = isPointerInSafeArea
         clearSafeArea()
         if !parentMenuFrame.contains(point) {
             cancelPendingCrossingSettle()
             closeSubmenuForPointerExit()
-        } else {
+        } else if wasInSafeArea || didClearWait {
             // MenuGate runs notePointer before PointerHoverSession refreshes
             // hoveredItem; defer settling until after that pass so exiting
             // the safe area never flashes or sticks on the prior frame's item.
