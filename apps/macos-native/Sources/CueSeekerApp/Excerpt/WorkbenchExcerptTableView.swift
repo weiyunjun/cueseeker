@@ -116,8 +116,7 @@ private struct WorkbenchExcerptTableContent: View {
                         rowsVersion: snapshot.version,
                         rowsUpdate: snapshot.update,
                         columns: .init(tableColumns),
-                        showsCueGroup: appliedShowCueGroup
-                            ?? (allowsTableResponse && settingsStore.showCueGroup),
+                        showsCueGroup: effectiveShowCueGroup,
                         scrollResetToken: tableScrollResetToken,
                         scrollTargetRow: tableScrollTargetRow,
                         onVisibleRowsChange: { visibleRows in
@@ -454,6 +453,10 @@ private struct WorkbenchExcerptTableContent: View {
         isTableResponseActive
     }
 
+    private var effectiveShowCueGroup: Bool {
+        appliedShowCueGroup ?? (allowsTableResponse && settingsStore.showCueGroup)
+    }
+
     private var excerptFacetFilterBinding: Binding<CueFacetFilter> {
         Binding(
             get: { excerptFacetFilter },
@@ -775,7 +778,7 @@ private struct WorkbenchExcerptTableContent: View {
             return
         }
 
-        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns)
+        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns, showsCueGroup: effectiveShowCueGroup)
         builder.append(rows: selectedRows.compactMap { rowStore.snapshot.row(at: $0) })
         SubtitleTableClipboard.copy(representations: builder.representations)
         appState.toast.show(TableToastRequest.copyTable)

@@ -105,13 +105,12 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
     let primaryCueIdentity: PlaybackPlaylistPrimaryCueIdentity
     let ordinal: Int
     let primaryCueText: String
-    let cueGroupTexts: [String]
     let additionalCueTexts: [String]
     let target: PlaybackPlaylistItemTarget
     let actionContext: PlaybackSubtitleFocusActionContext?
 
-    var cueGroupCopyText: String {
-        cueGroupTexts.joined(separator: "\n")
+    var cueGroupCopyText: String? {
+        additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
     }
 
     var subtitlePath: String {
@@ -165,9 +164,6 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         primaryCueIdentity = .cue(searchResult.entryID)
         self.ordinal = resolvedOrdinal
         primaryCueText = searchResult.content
-        cueGroupTexts = searchResult.cueGroupLines.isEmpty
-            ? [searchResult.content]
-            : searchResult.cueGroupLines
         additionalCueTexts = Self.additionalCueTexts(
             cueGroupTexts: searchResult.cueGroupLines,
             primaryGroupIndex: searchResult.primaryGroupIndex
@@ -213,12 +209,8 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         } ?? .legacyExcerpt(excerpt.id)
         self.ordinal = resolvedOrdinal
         primaryCueText = excerpt.content
-        let sourceCueGroupTexts = cuePresentation?.cueGroupTexts ?? []
-        cueGroupTexts = sourceCueGroupTexts.isEmpty
-            ? [excerpt.content]
-            : sourceCueGroupTexts
         additionalCueTexts = Self.additionalCueTexts(
-            cueGroupTexts: sourceCueGroupTexts,
+            cueGroupTexts: cuePresentation?.cueGroupTexts ?? [],
             primaryGroupIndex: cuePresentation?.primaryGroupIndex
         )
         target = .excerpt(excerpt)
@@ -256,7 +248,6 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
             primaryCueIdentity: primaryCueIdentity,
             ordinal: ordinal,
             primaryCueText: primaryCueText,
-            cueGroupTexts: cueGroupTexts,
             additionalCueTexts: additionalCueTexts,
             target: target,
             actionContext: actionContext.map {
@@ -282,7 +273,6 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         primaryCueIdentity: PlaybackPlaylistPrimaryCueIdentity,
         ordinal: Int,
         primaryCueText: String,
-        cueGroupTexts: [String],
         additionalCueTexts: [String],
         target: PlaybackPlaylistItemTarget,
         actionContext: PlaybackSubtitleFocusActionContext?
@@ -291,7 +281,6 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         self.primaryCueIdentity = primaryCueIdentity
         self.ordinal = ordinal
         self.primaryCueText = primaryCueText
-        self.cueGroupTexts = cueGroupTexts
         self.additionalCueTexts = additionalCueTexts
         self.target = target
         self.actionContext = actionContext

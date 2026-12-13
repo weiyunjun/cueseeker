@@ -115,9 +115,11 @@ struct SubtitleTableRow: Identifiable, Equatable {
         }
     }
 
-    /// Clipboard payload for the complete Cue Group in stable source order.
-    var cueGroupCopyText: String {
-        cueGroupTexts.joined(separator: "\n")
+    /// Clipboard payload for additional Cue Group lines in stable source order,
+    /// or `nil` when the row has no additional Cue Group lines.
+    var cueGroupCopyText: String? {
+        let texts = additionalCueTexts
+        return texts.isEmpty ? nil : texts.joined(separator: "\n")
     }
 
     /// Decoded human-readable subtitle path for the Display Title cell Tooltip.

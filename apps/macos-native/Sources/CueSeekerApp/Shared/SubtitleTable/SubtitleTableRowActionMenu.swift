@@ -6,8 +6,8 @@ enum SubtitleTableRowAction: Hashable, Sendable {
     case openSubtitleFolder
     case saveToExcerpt
     case copyCueText
-    case copyDeepLink
     case copyCueGroupText
+    case copyDeepLink
     case moveToList
     case duplicateToList
     case removeExcerpt
@@ -105,11 +105,11 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
         elements += [
             .divider,
             .action(.copyCueText),
-            .action(.copyDeepLink),
         ]
         if showsCueGroup {
             elements.append(.action(.copyCueGroupText))
         }
+        elements.append(.action(.copyDeepLink))
         if style == .excerpt {
             elements.append(.divider)
             elements.append(.action(.moveToList))

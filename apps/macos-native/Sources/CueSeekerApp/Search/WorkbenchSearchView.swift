@@ -123,8 +123,7 @@ struct WorkbenchSearchView: View {
                         rowsVersion: snapshot.version,
                         rowsUpdate: snapshot.update,
                         columns: .init(tableColumns),
-                        showsCueGroup: appliedShowCueGroup
-                            ?? (allowsTableResponse && settingsStore.showCueGroup),
+                        showsCueGroup: effectiveShowCueGroup,
                         scrollResetToken: tableScrollResetToken,
                         scrollTargetRow: tableScrollTargetRow,
                         onVisibleRowsChange: hydrateVisibleRows,
@@ -330,6 +329,10 @@ struct WorkbenchSearchView: View {
 
     private var allowsTableResponse: Bool {
         isTableResponseActive
+    }
+
+    private var effectiveShowCueGroup: Bool {
+        appliedShowCueGroup ?? (allowsTableResponse && settingsStore.showCueGroup)
     }
 
     private var tableTextCopySource: WorkbenchSearchTableTextCopySource? {
@@ -637,7 +640,7 @@ struct WorkbenchSearchView: View {
             return
         }
 
-        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns)
+        var builder = SubtitleTableClipboard.TSVBuilder(columns: columns, showsCueGroup: effectiveShowCueGroup)
         builder.append(rows: selectedRows.compactMap { rowStore.snapshot.row(at: $0) })
         SubtitleTableClipboard.copy(representations: builder.representations)
         appState.toast.show(TableToastRequest.copyTable)

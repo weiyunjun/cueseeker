@@ -303,9 +303,10 @@ extension SubtitleTableView.Coordinator {
     }
 
     private func copyCueGroup(target: SubtitleTableRow) {
+        guard let cueGroupCopyText = target.cueGroupCopyText else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(target.cueGroupCopyText, forType: .string)
+        pasteboard.setString(cueGroupCopyText, forType: .string)
         actions.onToast?(TableToastRequest.copyCueGroupText)
     }
 

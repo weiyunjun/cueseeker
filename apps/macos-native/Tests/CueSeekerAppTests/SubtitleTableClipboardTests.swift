@@ -191,6 +191,102 @@ func subtitleTableClipboardAlwaysUsesCompletePrimaryCueInsteadOfCueGroup() {
 }
 
 @Test
+func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
+    let searchColumns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.columns)
+    let excerptColumns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.excerptColumns)
+    let groupRow = SubtitleTableRow(
+        id: 1,
+        primaryCueID: 101,
+        dateAdded: "2026-12-13",
+        displayTitle: "Episode 01",
+        timeRange: "00:01.000 - 00:02.000",
+        primaryCueText: "primary line 1\nprimary line 2",
+        cueGroupTexts: ["extra upper", "primary line 1\nprimary line 2", "extra lower 1\nextra lower 2"],
+        primaryGroupIndex: 1
+    )
+    let singleRow = SubtitleTableRow(
+        id: 2,
+        dateAdded: "2026-12-12",
+        displayTitle: "Episode 02",
+        timeRange: "00:03.000 - 00:04.000",
+        cues: "single cue"
+    )
+
+    // Off: one row per selected item, no additional cue rows.
+    let searchOff = SubtitleTableClipboard.representations(
+        rows: [groupRow, singleRow],
+        columns: searchColumns,
+        showsCueGroup: false
+    )
+    #expect(
+        searchOff.tabularText == [
+            "Cues\tDisplay Title\tTime Range",
+            "\"primary line 1\nprimary line 2\"\tEpisode 01\t00:01.000 - 00:02.000",
+            "single cue\tEpisode 02\t00:03.000 - 00:04.000",
+        ].joined(separator: "\n")
+    )
+    #expect((searchOff.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 3)
+
+    // Search On (3 columns): primary row + 2 expanded rows with empty trailing cells, then 1 row for single cue.
+    let searchOn = SubtitleTableClipboard.representations(
+        rows: [groupRow, singleRow],
+        columns: searchColumns,
+        showsCueGroup: true
+    )
+    #expect(
+        searchOn.tabularText == [
+            "Cues\tDisplay Title\tTime Range",
+            "\"primary line 1\nprimary line 2\"\tEpisode 01\t00:01.000 - 00:02.000",
+            "extra upper\t\t",
+            "\"extra lower 1\nextra lower 2\"\t\t",
+            "single cue\tEpisode 02\t00:03.000 - 00:04.000",
+        ].joined(separator: "\n")
+    )
+    #expect(
+        searchOn.html?.contains(
+            "<tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">extra upper</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td></tr>"
+        ) == true
+    )
+    #expect(
+        searchOn.html?.contains(
+            "<tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">extra lower 1<br>extra lower 2</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td></tr>"
+        ) == true
+    )
+    #expect((searchOn.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 5)
+
+    // Excerpt On (4 columns): expanded rows have 3 empty trailing cells.
+    let excerptOn = SubtitleTableClipboard.representations(
+        rows: [groupRow, singleRow],
+        columns: excerptColumns,
+        showsCueGroup: true
+    )
+    #expect(
+        excerptOn.tabularText == [
+            "Cues\tDisplay Title\tTime Range\tDate Added",
+            "\"primary line 1\nprimary line 2\"\tEpisode 01\t00:01.000 - 00:02.000\t2026-12-13",
+            "extra upper\t\t\t",
+            "\"extra lower 1\nextra lower 2\"\t\t\t",
+            "single cue\tEpisode 02\t00:03.000 - 00:04.000\t2026-12-12",
+        ].joined(separator: "\n")
+    )
+    #expect(
+        excerptOn.html?.contains(
+            "<tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">extra upper</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\"></td></tr>"
+        ) == true
+    )
+
+    // Columns without Cues never emit empty expansion rows even when showsCueGroup is true.
+    let nonCueColumns = SubtitleTableClipboard.columns(from: [
+        WorkbenchTableColumn(id: "display", title: "Display Title", kind: .text, width: .fixed(300)),
+        WorkbenchTableColumn(id: "time", title: "Time Range", kind: .text, width: .fixed(190)),
+    ])
+    #expect(
+        SubtitleTableClipboard.tsv(rows: [groupRow], columns: nonCueColumns, showsCueGroup: true)
+            == "Display Title\tTime Range\nEpisode 01\t00:01.000 - 00:02.000"
+    )
+}
+
+@Test
 func subtitleTableClipboardRepresentationsPreserveGridAndEscapeContent() {
     var builder = SubtitleTableClipboard.RepresentationBuilder()
     builder.append(cells: ["Cues", "Tags"], isHeader: true)
@@ -657,8 +753,8 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .openSubtitleFolder,
         .saveToExcerpt,
         .copyCueText,
-        .copyDeepLink,
         .copyCueGroupText,
+        .copyDeepLink,
     ])
 
     let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, showsCueGroup: false)
@@ -677,12 +773,101 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .play,
         .openSubtitleFolder,
         .copyCueText,
-        .copyDeepLink,
         .copyCueGroupText,
+        .copyDeepLink,
         .moveToList,
         .duplicateToList,
         .removeExcerpt,
     ])
+}
+
+@Test
+func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
+    let singleRow = SubtitleTableRow(
+        id: 1,
+        primaryCueID: 10,
+        subtitlePath: "/Media/EP01.ass",
+        displayTitle: "EP01",
+        primaryCueText: "primary",
+        cueGroupTexts: ["primary"],
+        primaryGroupIndex: 0
+    )
+    let groupRow = SubtitleTableRow(
+        id: 2,
+        primaryCueID: 20,
+        subtitlePath: "/Media/EP02.ass",
+        displayTitle: "EP02",
+        primaryCueText: "same",
+        cueGroupTexts: ["same", "same", "tail"],
+        primaryGroupIndex: 1
+    )
+    let unavailableGroupRow = SubtitleTableRow(
+        id: 3,
+        primaryCueID: 30,
+        subtitlePath: "/Media/EP03.ass",
+        displayTitle: "EP03",
+        primaryCueText: "primary",
+        cueGroupTexts: ["primary", "sibling"],
+        primaryGroupIndex: 0,
+        cueState: .unavailable(.cueMissing)
+    )
+    let unavailableSingleRow = SubtitleTableRow(
+        id: 4,
+        primaryCueID: 40,
+        subtitlePath: "/Media/EP04.ass",
+        displayTitle: "EP04",
+        primaryCueText: "primary",
+        cueGroupTexts: ["primary"],
+        primaryGroupIndex: 0,
+        cueState: .unavailable(.cueMissing)
+    )
+
+    #expect(singleRow.cueGroupCopyText == nil)
+    #expect(groupRow.cueGroupCopyText == "same\ntail")
+    #expect(unavailableGroupRow.cueGroupCopyText == "sibling")
+    #expect(unavailableSingleRow.cueGroupCopyText == nil)
+
+    func makePresentation(
+        style: SubtitleTableRowActionMenuStyle,
+        showsCueGroup: Bool,
+        target: SubtitleTableRow
+    ) -> SubtitleTableRowMenuPresentation {
+        SubtitleTableRowMenuPresentation(
+            id: UUID(),
+            style: style,
+            showsCueGroup: showsCueGroup,
+            includesOpenFolder: true,
+            disabledActions: target.cueState.disabledRowActions,
+            destinations: [],
+            target: target
+        )
+    }
+
+    #expect(!makePresentation(style: .search, showsCueGroup: true, target: singleRow).model.actions.contains(.copyCueGroupText))
+    #expect(!makePresentation(style: .search, showsCueGroup: false, target: groupRow).model.actions.contains(.copyCueGroupText))
+    #expect(
+        makePresentation(style: .search, showsCueGroup: true, target: groupRow).model.actions == [
+            .play,
+            .openSubtitleFolder,
+            .saveToExcerpt,
+            .copyCueText,
+            .copyCueGroupText,
+            .copyDeepLink,
+        ]
+    )
+    #expect(!makePresentation(style: .excerpt, showsCueGroup: true, target: unavailableSingleRow).model.actions.contains(.copyCueGroupText))
+    #expect(
+        makePresentation(style: .excerpt, showsCueGroup: true, target: unavailableGroupRow).model.actions == [
+            .play,
+            .openSubtitleFolder,
+            .copyCueText,
+            .copyCueGroupText,
+            .copyDeepLink,
+            .moveToList,
+            .duplicateToList,
+            .removeExcerpt,
+        ]
+    )
 }
 
 @Test
@@ -722,8 +907,8 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
     #expect(remoteExcerpt.actions == [
         .play,
         .copyCueText,
-        .copyDeepLink,
         .copyCueGroupText,
+        .copyDeepLink,
         .moveToList,
         .duplicateToList,
         .removeExcerpt,

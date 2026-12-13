@@ -23,6 +23,7 @@ func playbackPlaylistSearchItemMapsPrimaryCueAndRemovesOnlyPrimaryGroupIndex() t
     #expect(item.ordinal == 7)
     #expect(item.primaryCueText == "same")
     #expect(item.additionalCueTexts == ["same", "tail"])
+    #expect(item.cueGroupCopyText == "same\ntail")
     #expect(item.target == .search(searchResult))
     #expect(actionContext.source.videoPath == "/video/42.mkv")
     #expect(actionContext.source.subtitlePath == "/subtitle/42.ass")
@@ -67,10 +68,26 @@ func playbackPlaylistExcerptItemMapsPrimaryCueAndRemovesOnlyPrimaryGroupIndex() 
     #expect(item.ordinal == 4)
     #expect(item.primaryCueText == "same")
     #expect(item.additionalCueTexts == ["same", "tail"])
+    #expect(item.cueGroupCopyText == "same\ntail")
     #expect(item.target == .excerpt(excerpt))
     #expect(actionContext.cue.id == 209)
     #expect(actionContext.cue.cueGroupID == 309)
     #expect(actionContext.cue.eventIndex == 19)
+
+    let singleSearchItem = PlaybackPlaylistItem(
+        searchResult: makePlaybackPlaylistSearchResult(id: 43, content: "solo"),
+        ordinal: 0
+    )
+    #expect(singleSearchItem.additionalCueTexts.isEmpty)
+    #expect(singleSearchItem.cueGroupCopyText == nil)
+
+    let singleExcerptItem = PlaybackPlaylistItem(
+        excerpt: excerpt,
+        cuePresentation: nil,
+        ordinal: 0
+    )
+    #expect(singleExcerptItem.additionalCueTexts.isEmpty)
+    #expect(singleExcerptItem.cueGroupCopyText == nil)
 }
 
 @MainActor
