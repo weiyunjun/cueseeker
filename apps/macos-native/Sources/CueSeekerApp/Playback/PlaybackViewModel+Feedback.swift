@@ -12,12 +12,6 @@ enum PlaybackNavigationFeedbackKind: Equatable {
     case video
 }
 
-struct PlaybackNavigationFeedbackSession: Equatable {
-    let kind: PlaybackNavigationFeedbackKind
-    let direction: SearchResultNavigationDirection
-    var count: Int
-}
-
 struct PlaybackFeedback: Identifiable, Equatable {
     private static let loadingID = UUID()
 
@@ -204,32 +198,26 @@ extension PlaybackViewModel {
         kind: PlaybackNavigationFeedbackKind,
         direction: SearchResultNavigationDirection,
         hasResult: Bool,
-        consecutiveCount: Int
+        isAutoSwitch: Bool = false
     ) -> String {
-        switch (kind, direction, hasResult) {
-        case (.cue, .previous, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.previous_cue.multiple", consecutiveCount)
-                : L("playback.hud.previous_cue")
-        case (.cue, .next, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.next_cue.multiple", consecutiveCount)
-                : L("playback.hud.next_cue")
-        case (.cue, .previous, false):
+        switch (kind, direction, hasResult, isAutoSwitch) {
+        case (.cue, .next, true, true):
+            return L("playback.auto_switch")
+        case (.cue, .previous, true, _):
+            return L("playback.hud.previous_cue")
+        case (.cue, .next, true, false):
+            return L("playback.hud.next_cue")
+        case (.cue, .previous, false, _):
             return L("playback.hud.first_cue")
-        case (.cue, .next, false):
+        case (.cue, .next, false, _):
             return L("playback.hud.last_cue")
-        case (.video, .previous, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.previous_video.multiple", consecutiveCount)
-                : L("playback.hud.previous_video")
-        case (.video, .next, true):
-            return consecutiveCount >= 2
-                ? L("playback.hud.next_video.multiple", consecutiveCount)
-                : L("playback.hud.next_video")
-        case (.video, .previous, false):
+        case (.video, .previous, true, _):
+            return L("playback.hud.previous_video")
+        case (.video, .next, true, _):
+            return L("playback.hud.next_video")
+        case (.video, .previous, false, _):
             return L("playback.hud.first_video")
-        case (.video, .next, false):
+        case (.video, .next, false, _):
             return L("playback.hud.last_video")
         }
     }
@@ -239,21 +227,12 @@ extension PlaybackViewModel {
         direction: SearchResultNavigationDirection,
         hasResult: Bool,
         position: Int?,
-        totalCount: Int?
+        totalCount: Int?,
+        isAutoSwitch: Bool = false
     ) {
-        let consecutiveCount: Int
-        if hasResult {
-            if let activeSession = activeNavigationFeedbackSession,
-               activeSession.kind == kind,
-               activeSession.direction == direction {
-                consecutiveCount = activeSession.count + 1
-            } else {
-                consecutiveCount = 1
-            }
-        } else {
-            consecutiveCount = 0
+        if isAutoSwitch && !hasResult {
+            return
         }
-
         showFeedback(
             PlaybackFeedback(
                 icon: direction == .previous ? .caretLeft : .caretRight,
@@ -261,21 +240,14 @@ extension PlaybackViewModel {
                     kind: kind,
                     direction: direction,
                     hasResult: hasResult,
-                    consecutiveCount: consecutiveCount
+                    isAutoSwitch: isAutoSwitch
                 ),
                 secondaryText: Self.formattedPlaylistNavigationProgress(
                     position: position,
                     totalCount: totalCount
                 )
             ),
-            durationMilliseconds: 1_000,
-            navigationSession: hasResult
-                ? PlaybackNavigationFeedbackSession(
-                    kind: kind,
-                    direction: direction,
-                    count: consecutiveCount
-                )
-                : nil
+            durationMilliseconds: 1_000
         )
     }
 
@@ -283,14 +255,16 @@ extension PlaybackViewModel {
         direction: SearchResultNavigationDirection,
         hasResult: Bool,
         position: Int? = nil,
-        totalCount: Int? = nil
+        totalCount: Int? = nil,
+        isAutoSwitch: Bool = false
     ) {
         showNavigationFeedback(
             kind: .cue,
             direction: direction,
             hasResult: hasResult,
             position: position,
-            totalCount: totalCount
+            totalCount: totalCount,
+            isAutoSwitch: isAutoSwitch
         )
     }
 
@@ -402,7 +376,6 @@ extension PlaybackViewModel {
         feedbackClearTask = nil
         feedback = nil
         activeSeekFeedbackRound = nil
-        activeNavigationFeedbackSession = nil
         scheduleLoadingFeedback(reset: true)
     }
 
@@ -410,7 +383,6 @@ extension PlaybackViewModel {
         guard !isFeedbackAutoHideSuspended, feedback?.id == feedbackID else { return }
         feedback = nil
         activeSeekFeedbackRound = nil
-        activeNavigationFeedbackSession = nil
         scheduleLoadingFeedback(reset: true)
     }
 
@@ -426,11 +398,9 @@ extension PlaybackViewModel {
     func showFeedback(
         _ nextFeedback: PlaybackFeedback,
         durationMilliseconds: UInt64 = 1_000,
-        seekRound: SeekFeedbackRound? = nil,
-        navigationSession: PlaybackNavigationFeedbackSession? = nil
+        seekRound: SeekFeedbackRound? = nil
     ) {
         activeSeekFeedbackRound = seekRound
-        activeNavigationFeedbackSession = navigationSession
         feedback = nextFeedback
         cancelLoadingFeedback()
         feedbackClearTask?.cancel()

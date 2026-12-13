@@ -63,9 +63,11 @@ struct AnkiExportDialog: View {
                 }
 
                 // Section 2 & 3: File Name and Location (horizontal form rows)
+                let fileNameLabel = L("anki_export.file_name")
+                let locationLabel = L("anki_export.location")
                 VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
                     WorkbenchDialogFormTextField(
-                        label: L("anki_export.file_name"),
+                        label: fileNameLabel,
                         placeholder: "",
                         text: $session.fileName,
                         validationMessage: session.validationMessage,
@@ -75,7 +77,7 @@ struct AnkiExportDialog: View {
                     )
 
                     WorkbenchDialogFormTextField(
-                        label: L("anki_export.location"),
+                        label: locationLabel,
                         placeholder: "",
                         text: $session.locationPath,
                         validationMessage: session.locationValidationMessage,
@@ -84,7 +86,7 @@ struct AnkiExportDialog: View {
                         accessibilityNodeID: AccessibilityNodeID.ankiLocation
                     ) {
                         WorkbenchIconButton(
-                            icon: .folder,
+                            icon: .folderOpen,
                             accessibilityNodeID: "anki.chooseFolder",
                             action: {
                                 activeMenu = nil
@@ -96,10 +98,11 @@ struct AnkiExportDialog: View {
                             label: L("tooltip.anki_export.choose_folder")
                         )
                         .accessibilityLabel(L("anki_export.choose_folder"))
-                        .workbenchTrailingInkAligned(.folder)
+                        .padding(.trailing, -WorkbenchControlMetrics.redesignSpacing1)
                     }
                     .accessibilityIdentifier("anki-export-location")
                 }
+                .workbenchDialogFormLabelColumnWidth(for: [fileNameLabel, locationLabel])
                 .environment(\.workbenchAccessibilityGroup, 2)
             }
         } footer: {

@@ -319,8 +319,7 @@ struct SettingsView: View {
         .background(WorkbenchRedesignColors.appSidebarBg)
     }
 
-    /// The groups on the selected category's page. General and Play gather
-    /// what used to be separate categories, one group each.
+    /// The groups on the selected category's page.
     @ViewBuilder
     private var selectedContent: some View {
         switch selectedCategory {
@@ -336,7 +335,6 @@ struct SettingsView: View {
                 isDefaultCurrentCueMenuOpen: $isDefaultCurrentCueMenuOpen,
                 defaultCurrentCueTriggerAnchor: defaultCurrentCueTriggerAnchor
             )
-            SettingsDecodeCategory()
         case .shortcuts:
             SettingsShortcutsCategory(recorder: settingsStore.shortcutRecorder)
         case .subtitle:

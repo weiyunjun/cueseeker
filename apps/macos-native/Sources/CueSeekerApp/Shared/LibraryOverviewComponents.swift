@@ -2094,6 +2094,7 @@ struct LibraryCoverChooser<Content: View>: View {
     private let content: Content
 
     @State private var isHovered = false
+    @State private var isPressed = false
 
     init(
         title: String,
@@ -2118,8 +2119,10 @@ struct LibraryCoverChooser<Content: View>: View {
                     content
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if isHovered && isEnabled {
-                        WorkbenchRedesignColors.libraryCoverEditOverlay
+                    if (isHovered || isPressed) && isEnabled {
+                        (isPressed
+                            ? WorkbenchRedesignColors.libraryCoverEditOverlayPressed
+                            : WorkbenchRedesignColors.libraryCoverEditOverlay)
 
                         VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                             AppIconImage(
@@ -2147,13 +2150,14 @@ struct LibraryCoverChooser<Content: View>: View {
                 }
             )
         }
-        .buttonStyle(StaticButtonStyle())
+        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
         .disabled(!isEnabled)
         .onPointerHover { isHovered = $0 && isEnabled }
         .onChange(of: isEnabled) { enabled in
             if !enabled {
                 isHovered = false
+                isPressed = false
             }
         }
         .accessibilityLabel(title)

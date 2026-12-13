@@ -75,7 +75,6 @@ public final class PlaybackViewModel: ObservableObject {
     var feedbackClearTask: Task<Void, Never>?
     var loadingFeedbackTask: Task<Void, Never>?
     var activeSeekFeedbackRound: SeekFeedbackRound?
-    var activeNavigationFeedbackSession: PlaybackNavigationFeedbackSession?
     var isFeedbackAutoHideSuspended = false
     var pendingFeedbackAutoHideDurationMilliseconds: UInt64 = 1_000
     private var lastNonzeroVolume = 100.0
@@ -336,7 +335,6 @@ public final class PlaybackViewModel: ObservableObject {
         clearTimelineThumbnailPreview()
         clearSubtitleCues()
         activeSeekFeedbackRound = nil
-        activeNavigationFeedbackSession = nil
         if duration != 0 {
             duration = 0
         }

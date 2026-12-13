@@ -1043,4 +1043,107 @@ struct WorkbenchAccessibilityStateTests {
         #expect(coordinator.pendingUnmountedRevealFocus == nil)
         #expect(!coordinator.completePendingUnmountedRevealIfReady())
     }
+
+    @Test
+    func enteringAccessibilityFromFocusedTextInputStepsToAdjacentNodeAndWrapsAtBoundaries() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+
+        // Workbench Search: focused search input steps forward to Clear (or Filter) and backward to previous item.
+        let searchBlocks: [AccessibilityGeometryPayload] = [
+            .node("workbench.sidebar.excerpt"),
+            .node(AccessibilityNodeID.workbenchToolbarSearchField),
+            .node(AccessibilityNodeID.workbenchToolbarSearchClear),
+            .node("workbench.toolbar.filter"),
+        ]
+        var isSearchFocused = true
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { focused, _ in isSearchFocused = focused },
+            isCurrentlyFocused: { isSearchFocused }
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: searchBlocks, forward: true, scope: .workbench)
+                == AccessibilityNodeID.workbenchToolbarSearchClear
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: searchBlocks, forward: false, scope: .workbench)
+                == "workbench.sidebar.excerpt"
+        )
+
+        // When no text input is focused, entry falls back to first/last node in scope.
+        isSearchFocused = false
+        coordinator.setTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench, isActive: false)
+        #expect(
+            coordinator.resolveNextNodeID(in: searchBlocks, forward: true, scope: .workbench)
+                == "workbench.sidebar.excerpt"
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: searchBlocks, forward: false, scope: .workbench)
+                == "workbench.toolbar.filter"
+        )
+
+        // Dialog multi-field form: focused Address/Port steps forward/backward cleanly and isolates scopes.
+        let smbScope = AccessibilityScope.dialog(.smb)
+        let smbBlocks: [AccessibilityGeometryPayload] = [
+            .node(AccessibilityNodeID.dialogClose),
+            .node(AccessibilityNodeID.remoteAddress),
+            .node(AccessibilityNodeID.remotePort),
+            .node("remote.cancel"),
+            .node("remote.connect"),
+        ]
+        var isPortFocused = true
+        coordinator.registerTextInput(
+            AccessibilityNodeID.remotePort,
+            in: smbScope,
+            setFocused: { focused, _ in isPortFocused = focused },
+            isCurrentlyFocused: { isPortFocused }
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: smbBlocks, forward: true, scope: smbScope)
+                == "remote.cancel"
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: smbBlocks, forward: false, scope: smbScope)
+                == AccessibilityNodeID.remoteAddress
+        )
+        // Focused input in another scope must not affect Workbench.
+        #expect(
+            coordinator.resolveNextNodeID(in: searchBlocks, forward: true, scope: .workbench)
+                == "workbench.sidebar.excerpt"
+        )
+
+        // Wrapping at boundaries: first node (Command Panel search) wraps backward to last; last node (Color Well hex) wraps forward to first.
+        let rootScope = AccessibilityScope.commandPanel(.root)
+        let rootBlocks: [AccessibilityGeometryPayload] = [
+            .node(AccessibilityNodeID.commandPanelSearchField),
+            .node(AccessibilityNodeID.commandPanelRootOption(0)),
+            .node(AccessibilityNodeID.playbackFooterAction(surface: .commandPanel, actionID: .close)),
+        ]
+        coordinator.setTextInputActive(AccessibilityNodeID.commandPanelSearchField, in: rootScope, isActive: true)
+        #expect(
+            coordinator.resolveNextNodeID(in: rootBlocks, forward: true, scope: rootScope)
+                == AccessibilityNodeID.commandPanelRootOption(0)
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: rootBlocks, forward: false, scope: rootScope)
+                == AccessibilityNodeID.playbackFooterAction(surface: .commandPanel, actionID: .close)
+        )
+
+        let colorScope = AccessibilityScope.settingsColorPopover(.textColor)
+        let colorBlocks: [AccessibilityGeometryPayload] = [
+            .node("settings.subtitle.colorPopover.swatch.0"),
+            .node("settings.subtitle.colorPopover.swatch.11"),
+            .node("settings.subtitle.hex.textColor"),
+        ]
+        coordinator.setTextInputActive("settings.subtitle.hex.textColor", in: colorScope, isActive: true)
+        #expect(
+            coordinator.resolveNextNodeID(in: colorBlocks, forward: true, scope: colorScope)
+                == "settings.subtitle.colorPopover.swatch.0"
+        )
+        #expect(
+            coordinator.resolveNextNodeID(in: colorBlocks, forward: false, scope: colorScope)
+                == "settings.subtitle.colorPopover.swatch.11"
+        )
+    }
 }

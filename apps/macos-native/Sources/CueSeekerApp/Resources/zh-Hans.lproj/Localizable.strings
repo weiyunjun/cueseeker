@@ -217,7 +217,6 @@
 "excerpt.list_name.placeholder" = "输入摘录集名称";
 "excerpt.description" = "描述";
 "excerpt.description.placeholder" = "添加描述（可选）";
-"excerpt.no_description" = "暂无描述";
 "excerpt.created_date" = "创建于 %@";
 "excerpt.validation.name_required" = "请输入摘录集名称。";
 "excerpt.validation.name_too_long" = "摘录集名称不能超过 30 个字符。";
@@ -290,15 +289,11 @@
 "playback.hud.no_subtitle" = "无字幕";
 "playback.hud.excerpt_removed" = "已移除台词";
 "playback.hud.previous_cue" = "上一条台词";
-"playback.hud.previous_cue.multiple" = "上一条台词 ×%d";
 "playback.hud.next_cue" = "下一条台词";
-"playback.hud.next_cue.multiple" = "下一条台词 ×%d";
 "playback.hud.first_cue" = "已经是第一条台词";
 "playback.hud.last_cue" = "已经是最后一条台词";
 "playback.hud.previous_video" = "上一个视频";
-"playback.hud.previous_video.multiple" = "上一个视频 ×%d";
 "playback.hud.next_video" = "下一个视频";
-"playback.hud.next_video.multiple" = "下一个视频 ×%d";
 "playback.hud.first_video" = "已经是第一个视频";
 "playback.hud.last_video" = "已经是最后一个视频";
 "playback.hud.no_available_cues" = "没有可用的台词";
@@ -352,7 +347,6 @@
 "settings.category.shortcuts" = "快捷键";
 "settings.category.appearance" = "外观";
 "settings.category.search" = "搜索";
-"settings.category.decode" = "解码";
 "settings.category.developer" = "开发者选项";
 "settings.category.about" = "关于";
 
@@ -392,6 +386,8 @@
 "settings.library.remove_folder_message" = "要从字幕求索中移除“%@”吗？原始文件不会被删除。";
 
 /* Settings: Play */
+"settings.play.section.general" = "常规播放";
+"settings.play.section.cue_queue" = "台词队列播放";
 "settings.play.auto_pause" = "当前台词结束后自动暂停";
 "settings.play.auto_switch" = "自动切换到播放列表中的下一条台词";
 "settings.play.auto_switch_gap" = "自动切换间隔";
@@ -501,9 +497,7 @@
 "settings.search.show_cue_group" = "显示台词组";
 
 /* Settings: Decode */
-"settings.decode.description" = "选择播放使用的视频解码模式。";
 "settings.decode.decoder" = "解码器";
-"settings.decode.note" = "对新打开的播放会话生效。";
 "settings.decode.hardware" = "硬件解码";
 "settings.decode.software" = "软件解码";
 "settings.decode.accessibility" = "解码器 %@";

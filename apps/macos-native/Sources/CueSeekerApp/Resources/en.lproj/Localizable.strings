@@ -217,7 +217,6 @@
 "excerpt.list_name.placeholder" = "Enter an excerpt list name";
 "excerpt.description" = "Description";
 "excerpt.description.placeholder" = "Add a description (optional)";
-"excerpt.no_description" = "No description";
 "excerpt.created_date" = "Created on %@";
 "excerpt.validation.name_required" = "Enter an excerpt list name.";
 "excerpt.validation.name_too_long" = "Excerpt list name must be 30 characters or fewer.";
@@ -290,15 +289,11 @@
 "playback.hud.no_subtitle" = "No Subtitle";
 "playback.hud.excerpt_removed" = "Cue Removed";
 "playback.hud.previous_cue" = "Previous Cue";
-"playback.hud.previous_cue.multiple" = "Previous Cue ×%d";
 "playback.hud.next_cue" = "Next Cue";
-"playback.hud.next_cue.multiple" = "Next Cue ×%d";
 "playback.hud.first_cue" = "Already at First Cue";
 "playback.hud.last_cue" = "Already at Last Cue";
 "playback.hud.previous_video" = "Previous Video";
-"playback.hud.previous_video.multiple" = "Previous Video ×%d";
 "playback.hud.next_video" = "Next Video";
-"playback.hud.next_video.multiple" = "Next Video ×%d";
 "playback.hud.first_video" = "Already at First Video";
 "playback.hud.last_video" = "Already at Last Video";
 "playback.hud.no_available_cues" = "No Available Cues";
@@ -348,11 +343,10 @@
 
 /* Settings categories */
 "settings.category.general" = "General";
-"settings.category.play" = "Play";
+"settings.category.play" = "Playback";
 "settings.category.shortcuts" = "Shortcuts";
 "settings.category.appearance" = "Appearance";
 "settings.category.search" = "Search";
-"settings.category.decode" = "Decode";
 "settings.category.developer" = "Developer";
 "settings.category.about" = "About";
 
@@ -392,6 +386,8 @@
 "settings.library.remove_folder_message" = "Remove “%@” from CueSeeker? Original files will not be deleted.";
 
 /* Settings: Play */
+"settings.play.section.general" = "General Playback";
+"settings.play.section.cue_queue" = "Cue Queue Playback";
 "settings.play.auto_pause" = "Auto Pause After Current Cue Finishes";
 "settings.play.auto_switch" = "Auto Switch to Next Cue in Playlist";
 "settings.play.auto_switch_gap" = "Auto Switch Gap";
@@ -501,9 +497,7 @@
 "settings.search.show_cue_group" = "Show Cue Group";
 
 /* Settings: Decode */
-"settings.decode.description" = "Choose the video decode mode used by playback.";
 "settings.decode.decoder" = "Decoder";
-"settings.decode.note" = "Applies to newly opened playback sessions.";
 "settings.decode.hardware" = "Hardware";
 "settings.decode.software" = "Software";
 "settings.decode.accessibility" = "Decoder %@";

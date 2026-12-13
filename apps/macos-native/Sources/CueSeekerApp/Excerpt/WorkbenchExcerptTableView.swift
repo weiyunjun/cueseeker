@@ -1067,8 +1067,8 @@ func excerptCoverSummarySupportingContent(
         excerptListCreatedDateDisplayText(for: createdAt)
     )
     let primaryMetadata = "\(countText)  \(createdText)"
-    let secondaryMetadata = trimmedDescription.isEmpty
-        ? L("excerpt.no_description")
+    let secondaryMetadata: String? = trimmedDescription.isEmpty
+        ? nil
         : SearchInputNormalizer.singleLine(description)
     let interaction: CoverSummarySecondaryMetadataInteraction = trimmedDescription.isEmpty
         ? .none

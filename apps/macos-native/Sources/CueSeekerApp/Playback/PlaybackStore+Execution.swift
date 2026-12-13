@@ -880,9 +880,9 @@ extension PlaybackStore {
             self.cueAutoPauseState = .inactive
             switch source {
             case .search:
-                self.coordinator?.openAdjacentSearchResult(.next)
+                self.coordinator?.openAdjacentSearchResult(.next, isAutoSwitch: true)
             case .excerpt:
-                self.coordinator?.openNextExcerpt()
+                self.coordinator?.openNextExcerpt(isAutoSwitch: true)
             case .library, .none:
                 break
             }

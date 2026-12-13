@@ -71,7 +71,8 @@ extension AppCoordinator {
 
     func openAdjacentPlaybackSearchPlaylistResult(
         _ direction: SearchResultNavigationDirection,
-        context: PlaybackSearchPromotion
+        context: PlaybackSearchPromotion,
+        isAutoSwitch: Bool = false
     ) {
         guard activePlaybackSource == .search,
               let source = playback.playlistSource,
@@ -81,7 +82,8 @@ extension AppCoordinator {
         else {
             playback.playbackViewModel?.showCueNavigationFeedback(
                 direction: direction,
-                hasResult: false
+                hasResult: false,
+                isAutoSwitch: isAutoSwitch
             )
             return
         }
@@ -100,7 +102,8 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: false,
                 position: anchorOrdinal + 1,
-                totalCount: totalCount
+                totalCount: totalCount,
+                isAutoSwitch: isAutoSwitch
             )
             return
         }
@@ -109,7 +112,8 @@ extension AppCoordinator {
             direction: direction,
             hasResult: true,
             position: targetOrdinal + 1,
-            totalCount: totalCount
+            totalCount: totalCount,
+            isAutoSwitch: isAutoSwitch
         )
         openSearchResult(
             targetResult,

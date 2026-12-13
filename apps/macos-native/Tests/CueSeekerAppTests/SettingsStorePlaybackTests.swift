@@ -668,34 +668,82 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
 
 @MainActor
 @Test
-func playbackNavigationFeedbackTracksTwoLineProgressAndConsecutiveMultipliers() {
+func playbackNavigationFeedbackShowsNonStackingTwoLineProgressAndAutoSwitch() {
     defer { AppLocalization.apply(.english) }
     AppLocalization.apply(.english)
 
     let player = PlaybackPlayer()
     let viewModel = PlaybackViewModel(player: player)
 
+    // Repeated video switches update progress without appending ×N multipliers.
     viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 2, totalCount: 5)
+    #expect(viewModel.feedback?.icon == .caretRight)
     #expect(viewModel.feedback?.text == "Next Video")
     #expect(viewModel.feedback?.secondaryText == "2/5")
 
     viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 3, totalCount: 5)
-    #expect(viewModel.feedback?.text == "Next Video ×2")
+    #expect(viewModel.feedback?.text == "Next Video")
     #expect(viewModel.feedback?.secondaryText == "3/5")
 
-    viewModel.showLibraryNavigationFeedback(direction: .next, hasResult: true, position: 4, totalCount: 5)
-    #expect(viewModel.feedback?.text == "Next Video ×3")
-    #expect(viewModel.feedback?.secondaryText == "4/5")
-
-    // Reversing resets consecutive count to 1.
-    viewModel.showLibraryNavigationFeedback(direction: .previous, hasResult: true, position: 3, totalCount: 5)
+    viewModel.showLibraryNavigationFeedback(direction: .previous, hasResult: true, position: 2, totalCount: 5)
+    #expect(viewModel.feedback?.icon == .caretLeft)
     #expect(viewModel.feedback?.text == "Previous Video")
-    #expect(viewModel.feedback?.secondaryText == "3/5")
+    #expect(viewModel.feedback?.secondaryText == "2/5")
 
-    // Boundary interception resets consecutive count and retains boundary ratio.
+    // Boundary interception retains boundary ratio.
     viewModel.showLibraryNavigationFeedback(direction: .previous, hasResult: false, position: 1, totalCount: 5)
     #expect(viewModel.feedback?.text == "Already at First Video")
     #expect(viewModel.feedback?.secondaryText == "1/5")
+
+    // Manual cue navigation never stacks ×N and stays distinct from Auto Switch.
+    viewModel.showCueNavigationFeedback(direction: .next, hasResult: true, position: 2, totalCount: 5)
+    #expect(viewModel.feedback?.icon == .caretRight)
+    #expect(viewModel.feedback?.text == "Next Cue")
+    #expect(viewModel.feedback?.secondaryText == "2/5")
+
+    viewModel.showCueNavigationFeedback(direction: .next, hasResult: true, position: 3, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Next Cue")
+    #expect(viewModel.feedback?.secondaryText == "3/5")
+
+    viewModel.showCueNavigationFeedback(direction: .previous, hasResult: true, position: 2, totalCount: 5)
+    #expect(viewModel.feedback?.icon == .caretLeft)
+    #expect(viewModel.feedback?.text == "Previous Cue")
+    #expect(viewModel.feedback?.secondaryText == "2/5")
+
+    // Auto Switch shows dedicated "Auto Switch" copy without stacking, across all three languages.
+    let autoSwitchCases: [(AppLanguage, String)] = [
+        (.english, "Auto Switch"),
+        (.simplifiedChinese, "自动切换"),
+        (.traditionalChinese, "自動切換"),
+    ]
+    for (language, expectedText) in autoSwitchCases {
+        AppLocalization.apply(language)
+        viewModel.showCueNavigationFeedback(
+            direction: .next,
+            hasResult: true,
+            position: 4,
+            totalCount: 5,
+            isAutoSwitch: true
+        )
+        #expect(viewModel.feedback?.icon == .caretRight)
+        #expect(viewModel.feedback?.text == expectedText)
+        #expect(viewModel.feedback?.secondaryText == "4/5")
+    }
+
+    // Manual next cue during Auto Switch still reports "Next Cue", while Auto Switch boundary stays silent.
+    AppLocalization.apply(.english)
+    viewModel.showCueNavigationFeedback(direction: .next, hasResult: true, position: 5, totalCount: 5)
+    #expect(viewModel.feedback?.text == "Next Cue")
+    #expect(viewModel.feedback?.secondaryText == "5/5")
+    let previousFeedbackID = viewModel.feedback?.id
+    viewModel.showCueNavigationFeedback(
+        direction: .next,
+        hasResult: false,
+        position: 5,
+        totalCount: 5,
+        isAutoSwitch: true
+    )
+    #expect(viewModel.feedback?.id == previousFeedbackID)
 
     // Empty-list warning stays single-line.
     viewModel.showNoAvailableNavigationFeedback(text: L("playback.hud.no_available_videos"))

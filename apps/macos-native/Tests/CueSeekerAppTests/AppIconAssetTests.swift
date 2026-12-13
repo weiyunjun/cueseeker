@@ -42,7 +42,8 @@ struct AppIconAssetTests {
         #expect(finderIcon?.isTemplate == false)
 
         let rawValues = Set(AppIcon.allCases.map(\.rawValue))
-        for retired in ["push-pin", "tray", "folder-open", "folders", "funnel-simple"] {
+        #expect(rawValues.contains("folder-open"))
+        for retired in ["push-pin", "tray", "folders", "funnel-simple"] {
             #expect(!rawValues.contains(retired))
         }
 

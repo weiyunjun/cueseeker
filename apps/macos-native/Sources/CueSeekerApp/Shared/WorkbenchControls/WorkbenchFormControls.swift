@@ -864,6 +864,7 @@ private struct WorkbenchNumberStepperButton: View {
 struct WorkbenchFormLabel: View {
     let text: String
     var weight: Font.Weight = .medium
+    var lineLimit: Int? = nil
 
     var body: some View {
         WorkbenchSelectableText(
@@ -871,10 +872,30 @@ struct WorkbenchFormLabel: View {
             fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
             weight: weight,
             color: WorkbenchRedesignColors.textPrimary,
-            lineLimit: nil,
+            lineLimit: lineLimit,
             alignment: .leading
         )
-        .fixedSize(horizontal: false, vertical: true)
+        .fixedSize(horizontal: lineLimit == 1, vertical: true)
+    }
+}
+
+private struct WorkbenchDialogFormLabelWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var workbenchDialogFormLabelWidth: CGFloat? {
+        get { self[WorkbenchDialogFormLabelWidthKey.self] }
+        set { self[WorkbenchDialogFormLabelWidthKey.self] = newValue }
+    }
+}
+
+extension View {
+    func workbenchDialogFormLabelColumnWidth(for labels: [String]) -> some View {
+        environment(
+            \.workbenchDialogFormLabelWidth,
+            WorkbenchControlMetrics.dialogFormLabelColumnWidth(for: labels)
+        )
     }
 }
 
@@ -910,11 +931,17 @@ private struct WorkbenchDialogFormRow<Content: View, TrailingAccessory: View>: V
     @ViewBuilder let content: Content
     @ViewBuilder let trailingAccessory: TrailingAccessory
 
+    @Environment(\.workbenchDialogFormLabelWidth) private var sharedLabelWidth
+
+    private var resolvedLabelWidth: CGFloat {
+        sharedLabelWidth ?? WorkbenchControlMetrics.dialogFormLabelColumnWidth(for: [label])
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-            WorkbenchFormLabel(text: label)
+        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+            WorkbenchFormLabel(text: label, lineLimit: 1)
                 .frame(
-                    width: WorkbenchControlMetrics.redesignFormLabelWidth,
+                    width: resolvedLabelWidth,
                     height: WorkbenchControlMetrics.redesignFieldHeight,
                     alignment: .leading
                 )
@@ -923,7 +950,7 @@ private struct WorkbenchDialogFormRow<Content: View, TrailingAccessory: View>: V
                 if TrailingAccessory.self == EmptyView.self {
                     content
                 } else {
-                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
                         content
                         trailingAccessory
                     }

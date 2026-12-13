@@ -239,9 +239,12 @@ extension AppCoordinator {
         loadSearchNavigationSnapshot(opening: nil)
     }
 
-    func openAdjacentSearchResult(_ direction: SearchResultNavigationDirection) {
+    func openAdjacentSearchResult(
+        _ direction: SearchResultNavigationDirection,
+        isAutoSwitch: Bool = false
+    ) {
         guard !currentPlaybackItemLeftLibrary else {
-            openFirstAvailablePlaybackItem(direction: direction)
+            openFirstAvailablePlaybackItem(direction: direction, isAutoSwitch: isAutoSwitch)
             return
         }
         guard !isCueDeepLinkPlaybackSource else {
@@ -249,14 +252,16 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: false,
                 position: 1,
-                totalCount: 1
+                totalCount: 1,
+                isAutoSwitch: isAutoSwitch
             )
             return
         }
         if let context = activePlaybackSearchPlaylistContext {
             openAdjacentPlaybackSearchPlaylistResult(
                 direction,
-                context: context
+                context: context,
+                isAutoSwitch: isAutoSwitch
             )
             return
         }
@@ -273,7 +278,8 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
-                    totalCount: snapshot.totalCount
+                    totalCount: snapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
                 openSearchResult(target)
                 return
@@ -283,12 +289,13 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: false,
                     position: snapshot.currentPosition,
-                    totalCount: snapshot.totalCount
+                    totalCount: snapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
                 return
             }
         }
-        loadSearchNavigationSnapshot(opening: direction)
+        loadSearchNavigationSnapshot(opening: direction, isAutoSwitch: isAutoSwitch)
     }
 
     func refreshCurrentSearch(
@@ -384,7 +391,10 @@ extension AppCoordinator {
         }
     }
 
-    func loadSearchNavigationSnapshot(opening direction: SearchResultNavigationDirection?) {
+    func loadSearchNavigationSnapshot(
+        opening direction: SearchResultNavigationDirection?,
+        isAutoSwitch: Bool = false
+    ) {
         search.cancelNavigationTask()
 
         let trimmedQuery = search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -393,7 +403,11 @@ extension AppCoordinator {
         else {
             search.updateNavigationSnapshot(nil)
             if let direction {
-                playback.playbackViewModel?.showCueNavigationFeedback(direction: direction, hasResult: false)
+                playback.playbackViewModel?.showCueNavigationFeedback(
+                    direction: direction,
+                    hasResult: false,
+                    isAutoSwitch: isAutoSwitch
+                )
             }
             return
         }
@@ -403,6 +417,7 @@ extension AppCoordinator {
         if trimmedQuery.isEmpty {
             loadAllCueSearchNavigationSnapshot(
                 opening: direction,
+                isAutoSwitch: isAutoSwitch,
                 anchor: anchor,
                 radius: panelRadius
             )
@@ -430,7 +445,8 @@ extension AppCoordinator {
                 if let direction {
                     self.playback.playbackViewModel?.showCueNavigationFeedback(
                         direction: direction,
-                        hasResult: false
+                        hasResult: false,
+                        isAutoSwitch: isAutoSwitch
                     )
                 }
                 return
@@ -456,7 +472,8 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
-                    totalCount: resolvedSnapshot.totalCount
+                    totalCount: resolvedSnapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
                 self.openSearchResult(target)
             } else if let direction {
@@ -464,7 +481,8 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: false,
                     position: resolvedSnapshot.currentPosition,
-                    totalCount: resolvedSnapshot.totalCount
+                    totalCount: resolvedSnapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
             }
         })
@@ -472,6 +490,7 @@ extension AppCoordinator {
 
     private func loadAllCueSearchNavigationSnapshot(
         opening direction: SearchResultNavigationDirection?,
+        isAutoSwitch: Bool = false,
         anchor: SearchNavigationAnchor,
         radius: Int
     ) {
@@ -479,7 +498,11 @@ extension AppCoordinator {
         guard totalCount > 0 else {
             search.updateNavigationSnapshot(nil)
             if let direction {
-                playback.playbackViewModel?.showCueNavigationFeedback(direction: direction, hasResult: false)
+                playback.playbackViewModel?.showCueNavigationFeedback(
+                    direction: direction,
+                    hasResult: false,
+                    isAutoSwitch: isAutoSwitch
+                )
             }
             return
         }
@@ -525,7 +548,8 @@ extension AppCoordinator {
                 if let direction {
                     self.playback.playbackViewModel?.showCueNavigationFeedback(
                         direction: direction,
-                        hasResult: false
+                        hasResult: false,
+                        isAutoSwitch: isAutoSwitch
                     )
                 }
                 return
@@ -551,7 +575,8 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: true,
                     position: targetPosition,
-                    totalCount: resolvedSnapshot.totalCount
+                    totalCount: resolvedSnapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
                 self.openSearchResult(target)
             } else if let direction {
@@ -559,7 +584,8 @@ extension AppCoordinator {
                     direction: direction,
                     hasResult: false,
                     position: resolvedSnapshot.currentPosition,
-                    totalCount: resolvedSnapshot.totalCount
+                    totalCount: resolvedSnapshot.totalCount,
+                    isAutoSwitch: isAutoSwitch
                 )
             }
         })

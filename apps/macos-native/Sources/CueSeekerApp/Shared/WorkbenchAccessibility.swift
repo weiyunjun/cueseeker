@@ -1161,9 +1161,39 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
     }
 
+    private func activeTextInputNodeID(
+        in scope: AccessibilityScope,
+        blocks: [AccessibilityGeometryPayload]
+    ) -> String? {
+        if let liveEntry = textInputs.first(where: { entry in
+            entry.key.scope == scope
+                && entry.value.isCurrentlyFocused()
+                && blocks.contains(where: { $0.contains(entry.key.nodeID) })
+        }) {
+            return liveEntry.key.nodeID
+        }
+        return activeTextInputs.first(where: { key in
+            key.scope == scope && blocks.contains(where: { $0.contains(key.nodeID) })
+        })?.nodeID
+    }
+
+    func resolveNextNodeID(
+        in blocks: [AccessibilityGeometryPayload],
+        forward: Bool,
+        scope: AccessibilityScope
+    ) -> String? {
+        let currentID = focusedNodeID(in: scope)
+            ?? activeTextInputNodeID(in: scope, blocks: blocks)
+        return Self.nextNodeID(in: blocks, current: currentID, forward: forward)
+    }
+
     @discardableResult
     func moveScopedFocus(forward: Bool, in scope: AccessibilityScope) -> Bool {
-        guard let nextID = Self.nextNodeID(in: snapshotOrderedBlocks(for: scope), current: focusedNodeID(in: scope), forward: forward) else {
+        guard let nextID = resolveNextNodeID(
+            in: snapshotOrderedBlocks(for: scope),
+            forward: forward,
+            scope: scope
+        ) else {
             _ = clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true)
             return false
         }

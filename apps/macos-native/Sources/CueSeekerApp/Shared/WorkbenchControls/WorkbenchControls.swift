@@ -967,23 +967,3 @@ struct WorkbenchCardIcon: View {
             .frame(width: size, height: size)
     }
 }
-
-extension View {
-    /// Aligns an asymmetric trailing icon button's visible stroke ink flush
-    /// with dialog bounds after `.workbenchTooltip(...)` so the hover probe
-    /// and anchor keep covering the full button box.
-    func workbenchTrailingInkAligned(
-        _ icon: AppIcon,
-        iconSize: CGFloat = WorkbenchControlMetrics.redesignControlIconSize,
-        boxSize: CGFloat = WorkbenchControlMetrics.redesignIconButtonSize
-    ) -> some View {
-        padding(
-            .trailing,
-            -WorkbenchControlMetrics.iconButtonTrailingInkSlack(
-                for: icon,
-                iconSize: iconSize,
-                boxSize: boxSize
-            )
-        )
-    }
-}

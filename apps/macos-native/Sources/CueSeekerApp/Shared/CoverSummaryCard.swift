@@ -28,7 +28,7 @@ enum CoverSummarySupportingContent: Equatable {
     case description(String)
     case metadata(
         primary: String,
-        secondary: String,
+        secondary: String?,
         secondaryInteraction: CoverSummarySecondaryMetadataInteraction = .none
     )
 }
@@ -277,7 +277,7 @@ struct CoverSummaryCard<Cover: View>: View {
         case belowWidth(CGFloat)
 
         init(supportingContent: CoverSummarySupportingContent) {
-            guard case .metadata(_, let secondary, .expandableDescription(let fullText)) = supportingContent else {
+            guard case .metadata(_, let secondary?, .expandableDescription(let fullText)) = supportingContent else {
                 self = .never
                 return
             }
@@ -816,11 +816,13 @@ private struct CoverSummaryContentColumn: View, Equatable {
                     lineLimit: 1,
                     truncationTooltipScenarioID: "truncated.cover_summary.primary_metadata"
                 )
-                secondarySupportingText(
-                    secondary,
-                    color: color,
-                    interaction: secondaryInteraction
-                )
+                if let secondary, !secondary.isEmpty {
+                    secondarySupportingText(
+                        secondary,
+                        color: color,
+                        interaction: secondaryInteraction
+                    )
+                }
             }
         }
     }

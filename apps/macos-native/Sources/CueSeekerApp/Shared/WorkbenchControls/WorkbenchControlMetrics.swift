@@ -27,8 +27,20 @@ enum WorkbenchControlMetrics {
     static let redesignControlPaddingX: CGFloat = 14
     /// --padding-field-x: 10px
     static let redesignFieldPaddingX: CGFloat = 10
-    /// --width-form-label: 96px
-    static let redesignFormLabelWidth: CGFloat = 96
+    /// Shared label-column width for horizontal two-column dialog forms: the
+    /// widest single-line label in the current language at 14pt Medium.
+    static func dialogFormLabelColumnWidth(for labels: [String]) -> CGFloat {
+        let font = NSFont.systemFont(
+            ofSize: redesignFontSizeControl,
+            weight: .medium
+        )
+        return labels.reduce(0) { maxWidth, label in
+            max(
+                maxWidth,
+                WorkbenchSelectableTextNSView.measuredSingleLineWidth(for: label, font: font)
+            )
+        }
+    }
     /// Provisional --size-inline-clear-symbol-font-size-macos: 14px icon box (document: 11pt)
     static let inlineClearSymbolFontSizeMacOS: CGFloat = 14
     /// --size-inline-clear-icon: 16px
@@ -64,8 +76,7 @@ enum WorkbenchControlMetrics {
         redesignDialogCloseIconSize * 144 / 256
         + (AppIconLineWidth.bySize[redesignDialogCloseIconSize] ?? 0)
     /// Right-side empty padding between an icon button's box edge and the
-    /// visible stroke ink of asymmetric glyphs (e.g. `folder` drawing at 224
-    /// of Phosphor's 256-unit grid) when flush-aligned to dialog bounds.
+    /// visible stroke ink of a glyph when flush-aligned to dialog bounds.
     static func iconButtonTrailingInkSlack(
         for icon: AppIcon,
         iconSize: CGFloat = redesignControlIconSize,
@@ -73,8 +84,6 @@ enum WorkbenchControlMetrics {
     ) -> CGFloat {
         let glyphGridRightFraction: CGFloat
         switch icon {
-        case .folder:
-            glyphGridRightFraction = 224 / 256
         case .x:
             glyphGridRightFraction = 200 / 256
         default:

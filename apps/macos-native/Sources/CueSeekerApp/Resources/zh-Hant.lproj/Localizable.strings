@@ -217,7 +217,6 @@
 "excerpt.list_name.placeholder" = "輸入摘錄集名稱";
 "excerpt.description" = "描述";
 "excerpt.description.placeholder" = "加入描述（選填）";
-"excerpt.no_description" = "暫無描述";
 "excerpt.created_date" = "建立於 %@";
 "excerpt.validation.name_required" = "請輸入摘錄集名稱。";
 "excerpt.validation.name_too_long" = "摘錄集名稱不能超過 30 個字元。";
@@ -290,15 +289,11 @@
 "playback.hud.no_subtitle" = "沒有字幕";
 "playback.hud.excerpt_removed" = "已移除台詞";
 "playback.hud.previous_cue" = "上一條台詞";
-"playback.hud.previous_cue.multiple" = "上一條台詞 ×%d";
 "playback.hud.next_cue" = "下一條台詞";
-"playback.hud.next_cue.multiple" = "下一條台詞 ×%d";
 "playback.hud.first_cue" = "已經是第一條台詞";
 "playback.hud.last_cue" = "已經是最後一條台詞";
 "playback.hud.previous_video" = "上一部影片";
-"playback.hud.previous_video.multiple" = "上一部影片 ×%d";
 "playback.hud.next_video" = "下一部影片";
-"playback.hud.next_video.multiple" = "下一部影片 ×%d";
 "playback.hud.first_video" = "已經是第一部影片";
 "playback.hud.last_video" = "已經是最後一部影片";
 "playback.hud.no_available_cues" = "沒有可用的台詞";
@@ -352,7 +347,6 @@
 "settings.category.shortcuts" = "快速鍵";
 "settings.category.appearance" = "外觀";
 "settings.category.search" = "搜尋";
-"settings.category.decode" = "解碼";
 "settings.category.developer" = "開發者選項";
 "settings.category.about" = "關於";
 
@@ -392,6 +386,8 @@
 "settings.library.remove_folder_message" = "要從字幕求索中移除「%@」嗎？原始檔案不會被刪除。";
 
 /* Settings: Play */
+"settings.play.section.general" = "一般播放";
+"settings.play.section.cue_queue" = "台詞佇列播放";
 "settings.play.auto_pause" = "目前台詞結束後自動暫停";
 "settings.play.auto_switch" = "自動切換至播放列表中的下一條台詞";
 "settings.play.auto_switch_gap" = "自動切換間隔";
@@ -501,9 +497,7 @@
 "settings.search.show_cue_group" = "顯示台詞組";
 
 /* Settings: Decode */
-"settings.decode.description" = "選擇播放使用的影片解碼模式。";
 "settings.decode.decoder" = "解碼器";
-"settings.decode.note" = "對新開啟的播放工作階段生效。";
 "settings.decode.hardware" = "硬體解碼";
 "settings.decode.software" = "軟體解碼";
 "settings.decode.accessibility" = "解碼器 %@";

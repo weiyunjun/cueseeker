@@ -98,7 +98,8 @@ extension AppCoordinator {
     /// item the library no longer holds: the first item of the playlist it
     /// still holds, or a word that there is none.
     func openFirstAvailablePlaybackItem(
-        direction: SearchResultNavigationDirection
+        direction: SearchResultNavigationDirection,
+        isAutoSwitch: Bool = false
     ) {
         if let video = library.selectedLibraryVideo {
             guard let detail = libraryFolderDetailInLibrary(for: video),
@@ -123,9 +124,11 @@ extension AppCoordinator {
         guard let source = playback.playlistSource,
               let item = firstPlaylistItemInLibrary(in: source)
         else {
-            playback.playbackViewModel?.showNoAvailableNavigationFeedback(
-                text: L("playback.hud.no_available_cues")
-            )
+            if !isAutoSwitch {
+                playback.playbackViewModel?.showNoAvailableNavigationFeedback(
+                    text: L("playback.hud.no_available_cues")
+                )
+            }
             return
         }
         switch item.target {
@@ -134,7 +137,8 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: true,
                 position: item.ordinal + 1,
-                totalCount: source.boundary.totalCount
+                totalCount: source.boundary.totalCount,
+                isAutoSwitch: isAutoSwitch
             )
             let promotion: PlaybackSearchPromotion?
             if case .search = source.origin {
@@ -156,7 +160,8 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: true,
                 position: item.ordinal + 1,
-                totalCount: source.boundary.totalCount
+                totalCount: source.boundary.totalCount,
+                isAutoSwitch: isAutoSwitch
             )
             openExcerpt(
                 target,

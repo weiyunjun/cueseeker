@@ -26,15 +26,30 @@ func schemaWorkbenchFormatsSearchAndSelectionCounts() {
         #expect(schemaWorkbenchExcerptCountText(1) == expectedOne)
         #expect(schemaWorkbenchExcerptCountText(2) == expectedTwo)
         #expect(L("excerpt.table.search_placeholder") == expectedPlaceholder)
-        let summaryContent = excerptCoverSummarySupportingContent(
-            description: "",
+        for blankDescription in ["", "   \n\t  "] {
+            let summaryContent = excerptCoverSummarySupportingContent(
+                description: blankDescription,
+                cueCount: 2,
+                createdAt: "2026-11-19T00:00:00Z"
+            )
+            if case .metadata(let primary, let secondary, let interaction) = summaryContent {
+                #expect(primary.hasPrefix("\(expectedTwo)  "))
+                #expect(secondary == nil)
+                #expect(interaction == .none)
+            } else {
+                Issue.record("Expected metadata supporting content for \(language)")
+            }
+        }
+        let describedSummary = excerptCoverSummarySupportingContent(
+            description: "Line 1\nLine 2",
             cueCount: 2,
             createdAt: "2026-11-19T00:00:00Z"
         )
-        if case .metadata(let primary, _, _) = summaryContent {
-            #expect(primary.hasPrefix("\(expectedTwo)  "))
+        if case .metadata(_, let secondary, let interaction) = describedSummary {
+            #expect(secondary == "Line 1 Line 2")
+            #expect(interaction == .expandableDescription(fullText: "Line 1\nLine 2"))
         } else {
-            Issue.record("Expected metadata supporting content for \(language)")
+            Issue.record("Expected expandable description metadata for \(language)")
         }
     }
 

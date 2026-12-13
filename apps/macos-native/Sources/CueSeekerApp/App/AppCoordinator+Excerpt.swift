@@ -268,13 +268,16 @@ extension AppCoordinator {
         openAdjacentExcerpt(direction: .previous)
     }
 
-    func openNextExcerpt() {
-        openAdjacentExcerpt(direction: .next)
+    func openNextExcerpt(isAutoSwitch: Bool = false) {
+        openAdjacentExcerpt(direction: .next, isAutoSwitch: isAutoSwitch)
     }
 
-    private func openAdjacentExcerpt(direction: SearchResultNavigationDirection) {
+    private func openAdjacentExcerpt(
+        direction: SearchResultNavigationDirection,
+        isAutoSwitch: Bool = false
+    ) {
         guard !currentPlaybackItemLeftLibrary else {
-            openFirstAvailablePlaybackItem(direction: direction)
+            openFirstAvailablePlaybackItem(direction: direction, isAutoSwitch: isAutoSwitch)
             return
         }
         let active = activeExcerptPlaylistPosition
@@ -290,7 +293,8 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: false,
                 position: active.map { $0.ordinal + 1 },
-                totalCount: active?.source.boundary.totalCount
+                totalCount: active?.source.boundary.totalCount,
+                isAutoSwitch: isAutoSwitch
             )
             return
         }
@@ -298,7 +302,8 @@ extension AppCoordinator {
             direction: direction,
             hasResult: true,
             position: targetItem.ordinal + 1,
-            totalCount: active?.source.boundary.totalCount
+            totalCount: active?.source.boundary.totalCount,
+            isAutoSwitch: isAutoSwitch
         )
         openExcerpt(
             targetExcerpt,

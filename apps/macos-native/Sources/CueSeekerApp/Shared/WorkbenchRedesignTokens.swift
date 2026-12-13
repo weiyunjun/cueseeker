@@ -297,6 +297,7 @@ enum WorkbenchRedesignColors {
         static let libraryCoverCropAccent = NSColor.controlAccentColor
         static let libraryCoverCropMask = NSColor.shadowColor.withAlphaComponent(0.55)
         static let libraryCoverEditOverlay = libraryCoverCropMask
+        static let libraryCoverEditOverlayPressed = NSColor.shadowColor.withAlphaComponent(0.68)
         static let libraryCoverEditOverlayContent = iconOnDark
         static let libraryMediaCardHoverBg = NSColor.controlAccent(lightAlpha: 0.08, darkAlpha: 0.12)
         static let libraryMediaCardSelectedBg = NSColor.controlAccent(lightAlpha: 0.16, darkAlpha: 0.22)
@@ -533,6 +534,7 @@ enum WorkbenchRedesignColors {
     static let libraryCoverCropAccent = Color(nsColor: NS.libraryCoverCropAccent)
     static let libraryCoverCropMask = Color(nsColor: NS.libraryCoverCropMask)
     static let libraryCoverEditOverlay = Color(nsColor: NS.libraryCoverEditOverlay)
+    static let libraryCoverEditOverlayPressed = Color(nsColor: NS.libraryCoverEditOverlayPressed)
     static let libraryCoverEditOverlayContent = Color(nsColor: NS.libraryCoverEditOverlayContent)
     static let libraryMediaCardHoverBg = Color(nsColor: NS.libraryMediaCardHoverBg)
     static let libraryMediaCardSelectedBg = Color(nsColor: NS.libraryMediaCardSelectedBg)

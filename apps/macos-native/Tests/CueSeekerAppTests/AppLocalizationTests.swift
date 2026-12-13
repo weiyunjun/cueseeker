@@ -137,6 +137,18 @@ struct AppLocalizationTests {
             #expect(zhHant[retiredKey] == nil)
         }
 
+        #expect(en["settings.category.play"] == "Playback")
+        #expect(zhHans["settings.category.play"] == "播放")
+        #expect(zhHant["settings.category.play"] == "播放")
+
+        #expect(en["settings.play.section.general"] == "General Playback")
+        #expect(zhHans["settings.play.section.general"] == "常规播放")
+        #expect(zhHant["settings.play.section.general"] == "一般播放")
+
+        #expect(en["settings.play.section.cue_queue"] == "Cue Queue Playback")
+        #expect(zhHans["settings.play.section.cue_queue"] == "台词队列播放")
+        #expect(zhHant["settings.play.section.cue_queue"] == "台詞佇列播放")
+
         #expect(en["settings.play.default_current_cue.last"] == "Last Matching Cue")
         #expect(zhHans["settings.play.default_current_cue.last"] == "符合要求的最后一句")
         #expect(zhHant["settings.play.default_current_cue.last"] == "符合要求的最後一句")
@@ -144,6 +156,10 @@ struct AppLocalizationTests {
         for entries in [en, zhHans, zhHant] {
             #expect(entries["settings.appearance.hdr_screenshot"] == nil)
             #expect(entries["settings.decode.auto"] == nil)
+            #expect(entries["settings.category.decode"] == nil)
+            #expect(entries["settings.decode.description"] == nil)
+            #expect(entries["settings.decode.note"] == nil)
+            #expect(entries["excerpt.no_description"] == nil)
         }
     }
 
@@ -318,13 +334,9 @@ struct AppLocalizationTests {
         #expect(zhHans["playback.hud.next_cue"] == "下一条台词")
         #expect(zhHant["playback.hud.next_cue"] == "下一條台詞")
 
-        #expect(en["playback.hud.previous_cue.multiple"] == "Previous Cue ×%d")
-        #expect(zhHans["playback.hud.previous_cue.multiple"] == "上一条台词 ×%d")
-        #expect(zhHant["playback.hud.previous_cue.multiple"] == "上一條台詞 ×%d")
-
-        #expect(en["playback.hud.next_cue.multiple"] == "Next Cue ×%d")
-        #expect(zhHans["playback.hud.next_cue.multiple"] == "下一条台词 ×%d")
-        #expect(zhHant["playback.hud.next_cue.multiple"] == "下一條台詞 ×%d")
+        #expect(en["playback.auto_switch"] == "Auto Switch")
+        #expect(zhHans["playback.auto_switch"] == "自动切换")
+        #expect(zhHant["playback.auto_switch"] == "自動切換")
 
         #expect(en["playback.hud.first_cue"] == "Already at First Cue")
         #expect(zhHans["playback.hud.first_cue"] == "已经是第一条台词")
@@ -338,20 +350,16 @@ struct AppLocalizationTests {
         #expect(zhHans["playback.hud.no_available_cues"] == "没有可用的台词")
         #expect(zhHant["playback.hud.no_available_cues"] == "沒有可用的台詞")
 
-        #expect(en["playback.hud.previous_video.multiple"] == "Previous Video ×%d")
-        #expect(zhHans["playback.hud.previous_video.multiple"] == "上一个视频 ×%d")
-        #expect(zhHant["playback.hud.previous_video.multiple"] == "上一部影片 ×%d")
-
-        #expect(en["playback.hud.next_video.multiple"] == "Next Video ×%d")
-        #expect(zhHans["playback.hud.next_video.multiple"] == "下一个视频 ×%d")
-        #expect(zhHant["playback.hud.next_video.multiple"] == "下一部影片 ×%d")
-
         for entries in [en, zhHans, zhHant] {
             #expect(entries["playback.auto_pause"] != nil)
             #expect(entries["settings.play.auto_pause"] != nil)
             #expect(entries["playback.hud.auto_pause"] == nil)
             #expect(entries["playback.hud.enter_fullscreen"] == nil)
             #expect(entries["playback.hud.exit_fullscreen"] == nil)
+            #expect(entries["playback.hud.previous_cue.multiple"] == nil)
+            #expect(entries["playback.hud.next_cue.multiple"] == nil)
+            #expect(entries["playback.hud.previous_video.multiple"] == nil)
+            #expect(entries["playback.hud.next_video.multiple"] == nil)
             #expect(entries["playback.hud.previous_library_video"] == nil)
             #expect(entries["playback.hud.next_library_video"] == nil)
             #expect(entries["playback.hud.previous_result"] == nil)

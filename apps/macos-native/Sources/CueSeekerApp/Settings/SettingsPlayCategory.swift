@@ -1,8 +1,9 @@
 import AppKit
 import CueSeekerCore
+import CueSeekerPlayback
 import SwiftUI
 
-/// Settings / Play's Play group.
+/// Settings / Playback: General Playback and Cue Queue Playback groups.
 struct SettingsPlayCategory: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
@@ -13,151 +14,174 @@ struct SettingsPlayCategory: View {
     let defaultCurrentCueTriggerAnchor: MenuAnchorHandle
 
     var body: some View {
-        SettingsGroup(title: L("settings.category.play")) {
-            SettingsRow(L("settings.play.auto_pause")) {
-                Toggle("", isOn: $settingsStore.autoPauseAfterCueFinishesEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .focusable(false)
-                    .workbenchAccessibilityNode(
-                        id: "settings.play.autoPause",
-                        isCapsule: true,
-                        onActivate: {
-                            settingsStore.autoPauseAfterCueFinishesEnabled.toggle()
-                            return true
-                        }
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
+            SettingsGroup(title: L("settings.play.section.general")) {
+                SettingsRow(L("settings.play.seek_forward_interval")) {
+                    WorkbenchNumberField(
+                        value: Binding(
+                            get: { settingsStore.seekForwardIntervalSeconds },
+                            set: { settingsStore.setSeekForwardIntervalSeconds($0) }
+                        ),
+                        minimum: SettingsStore.seekIntervalMinimumSeconds,
+                        maximum: SettingsStore.seekIntervalMaximumSeconds,
+                        step: SettingsStore.seekIntervalStepSeconds,
+                        unit: "s",
+                        accessibilityLabel: L("settings.play.seek_forward_interval"),
+                        accessibilityNodeID: "settings.play.seekForwardInterval"
                     )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.auto_switch")) {
-                Toggle("", isOn: $settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .focusable(false)
-                    .workbenchAccessibilityNode(
-                        id: "settings.play.autoSwitch",
-                        isCapsule: true,
-                        onActivate: {
-                            settingsStore.autoSwitchToNextCuesInPlaylistEnabled.toggle()
-                            return true
-                        }
-                    )
-                    .disabled(!settingsStore.autoPauseAfterCueFinishesEnabled)
-                    .workbenchTooltip(
-                        scenarioID: "disabled.settings.play.auto_switch",
-                        isActive: !settingsStore.autoPauseAfterCueFinishesEnabled,
-                        label: L("tooltip.disabled.settings.play.auto_switch")
-                    )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.auto_switch_gap")) {
-                WorkbenchNumberField(
-                    value: Binding(
-                        get: { settingsStore.autoSwitchCueSequenceGapMilliseconds },
-                        set: { settingsStore.setAutoSwitchCueSequenceGapMilliseconds($0) }
-                    ),
-                    minimum: SettingsStore.autoSwitchCueSequenceGapMinimumMilliseconds,
-                    maximum: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds,
-                    step: SettingsStore.autoSwitchCueSequenceGapStepMilliseconds,
-                    unit: "ms",
-                    accessibilityLabel: L("settings.play.auto_switch_gap"),
-                    accessibilityNodeID: "settings.play.autoSwitchGap"
-                )
-                .disabled(!settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
-                .workbenchTooltip(
-                    scenarioID: "disabled.settings.play.auto_switch_gap",
-                    isActive: !settingsStore.autoSwitchToNextCuesInPlaylistEnabled,
-                    label: L("tooltip.player.auto_switch_gap.disabled")
-                )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.seek_forward_interval")) {
-                WorkbenchNumberField(
-                    value: Binding(
-                        get: { settingsStore.seekForwardIntervalSeconds },
-                        set: { settingsStore.setSeekForwardIntervalSeconds($0) }
-                    ),
-                    minimum: SettingsStore.seekIntervalMinimumSeconds,
-                    maximum: SettingsStore.seekIntervalMaximumSeconds,
-                    step: SettingsStore.seekIntervalStepSeconds,
-                    unit: "s",
-                    accessibilityLabel: L("settings.play.seek_forward_interval"),
-                    accessibilityNodeID: "settings.play.seekForwardInterval"
-                )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.seek_backward_interval")) {
-                WorkbenchNumberField(
-                    value: Binding(
-                        get: { settingsStore.seekBackwardIntervalSeconds },
-                        set: { settingsStore.setSeekBackwardIntervalSeconds($0) }
-                    ),
-                    minimum: SettingsStore.seekIntervalMinimumSeconds,
-                    maximum: SettingsStore.seekIntervalMaximumSeconds,
-                    step: SettingsStore.seekIntervalStepSeconds,
-                    unit: "s",
-                    accessibilityLabel: L("settings.play.seek_backward_interval"),
-                    accessibilityNodeID: "settings.play.seekBackwardInterval"
-                )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.playback_speed_interval")) {
-                WorkbenchNumberField(
-                    value: Binding(
-                        get: { settingsStore.playbackSpeedInterval },
-                        set: { settingsStore.setPlaybackSpeedInterval($0) }
-                    ),
-                    minimum: SettingsStore.playbackSpeedIntervalMinimum,
-                    maximum: SettingsStore.playbackSpeedIntervalMaximum,
-                    step: SettingsStore.playbackSpeedIntervalStep,
-                    unit: "×",
-                    accessibilityLabel: L("settings.play.playback_speed_interval"),
-                    accessibilityNodeID: "settings.play.playbackSpeedInterval"
-                )
-            }
-
-            SettingsRowDivider()
-
-            SettingsRow(L("settings.play.default_current_cue")) {
-                WorkbenchSettingsPopupTrigger(
-                    title: settingsStore.defaultCurrentCuePreference.displayName,
-                    isOpen: isDefaultCurrentCueMenuOpen,
-                    accessibilityNodeID: "settings.play.defaultCurrentCueDropdown"
-                ) {
-                    toggleDefaultCurrentCueMenu()
                 }
-                .background(MenuAnchorProbe(handle: defaultCurrentCueTriggerAnchor))
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.seek_backward_interval")) {
+                    WorkbenchNumberField(
+                        value: Binding(
+                            get: { settingsStore.seekBackwardIntervalSeconds },
+                            set: { settingsStore.setSeekBackwardIntervalSeconds($0) }
+                        ),
+                        minimum: SettingsStore.seekIntervalMinimumSeconds,
+                        maximum: SettingsStore.seekIntervalMaximumSeconds,
+                        step: SettingsStore.seekIntervalStepSeconds,
+                        unit: "s",
+                        accessibilityLabel: L("settings.play.seek_backward_interval"),
+                        accessibilityNodeID: "settings.play.seekBackwardInterval"
+                    )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.playback_speed_interval")) {
+                    WorkbenchNumberField(
+                        value: Binding(
+                            get: { settingsStore.playbackSpeedInterval },
+                            set: { settingsStore.setPlaybackSpeedInterval($0) }
+                        ),
+                        minimum: SettingsStore.playbackSpeedIntervalMinimum,
+                        maximum: SettingsStore.playbackSpeedIntervalMaximum,
+                        step: SettingsStore.playbackSpeedIntervalStep,
+                        unit: "×",
+                        accessibilityLabel: L("settings.play.playback_speed_interval"),
+                        accessibilityNodeID: "settings.play.playbackSpeedInterval"
+                    )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.default_current_cue")) {
+                    WorkbenchSettingsPopupTrigger(
+                        title: settingsStore.defaultCurrentCuePreference.displayName,
+                        isOpen: isDefaultCurrentCueMenuOpen,
+                        accessibilityNodeID: "settings.play.defaultCurrentCueDropdown"
+                    ) {
+                        toggleDefaultCurrentCueMenu()
+                    }
+                    .background(MenuAnchorProbe(handle: defaultCurrentCueTriggerAnchor))
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.auto_play_next_video")) {
+                    Toggle("", isOn: $settingsStore.autoPlayNextVideoEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .focusable(false)
+                        .workbenchAccessibilityNode(
+                            id: "settings.play.autoPlayNextVideo",
+                            isCapsule: true,
+                            onActivate: {
+                                settingsStore.autoPlayNextVideoEnabled.toggle()
+                                return true
+                            }
+                        )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.decode.decoder")) {
+                    WorkbenchSegmentedControl(
+                        options: PlaybackDecodeMode.allCases,
+                        selection: $settingsStore.playbackDecodeMode,
+                        title: Self.decodeModeDisplayName(for:),
+                        accessibilityLabel: { L("settings.decode.accessibility", Self.decodeModeDisplayName(for: $0)) },
+                        accessibilityNodeID: { "settings.decode.mode.\($0.rawValue)" }
+                    )
+                }
             }
 
-            SettingsRowDivider()
+            SettingsGroup(title: L("settings.play.section.cue_queue")) {
+                SettingsRow(L("settings.play.auto_pause")) {
+                    Toggle("", isOn: $settingsStore.autoPauseAfterCueFinishesEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .focusable(false)
+                        .workbenchAccessibilityNode(
+                            id: "settings.play.autoPause",
+                            isCapsule: true,
+                            onActivate: {
+                                settingsStore.autoPauseAfterCueFinishesEnabled.toggle()
+                                return true
+                            }
+                        )
+                }
 
-            SettingsRow(L("settings.play.auto_play_next_video")) {
-                Toggle("", isOn: $settingsStore.autoPlayNextVideoEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .focusable(false)
-                    .workbenchAccessibilityNode(
-                        id: "settings.play.autoPlayNextVideo",
-                        isCapsule: true,
-                        onActivate: {
-                            settingsStore.autoPlayNextVideoEnabled.toggle()
-                            return true
-                        }
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.auto_switch")) {
+                    Toggle("", isOn: $settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .focusable(false)
+                        .workbenchAccessibilityNode(
+                            id: "settings.play.autoSwitch",
+                            isCapsule: true,
+                            onActivate: {
+                                settingsStore.autoSwitchToNextCuesInPlaylistEnabled.toggle()
+                                return true
+                            }
+                        )
+                        .disabled(!settingsStore.autoPauseAfterCueFinishesEnabled)
+                        .workbenchTooltip(
+                            scenarioID: "disabled.settings.play.auto_switch",
+                            isActive: !settingsStore.autoPauseAfterCueFinishesEnabled,
+                            label: L("tooltip.disabled.settings.play.auto_switch")
+                        )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.play.auto_switch_gap")) {
+                    WorkbenchNumberField(
+                        value: Binding(
+                            get: { settingsStore.autoSwitchCueSequenceGapMilliseconds },
+                            set: { settingsStore.setAutoSwitchCueSequenceGapMilliseconds($0) }
+                        ),
+                        minimum: SettingsStore.autoSwitchCueSequenceGapMinimumMilliseconds,
+                        maximum: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds,
+                        step: SettingsStore.autoSwitchCueSequenceGapStepMilliseconds,
+                        unit: "ms",
+                        accessibilityLabel: L("settings.play.auto_switch_gap"),
+                        accessibilityNodeID: "settings.play.autoSwitchGap"
                     )
+                    .disabled(!settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
+                    .workbenchTooltip(
+                        scenarioID: "disabled.settings.play.auto_switch_gap",
+                        isActive: !settingsStore.autoSwitchToNextCuesInPlaylistEnabled,
+                        label: L("tooltip.player.auto_switch_gap.disabled")
+                    )
+                }
             }
         }
         .onDisappear {
             isDefaultCurrentCueMenuOpen = false
+        }
+    }
+
+    private static func decodeModeDisplayName(for mode: PlaybackDecodeMode) -> String {
+        switch mode {
+        case .hardware:
+            L("settings.decode.hardware")
+        case .software:
+            L("settings.decode.software")
         }
     }
 
