@@ -884,7 +884,7 @@
 - Default
 - Hover
   - Background：`--color-library-media-card-hover-bg`（Workbench 界面 Duration `--duration-library-cover-hover`，easeOut；Playback 界面不带动画）
-  - 随所在窗口未遮挡暴露区域内且未隐藏指针的当前位置更新（无论窗口是否获焦；滚动期间按 `300ms` 防抖，键盘/手柄移动 Selected 时立即清除并抑制 Hover 直至鼠标实际移动，菜单或上层界面打开期间冻结，关闭解除冻结后无需移动鼠标立即按当前指针位置重算）；右键点击只触发 Hover，不改变 Selected
+  - 随所在窗口未遮挡暴露区域内且未隐藏指针的当前位置更新（无论窗口是否获焦；滚动期间按 `300ms` 防抖，键盘/手柄移动 Selected 时立即清除并抑制 Hover 直至鼠标实际移动，菜单或上层界面打开期间冻结，关闭解除冻结且未伴随页面/层级切换时无需移动鼠标立即按当前指针位置重算，伴随切换则按 [`UI Interaction Rules.md` §2.4](UI%20Interaction%20Rules.md) 清除残留 Hover 并维持抑制直至鼠标实际移动）；右键点击只触发 Hover，不改变 Selected
 - Selected
   - Background：`--color-library-media-card-selected-bg`（不带动画）
   - Playback 界面的卡片网格强制始终保持一张卡片处于 Selected（离开网格或退出无障碍后仍保留）；Workbench 界面的卡片网格无强制常驻 Selected，仅在无障碍光圈位于卡片网格内时联动使对应卡片处于 Selected，脱离网格或退出无障碍后立即取消 Selected
