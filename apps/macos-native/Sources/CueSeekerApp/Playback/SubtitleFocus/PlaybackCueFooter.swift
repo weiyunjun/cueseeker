@@ -646,13 +646,6 @@ private struct PlaybackFooterPopoversModifier: ViewModifier {
                 initiallySuppressed: true,
                 highlightsFirstItem: menu.highlightsFirstItem,
                 telemetry: ("footer_more_menu", "footer_more"),
-                measureSize: { maximumHeight, _ in
-                    WorkbenchCardMenuPopover.panelSize(
-                        for: items,
-                        shortcuts: presented.keymap,
-                        maximumHeight: maximumHeight
-                    )
-                },
                 handleKey: { keyCode, modifierFlags, isRepeat, highlight, dismiss in
                     handleKey(
                         keyCode,

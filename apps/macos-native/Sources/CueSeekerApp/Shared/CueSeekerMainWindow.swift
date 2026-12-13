@@ -805,7 +805,7 @@ class CueSeekerWindow: NSWindow {
         let pointerDidWake: Bool = switch event.type {
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved:
             isWindowChromeDragging
-                ? !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(for: tooltipSurface)
+                ? !PointerHoverScrollState.shared.suppressedSurfaces.contains(tooltipSurface)
                 : PointerHoverScrollState.shared.notePointerMoved(
                     atScreenLocation: NSEvent.mouseLocation,
                     for: tooltipSurface,

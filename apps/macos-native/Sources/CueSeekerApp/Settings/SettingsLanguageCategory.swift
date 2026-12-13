@@ -52,9 +52,6 @@ extension View {
                     prefersTrailingAlignment: true,
                     selectablePositions: Array(AppLanguage.allCases.indices),
                     telemetry: (menuID: "settings_language_menu", trigger: "dropdown_button"),
-                    measureSize: { maxHeight, _ in
-                        SettingsLanguageMenu.panelSize(maximumHeight: maxHeight)
-                    },
                     onActivate: { position in
                         guard AppLanguage.allCases.indices.contains(position) else {
                             return

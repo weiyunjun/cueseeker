@@ -141,8 +141,8 @@ final class CardHighlightModel: ObservableObject {
 
     private(set) var isFrozen = false
     var isSuppressedByKeyboard: Bool {
-        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController(
-            for: registry?.tooltipSurface ?? .main
+        PointerHoverScrollState.shared.suppressedSurfaces.contains(
+            registry?.tooltipSurface ?? .main
         )
     }
     private var isScrolling: Bool {

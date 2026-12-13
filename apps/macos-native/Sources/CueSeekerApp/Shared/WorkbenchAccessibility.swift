@@ -740,7 +740,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                       let descriptor = mediaGridDescriptor(containing: next.nodeID, in: .workbench)
                 else { return nil }
                 if !isSameScopedFocus {
-                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+                    PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
                         for: next.scope.tooltipSurface
                     )
                 }
@@ -1227,7 +1227,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         else {
             return false
         }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
             for: scope.tooltipSurface
         )
         if let nextCardNodeID = entry.descriptor.targetCardNodeID(

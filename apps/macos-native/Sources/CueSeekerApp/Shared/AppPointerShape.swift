@@ -285,12 +285,6 @@ enum AppPointerShape {
         forControllers(in: window, for: surface) { $0.reevaluate() }
     }
 
-    /// Re-evaluates pointer shapes immediately and after layout settles.
-    static func reevaluateAfterInterfaceChange(in window: NSWindow? = nil) {
-        reevaluate(in: window)
-        Task { @MainActor in reevaluate(in: window) }
-    }
-
     /// AppKit asked what the cursor should be, for the rect a surface carries.
     /// The answer is the shape already decided; nothing is decided again.
     static func restate(in window: NSWindow? = nil) {

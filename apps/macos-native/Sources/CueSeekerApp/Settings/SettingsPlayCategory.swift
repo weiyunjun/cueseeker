@@ -228,9 +228,6 @@ extension View {
                         menuID: "settings_default_current_cue_menu",
                         trigger: "dropdown_button"
                     ),
-                    measureSize: { maxHeight, _ in
-                        SettingsDefaultCurrentCueMenu.panelSize(maximumHeight: maxHeight)
-                    },
                     onActivate: { position in
                         guard SubtitleFocusDefaultCuePreference.allCases.indices.contains(position) else {
                             return
@@ -257,31 +254,13 @@ extension View {
 
 struct SettingsDefaultCurrentCueMenu: View {
     @MainActor
-    private static var cachedItemStackWidth: (titles: [String], width: CGFloat)?
-
-    @MainActor
     static func itemStackWidth(
         for titles: [String] = SubtitleFocusDefaultCuePreference.allCases.map(\.displayName)
     ) -> CGFloat {
-        if let cached = cachedItemStackWidth, cached.titles == titles {
-            return cached.width
-        }
-        let minimumWidth = WorkbenchControlMetrics.redesignSettingsPopupWidth - MenuMetrics.padding * 2
-        let rowHost = NSHostingView(
-            rootView: VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(titles.enumerated()), id: \.offset) { _, title in
-                    WorkbenchPopoverRow(
-                        title: title,
-                        showsCheckmarkSlot: true
-                    )
-                }
-            }
-            .fixedSize()
+        WorkbenchPopoverRow.checkmarkItemStackWidth(
+            for: titles,
+            minWidth: WorkbenchControlMetrics.redesignSettingsPopupWidth - MenuMetrics.padding * 2
         )
-        rowHost.layoutSubtreeIfNeeded()
-        let width = max(minimumWidth, ceil(rowHost.fittingSize.width))
-        cachedItemStackWidth = (titles, width)
-        return width
     }
 
     @MainActor
@@ -306,7 +285,6 @@ struct SettingsDefaultCurrentCueMenu: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        let resolvedItemStackWidth = Self.itemStackWidth()
         WorkbenchPopoverPanel(
             maximumHeight: maximumHeight,
             checkedPosition: SubtitleFocusDefaultCuePreference.allCases.firstIndex(of: selectedPreference),
@@ -334,7 +312,10 @@ struct SettingsDefaultCurrentCueMenu: View {
                     .workbenchMenuRow(position)
                 }
             }
-            .frame(width: resolvedItemStackWidth, alignment: .leading)
+            .frame(
+                minWidth: WorkbenchControlMetrics.redesignSettingsPopupWidth - MenuMetrics.padding * 2,
+                alignment: .leading
+            )
         }
     }
 }

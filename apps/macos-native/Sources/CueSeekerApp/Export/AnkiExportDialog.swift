@@ -128,12 +128,6 @@ struct AnkiExportDialog: View {
                         menuID: "anki_add_field_menu_\(menuItem.side.rawValue)",
                         trigger: "add_button"
                     ),
-                    measureSize: { maximumHeight, _ in
-                        WorkbenchCardMenuPopover.panelSize(
-                            for: menuItem.items.map { WorkbenchCardMenuItem(title: $0.title) {} },
-                            maximumHeight: maximumHeight
-                        )
-                    },
                     onActivate: { position in
                         guard menuItem.items.indices.contains(position) else {
                             return

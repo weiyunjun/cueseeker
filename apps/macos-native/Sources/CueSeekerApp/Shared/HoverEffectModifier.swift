@@ -19,6 +19,7 @@ struct StaticButtonStyle: ButtonStyle {
 struct PressableButtonStyle: ButtonStyle {
     @Binding var isPressed: Bool
     var isHovered: Binding<Bool>?
+    @Environment(\.interfaceLayers) private var interfaceLayers
 
     init(isPressed: Binding<Bool>, isHovered: Binding<Bool>? = nil) {
         self._isPressed = isPressed
@@ -28,7 +29,11 @@ struct PressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .cueSeekerInteractiveControl()
-            .syncButtonPressHover(configuration.isPressed, isHovered: isHovered) {
+            .syncButtonPressHover(
+                configuration.isPressed,
+                isHovered: isHovered,
+                surface: interfaceLayers?.tooltipSurface ?? .main
+            ) {
                 isPressed = $0
             }
             .background {
@@ -50,18 +55,16 @@ struct PressableButtonStyle: ButtonStyle {
     }
 }
 
-private struct SyncButtonPressHoverModifier: ViewModifier {
-    let isPressed: Bool
-    let isHovered: Binding<Bool>?
-    let onPressChange: ((Bool) -> Void)?
-    @Environment(\.interfaceLayers) private var interfaceLayers
-
-    func body(content: Content) -> some View {
-        content.onChange(of: isPressed) { newValue in
+extension View {
+    func syncButtonPressHover(
+        _ isPressed: Bool,
+        isHovered: Binding<Bool>?,
+        surface: TooltipSurface = .main,
+        onPressChange: ((Bool) -> Void)? = nil
+    ) -> some View {
+        onChange(of: isPressed) { newValue in
             onPressChange?(newValue)
-            let isBlocked = PointerHoverScrollState.shared.isHoverBlocked(
-                for: interfaceLayers?.tooltipSurface ?? .main
-            )
+            let isBlocked = PointerHoverScrollState.shared.isHoverBlocked(for: surface)
             if newValue {
                 if !isBlocked {
                     isHovered?.wrappedValue = true
@@ -70,21 +73,5 @@ private struct SyncButtonPressHoverModifier: ViewModifier {
                 isHovered?.wrappedValue = false
             }
         }
-    }
-}
-
-extension View {
-    func syncButtonPressHover(
-        _ isPressed: Bool,
-        isHovered: Binding<Bool>?,
-        onPressChange: ((Bool) -> Void)? = nil
-    ) -> some View {
-        modifier(
-            SyncButtonPressHoverModifier(
-                isPressed: isPressed,
-                isHovered: isHovered,
-                onPressChange: onPressChange
-            )
-        )
     }
 }

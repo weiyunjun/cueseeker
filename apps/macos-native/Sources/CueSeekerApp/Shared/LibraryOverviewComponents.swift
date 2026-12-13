@@ -3086,7 +3086,7 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
                     else {
                         return
                     }
-                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
+                    PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
                     mediaSelectHandler?(cardID)
                 },
                 reveal: { nodeID, _ in

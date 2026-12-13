@@ -618,7 +618,7 @@ final class WorkbenchLayoutState: ObservableObject {
         didSet {
             if isSidebarVisible != oldValue {
                 TooltipCenter.shared.hideImmediately(for: .main)
-                if !PointerHoverScrollState.shared.isTransitionHoverSuppressed(for: .main) {
+                if !PointerHoverScrollState.shared.activeDiscreteTransitionSurfaces.contains(.main) {
                     PointerHoverScrollState.shared.recalculateHoverAfterInterfaceChange(for: .main)
                 }
             }

@@ -108,7 +108,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
                 armedNonTextSelectionStartPoint = nil
                 isSelectingText = true
                 syncActiveTextDrag(true)
-                AppPointerShape.reevaluateAfterInterfaceChange()
+                AppPointerShape.reevaluate(in: window)
                 syncTextDragAutoScrollTimer()
             }
             return
@@ -144,7 +144,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
         }
         isSelectingText = false
         syncActiveTextDrag(false)
-        AppPointerShape.reevaluateAfterInterfaceChange()
+        AppPointerShape.reevaluate(in: window)
 
         let point = convert(event.locationInWindow, from: nil)
         updateTextSelection(focusPoint: point)

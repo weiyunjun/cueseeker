@@ -99,7 +99,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         opensSubmenuHighlightingFirstItem = highlightsFirstSubmenuItem
         updateOpenParent(action)
         waitsForPointerMove = true
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
             for: parentHighlight?.surface ?? .main
         )
     }
@@ -114,7 +114,7 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         parentHighlight?.unpinKeepingHighlight()
         updateOpenParent(nil)
         waitsForPointerMove = true
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(
             for: parentHighlight?.surface ?? .main
         )
         return true

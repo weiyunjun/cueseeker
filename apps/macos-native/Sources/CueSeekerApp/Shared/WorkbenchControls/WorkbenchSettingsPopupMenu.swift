@@ -127,8 +127,6 @@ struct SettingsSubtitleFontMenu: View {
     let availableFonts: [SettingsSubtitleFontOption]
     let selectedFontName: String?
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    var itemStackWidth: CGFloat? = nil
-    var dividerHeight: CGFloat = Self.defaultDividerHeight
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (SettingsSubtitleFontOption) -> Void
 
@@ -136,7 +134,7 @@ struct SettingsSubtitleFontMenu: View {
     @State private var quantizedWindowStart: Int? = nil
 
     private var resolvedDividerHeight: CGFloat {
-        availableFonts.isEmpty ? 0 : dividerHeight
+        availableFonts.isEmpty ? 0 : Self.defaultDividerHeight
     }
 
     private var resolvedQuantizedWindowStart: Int {
@@ -151,11 +149,10 @@ struct SettingsSubtitleFontMenu: View {
     }
 
     var body: some View {
-        let resolvedWidth = itemStackWidth
-            ?? Self.measureMetrics(
-                systemFontTitle: systemFontTitle,
-                availableFonts: availableFonts
-            ).itemStackWidth
+        let resolvedWidth = Self.measureMetrics(
+            systemFontTitle: systemFontTitle,
+            availableFonts: availableFonts
+        ).itemStackWidth
         let resolvedFamilyName = SettingsStore.resolvedFamilyName(
             for: selectedFontName
         )
@@ -382,69 +379,14 @@ struct SettingsSubtitleFontMenu: View {
         if cachedMetricsKey == key, let cached = cachedMetrics {
             return cached
         }
-        let font = NSFont.systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
-            weight: .regular
-        )
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        var candidateTitles: [String] = [systemFontTitle]
-        let topFontTitles = availableFonts
-            .map { option in
-                (
-                    title: option.title,
-                    width: (option.title as NSString).size(withAttributes: attributes).width
-                )
-            }
-            .sorted { $0.width > $1.width }
-            .prefix(3)
-            .map(\.title)
-        candidateTitles.append(contentsOf: topFontTitles)
-
-        let rowHost = NSHostingView(
-            rootView: VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(candidateTitles.enumerated()), id: \.offset) { _, title in
-                    WorkbenchPopoverRow(
-                        title: title,
-                        showsCheckmarkSlot: true
-                    )
-                }
-            }
-            .fixedSize()
-        )
-        rowHost.layoutSubtreeIfNeeded()
-        let itemStackWidth = ceil(rowHost.fittingSize.width)
-
-        let dividerHost = NSHostingView(
-            rootView: WorkbenchMenuDivider()
-                .frame(width: max(1, itemStackWidth))
-                .fixedSize(horizontal: false, vertical: true)
-        )
-        dividerHost.layoutSubtreeIfNeeded()
-        let dividerHeight = max(1, ceil(dividerHost.fittingSize.height))
-
         let metrics = Metrics(
-            itemStackWidth: itemStackWidth,
-            dividerHeight: dividerHeight
+            itemStackWidth: WorkbenchPopoverRow.checkmarkItemStackWidth(
+                for: [systemFontTitle] + availableFonts.map(\.title)
+            ),
+            dividerHeight: defaultDividerHeight
         )
         cachedMetricsKey = key
         cachedMetrics = metrics
         return metrics
-    }
-
-    static func panelSize(
-        availableFontCount: Int,
-        itemStackWidth: CGFloat,
-        dividerHeight: CGFloat = defaultDividerHeight,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    ) -> CGSize {
-        let resolvedDivider = availableFontCount > 0 ? dividerHeight : 0
-        let contentHeight = rowHeight
-            + resolvedDivider
-            + CGFloat(availableFontCount) * rowHeight
-        return MenuMetrics.panelSize(
-            itemStackWidth: itemStackWidth,
-            contentHeight: contentHeight,
-            maximumHeight: maximumHeight
-        )
     }
 }

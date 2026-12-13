@@ -39,6 +39,7 @@ final class PointerHoverScrollState {
     private var scrollWakeOriginScreenLocation: CGPoint?
     private(set) var pointerMoveGeneration: UInt64 = 0
     private var debounceTask: Task<Void, Never>?
+    private var pendingWindowHoverSyncs: [ObjectIdentifier: (postNotification: Bool, allowsActivePress: Bool)] = [:]
     nonisolated(unsafe) private var focusObserverTokens: [NSObjectProtocol] = []
 
     init() {
@@ -76,17 +77,6 @@ final class PointerHoverScrollState {
         }
     }
 
-    var isSuppressedByKeyboardOrController: Bool { !suppressedSurfaces.isEmpty }
-    var isDiscreteSizeTransitionActive: Bool { !activeDiscreteTransitionSurfaces.isEmpty }
-
-    func isSuppressedByKeyboardOrController(for surface: TooltipSurface) -> Bool {
-        suppressedSurfaces.contains(surface)
-    }
-
-    func isTransitionHoverSuppressed(for surface: TooltipSurface) -> Bool {
-        activeDiscreteTransitionSurfaces.contains(surface)
-    }
-
     func isSuppressed(for surface: TooltipSurface) -> Bool {
         suppressedSurfaces.contains(surface) || activeDiscreteTransitionSurfaces.contains(surface)
     }
@@ -98,12 +88,10 @@ final class PointerHoverScrollState {
         return !suppressedSurfaces.isEmpty
     }
 
-    func isHoverSuppressed(for surface: TooltipSurface) -> Bool { isScrolling || isSuppressed(for: surface) }
-
     func isHoverSuppressed(in window: NSWindow?) -> Bool { isScrolling || isSuppressed(in: window) }
 
     func isHoverBlocked(for surface: TooltipSurface) -> Bool {
-        isHoverSuppressed(for: surface) || AppCursorVisibility.isCursorHidden
+        isScrolling || isSuppressed(for: surface) || AppCursorVisibility.isCursorHidden
     }
 
     func isHoverBlocked(in window: NSWindow?) -> Bool {
@@ -165,20 +153,12 @@ final class PointerHoverScrollState {
         }
     }
 
-    func suppressHoverUntilMouseMoves(for surface: TooltipSurface? = nil) {
-        let targets = targetSurfaces(for: surface)
-        let location = NSEvent.mouseLocation
-        var newlySuppressed = false
-        for target in targets {
-            wakeOriginScreenLocations[target] = location
-            if suppressedSurfaces.insert(target).inserted {
-                newlySuppressed = true
-            }
-        }
-        if newlySuppressed {
+    func suppressHoverUntilMouseMoves(for surface: TooltipSurface) {
+        wakeOriginScreenLocations[surface] = NSEvent.mouseLocation
+        if suppressedSurfaces.insert(surface).inserted {
             PointerHoverSession.evaluateExposedWindows(for: surface)
         }
-        if targets.contains(.main) {
+        if surface == .main {
             CardHighlightModel.syncAllForPointerStateChange()
         }
         AppPointerShape.noteKeyboardOrControllerSuppressedHover(for: surface)
@@ -186,7 +166,7 @@ final class PointerHoverScrollState {
         NotificationCenter.default.post(
             name: .cueSeekerHoverSuppressed,
             object: nil,
-            userInfo: surface.map { ["surface": $0] }
+            userInfo: ["surface": surface]
         )
     }
 
@@ -230,58 +210,77 @@ final class PointerHoverScrollState {
     }
 
     func recalculateHoverAfterInterfaceChange(
-        for surface: TooltipSurface? = nil,
+        for surface: TooltipSurface,
         in explicitWindow: NSWindow? = nil
     ) {
-        let run: () -> Void = { [weak self, weak explicitWindow] in
-            guard let self,
-                  !self.isScrolling,
-                  !AppCursorVisibility.isCursorHidden
-            else { return }
-            let resolvedSurface = surface ?? (explicitWindow as? CueSeekerWindow)?.tooltipSurface
-            if let resolvedSurface {
-                guard !self.isSuppressed(for: resolvedSurface) else { return }
-            } else {
-                guard self.suppressedSurfaces.isEmpty && !self.isDiscreteSizeTransitionActive else { return }
+        guard !isHoverBlocked(for: surface) else { return }
+        let matched = matchingWindows(for: surface, in: explicitWindow)
+        guard !matched.isEmpty else {
+            if explicitWindow == nil && surface == .main {
+                CardHighlightModel.syncAllForPointerStateChange()
             }
-            let windows = self.matchingWindows(for: surface, in: explicitWindow).filter {
-                !$0.isWindowChromeDragging
-                    && !self.isSuppressed(for: $0.tooltipSurface)
-                    && $0.interfaceLayers?.hasUncoveredOpenMenu != true
-            }
-            guard !windows.isEmpty else {
-                if explicitWindow == nil && (surface == nil || surface == .main) && !self.isSuppressed(for: .main) {
-                    CardHighlightModel.syncAllForPointerStateChange()
-                }
-                return
-            }
-            for cueWindow in windows {
-                self.recalculateHoverState(
-                    in: cueWindow,
-                    for: cueWindow.tooltipSurface,
-                    postNotification: true,
-                    recheckCards: cueWindow.tooltipSurface == .main
-                )
-            }
+            return
         }
-        run()
-        Task { @MainActor in run() }
+        for cueWindow in matched where canRunWindowHoverSync(for: cueWindow, allowsActivePress: true) {
+            recalculateHoverState(
+                in: cueWindow,
+                for: surface,
+                postNotification: true,
+                recheckCards: surface == .main
+            )
+            scheduleWindowHoverSyncIfNeeded(
+                for: cueWindow,
+                postNotification: true,
+                allowsActivePress: true
+            )
+        }
+    }
+
+    private func canRunWindowHoverSync(for window: NSWindow, allowsActivePress: Bool) -> Bool {
+        !window.isWindowChromeDragging
+            && (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+            && !isHoverBlocked(in: window)
+            && (window as? CueSeekerWindow)?.interfaceLayers?.hasUncoveredOpenMenu != true
+            && (allowsActivePress || !PointerHoverSession.hasActivePress(in: window))
+    }
+
+    func scheduleWindowHoverSyncIfNeeded(
+        for window: NSWindow,
+        postNotification: Bool = false,
+        allowsActivePress: Bool = false
+    ) {
+        let key = ObjectIdentifier(window)
+        if var pending = pendingWindowHoverSyncs[key] {
+            pending.postNotification = pending.postNotification || postNotification
+            pending.allowsActivePress = pending.allowsActivePress || allowsActivePress
+            pendingWindowHoverSyncs[key] = pending
+            return
+        }
+        guard canRunWindowHoverSync(for: window, allowsActivePress: allowsActivePress) else { return }
+        pendingWindowHoverSyncs[key] = (postNotification, allowsActivePress)
+        Task { @MainActor [weak self, weak window] in
+            guard let self, let pending = self.pendingWindowHoverSyncs.removeValue(forKey: key) else { return }
+            guard let window, self.canRunWindowHoverSync(for: window, allowsActivePress: pending.allowsActivePress) else { return }
+            let surface = (window as? CueSeekerWindow)?.tooltipSurface ?? .main
+            self.recalculateHoverState(
+                in: window,
+                for: surface,
+                postNotification: pending.postNotification,
+                recheckCards: surface == .main
+            )
+        }
     }
 
     private func matchingWindows(
-        for surface: TooltipSurface?,
+        for surface: TooltipSurface,
         in explicitWindow: NSWindow? = nil
     ) -> [CueSeekerWindow] {
         if let explicitWindow {
             return (explicitWindow as? CueSeekerWindow).map { [$0] } ?? []
         }
         return (NSApp?.windows ?? []).compactMap { $0 as? CueSeekerWindow }.filter {
-            surface == nil || $0.tooltipSurface == surface
+            $0.tooltipSurface == surface
         }
-    }
-
-    func noteSelectionMovedByKeyboardOrController(for surface: TooltipSurface? = nil) {
-        suppressHoverUntilMouseMoves(for: surface)
     }
 
     @discardableResult
@@ -413,7 +412,7 @@ final class PointerHoverScrollState {
         } ?? false
         if isHoverSuppressed(in: window) {
             guard !isScrolling,
-                  surface.map({ !activeDiscreteTransitionSurfaces.contains($0) }) ?? !isDiscreteSizeTransitionActive,
+                  surface.map({ !activeDiscreteTransitionSurfaces.contains($0) }) ?? activeDiscreteTransitionSurfaces.isEmpty,
                   didMovePastThreshold
             else { return }
             _ = notePointerMoved(atScreenLocation: screenLocation, for: surface)
@@ -655,7 +654,6 @@ final class PointerHoverSession: ObservableObject {
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var windowPressContexts: [ObjectIdentifier: WindowPressContext] = [:]
-    private static var scheduledWindowLayoutSyncIDs: Set<ObjectIdentifier> = []
     private static var cachedTopmostWindowNumber: Int?
 
     private static func liveSessions() -> [PointerHoverSession] {
@@ -1140,29 +1138,6 @@ final class PointerHoverSession: ObservableObject {
         }
     }
 
-    private static func canRunWindowLayoutSync(for window: NSWindow) -> Bool {
-        let scrollState = PointerHoverScrollState.shared
-        return !window.isWindowChromeDragging
-            && (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
-            && !scrollState.isHoverBlocked(in: window)
-            && !hasActivePress(in: window)
-    }
-
-    private static func scheduleWindowLayoutSyncIfNeeded(for window: NSWindow) {
-        guard canRunWindowLayoutSync(for: window) else { return }
-        let key = ObjectIdentifier(window)
-        guard scheduledWindowLayoutSyncIDs.insert(key).inserted else { return }
-        Task { @MainActor [weak window] in
-            scheduledWindowLayoutSyncIDs.remove(key)
-            guard let window, canRunWindowLayoutSync(for: window) else { return }
-            evaluateWindow(window)
-            if (window as? CueSeekerWindow)?.tooltipSurface != .settings {
-                CardHighlightModel.syncAllForPointerStateChange()
-            }
-            if NSApp?.isActive == true { AppPointerShape.reevaluate(in: window) }
-        }
-    }
-
     let id = UUID()
     var gate = PointerHoverGate()
     weak var registry: InterfaceLayerRegistry?
@@ -1245,7 +1220,7 @@ final class PointerHoverSession: ObservableObject {
                       !PointerHoverScrollState.shared.isHoverBlocked(for: resolvedSurface),
                       let window = probeView?.window
                 else { return }
-                Self.scheduleWindowLayoutSyncIfNeeded(for: window)
+                PointerHoverScrollState.shared.scheduleWindowHoverSyncIfNeeded(for: window)
                 return
             }
             lastSyncedWindowRect = currentVisibleWindowRect()

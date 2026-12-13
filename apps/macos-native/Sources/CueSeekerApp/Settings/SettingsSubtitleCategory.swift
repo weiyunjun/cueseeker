@@ -207,17 +207,11 @@ struct SettingsSubtitleCategory: View {
             content: { item, layout, highlight, dismiss in
                 switch item {
                 case .font:
-                    let metrics = SettingsSubtitleFontMenu.measureMetrics(
-                        systemFontTitle: systemFontTitle,
-                        availableFonts: availableFonts
-                    )
                     SettingsSubtitleFontMenu(
                         systemFontTitle: systemFontTitle,
                         availableFonts: availableFonts,
                         selectedFontName: style.fontName,
                         maximumHeight: layout.maximumHeight,
-                        itemStackWidth: metrics.itemStackWidth,
-                        dividerHeight: metrics.dividerHeight,
                         highlight: highlight,
                         onSelect: { option in
                             dismiss()
@@ -260,10 +254,6 @@ struct SettingsSubtitleCategory: View {
         switch item {
         case .font:
             let fonts = availableFonts
-            let metrics = SettingsSubtitleFontMenu.measureMetrics(
-                systemFontTitle: systemFontTitle,
-                availableFonts: fonts
-            )
             return WorkbenchPopoverConfiguration(
                 anchor: .handle(fontTriggerAnchor),
                 kind: .excerptDestinationMenu,
@@ -274,14 +264,6 @@ struct SettingsSubtitleCategory: View {
                 selectablePositions: Array(0...fonts.count),
                 initiallySuppressed: true,
                 telemetry: (menuID: "settings_subtitle_font_menu", trigger: "dropdown_button"),
-                measureSize: { maxHeight, _ in
-                    SettingsSubtitleFontMenu.panelSize(
-                        availableFontCount: fonts.count,
-                        itemStackWidth: metrics.itemStackWidth,
-                        dividerHeight: metrics.dividerHeight,
-                        maximumHeight: maxHeight
-                    )
-                },
                 onActivate: { position in
                     guard let option = SettingsSubtitleFontMenu.option(
                         at: position,
@@ -306,7 +288,6 @@ struct SettingsSubtitleCategory: View {
                     menuID: "settings_subtitle_color_popover_\(fieldID.rawValue)",
                     trigger: "color_swatch"
                 ),
-                measureSize: { _, _ in SettingsSubtitleColorPresetsPopover.panelSize },
                 onDismiss: { cleanupColorPopoverState() }
             )
         }

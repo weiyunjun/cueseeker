@@ -777,18 +777,9 @@ extension SubtitleTableView {
             if (tableChanged || rowsChanged || columnVisibilityChanged || showCueGroupChanged || selectionModeChanged),
                !isCoveredByHigherLayer
             {
-                let shouldSuppressStationaryTooltip = tableChanged
-                    || columnVisibilityChanged
-                    || showCueGroupChanged
-                    || selectionModeChanged
-                    || effectiveRowsUpdate == .reload
-                    || (rowsChanged
-                        && (heightAffectingCellsWillChange
-                            || (hoveredBodyTooltipTarget == nil
-                                && headerView?.hasActiveDisplayTitleTooltip != true)))
-                if shouldSuppressStationaryTooltip,
-                   !isPointerFrozen,
-                   !PointerHoverScrollState.shared.isScrolling
+                if !isPointerFrozen,
+                   !PointerHoverScrollState.shared.isScrolling,
+                   hoveredBodyTooltipTarget != nil || headerView?.hasActiveDisplayTitleTooltip == true
                 {
                     TooltipCenter.shared.hideImmediately(for: .main)
                 }
@@ -796,7 +787,7 @@ extension SubtitleTableView {
                 headerView?.refreshHoverFromWindow()
                 headerView?.refreshHeaderHosts()
                 if let window = documentView?.window ?? headerView?.window {
-                    AppPointerShape.reevaluateAfterInterfaceChange(in: window)
+                    AppPointerShape.reevaluate(in: window)
                 }
             }
             invalidateRows(for: effectiveRowsUpdate, rowsChanged: rowsChanged)

@@ -484,9 +484,9 @@ struct MenuGateClientView: NSViewRepresentable {
     let gate: MenuGate?
     let owner: InterfaceLayer
     let kind: MenuGate.Kind
-    let menuFrame: CGRect
+    let menuFrame: () -> CGRect
     /// The open submenu, which counts as part of the menu.
-    var submenuFrame: CGRect?
+    var submenuFrame: () -> CGRect? = { nil }
     var anchorFrame: CGRect?
     /// Where the pointer is, in this view's space, and the event timestamp.
     var notePointer: ((CGPoint, TimeInterval) -> Void)?
@@ -514,8 +514,8 @@ struct MenuGateClientView: NSViewRepresentable {
         private var session: MenuGate.Session?
         private var didApplyBarrier = false
         private var isDismissed = false
-        private(set) var menuFrame = CGRect.zero
-        private var submenuFrame: CGRect?
+        private var menuFrame: () -> CGRect = { .zero }
+        private var submenuFrame: () -> CGRect? = { nil }
         private var anchorFrame: CGRect?
         private var notePointer: ((CGPoint, TimeInterval) -> Void)?
         private var handleKey: (UInt16, NSEvent.ModifierFlags, Bool) -> Bool = { _, _, _ in false }
@@ -544,9 +544,6 @@ struct MenuGateClientView: NSViewRepresentable {
             representable: MenuGateClientView
         ) {
             self.gate = gate
-            if isDismissed, menuFrame != representable.menuFrame {
-                isDismissed = false
-            }
             menuFrame = representable.menuFrame
             submenuFrame = representable.submenuFrame
             anchorFrame = representable.anchorFrame
@@ -568,8 +565,8 @@ struct MenuGateClientView: NSViewRepresentable {
                             return false
                         }
                         let point = self.convert(event.locationInWindow, from: nil)
-                        return self.menuFrame.contains(point)
-                            || self.submenuFrame?.contains(point) == true
+                        return self.menuFrame().contains(point)
+                            || self.submenuFrame()?.contains(point) == true
                     },
                     isPointerOnAnchorControl: { [weak self] event in
                         guard let self, let anchorFrame = self.anchorFrame

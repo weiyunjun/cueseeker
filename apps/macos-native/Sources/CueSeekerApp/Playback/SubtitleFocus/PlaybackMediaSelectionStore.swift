@@ -133,7 +133,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         guard isActive else {
             return false
         }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
         guard let selectedItemID,
               let selectedIndex = orderedItemIDs.firstIndex(of: selectedItemID),
               let targetIndex = Self.targetIndex(
@@ -157,7 +157,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         guard isActive, availableItemIDs.contains(itemID) else {
             return false
         }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController(for: .main)
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: .main)
         select(itemID, forcesScroll: true)
         return true
     }
