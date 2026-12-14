@@ -24,6 +24,16 @@ private struct HidesCoverPlaceholderIconKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+@MainActor
+final class WorkbenchCardCoverBadgeHost {
+    weak var probeView: WorkbenchCardInteractionProbeView?
+    weak var badgeView: LibraryCoverBadgeNSView?
+}
+
+private struct WorkbenchCardCoverBadgeHostKey: EnvironmentKey {
+    static let defaultValue: WorkbenchCardCoverBadgeHost? = nil
+}
+
 private struct LibraryCoverCornerRadiusKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -58,6 +68,11 @@ extension EnvironmentValues {
     var hidesCoverPlaceholderIcon: Bool {
         get { self[HidesCoverPlaceholderIconKey.self] }
         set { self[HidesCoverPlaceholderIconKey.self] = newValue }
+    }
+
+    var workbenchCardCoverBadgeHost: WorkbenchCardCoverBadgeHost? {
+        get { self[WorkbenchCardCoverBadgeHostKey.self] }
+        set { self[WorkbenchCardCoverBadgeHostKey.self] = newValue }
     }
 
     var libraryCoverCornerRadius: CGFloat {
@@ -2735,6 +2750,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     var onCardTap: (() -> Void)? { spec.onCardTap }
     weak var hoverSession: PointerHoverSession?
     weak var revealBox: AccessibilityRevealContainerBox?
+    weak var coverBadgeHost: WorkbenchCardCoverBadgeHost?
     weak var accessibilityCoordinator: WorkbenchAccessibilityCoordinator?
     var accessibilityScope: AccessibilityScope?
     var accessibilitySection = 1
@@ -2990,11 +3006,9 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     }
 
     func syncCoverBadgeMask() {
-        guard let badgeView = revealBox?.coverBadgeView as? LibraryCoverBadgeNSView else { return }
+        guard let badgeView = coverBadgeHost?.badgeView else { return }
         guard isCoverMode, showsMoreButton, window != nil, badgeView.window === window else {
-            if badgeView.hasActiveOcclusionMask {
-                badgeView.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
-            }
+            badgeView.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
             return
         }
         badgeView.applyMoreButtonOcclusion(
@@ -3148,7 +3162,9 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     }
 
     func dismantle() {
-        (revealBox?.coverBadgeView as? LibraryCoverBadgeNSView)?.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
+        if coverBadgeHost?.probeView === self { coverBadgeHost?.probeView = nil }
+        coverBadgeHost?.badgeView?.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
+        coverBadgeHost = nil
         highlightSubscription?.cancel(); highlightSubscription = nil
         boundMoreAnchor?.unbind(view: self); boundMoreAnchor = nil
         hoverSession?.onHoverWindowPoint = nil; hoverSession?.handleViewDisappeared(); hoverSession = nil
@@ -3163,6 +3179,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
 private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
     let hoverSession: PointerHoverSession
     let revealBox: AccessibilityRevealContainerBox
+    let coverBadgeHost: WorkbenchCardCoverBadgeHost
     let spec: WorkbenchCardSurfaceSpec
 
     func makeNSView(context: Context) -> WorkbenchCardInteractionProbeView {
@@ -3189,6 +3206,7 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
         let layers = env.interfaceLayers, lc = env.interfaceLayerContext
         view.hoverSession = hoverSession; hoverSession.probeView = view
         view.revealBox = revealBox; revealBox.view = view
+        view.coverBadgeHost = coverBadgeHost; coverBadgeHost.probeView = view
         view.spec = spec
         view.isActive = spec.tracksDragRegion && env.isPlayerUIVisible && !lc.isCovered && !lc.isFrozen && layers?.isCovered(lc.layer) != true
         view.interfaceLayers = layers; view.layerContext = lc
@@ -3215,13 +3233,15 @@ struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
     @Environment(\.workbenchAccessibilityRevealContainer) private var enclosingRevealContainer
     @StateObject private var hoverSession = PointerHoverSession()
     @State private var revealBox = AccessibilityRevealContainerBox()
+    @State private var coverBadgeHost = WorkbenchCardCoverBadgeHost()
 
     func body(content: Content) -> some View {
         let _ = hoverSession.configure(registry: interfaceLayers, layerContext: layerContext, showsHand: spec.showsHand)
         content
             .environment(\.workbenchAccessibilityRevealContainer, enclosingRevealContainer ?? revealBox)
+            .environment(\.workbenchCardCoverBadgeHost, coverBadgeHost)
             .background(WorkbenchCardChromeBackground(revealBox: revealBox))
-            .overlay(WorkbenchCardInteractionProbe(hoverSession: hoverSession, revealBox: revealBox, spec: spec))
+            .overlay(WorkbenchCardInteractionProbe(hoverSession: hoverSession, revealBox: revealBox, coverBadgeHost: coverBadgeHost, spec: spec))
             .syncPointerHoverSessionLifecycle(hoverSession, registry: interfaceLayers, layerContext: layerContext, observedFreeze: layerContext.isFrozen)
             .onChange(of: spec.showsHand) { newShowsHand in
                 hoverSession.showsHand = newShowsHand

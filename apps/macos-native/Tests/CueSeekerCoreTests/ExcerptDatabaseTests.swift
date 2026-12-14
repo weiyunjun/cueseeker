@@ -2435,3 +2435,45 @@ func excerptListEditedAtUpdateRulesMoveOrderingAndOverviewSorting() throws {
     #expect(tieSummaries.sorted(by: .latestCreated).map(\.id) == [2, 1])
     #expect(tieSummaries.sorted(by: .oldestCreated).map(\.id) == [1, 2])
 }
+
+@Test
+func excerptResidentSnapshotComputesAllSixSortOrdersOnDemandWithEarliestTieBreaker() {
+    let relations = [
+        ExcerptRelation(id: 1, listID: 1, cueID: 101, createdAt: "2026-12-14T00:00:01.000Z"),
+        ExcerptRelation(id: 2, listID: 1, cueID: 102, createdAt: "2026-12-14T00:00:02.000Z"),
+        ExcerptRelation(id: 3, listID: 1, cueID: 103, createdAt: "2026-12-14T00:00:03.000Z"),
+    ]
+    let resolved = [
+        Excerpt(
+            id: 1, subtitlePath: "/Media/A.srt", subtitleFormat: .srt,
+            videoPath: "/Media/A.mkv", videoName: "A.mkv",
+            startMilliseconds: 0, endMilliseconds: 2_000, durationMilliseconds: 2_000,
+            characterWidth: 8, content: "alpha ab", isValid: true, createdAt: relations[0].createdAt
+        ),
+        Excerpt(
+            id: 2, subtitlePath: "/Media/A.srt", subtitleFormat: .srt,
+            videoPath: "/Media/A.mkv", videoName: "A.mkv",
+            startMilliseconds: 2_000, endMilliseconds: 3_000, durationMilliseconds: 1_000,
+            characterWidth: 16, content: "longer cue text!", isValid: true, createdAt: relations[1].createdAt
+        ),
+        Excerpt(
+            id: 3, subtitlePath: "/Media/A.srt", subtitleFormat: .srt,
+            videoPath: "/Media/A.mkv", videoName: "A.mkv",
+            startMilliseconds: 3_000, endMilliseconds: 5_000, durationMilliseconds: 2_000,
+            characterWidth: 8, content: "alpha xy", isValid: true, createdAt: relations[2].createdAt
+        ),
+    ]
+    let snapshot = ExcerptResidentSnapshot(
+        relations: relations,
+        resolvedExcerpts: resolved,
+        cueContents: [],
+        facetSnapshot: .empty
+    )
+
+    #expect(snapshot.relations(for: .earliestDateAdded).map(\.id) == [1, 2, 3])
+    #expect(snapshot.relations(for: .latestDateAdded).map(\.id) == [3, 2, 1])
+    #expect(snapshot.relations(for: .shortestDuration).map(\.id) == [2, 1, 3])
+    #expect(snapshot.relations(for: .longestDuration).map(\.id) == [1, 3, 2])
+    #expect(snapshot.relations(for: .fewestCharacters).map(\.id) == [1, 3, 2])
+    #expect(snapshot.relations(for: .mostCharacters).map(\.id) == [2, 1, 3])
+}

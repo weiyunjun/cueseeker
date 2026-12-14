@@ -21,20 +21,20 @@ private struct LibraryCoverBadgeRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> LibraryCoverBadgeNSView {
         let view = LibraryCoverBadgeNSView()
-        view.apply(text: text, revealBox: context.environment.workbenchAccessibilityRevealContainer)
+        view.apply(text: text, badgeHost: context.environment.workbenchCardCoverBadgeHost)
         return view
     }
 
     func updateNSView(_ nsView: LibraryCoverBadgeNSView, context: Context) {
-        nsView.apply(text: text, revealBox: context.environment.workbenchAccessibilityRevealContainer)
+        nsView.apply(text: text, badgeHost: context.environment.workbenchCardCoverBadgeHost)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView _: LibraryCoverBadgeNSView, context _: Context) -> CGSize? {
-        LibraryCoverBadgeNSView.measuredSize(for: text, proposedWidth: proposal.width)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LibraryCoverBadgeNSView, context _: Context) -> CGSize? {
+        nsView.measuredSize(for: text, proposedWidth: proposal.width)
     }
 
     static func dismantleNSView(_ nsView: LibraryCoverBadgeNSView, coordinator _: ()) {
-        MainActor.assumeIsolated { nsView.unbindRevealBox() }
+        MainActor.assumeIsolated { nsView.unbind() }
     }
 }
 
@@ -42,77 +42,72 @@ private struct LibraryCoverBadgeRepresentable: NSViewRepresentable {
 final class LibraryCoverBadgeNSView: NSView {
     private static let disabledLayerActions: [String: CAAction] = [
         "bounds": NSNull(), "position": NSNull(), "frame": NSNull(),
-        "cornerRadius": NSNull(), "backgroundColor": NSNull(), "contents": NSNull(),
-        "contentsScale": NSNull(), "mask": NSNull(), "path": NSNull(),
-        "hidden": NSNull(), "opacity": NSNull(),
+        "cornerRadius": NSNull(), "backgroundColor": NSNull(),
+        "mask": NSNull(), "path": NSNull(),
     ]
-    private static let badgeFont = NSFont.monospacedDigitSystemFont(
-        ofSize: WorkbenchLibraryMetrics.timeBadgeSize,
-        weight: .semibold
-    )
-    private static let truncatingParagraphStyle: NSParagraphStyle = {
-        let s = NSMutableParagraphStyle()
-        s.lineBreakMode = .byTruncatingTail
-        s.tighteningFactorForTruncation = 0
-        return (s.copy() as? NSParagraphStyle) ?? s
-    }()
-    private static let clippingParagraphStyle: NSParagraphStyle = {
-        let s = NSMutableParagraphStyle()
-        s.lineBreakMode = .byClipping
-        return (s.copy() as? NSParagraphStyle) ?? s
-    }()
 
-    private var text = ""
-    private var naturalTextSize: CGSize = .zero
-    private weak var revealBox: AccessibilityRevealContainerBox?
+    private let label: NSTextField
+    private weak var badgeHost: WorkbenchCardCoverBadgeHost?
     private var occlusionMaskLayer: CAShapeLayer?
     private var appliedMaskState: (bounds: CGRect, rect: CGRect, radius: CGFloat)?
 
-    var hasActiveOcclusionMask: Bool { appliedMaskState != nil || layer?.mask != nil }
-
     override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
     override init(frame frameRect: NSRect) {
+        let label = NSTextField(labelWithString: "")
+        label.font = NSFont.monospacedDigitSystemFont(
+            ofSize: WorkbenchLibraryMetrics.timeBadgeSize,
+            weight: .semibold
+        )
+        label.textColor = WorkbenchRedesignColors.NS.libraryTimeBadgeText
+        label.usesSingleLineMode = true
+        label.maximumNumberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        label.setAccessibilityElement(false)
+        self.label = label
         super.init(frame: frameRect)
         wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsRedrawPolicy = .never
         layer?.cornerRadius = WorkbenchLibraryMetrics.timeBadgeRadius
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         layer?.actions = Self.disabledLayerActions
+        addSubview(label)
+        syncBackgroundColor()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    static func measuredSize(for text: String, proposedWidth: CGFloat?) -> CGSize {
-        let raw = (text as NSString).size(withAttributes: [.font: badgeFont])
-        let naturalWidth = ceil(raw.width) + WorkbenchLibraryMetrics.timeBadgeHorizontalPadding * 2
-        let naturalHeight = ceil(raw.height) + WorkbenchLibraryMetrics.timeBadgeVerticalPadding * 2
+    private func setText(_ text: String) {
+        guard label.stringValue != text else { return }
+        label.stringValue = text
+        needsLayout = true
+    }
+
+    func measuredSize(for text: String, proposedWidth: CGFloat?) -> CGSize {
+        setText(text)
+        let fitting = label.fittingSize
+        let naturalWidth = ceil(fitting.width) + WorkbenchLibraryMetrics.timeBadgeHorizontalPadding * 2
+        let naturalHeight = ceil(fitting.height) + WorkbenchLibraryMetrics.timeBadgeVerticalPadding * 2
         let width = proposedWidth.flatMap { $0.isFinite ? min(naturalWidth, max(0, $0)) : nil } ?? naturalWidth
         return CGSize(width: width, height: naturalHeight)
     }
 
-    func apply(text: String, revealBox nextBox: AccessibilityRevealContainerBox?) {
-        if self.text != text {
-            self.text = text
-            let raw = (text as NSString).size(withAttributes: [.font: Self.badgeFont])
-            naturalTextSize = CGSize(width: ceil(raw.width), height: ceil(raw.height))
-            needsDisplay = true
+    func apply(text: String, badgeHost nextHost: WorkbenchCardCoverBadgeHost?) {
+        setText(text)
+        if badgeHost !== nextHost {
+            if badgeHost?.badgeView === self { badgeHost?.badgeView = nil }
+            badgeHost = nextHost
         }
-        if revealBox !== nextBox {
-            if let oldBox = revealBox, oldBox.coverBadgeView === self { oldBox.coverBadgeView = nil }
-            revealBox = nextBox
-        }
-        nextBox?.coverBadgeView = self
+        nextHost?.badgeView = self
         syncOcclusionWithProbeIfNeeded()
     }
 
-    func unbindRevealBox() {
-        if let box = revealBox, box.coverBadgeView === self { box.coverBadgeView = nil }
-        revealBox = nil
+    func unbind() {
+        if badgeHost?.badgeView === self { badgeHost?.badgeView = nil }
+        badgeHost = nil
         applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
     }
 
@@ -153,45 +148,44 @@ final class LibraryCoverBadgeNSView: NSView {
         CATransaction.commit()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        WorkbenchRedesignColors.NS.libraryTimeBadgeBg.setFill()
-        bounds.fill(using: .copy)
+    override func layout() {
+        super.layout()
         let padX = WorkbenchLibraryMetrics.timeBadgeHorizontalPadding
-        let availableTextWidth = max(0, bounds.width - padX * 2)
-        guard availableTextWidth > 0, !text.isEmpty else { return }
-        let style = bounds.width + 0.5 < (naturalTextSize.width + padX * 2)
-            ? Self.truncatingParagraphStyle
-            : Self.clippingParagraphStyle
-        let drawHeight = min(bounds.height, naturalTextSize.height)
-        NSAttributedString(
-            string: text,
-            attributes: [
-                .font: Self.badgeFont,
-                .foregroundColor: WorkbenchRedesignColors.NS.libraryTimeBadgeText,
-                .paragraphStyle: style,
-            ]
-        ).draw(
-            with: CGRect(x: padX, y: (bounds.height - drawHeight) * 0.5, width: availableTextWidth, height: drawHeight),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        let labelHeight = min(bounds.height, ceil(label.fittingSize.height))
+        label.frame = CGRect(
+            x: padX,
+            y: (bounds.height - labelHeight) * 0.5,
+            width: max(0, bounds.width - padX * 2),
+            height: labelHeight
         )
+        syncOcclusionWithProbeIfNeeded()
     }
 
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); syncOcclusionWithProbeIfNeeded() }
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
-    override func setFrameOrigin(_ newOrigin: NSPoint) { let changed = frame.origin != newOrigin; super.setFrameOrigin(newOrigin); if changed { syncOcclusionWithProbeIfNeeded() } }
-    override func layout() { super.layout(); syncOcclusionWithProbeIfNeeded() }
-    override func setFrameSize(_ newSize: NSSize) {
-        let changed = frame.size != newSize; super.setFrameSize(newSize)
-        if changed { needsDisplay = true; syncOcclusionWithProbeIfNeeded() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncBackgroundColor()
+        syncOcclusionWithProbeIfNeeded()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncBackgroundColor()
+    }
+
+    private func syncBackgroundColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = WorkbenchRedesignColors.NS.libraryTimeBadgeBg.cgColor
+        }
     }
 
     private func syncOcclusionWithProbeIfNeeded() {
-        guard let probe = revealBox?.view as? WorkbenchCardInteractionProbeView else {
-            if hasActiveOcclusionMask { applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0) }
+        guard let probe = badgeHost?.probeView else {
+            applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
             return
         }
-        if hasActiveOcclusionMask || probe.showsMoreButtonForBadgeMask { probe.syncCoverBadgeMask() }
+        if appliedMaskState != nil || layer?.mask != nil || probe.showsMoreButtonForBadgeMask {
+            probe.syncCoverBadgeMask()
+        }
     }
 }
 

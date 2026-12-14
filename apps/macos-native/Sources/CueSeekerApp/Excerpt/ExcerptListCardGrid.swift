@@ -70,6 +70,7 @@ struct ExcerptListCardGrid: View {
             let cardID = String(summary.id)
             ExcerptListCard(
                 summary: summary,
+                language: localization.language,
                 highlight: highlight,
                 isSelected: highlight.isSelected(cardID),
                 showsViewInExcerpt: showsViewInExcerpt,
@@ -139,12 +140,12 @@ struct ExcerptListCardGrid: View {
 }
 
 private struct ExcerptListCard: View, Equatable {
-    @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let summary: ExcerptListSummary
+    let language: AppLanguage
     let highlight: CardHighlightModel
     let isSelected: Bool
     let showsViewInExcerpt: Bool
@@ -154,6 +155,7 @@ private struct ExcerptListCard: View, Equatable {
 
     static func == (lhs: ExcerptListCard, rhs: ExcerptListCard) -> Bool {
         lhs.summary == rhs.summary
+            && lhs.language == rhs.language
             && lhs.isSelected == rhs.isSelected
             && lhs.showsViewInExcerpt == rhs.showsViewInExcerpt
             && lhs.highlight === rhs.highlight

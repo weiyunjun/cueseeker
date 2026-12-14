@@ -796,7 +796,7 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
         #expect(projection.distribution.totalCount == 400)
     }
 
-    // Removing items preserves all 4 cached sequences without resorting.
+    // Removing items keeps all 6 sort orders accurate for both cached and lazily computed orders.
     app.excerpt.updateSearchQuery("")
     app.excerpt.updateFacetFilter(CueFacetFilter())
     let removedIDs: Set<Int64> = [

@@ -55,6 +55,7 @@ struct RecentWatchingGrid: View {
             LibraryVideoCard(
                 item: item,
                 content: LibraryVideoCardContent(item),
+                language: localization.language,
                 highlight: highlight,
                 isSelected: highlight.isSelected(item.id),
                 actionRelay: actionRelay
@@ -74,6 +75,7 @@ struct RecentWatchingGrid: View {
 private struct LibraryVideoCardGrid<Item: Identifiable & Equatable>: View
 where Item.ID == String {
     @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayerContext) private var layerContext
     /// Set when the page already hosts the menu at its own root. The grid then
     /// uses that host, so the menu covers the whole page instead of only the
@@ -113,6 +115,7 @@ where Item.ID == String {
             LibraryVideoCard(
                 item: item,
                 content: content(item),
+                language: localization.language,
                 highlight: highlight,
                 isSelected: highlight.isSelected(item.id),
                 actionRelay: actionRelay
@@ -308,13 +311,13 @@ enum LibraryVideoCardMenu {
 }
 
 private struct LibraryVideoCard<Item: Equatable>: View, Equatable {
-    @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let item: Item
     let content: LibraryVideoCardContent
+    let language: AppLanguage
     let highlight: CardHighlightModel
     let isSelected: Bool
     let actionRelay: LibraryCardActionRelay<Item>
@@ -324,6 +327,7 @@ private struct LibraryVideoCard<Item: Equatable>: View, Equatable {
     static func == (lhs: LibraryVideoCard, rhs: LibraryVideoCard) -> Bool {
         lhs.item == rhs.item
             && lhs.content == rhs.content
+            && lhs.language == rhs.language
             && lhs.isSelected == rhs.isSelected
             && lhs.highlight === rhs.highlight
             && lhs.actionRelay === rhs.actionRelay
@@ -424,6 +428,7 @@ private struct LibraryVideoCard<Item: Equatable>: View, Equatable {
 
 struct CompleteLibraryFolderGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let folders: [CompleteLibraryFolderSummaryPresentation]
     @ObservedObject var highlight: CardHighlightModel
@@ -456,6 +461,7 @@ struct CompleteLibraryFolderGrid: View {
         ) { folder in
             LibraryFolderCard(
                 folder: folder,
+                language: localization.language,
                 highlight: highlight,
                 isSelected: highlight.isSelected(folder.id),
                 actionRelay: actionRelay
@@ -472,12 +478,12 @@ struct CompleteLibraryFolderGrid: View {
 }
 
 struct LibraryFolderCard: View, Equatable {
-    @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let folder: CompleteLibraryFolderSummaryPresentation
+    let language: AppLanguage
     let highlight: CardHighlightModel
     let isSelected: Bool
     fileprivate let actionRelay: LibraryCardActionRelay<CompleteLibraryFolderSummaryPresentation>
@@ -486,6 +492,7 @@ struct LibraryFolderCard: View, Equatable {
 
     static func == (lhs: LibraryFolderCard, rhs: LibraryFolderCard) -> Bool {
         lhs.folder == rhs.folder
+            && lhs.language == rhs.language
             && lhs.isSelected == rhs.isSelected
             && lhs.highlight === rhs.highlight
             && lhs.actionRelay === rhs.actionRelay

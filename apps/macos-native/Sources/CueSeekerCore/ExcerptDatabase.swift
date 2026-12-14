@@ -810,21 +810,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 }
             }
 
-            let durationSortOrders = ExcerptResidentSnapshot.precomputedMetricSortOrders(
-                relations: relations,
-                values: durationMilliseconds
-            )
-            let characterSortOrders = ExcerptResidentSnapshot.precomputedMetricSortOrders(
-                relations: relations,
-                values: characterWidths
-            )
             return ExcerptResidentSnapshot(
                 relations: relations,
-                latestDateAddedRelations: Array(relations.reversed()),
-                shortestDurationRelations: durationSortOrders.ascending,
-                longestDurationRelations: durationSortOrders.descending,
-                mostCharactersRelations: characterSortOrders.descending,
-                fewestCharactersRelations: characterSortOrders.ascending,
                 resolvedExcerpts: resolvedExcerpts,
                 cueContents: cueContents,
                 facetSnapshot: CueFacetSnapshot(
@@ -843,11 +830,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
 
     private static let emptyResidentSnapshot = ExcerptResidentSnapshot(
         relations: [],
-        latestDateAddedRelations: [],
-        shortestDurationRelations: [],
-        longestDurationRelations: [],
-        mostCharactersRelations: [],
-        fewestCharactersRelations: [],
         resolvedExcerpts: [],
         cueContents: [],
         facetSnapshot: .empty

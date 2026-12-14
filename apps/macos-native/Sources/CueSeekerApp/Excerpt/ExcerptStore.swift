@@ -91,11 +91,7 @@ final class ExcerptStore: ObservableObject {
     private var cachedPlaybackTableResultExcerptIDs: [Int64]?
     private var cachedValidResultOrdinalByExcerptID: [Int64: Int] = [:]
     private(set) var residentRelations: [ExcerptRelation] = []
-    private var residentLatestDateAddedRelations: [ExcerptRelation] = []
-    private var residentShortestDurationRelations: [ExcerptRelation] = []
-    private var residentLongestDurationRelations: [ExcerptRelation] = []
-    private var residentMostCharactersRelations: [ExcerptRelation] = []
-    private var residentFewestCharactersRelations: [ExcerptRelation] = []
+    private var cachedSortedResidentRelations: [ExcerptSortOrder: [ExcerptRelation]] = [:]
     private(set) var residentExcerptsByID: [Int64: Excerpt] = [:]
     private var residentCueIDByExcerptID: [Int64: Int64] = [:]
     private var residentExcerptIDByCueID: [Int64: Int64] = [:]
@@ -529,20 +525,23 @@ final class ExcerptStore: ObservableObject {
     }
 
     func residentRelations(for sortOrder: ExcerptSortOrder) -> [ExcerptRelation] {
-        switch sortOrder {
-        case .earliestDateAdded:
-            residentRelations
-        case .latestDateAdded:
-            residentLatestDateAddedRelations
-        case .shortestDuration:
-            residentShortestDurationRelations
-        case .longestDuration:
-            residentLongestDurationRelations
-        case .mostCharacters:
-            residentMostCharactersRelations
-        case .fewestCharacters:
-            residentFewestCharactersRelations
+        guard sortOrder != .earliestDateAdded else { return residentRelations }
+        if let cached = cachedSortedResidentRelations[sortOrder] { return cached }
+        let isDuration = sortOrder == .shortestDuration || sortOrder == .longestDuration
+        let facetValues = isDuration ? residentFacetSnapshot?.durationMilliseconds : residentFacetSnapshot?.characterWidths
+        let hasFacet = facetValues?.count == residentRelations.count
+        let sorted = ExcerptResidentSnapshot.sortedRelations(residentRelations, for: sortOrder) { index, relation in
+            if isDuration {
+                return cueContentStore.content(for: relation.cueID)?.durationMilliseconds
+                    ?? residentExcerptsByID[relation.id]?.durationMilliseconds
+                    ?? (hasFacet ? facetValues![index] : 0)
+            }
+            return cueContentStore.content(for: relation.cueID)?.characterWidth
+                ?? residentExcerptsByID[relation.id]?.characterWidth
+                ?? (hasFacet ? facetValues![index] : 0)
         }
+        cachedSortedResidentRelations[sortOrder] = sorted
+        return sorted
     }
 
     private func applyResidentSnapshotState(
@@ -551,11 +550,7 @@ final class ExcerptStore: ObservableObject {
         dataRevision: Int
     ) {
         residentRelations = snapshot.relations
-        residentLatestDateAddedRelations = snapshot.latestDateAddedRelations
-        residentShortestDurationRelations = snapshot.shortestDurationRelations
-        residentLongestDurationRelations = snapshot.longestDurationRelations
-        residentMostCharactersRelations = snapshot.mostCharactersRelations
-        residentFewestCharactersRelations = snapshot.fewestCharactersRelations
+        cachedSortedResidentRelations.removeAll(keepingCapacity: true)
         residentExcerptsByID = Dictionary(
             uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.id, $0) }
         )
@@ -738,11 +733,7 @@ final class ExcerptStore: ObservableObject {
 
     func clearResidentSnapshot() {
         residentRelations = []
-        residentLatestDateAddedRelations = []
-        residentShortestDurationRelations = []
-        residentLongestDurationRelations = []
-        residentMostCharactersRelations = []
-        residentFewestCharactersRelations = []
+        cachedSortedResidentRelations.removeAll()
         residentExcerptsByID = [:]
         residentCueIDByExcerptID = [:]
         residentExcerptIDByCueID = [:]
@@ -768,11 +759,9 @@ final class ExcerptStore: ObservableObject {
             residentRelations.lazy.filter { ids.contains($0.id) }.map(\.cueID)
         )
         residentRelations.removeAll { ids.contains($0.id) }
-        residentLatestDateAddedRelations.removeAll { ids.contains($0.id) }
-        residentShortestDurationRelations.removeAll { ids.contains($0.id) }
-        residentLongestDurationRelations.removeAll { ids.contains($0.id) }
-        residentMostCharactersRelations.removeAll { ids.contains($0.id) }
-        residentFewestCharactersRelations.removeAll { ids.contains($0.id) }
+        cachedSortedResidentRelations = cachedSortedResidentRelations.mapValues {
+            $0.filter { !ids.contains($0.id) }
+        }
         for id in ids {
             residentExcerptsByID[id] = nil
         }
@@ -781,24 +770,11 @@ final class ExcerptStore: ObservableObject {
             removedCueIDs
         )
         if let listID = activeListID, let cached = residentSnapshotsByListID[listID] {
-            let updatedRelations = cached.relations.filter { !ids.contains($0.id) }
-            let updatedLatest = cached.latestDateAddedRelations.filter { !ids.contains($0.id) }
-            let updatedShortest = cached.shortestDurationRelations.filter { !ids.contains($0.id) }
-            let updatedLongest = cached.longestDurationRelations.filter { !ids.contains($0.id) }
-            let updatedMost = cached.mostCharactersRelations.filter { !ids.contains($0.id) }
-            let updatedFewest = cached.fewestCharactersRelations.filter { !ids.contains($0.id) }
-            let updatedResolved = cached.resolvedExcerpts.filter { !ids.contains($0.id) }
-            let updatedFacet = cached.facetSnapshot.removingCueIDs(removedCueIDs)
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
-                relations: updatedRelations,
-                latestDateAddedRelations: updatedLatest,
-                shortestDurationRelations: updatedShortest,
-                longestDurationRelations: updatedLongest,
-                mostCharactersRelations: updatedMost,
-                fewestCharactersRelations: updatedFewest,
-                resolvedExcerpts: updatedResolved,
+                relations: cached.relations.filter { !ids.contains($0.id) },
+                resolvedExcerpts: cached.resolvedExcerpts.filter { !ids.contains($0.id) },
                 cueContents: cached.cueContents,
-                facetSnapshot: updatedFacet
+                facetSnapshot: cached.facetSnapshot.removingCueIDs(removedCueIDs)
             )
         }
         if tableTotalSavedRowCount != residentRelations.count {
@@ -884,11 +860,6 @@ final class ExcerptStore: ObservableObject {
             }
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
                 relations: cached.relations,
-                latestDateAddedRelations: cached.latestDateAddedRelations,
-                shortestDurationRelations: cached.shortestDurationRelations,
-                longestDurationRelations: cached.longestDurationRelations,
-                mostCharactersRelations: cached.mostCharactersRelations,
-                fewestCharactersRelations: cached.fewestCharactersRelations,
                 resolvedExcerpts: updatedResolved,
                 cueContents: updatedContents,
                 facetSnapshot: cached.facetSnapshot.rewritingFolderPaths(steps)

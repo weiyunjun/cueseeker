@@ -259,144 +259,67 @@ public struct ExcerptRelation: Equatable, Sendable, Identifiable {
 
 public struct ExcerptResidentSnapshot: Equatable, Sendable {
     public let relations: [ExcerptRelation]
-    public let latestDateAddedRelations: [ExcerptRelation]
-    public let shortestDurationRelations: [ExcerptRelation]
-    public let longestDurationRelations: [ExcerptRelation]
-    public let mostCharactersRelations: [ExcerptRelation]
-    public let fewestCharactersRelations: [ExcerptRelation]
     public let resolvedExcerpts: [Excerpt]
     public let cueContents: [CueContent]
     public let facetSnapshot: CueFacetSnapshot
 
     public init(
         relations: [ExcerptRelation],
-        latestDateAddedRelations: [ExcerptRelation]? = nil,
-        shortestDurationRelations: [ExcerptRelation]? = nil,
-        longestDurationRelations: [ExcerptRelation]? = nil,
-        mostCharactersRelations: [ExcerptRelation]? = nil,
-        fewestCharactersRelations: [ExcerptRelation]? = nil,
         resolvedExcerpts: [Excerpt] = [],
         cueContents: [CueContent],
         facetSnapshot: CueFacetSnapshot = .empty
     ) {
         self.relations = relations
-        self.latestDateAddedRelations = latestDateAddedRelations ?? Array(relations.reversed())
-        if let shortestDurationRelations, let longestDurationRelations {
-            self.shortestDurationRelations = shortestDurationRelations
-            self.longestDurationRelations = longestDurationRelations
-        } else {
-            let durations = Self.resolvedMetricValues(
-                relations: relations,
-                resolvedExcerpts: resolvedExcerpts,
-                cueContents: cueContents,
-                facetValues: facetSnapshot.durationMilliseconds,
-                cueContentValue: \.durationMilliseconds,
-                excerptValue: \.durationMilliseconds
-            )
-            let precomputed = Self.precomputedMetricSortOrders(
-                relations: relations,
-                values: durations
-            )
-            self.shortestDurationRelations = shortestDurationRelations ?? precomputed.ascending
-            self.longestDurationRelations = longestDurationRelations ?? precomputed.descending
-        }
-        if let mostCharactersRelations, let fewestCharactersRelations {
-            self.mostCharactersRelations = mostCharactersRelations
-            self.fewestCharactersRelations = fewestCharactersRelations
-        } else {
-            let widths = Self.resolvedMetricValues(
-                relations: relations,
-                resolvedExcerpts: resolvedExcerpts,
-                cueContents: cueContents,
-                facetValues: facetSnapshot.characterWidths,
-                cueContentValue: \.characterWidth,
-                excerptValue: \.characterWidth
-            )
-            let precomputed = Self.precomputedMetricSortOrders(
-                relations: relations,
-                values: widths
-            )
-            self.mostCharactersRelations = mostCharactersRelations ?? precomputed.descending
-            self.fewestCharactersRelations = fewestCharactersRelations ?? precomputed.ascending
-        }
         self.resolvedExcerpts = resolvedExcerpts
         self.cueContents = cueContents
         self.facetSnapshot = facetSnapshot
     }
 
     public func relations(for sortOrder: ExcerptSortOrder) -> [ExcerptRelation] {
+        guard relations.count > 1, sortOrder != .earliestDateAdded else { return relations }
+        if sortOrder == .latestDateAdded { return Array(relations.reversed()) }
+        let isDuration = sortOrder == .shortestDuration || sortOrder == .longestDuration
+        let valueByCueID = cueContents.isEmpty ? [:] : Dictionary(
+            uniqueKeysWithValues: cueContents.map {
+                ($0.cueID, isDuration ? $0.durationMilliseconds : $0.characterWidth)
+            }
+        )
+        let valueByExcerptID = resolvedExcerpts.isEmpty ? [:] : Dictionary(
+            uniqueKeysWithValues: resolvedExcerpts.map {
+                ($0.id, isDuration ? $0.durationMilliseconds : $0.characterWidth)
+            }
+        )
+        let facetValues = isDuration ? facetSnapshot.durationMilliseconds : facetSnapshot.characterWidths
+        let hasFacet = facetValues.count == relations.count
+        return Self.sortedRelations(relations, for: sortOrder) { index, relation in
+            valueByCueID[relation.cueID]
+                ?? valueByExcerptID[relation.id]
+                ?? (hasFacet ? facetValues[index] : 0)
+        }
+    }
+
+    /// Sorts `earliestDateAdded`-ordered relations for `sortOrder`, breaking metric ties
+    /// by original `earliestDateAdded` (`relations` index) order.
+    public static func sortedRelations(
+        _ relations: [ExcerptRelation],
+        for sortOrder: ExcerptSortOrder,
+        metric: (_ index: Int, _ relation: ExcerptRelation) -> Int
+    ) -> [ExcerptRelation] {
         switch sortOrder {
         case .earliestDateAdded:
-            relations
+            return relations
         case .latestDateAdded:
-            latestDateAddedRelations
-        case .shortestDuration:
-            shortestDurationRelations
-        case .longestDuration:
-            longestDurationRelations
-        case .mostCharacters:
-            mostCharactersRelations
-        case .fewestCharacters:
-            fewestCharactersRelations
-        }
-    }
-
-    /// Precomputes ascending and descending metric orders from one integer index sort while
-    /// preserving `earliestDateAdded` (`relations` index) order on equal values.
-    public static func precomputedMetricSortOrders(
-        relations: [ExcerptRelation],
-        values: [Int]
-    ) -> (ascending: [ExcerptRelation], descending: [ExcerptRelation]) {
-        guard relations.count > 1, values.count == relations.count else {
-            return (relations, relations)
-        }
-        let ascendingIndices = relations.indices.sorted { lhs, rhs in
-            let lhsValue = values[lhs]
-            let rhsValue = values[rhs]
-            if lhsValue != rhsValue {
-                return lhsValue < rhsValue
-            }
-            return lhs < rhs
-        }
-        var descendingIndices: [Int] = []
-        descendingIndices.reserveCapacity(ascendingIndices.count)
-        var groupEnd = ascendingIndices.count
-        while groupEnd > 0 {
-            let value = values[ascendingIndices[groupEnd - 1]]
-            var groupStart = groupEnd - 1
-            while groupStart > 0, values[ascendingIndices[groupStart - 1]] == value {
-                groupStart -= 1
-            }
-            descendingIndices.append(contentsOf: ascendingIndices[groupStart..<groupEnd])
-            groupEnd = groupStart
-        }
-        return (
-            ascending: ascendingIndices.map { relations[$0] },
-            descending: descendingIndices.map { relations[$0] }
-        )
-    }
-
-    private static func resolvedMetricValues(
-        relations: [ExcerptRelation],
-        resolvedExcerpts: [Excerpt],
-        cueContents: [CueContent],
-        facetValues: [Int],
-        cueContentValue: (CueContent) -> Int,
-        excerptValue: (Excerpt) -> Int
-    ) -> [Int] {
-        guard !relations.isEmpty else { return [] }
-        let valueByCueID = cueContents.isEmpty
-            ? [:]
-            : Dictionary(uniqueKeysWithValues: cueContents.map { ($0.cueID, cueContentValue($0)) })
-        let valueByExcerptID = resolvedExcerpts.isEmpty
-            ? [:]
-            : Dictionary(uniqueKeysWithValues: resolvedExcerpts.map { ($0.id, excerptValue($0)) })
-        let hasMatchingFacetValues = facetValues.count == relations.count
-        return relations.indices.map { index in
-            let relation = relations[index]
-            return valueByCueID[relation.cueID]
-                ?? valueByExcerptID[relation.id]
-                ?? (hasMatchingFacetValues ? facetValues[index] : 0)
+            return Array(relations.reversed())
+        case .shortestDuration, .longestDuration, .fewestCharacters, .mostCharacters:
+            guard relations.count > 1 else { return relations }
+            let values = relations.indices.map { metric($0, relations[$0]) }
+            let ascending = sortOrder == .shortestDuration || sortOrder == .fewestCharacters
+            return relations.indices.sorted { lhs, rhs in
+                if values[lhs] != values[rhs] {
+                    return ascending ? values[lhs] < values[rhs] : values[lhs] > values[rhs]
+                }
+                return lhs < rhs
+            }.map { relations[$0] }
         }
     }
 }
