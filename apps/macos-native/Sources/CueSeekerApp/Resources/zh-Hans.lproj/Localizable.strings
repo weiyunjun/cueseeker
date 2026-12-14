@@ -406,7 +406,7 @@
 "settings.library.remove_folder_message" = "要从字幕求索中移除“%@”吗？原始文件不会被删除。";
 
 /* Settings: Play */
-"settings.play.section.general" = "常规播放";
+"settings.play.section.general" = "通用播放";
 "settings.play.section.cue_queue" = "台词队列播放";
 "settings.play.auto_pause" = "当前台词结束后自动暂停";
 "settings.play.auto_switch" = "自动切换到播放列表中的下一条台词";

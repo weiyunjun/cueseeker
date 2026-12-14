@@ -73,6 +73,11 @@ cp "$EXECUTABLE" "$APP_PATH/Contents/MacOS/CueSeeker"
 cp "$MEDIA_ROOT/bin/ffmpeg" "$APP_PATH/Contents/Helpers/ffmpeg"
 cp "$PLIST_SOURCE" "$APP_PATH/Contents/Info.plist"
 cp "$ICON_SOURCE" "$APP_PATH/Contents/Resources/AppIcon.icns"
+for localization in en zh-Hans zh-Hant; do
+    mkdir -p "$APP_PATH/Contents/Resources/$localization.lproj"
+    cp "$REPO_ROOT/packaging/macos/$localization.lproj/InfoPlist.strings" \
+        "$APP_PATH/Contents/Resources/$localization.lproj/InfoPlist.strings"
+done
 cp -R "$RESOURCE_BUNDLE" "$APP_PATH/Contents/Resources/"
 find "$MEDIA_ROOT/lib" -maxdepth 1 -type f -name '*.dylib' -print | sort | while read -r dylib; do
     cp "$dylib" "$APP_PATH/Contents/Frameworks/$(basename "$dylib")"

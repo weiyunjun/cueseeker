@@ -14,7 +14,7 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
 
         #expect(store.autoPauseAfterCueFinishesEnabled)
         #expect(!store.autoSwitchToNextCuesInPlaylistEnabled)
-        #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
+        #expect(store.autoSwitchCueSequenceGapMilliseconds == 1_000)
         #expect(store.seekForwardIntervalSeconds == 5)
         #expect(store.seekBackwardIntervalSeconds == 5)
         #expect(store.playbackSpeedInterval == 0.1)
@@ -872,15 +872,18 @@ func settingsStoreClampsCueSequenceAutoSwitchGap() {
 func settingsStoreStepsCueSequenceAutoSwitchGapByHundredMillisecondsAndClampsAtBoundaries() {
     withTemporaryPlaybackSettingsUserDefaults { userDefaults in
         let store = SettingsStore(userDefaults: userDefaults)
-        #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
+        #expect(store.autoSwitchCueSequenceGapMilliseconds == 1_000)
         #expect(store.canDecreaseAutoSwitchCueSequenceGap)
         #expect(store.canIncreaseAutoSwitchCueSequenceGap)
 
         store.decreaseAutoSwitchCueSequenceGapMilliseconds()
-        #expect(store.autoSwitchCueSequenceGapMilliseconds == 400)
+        #expect(store.autoSwitchCueSequenceGapMilliseconds == 900)
 
         store.increaseAutoSwitchCueSequenceGapMilliseconds()
-        #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
+        #expect(store.autoSwitchCueSequenceGapMilliseconds == 1_000)
+
+        store.setAutoSwitchCueSequenceGapMilliseconds(0)
+        #expect(SettingsStore(userDefaults: userDefaults).autoSwitchCueSequenceGapMilliseconds == 0)
 
         store.setAutoSwitchCueSequenceGapMilliseconds(100)
         #expect(store.canDecreaseAutoSwitchCueSequenceGap)

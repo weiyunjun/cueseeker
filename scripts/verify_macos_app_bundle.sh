@@ -59,6 +59,32 @@ for localization in en zh-hans zh-hant; do
     fi
 done
 
+verify_root_info_plist_strings() {
+    localization="$1"
+    expected_name="$2"
+    strings_file="$CONTENTS/Resources/$localization.lproj/InfoPlist.strings"
+    if ! find "$CONTENTS/Resources" -maxdepth 1 -type d -exec basename {} \; | grep -Fxq "$localization.lproj"; then
+        echo "error: missing root localization directory with exact casing: $localization.lproj" >&2
+        exit 1
+    fi
+    if [ ! -f "$strings_file" ]; then
+        echo "error: missing root InfoPlist.strings: $strings_file" >&2
+        exit 1
+    fi
+    plutil -lint "$strings_file" >/dev/null
+    for key in CFBundleName CFBundleDisplayName; do
+        actual="$(plutil -extract "$key" raw -o - "$strings_file")"
+        if [ "$actual" != "$expected_name" ]; then
+            echo "error: unexpected $key in $strings_file: $actual (expected $expected_name)" >&2
+            exit 1
+        fi
+    done
+}
+
+verify_root_info_plist_strings "en" "CueSeeker"
+verify_root_info_plist_strings "zh-Hans" "字幕求索"
+verify_root_info_plist_strings "zh-Hant" "字幕求索"
+
 if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" != \
     "com.cueseeker.app" ]; then
     echo "error: unexpected bundle identifier" >&2
@@ -78,6 +104,11 @@ fi
 
 if [ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$PLIST")" != "13.0" ]; then
     echo "error: unexpected minimum macOS version" >&2
+    exit 1
+fi
+
+if [ "$(/usr/libexec/PlistBuddy -c 'Print :LSHasLocalizedDisplayName' "$PLIST")" != "true" ]; then
+    echo "error: LSHasLocalizedDisplayName is not enabled" >&2
     exit 1
 fi
 

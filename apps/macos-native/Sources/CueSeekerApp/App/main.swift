@@ -1,4 +1,5 @@
 import AppKit
+import CueSeekerCore
 
 DebugInteractionLatencyProbe.recordProcessLaunchStart()
 
@@ -14,6 +15,8 @@ case .alreadyRunning(let holderPID):
     }
     exit(0)
 }
+
+AppLocalization.syncAppleLanguages(for: AppLocalization.storedLanguage(in: ApplicationInfo.defaultSharedUserDefaults()), in: .standard)
 
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)

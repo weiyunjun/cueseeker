@@ -37,6 +37,113 @@ struct AppLocalizationTests {
         #expect(["Language", "语言", "語言"].contains(title))
     }
 
+    @Test
+    func syncAppleLanguagesWritesExplicitLanguageAndRemovesOnFollowSystem() {
+        let suiteName = "CueSeekerAppleLanguagesTests-\(UUID().uuidString)"
+        let suitePath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(suiteName).plist").path
+        let targetDefaults = UserDefaults.temporary(suiteName: suiteName)!
+        defer {
+            targetDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        }
+
+        #expect(AppLocalization.storedLanguage(in: targetDefaults) == .followSystem)
+        targetDefaults.set("unexpected", forKey: AppLocalization.appLanguageDefaultsKey)
+        #expect(AppLocalization.storedLanguage(in: targetDefaults) == .followSystem)
+        targetDefaults.set(AppLanguage.simplifiedChinese.rawValue, forKey: AppLocalization.appLanguageDefaultsKey)
+        #expect(AppLocalization.storedLanguage(in: targetDefaults) == .simplifiedChinese)
+
+        AppLocalization.syncAppleLanguages(for: .english, in: targetDefaults)
+        #expect(persistedAppleLanguages(in: targetDefaults, suitePath: suitePath) == ["en"])
+
+        AppLocalization.syncAppleLanguages(for: .simplifiedChinese, in: targetDefaults)
+        #expect(persistedAppleLanguages(in: targetDefaults, suitePath: suitePath) == ["zh-Hans"])
+
+        AppLocalization.syncAppleLanguages(for: .traditionalChinese, in: targetDefaults)
+        #expect(persistedAppleLanguages(in: targetDefaults, suitePath: suitePath) == ["zh-Hant"])
+
+        AppLocalization.syncAppleLanguages(for: .followSystem, in: targetDefaults)
+        #expect(persistedAppleLanguages(in: targetDefaults, suitePath: suitePath) == nil)
+    }
+
+    @MainActor
+    @Test
+    func localizationStoreSyncsInjectedAppleLanguagesDomainOnLanguageChange() {
+        defer { AppLocalization.apply(.english) }
+
+        withTemporaryLocalizationUserDefaults { appDefaults in
+            let appleSuiteName = "CueSeekerAppleLanguagesStoreTests-\(UUID().uuidString)"
+            let appleSuitePath = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(appleSuiteName).plist").path
+            let appleLanguagesDefaults = UserDefaults.temporary(suiteName: appleSuiteName)!
+            defer {
+                appleLanguagesDefaults.removePersistentDomainAndPlist(forName: appleSuiteName)
+            }
+
+            let store = AppLocalizationStore(
+                language: .followSystem,
+                userDefaults: appDefaults,
+                userDefaultsKey: AppLocalization.appLanguageDefaultsKey,
+                appleLanguagesUserDefaults: appleLanguagesDefaults
+            )
+
+            store.set(.english)
+            #expect(appDefaults.string(forKey: AppLocalization.appLanguageDefaultsKey) == "en")
+            #expect(persistedAppleLanguages(in: appleLanguagesDefaults, suitePath: appleSuitePath) == ["en"])
+
+            store.set(.simplifiedChinese)
+            #expect(persistedAppleLanguages(in: appleLanguagesDefaults, suitePath: appleSuitePath) == ["zh-Hans"])
+
+            store.set(.traditionalChinese)
+            #expect(persistedAppleLanguages(in: appleLanguagesDefaults, suitePath: appleSuitePath) == ["zh-Hant"])
+
+            store.set(.followSystem)
+            #expect(appDefaults.string(forKey: AppLocalization.appLanguageDefaultsKey) == AppLanguage.followSystem.rawValue)
+            #expect(persistedAppleLanguages(in: appleLanguagesDefaults, suitePath: appleSuitePath) == nil)
+        }
+    }
+
+    private func persistedAppleLanguages(in defaults: UserDefaults, suitePath: String) -> [String]? {
+        _ = defaults.synchronize()
+        return (NSDictionary(contentsOfFile: suitePath) as? [String: Any])?[AppLocalization.appleLanguagesDefaultsKey] as? [String]
+    }
+
+    @Test
+    func followSystemResolvesAgainstProvidedSystemLanguagePreferences() {
+        #expect(
+            AppLocalization.resolvedLocalization(for: .followSystem, preferredLanguages: ["zh-Hans-CN", "en-US"])
+                == "zh-Hans"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .followSystem, preferredLanguages: ["zh-Hant-TW", "en-US"])
+                == "zh-Hant"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .followSystem, preferredLanguages: ["zh-HK", "en-US"])
+                == "zh-Hant"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .followSystem, preferredLanguages: ["en-US", "zh-Hans-CN"])
+                == "en"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .followSystem, preferredLanguages: ["ja-JP"])
+                == "en"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .english, preferredLanguages: ["zh-Hans-CN"])
+                == "en"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .simplifiedChinese, preferredLanguages: ["en-US"])
+                == "zh-Hans"
+        )
+        #expect(
+            AppLocalization.resolvedLocalization(for: .traditionalChinese, preferredLanguages: ["en-US"])
+                == "zh-Hant"
+        )
+    }
+
     @MainActor
     @Test
     func changingTheLanguagePublishesOnlyOnTheLocalizationStore() {
@@ -142,7 +249,7 @@ struct AppLocalizationTests {
         #expect(zhHant["settings.category.play"] == "播放")
 
         #expect(en["settings.play.section.general"] == "General Playback")
-        #expect(zhHans["settings.play.section.general"] == "常规播放")
+        #expect(zhHans["settings.play.section.general"] == "通用播放")
         #expect(zhHant["settings.play.section.general"] == "一般播放")
 
         #expect(en["settings.play.section.cue_queue"] == "Cue Queue Playback")

@@ -8,11 +8,11 @@ import CueSeekerCore
 
 @MainActor
 @Test
-func settingsStoreDefaultsShowCueGroupOff() {
+func settingsStoreDefaultsShowCueGroupOn() {
     withTemporarySearchSettingsUserDefaults { userDefaults in
         let store = SettingsStore(userDefaults: userDefaults)
 
-        #expect(!store.showCueGroup)
+        #expect(store.showCueGroup)
     }
 }
 
@@ -22,11 +22,11 @@ func settingsStorePersistsShowCueGroupChanges() {
     withTemporarySearchSettingsUserDefaults { userDefaults in
         let store = SettingsStore(userDefaults: userDefaults)
 
-        store.showCueGroup = true
-        #expect(userDefaults.bool(forKey: "showCueGroup"))
-
         store.showCueGroup = false
         #expect(!userDefaults.bool(forKey: "showCueGroup"))
+
+        store.showCueGroup = true
+        #expect(userDefaults.bool(forKey: "showCueGroup"))
     }
 }
 
@@ -34,11 +34,11 @@ func settingsStorePersistsShowCueGroupChanges() {
 @Test
 func settingsStoreLoadsPersistedShowCueGroupValue() {
     withTemporarySearchSettingsUserDefaults { userDefaults in
-        userDefaults.set(true, forKey: "showCueGroup")
+        userDefaults.set(false, forKey: "showCueGroup")
 
         let store = SettingsStore(userDefaults: userDefaults)
 
-        #expect(store.showCueGroup)
+        #expect(!store.showCueGroup)
     }
 }
 

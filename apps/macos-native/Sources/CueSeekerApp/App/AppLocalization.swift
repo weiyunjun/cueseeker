@@ -1,3 +1,4 @@
+import CueSeekerCore
 import Foundation
 import SwiftUI
 
@@ -35,6 +36,8 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 /// `activeBundle` is only written from the main thread, from `SettingsStore`.
 enum AppLocalization {
     static let availableLocalizations = ["en", "zh-Hans", "zh-Hant"]
+    static let appLanguageDefaultsKey = "appLanguage"
+    static let appleLanguagesDefaultsKey = "AppleLanguages"
 
     nonisolated(unsafe) private static var activeBundle = fallbackBundle
     nonisolated(unsafe) private(set) static var activeLocalization = "en"
@@ -49,9 +52,22 @@ enum AppLocalization {
         Locale(identifier: activeLocalization)
     }
 
+    static func storedLanguage(in userDefaults: UserDefaults, forKey key: String = appLanguageDefaultsKey) -> AppLanguage {
+        userDefaults.string(forKey: key).flatMap(AppLanguage.init(rawValue:)) ?? .followSystem
+    }
+
+    static func syncAppleLanguages(for language: AppLanguage, in targetUserDefaults: UserDefaults) {
+        guard !(ApplicationInfo.isRunningInUnitTestProcess && targetUserDefaults === UserDefaults.standard) else { return }
+        switch language {
+        case .followSystem: targetUserDefaults.removeObject(forKey: appleLanguagesDefaultsKey)
+        case .english, .simplifiedChinese, .traditionalChinese:
+            targetUserDefaults.set([language.rawValue], forKey: appleLanguagesDefaultsKey)
+        }
+    }
+
     static func apply(_ language: AppLanguage) {
         activeLocalization = resolvedLocalization(for: language)
-        activeBundle = bundle(for: language)
+        activeBundle = bundle(forLocalization: activeLocalization) ?? fallbackBundle
     }
 
     private static var fallbackBundle: Bundle {
@@ -62,15 +78,27 @@ enum AppLocalization {
         bundle(forLocalization: resolvedLocalization(for: language)) ?? fallbackBundle
     }
 
-    private static func resolvedLocalization(for language: AppLanguage) -> String {
+    static func resolvedLocalization(for language: AppLanguage, preferredLanguages: [String]? = nil) -> String {
         switch language {
         case .followSystem:
             Bundle.preferredLocalizations(
-                from: availableLocalizations
+                from: availableLocalizations,
+                forPreferences: preferredLanguages ?? systemPreferredLanguages()
             ).first ?? "en"
         case .english, .simplifiedChinese, .traditionalChinese:
             language.rawValue
         }
+    }
+
+    private static func systemPreferredLanguages() -> [String] {
+        for host in [kCFPreferencesAnyHost, kCFPreferencesCurrentHost] {
+            if let languages = CFPreferencesCopyValue(
+                appleLanguagesDefaultsKey as CFString, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, host
+            ) as? [String], !languages.isEmpty {
+                return languages
+            }
+        }
+        return Locale.preferredLanguages
     }
 
     /// SwiftPM lowercases `.lproj` directory names when it builds the resource
@@ -111,15 +139,18 @@ final class AppLocalizationStore: ObservableObject {
 
     private let userDefaults: UserDefaults
     private let userDefaultsKey: String
+    private let appleLanguagesUserDefaults: UserDefaults?
 
     init(
         language: AppLanguage,
         userDefaults: UserDefaults,
-        userDefaultsKey: String
+        userDefaultsKey: String,
+        appleLanguagesUserDefaults: UserDefaults? = nil
     ) {
         self.language = language
         self.userDefaults = userDefaults
         self.userDefaultsKey = userDefaultsKey
+        self.appleLanguagesUserDefaults = appleLanguagesUserDefaults
         AppLocalization.apply(language)
         AppLocalizationRevisionStore.shared.bump()
     }
@@ -128,6 +159,7 @@ final class AppLocalizationStore: ObservableObject {
         guard self.language != language else {
             return
         }
+        if let appleLanguagesUserDefaults { AppLocalization.syncAppleLanguages(for: language, in: appleLanguagesUserDefaults) }
         // Resolve the new bundle before publishing so every view that re-renders
         // reads the new language.
         AppLocalization.apply(language)

@@ -359,6 +359,8 @@ final class AppCoordinator: ObservableObject {
         ftpClient: FTPClient = .shared,
         nfsClient: NFSClient = .shared
     ) {
+        let appleLanguagesUserDefaults: UserDefaults? =
+            userDefaults == nil && !ApplicationInfo.isRunningInUnitTestProcess ? .standard : nil
         let userDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
         self.userDefaults = userDefaults
         let resolvedDatabaseURL = databaseURL ?? Self.defaultDatabaseURL()
@@ -376,7 +378,7 @@ final class AppCoordinator: ObservableObject {
 
         let workbenchLayout = WorkbenchLayoutState(userDefaults: userDefaults)
         self.workbenchLayout = workbenchLayout
-        settings = SettingsStore(userDefaults: userDefaults)
+        settings = SettingsStore(userDefaults: userDefaults, appleLanguagesUserDefaults: appleLanguagesUserDefaults)
         let indexing = IndexingStore(userDefaults: userDefaults)
         self.indexing = indexing
         let cueContentStore = CueContentStore()

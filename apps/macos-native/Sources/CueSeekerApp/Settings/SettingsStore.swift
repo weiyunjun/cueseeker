@@ -67,7 +67,6 @@ struct CueGroupPresentationGate: View {
 @MainActor
 final class SettingsStore: ObservableObject {
     private static let appAppearanceModeKey = "appAppearanceMode"
-    private static let appLanguageKey = "appLanguage"
     private static let searchFacetExclusionsKey = "searchFacetExclusions"
     private static let searchSortOrderKey = "searchSortOrder"
     private static let excerptFacetExclusionsKey = "excerptFacetExclusionsByListID"
@@ -90,7 +89,7 @@ final class SettingsStore: ObservableObject {
     private static let autoPlayNextVideoEnabledKey = "autoPlayNextVideoEnabled"
     private static let showsPlayerRemainingTimeKey = "showsPlayerRemainingTime"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
-    static let autoSwitchCueSequenceGapDefaultMilliseconds = 500
+    static let autoSwitchCueSequenceGapDefaultMilliseconds = 1_000
     static let autoSwitchCueSequenceGapMinimumMilliseconds = 0
     static let autoSwitchCueSequenceGapMaximumMilliseconds = 10_000
     static let autoSwitchCueSequenceGapStepMilliseconds = 100
@@ -278,7 +277,8 @@ final class SettingsStore: ObservableObject {
 
     init(
         userDefaults: UserDefaults,
-        interfaceLayers: InterfaceLayerRegistry? = nil
+        interfaceLayers: InterfaceLayerRegistry? = nil,
+        appleLanguagesUserDefaults: UserDefaults? = nil
     ) {
         self.userDefaults = userDefaults
         self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry(fallbackSurface: .settings)
@@ -322,8 +322,8 @@ final class SettingsStore: ObservableObject {
             && requestedAutoSwitchPreference
         userDefaults.register(defaults: [
             Self.appAppearanceModeKey: AppAppearanceMode.auto.rawValue,
-            Self.appLanguageKey: AppLanguage.followSystem.rawValue,
-            Self.showCueGroupKey: false,
+            AppLocalization.appLanguageDefaultsKey: AppLanguage.followSystem.rawValue,
+            Self.showCueGroupKey: true,
             Self.playbackDecodeModeKey: PlaybackDecodeMode.hardware.rawValue,
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
             Self.seekForwardIntervalSecondsKey: Self.seekIntervalDefaultSeconds,
@@ -339,9 +339,10 @@ final class SettingsStore: ObservableObject {
             userDefaultsKey: Self.showCueGroupKey
         )
         self.localization = AppLocalizationStore(
-            language: Self.loadAppLanguage(from: userDefaults),
+            language: AppLocalization.storedLanguage(in: userDefaults),
             userDefaults: userDefaults,
-            userDefaultsKey: Self.appLanguageKey
+            userDefaultsKey: AppLocalization.appLanguageDefaultsKey,
+            appleLanguagesUserDefaults: appleLanguagesUserDefaults
         )
         self.playbackShortcuts = PlaybackShortcutStore(userDefaults: userDefaults)
         let loadedAppearance = Self.loadAppAppearanceMode(from: userDefaults)
@@ -587,15 +588,6 @@ final class SettingsStore: ObservableObject {
             return .auto
         }
         return mode
-    }
-
-    private static func loadAppLanguage(from userDefaults: UserDefaults) -> AppLanguage {
-        guard let rawValue = userDefaults.string(forKey: appLanguageKey),
-              let language = AppLanguage(rawValue: rawValue)
-        else {
-            return .followSystem
-        }
-        return language
     }
 
     private static func loadSearchFacetFilter(from userDefaults: UserDefaults) -> CueFacetFilter {

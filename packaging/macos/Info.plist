@@ -52,6 +52,8 @@
 	</array>
 	<key>GCSupportsControllerUserInteraction</key>
 	<true/>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSAppTransportSecurity</key>
