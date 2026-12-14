@@ -1,5 +1,5 @@
 # 说明
-1. 本文档由人类维护，记录界面图标的视觉内容：制作规格、尺寸与线宽、图标名录。图标来自 Phosphor（MIT）。
+1. 本文档由人类维护，记录界面图标的视觉内容：制作规格、尺寸与线宽、图标名录。图标主体来自 Phosphor（MIT），第三方平台品牌图标采用对应开源单色剪影。
 2. 图标在各位置的尺寸与颜色由 /docs/human/design/ui/UI Tokens.md 及对应组件文档 中对应组件的 token 决定；没有对应 token 的位置，在名录中直接注明尺寸。
 
 # 1. 制作规格
@@ -11,6 +11,7 @@
 - 实心圆点：半径 4 的圆，加同宽描边，随线宽变化
 - Fill：实心状态变体，不含线条，不参与线宽表
 - 自制图标遵循同一规格；本身即实心的自制图标以填充加同宽描边绘制，随线宽变化
+- 第三方平台实心品牌图标（`github-logo`、`bilibili-logo`、`x-logo`）保持原版单色实心剪影并跟随模板色染色，不参与描边线宽表，按所在槽位预留画布内边距以对齐同排描边图标视觉体量
 - 系统原色图标（`finder`）直接取用 macOS 系统原生图标原色渲染，不参与描边线宽表与单色着色
 
 # 2. 尺寸与线宽
@@ -112,7 +113,8 @@
 | `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
 | `clipboard` | Regular | 粘贴 | Command Panel Root / Paste Current Cue |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
-| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单与 Playback Footer 台词界面 More 菜单 / Copy Cue Deep Link、Copy Cue Group Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
+| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单与 Playback Footer 台词界面 More 菜单 / Copy Cue Deep Link、Copy Cue Group Deep Link；Anki 卡片 / Deep Link，20px；Player Cue Queue Control Bar / Deep Link Source，14px |
+| `arrow-square-out` | Regular | 外部打开 | Settings / About / MIT License、Third-Party Notices，18px |
 | `info` | Regular | 简介、详情、关于 | 媒体卡片、Library Cover Summary 与 File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |
 | `dots-three` | Regular | 更多 | 表格行 / More；File Page 卡片 / More；Task Card / More；Cover Summary / More |
 | `dots-three` | Fill | 更多 | Cover / More（21px 下圆点直径 3px） |
@@ -147,3 +149,7 @@
 | `gear-fine` | Regular | 通用 | Settings / General |
 | `keyboard` | Regular | 快捷键 | Settings / Shortcuts |
 | `arrow-counter-clockwise` | Regular | 恢复默认 | Settings / Shortcuts / Restore Default；Settings / Subtitle / Restore Defaults |
+| `envelope-simple` | Regular | 电子邮箱 | Settings / About / Email |
+| `github-logo` | 实心 | GitHub | Settings / About / GitHub，18px |
+| `bilibili-logo` | 实心 | 哔哩哔哩 | Settings / About / Bilibili |
+| `x-logo` | 实心 | X | Settings / About / X |

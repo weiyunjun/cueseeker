@@ -373,6 +373,33 @@
 - Scenario ID：toolbar.selection.exit
 - 所在位置：Search / Excerpt Toolbar（Select Mode 第一行最右侧）
 
+### 26.1 联系作者：电子邮箱（Settings About Contact Email）
+- 英文：Email
+- 简体中文：电子邮箱
+- 繁体中文：電子郵件
+- 快捷键：无
+- 触发延迟：1秒
+- Scenario ID：settings.about.contact.email
+- 所在位置：Settings -> About -> Contact 行右侧第 1 个图标按钮
+
+### 26.2 联系作者：哔哩哔哩（Settings About Contact Bilibili）
+- 英文：Bilibili
+- 简体中文：哔哩哔哩
+- 繁体中文：嗶哩嗶哩
+- 快捷键：无
+- 触发延迟：1秒
+- Scenario ID：settings.about.contact.bilibili
+- 所在位置：Settings -> About -> Contact 行右侧第 2 个图标按钮
+
+### 26.3 联系作者：X（Settings About Contact X）
+- 英文：X
+- 简体中文：X
+- 繁体中文：X
+- 快捷键：无
+- 触发延迟：1秒
+- Scenario ID：settings.about.contact.x
+- 所在位置：Settings -> About -> Contact 行右侧第 3 个图标按钮
+
 ---
 
 ## 四、表格说明与状态异常指示器（Table & Status Indicator Tooltips）

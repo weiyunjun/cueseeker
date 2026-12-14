@@ -353,31 +353,38 @@
 #### Structure
 
 1. Project Header
-   1. App Icon、App Name、`Version X.Y.Z`（水平居中纵向排列）
+   1. App Icon、App Name（水平居中纵向排列）
    2. Project Description
-2. Card（无标题）：`Software Update`、`Repository`
+2. Card（单张无标题 6 行卡片）：`Version`、`Software Update`、`Project Homepage`、`Report an Issue`、`Contact`、`Licenses`
 
 #### Components
 
 - Workbench Status Indicator
 - Button / Neutral
 - Button / Primary
+- Icon Button / Default
 - Spinner
+- Tooltip
 
 #### Layout
 
-- App Icon 宽高 `--size-about-app-icon`；App Name 为 `--font-size-page-title`、`--font-weight-page-title`、`--color-text-primary`；版本号为 `--font-size-caption`、`--color-text-muted`
+- App Icon 宽高 `--size-about-app-icon`；App Name 为 `--font-size-page-title`、`--font-weight-page-title`、`--color-text-primary`
 - Project Description 宽度与下方 Card 一致，左右内边距 `--spacing-4`（与 Card 内内容左右边缘对齐），左对齐自然折行，字号 `--font-size-body`、行高 `--line-height-cover-summary-description`、颜色 `--color-text-secondary`
+- `Version`：右侧为纯数字版本号（`--font-size-body`、`--color-text-secondary`，连续等宽数字，无前缀词）
 - `Software Update`：右侧为可选状态提示与操作按钮
-- `Repository`：右侧为 `GitHub Repository`（`--font-size-control`、`--font-weight-control`、`--color-text-secondary`）与 `link-simple` 图标（`--size-button-icon`、`--color-text-secondary`）；文字与图标整体为点击与 Hover 热区，Hover 时统一显示 `Grab` 指针且仅在文字下方显示同色下划线
+- `Project Homepage`：右侧为 `Button / Neutral`（Leading Icon `github-logo` + `GitHub`，三语不翻译）
+- `Report an Issue`：右侧为无图标 `Button / Neutral`（`GitHub Issues`，三语不翻译）
+- `Contact`：右侧横向并排 3 个 `Icon Button / Default`（`envelope-simple`、`bilibili-logo`、`x-logo`，分别附 `Email`、`Bilibili`、`X` 悬停 Tooltip）
+- `Licenses`：右侧横向并排 `MIT License`（三语不翻译）与 `Third-Party Notices`（`第三方许可` / `第三方授權`）两个独立外链热区；每项由文字（`--font-size-control`、`--font-weight-control`、`--color-text-secondary`）与右侧 `arrow-square-out` 图标（`--size-button-icon`、`--color-text-secondary`）组成共享点击与 Hover 热区，Hover 时统一显示 `Grab` 指针且仅在当前悬停项文字下方显示同色下划线
 
 #### Spacing
 
 - App Icon 与 App Name：`--spacing-3`（Project Header 顶边直接对齐分类滚动内容顶部 `--spacing-5` 内边距，不额外叠加内边距）
-- App Name 与版本号：`--spacing-1`
-- 版本号与 Project Description：`--spacing-4`
+- App Name 与 Project Description：`--spacing-4`
+- Project Header 与 Card：`--spacing-6`
 - 状态提示与操作按钮：`--spacing-3`
-- `GitHub Repository` 文字与图标：`--spacing-2`
+- `Contact` 图标按钮间距：`--spacing-1`
+- `Licenses` 两项外链间距：`--spacing-4`；单项外链文字与图标间距：`--spacing-2`
 
 #### States
 

@@ -17,7 +17,7 @@
    - **不改变组件自身边框与背景底色**：所有按钮（含 `Neutral`、`Destructive` 等）被无障碍选中时自身边框颜色保持不变；无障碍在任何场合下都不会触发任何组件的鼠标 `Hover` 状态，也不会因无障碍本身改变组件的背景底色（任何背景底色变化均仅来源于组件所属区域的 `Select` 状态）；
    - **无可见外框组件的圆角光圈边界**：
      - 表格普通模式下 `Cues` 列的台词文字（`Interactive Text`）：光圈套在其圆角点击热区框（四周内边距 `--padding-table-cell-hover-x` / `--padding-table-cell-hover-y`，圆角 `--radius-table-cell-hover: 8px`）外围；
-     - 面包屑未激活链接节点（`Breadcrumb`）、顶栏与弹窗标签页（`Tab`）、File 页面可点击状态指示器（`Workbench Status Indicator`）、`Library` / `Excerpt` 二级页 `Cover Summary` 收起态发生单行截断的可点击主标题、`Library` 二级页 `Cover Summary` 本地文件夹路径、`Excerpt` 二级页 `Cover Summary` 收起态可点击简介文字、Settings `About` 页 `GitHub Repository` 链接热区：光圈按各自的点击热区矩形配合圆角 `--radius-field`（`6px`）向外偏移 `--focus-ring-offset`（`1px`）绘制。
+     - 面包屑未激活链接节点（`Breadcrumb`）、顶栏与弹窗标签页（`Tab`）、File 页面可点击状态指示器（`Workbench Status Indicator`）、`Library` / `Excerpt` 二级页 `Cover Summary` 收起态发生单行截断的可点击主标题、`Library` 二级页 `Cover Summary` 本地文件夹路径、`Excerpt` 二级页 `Cover Summary` 收起态可点击简介文字、Settings `About` 页 `Licenses` 行两项外链热区：光圈按各自的点击热区矩形配合圆角 `--radius-field`（`6px`）向外偏移 `--focus-ring-offset`（`1px`）绘制。
 3. **可选中范围（显式组件类型白名单与禁用态跳过原则）**：
    - **设计原则与白名单机制**：「鼠标左键点击可产生交互」是划分哪些组件类型纳入无障碍白名单的设计原则；在规则与代码实现上，按**显式指定的组件类型白名单**纳入当前最上层界面的无障碍序列，并**跳过一切处于 `Disabled`（禁用）状态的组件**；
    - **禁用态与已选中态组件的表现**：
@@ -282,7 +282,7 @@
    - **`Playback` 页**：`General Playback` 分组（`Seek Forward Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Seek Backward Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Playback Speed Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Default Current Cue` 下拉按钮 → `Auto Play Next Video` 开关 → `Decoder` 分段控制器的 2 个选项［从左到右，含当前已选项］） → `Cue Queue Playback` 分组（`Auto Pause` 开关 → `Auto Switch` 开关［禁用态跳过］ → `Auto Switch Gap` 步进器［禁用态跳过；可用时依次为外围 → `−` → `+`，禁用按钮跳过］）；
    - **`Shortcuts` 页（`L-02.4`）**：按从上到下、每行从左到右依次遍历恢复默认图标按钮（仅非默认键位行显示；触发恢复默认后该按钮消失并自动退出无障碍） → `Shortcut Field` 快捷键录制框（触发后立即退出无障碍并进入录制态）；
    - **`Subtitle` 页（`L-02.5`）**：按从上到下、从左到右依次遍历当前显示的各分组内控件（字体下拉按钮、各数字步进器［每个依次为外围 → `−` → `+`，禁用按钮跳过］、Bold / Italic 复选框、`Color Well` 色块触发按钮、分段控制器的各选项），最后选中右下角的 `Restore Defaults` 按钮（禁用态跳过）；
-   - **`About` 页（`L-02.6`）**：`Software Update` 右侧操作按钮（`Checking…` 禁用态跳过；触发进入 `Checking…` 后自动退出无障碍） → `GitHub Repository` 链接热区。
+   - **`About` 页（`L-02.6`）**：`Software Update` 右侧操作按钮（`Checking…` 禁用态跳过；触发进入 `Checking…` 后自动退出无障碍） → `Project Homepage` 右侧 `GitHub` 按钮 → `Report an Issue` 右侧 `GitHub Issues` 按钮 → `Contact` 右侧 3 个图标按钮（从左到右：`Email` → `Bilibili` → `X`） → `Licenses` 右侧 2 个外链热区（从左到右：`MIT License` → `Third-Party Notices`）。
 
 ## 3.3 模态对话框布局（`L-06 Dialogs`）
 
