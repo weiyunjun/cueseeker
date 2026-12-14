@@ -309,6 +309,7 @@
    - `Folder Info` 与 `Task Info`：仅右上角关闭按钮 1 个可选中项；
    - `File Info`：右上角关闭按钮 → 顶部固定区的配对文件下拉触发器。
 9. **`L-06.9 Task Panel Layout`**：顶部 3 个 `Tab`（`Current` → `Completed` → `Incomplete`） → 右上角关闭按钮 → 下方列表内各任务卡片（从上到下每张先选卡片整体再选右侧 `dots-three` 按钮）。
+10. **`L-06.12 Software Update Dialog`**：右上角关闭按钮 → `Cancel` → `Download` / `Retry` / `Update`（禁用态按钮跳过；触发 `Download` 或 `Update` 使主按钮当场变为禁用态时自动退出无障碍；`Updating…` 锁定期不可开启无障碍或按 `Esc` 关闭）。
 
 ## 3.4 播放相关布局（`L-07` ~ `L-09`）
 

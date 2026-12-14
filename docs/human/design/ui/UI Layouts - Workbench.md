@@ -388,11 +388,11 @@
 
 #### States
 
-- Initial：仅显示 `Check for Updates`（Leading Icon `arrow-clockwise`）
+- Initial：仅显示 `Button / Neutral` `Check for Updates`（Leading Icon `arrow-clockwise`）
 - Checking：仅显示 Disabled 的 `Checking…`（左侧展示 `Spinner`）
-- Up to Date：状态提示 `check-circle`（`--color-success-text`）与 `Up to Date`，按钮 `Check Again`（`arrow-clockwise`）
-- Update Available：状态提示 `CueSeeker vX.Y.Z is available`，`Button / Primary` `View Update`
-- Failed：状态提示 `warning`（`--color-danger-text`）与 `Couldn’t check for updates. Please try again later.`，按钮 `Retry`（`arrow-clockwise`）
+- Up to Date：状态提示 `check-circle` 与 `CueSeeker is up to date`（`--color-text-secondary`），按钮 `Check for Updates`（`arrow-clockwise`）
+- Update Available：状态提示 `New version vX.Y.Z available`（无图标，`--color-text-active`），右侧无图标 `Button / Primary` `View Update`（首次检查进入该状态时立即弹出 `L-06.12 Software Update Dialog`，关闭弹窗后点击 `View Update` 可再次唤起）
+- Failed：状态提示 `warning` 与 `Couldn’t check for updates. Please try again later.`（`--color-danger-text`），按钮 `Check for Updates`（`arrow-clockwise`）
 
 ## 3.3 Recent
 ### L-03.1 Recent Layout
@@ -1407,3 +1407,46 @@
 - Inset：`--inset-dialog`
 - Region Gap：`--spacing-4`
 - Task Header Gap：`--spacing-4`
+
+### L-06.12 Software Update Dialog Layout
+
+#### Structure
+
+1. Header（顶部固定）：Title `Software Update` + Close Button
+2. Version Banner Row（顶部固定）：左侧 `40×40px` App Icon + `CueSeeker X.Y.Z`（无 `v` 前缀，不重复显示当前版本），右侧安装包体积（`1000` 进制 `1` 位小数 `MB`）
+3. Release Notes Region（中间自适应填充并内部独立滚动）：小标题 `Release Notes` + 圆角纯文本滚动卡片
+4. Footer（底部固定）：上方可选进度条/错误提示区 + 下方右对齐 `Cancel` 与主操作按钮（`Download` / `Downloading…` / `Retry` / `Update` / `Updating…`）
+
+#### Components
+
+- Dialog
+- Progress Indicator / Bar
+- Spinner
+- Scrollbar / Vertical
+- Button / Neutral
+- Button / Primary
+
+#### Layout
+
+- 挂载于独立 `Settings` 窗口对话框宿主层，Width：`--width-dialog-large`，固定高度模式（目标高 `--height-filter-dialog`，按 `C-10.1` 在设置窗口可用高度内夹紧）。
+- Version Banner Row：App Icon 宽高 `--size-detail-file-icon-container`；版本标题字号 `--font-size-section-title`、字重 `600`、`--color-text-primary`（等宽数字）；右侧包体积字号 `--font-size-body`、`--color-text-muted`（等宽数字）。
+- Release Notes Region：小标题 `--font-size-body`、字重 `600`、左内边距 `--spacing-4`；下方卡片背景 `--color-table-bg`、内边框 `1px` `--color-border-control`、圆角 `--radius-settings-group`，内部纵向滚动视口（上下内边距 `14px`、左 `--spacing-4`、右 `--spacing-5`）仅渲染当前应用语言对应的纯文本更新日志（`--font-size-body`、行高 `22px`、`--color-text-primary`，单版某语种为空时回退该版英文）：仅落后 1 个相邻版本时直接展示正文，跨 2 个及以上未安装版本时按从新到旧以 `vX.Y.Z` 单行小标题加正文组装并以空行分隔。
+- Footer 状态与进度区：进度行左对齐 `已下载 / 总体积`（`--font-size-caption`、字重 `500`、`--color-text-secondary`）、右对齐百分比（`--color-text-muted`），下方间距 `--spacing-2` 为 `C-09.3` 胶囊进度条；错误提示行为 `16px` `warning` 图标与多行自然折行红字（`--font-size-caption`、`--color-danger-text`）。
+
+#### Spacing
+
+- Inset：`--inset-dialog`
+- Region Gap：`--spacing-4`
+- App Icon to Version Title Gap：`--spacing-3`
+- Group Title to Release Notes Card Gap：`--spacing-2`
+- Progress Meta / Bar / Error Gap：`--spacing-2`
+- Footer Action Gap：`--spacing-4`
+
+#### States
+
+- Read-Only Location Blocked（打开弹窗检测到当前应用包无法原地替换时，下载前直接展示红字提示并禁用 `Download`）
+- Ready to Download
+- Downloading（主按钮 Disabled + `Spinner` `Downloading…`；关闭弹窗或关闭 `Settings` 窗口立即取消下载并清理临时文件）
+- Download Failed（保留当前进度并显示红字提示，主按钮为 `Retry`）
+- Downloaded（进度 `100%`，主按钮为 `Update`；本次运行内关闭弹窗保留缓存包，应用退出时清理）
+- Updating / Verify or Install Failed（`Updating…` 期间禁用弹窗关闭按钮、`Cancel`、`Esc`、窗口关闭红灯与主动退出；预检失败解除锁定并显示红字与 `Retry`，校验通过后退出主进程原地保名替换并自动重启新版应用）
