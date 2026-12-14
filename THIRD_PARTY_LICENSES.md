@@ -28,9 +28,7 @@ scripts (`scripts/build_macos_media_runtime.sh`) are maintained in this reposito
 | libsmb2 | 6.2 | `libsmb2` | LGPL-2.1-or-later | https://github.com/sahlberg/libsmb2 |
 | libnfs | 6.0.2 | `libnfs` | LGPL-2.1-or-later | https://github.com/sahlberg/libnfs |
 | libplacebo | 7.360.1 | `libplacebo` | LGPL-2.1-or-later | https://code.videolan.org/videolan/libplacebo |
-| Little CMS (little-cms2) | 2.18 | `liblcms2` (dependency of `libplacebo`) | MIT | https://www.littlecms.com/ |
-| shaderc | 2026.1 | `libshaderc_shared` (dependency of `libplacebo`) | Apache-2.0 | https://github.com/google/shaderc |
-| Vulkan-Loader | 1.4.341.0 | `libvulkan` (dependency of `libplacebo`) | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader |
+| fast_float | 9.0.0 | Header-only library compiled into `libplacebo` | MIT (selected from MIT / Apache-2.0 / BSL-1.0) | https://github.com/fastfloat/fast_float |
 
 ### User Interface Vector Icon Assets
 
@@ -561,51 +559,41 @@ freely, subject to the following restrictions:
 ### libplacebo (7.360.1)
 
 - **License**: GNU Lesser General Public License v2.1 or later (`LGPL-2.1-or-later`)
+- **Configuration & Modifications**: Built from pinned source for `arm64` / macOS 13.0 with Vulkan, OpenGL, Direct3D 11, shaderc, glslang, Little CMS, libdovi, demos, and tests disabled, Dolby Vision reshaping enabled (`-Ddovi=enabled`), and `fast_float` 9.0.0 staged in `3rdparty/fast_float`. During compilation, `scripts/build_macos_media_runtime.sh` omits `src/vulkan/stubs.c` from `src/vulkan/meson.build` so the CPU color-pipeline build does not require external Vulkan headers.
 - **Full License Text**: See [GNU Lesser General Public License, Version 2.1](#gnu-lesser-general-public-license-version-21-lgpl-21) below.
 
-### Little CMS / little-cms2 (2.18)
+### fast_float (9.0.0)
 
-- **License**: MIT License (`MIT`)
+- **License**: MIT License (`MIT`), selected from `fast_float`'s triple-license (`Apache-2.0`, `MIT`, or `BSL-1.0`). Used as a header-only floating-point parsing dependency compiled into `libplacebo`.
 
 ```text
 MIT License
 
-Copyright (c) 2023 Marti Maria Saguer
+Copyright (c) 2021 The fast_float authors
 
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the 
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to 
-permit persons to whom the Software is furnished to do so, subject
-to the following conditions:
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
 
-The above copyright notice and this permission notice shall be 
-included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF 
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### shaderc (2026.1)
-
-- **License**: Apache License, Version 2.0 (`Apache-2.0`)
-- **Full License Text**: See [Apache License, Version 2.0](#apache-license-version-20-apache-20) below.
-
-### Vulkan-Loader (1.4.341.0)
-
-- **License**: Apache License, Version 2.0 (`Apache-2.0`)
-- **Full License Text**: See [Apache License, Version 2.0](#apache-license-version-20-apache-20) below.
-
-```text
-The majority of files in this project use the Apache 2.0 License.
-There are a few exceptions and their license can be found in the source.
-Any license deviations from Apache 2.0 are "more permissive" licenses.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### Phosphor Icons
@@ -1652,7 +1640,7 @@ That's all there is to it!
 
 ### Apache License, Version 2.0 (Apache-2.0)
 
-Applies to: **shaderc**, **Vulkan-Loader**, and **Pictogrammers Material Design Icons (MDI)**.
+Applies to: **Pictogrammers Material Design Icons (MDI)**.
 
 ```text
                                  Apache License

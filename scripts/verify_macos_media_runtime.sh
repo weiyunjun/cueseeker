@@ -35,31 +35,69 @@ for stem in "${required[@]}"; do
     fi
 done
 
+for stem in libshaderc_shared libvulkan liblcms2; do
+    if find "$LIB_DIR" -maxdepth 1 -name "$stem*.dylib" -print -quit | grep -q .; then
+        echo "error: forbidden runtime library present: $stem" >&2
+        exit 1
+    fi
+done
+
+verify_macho() {
+    macho="$1"
+    mode="$2"
+
+    archs="$(lipo -archs "$macho")"
+    if [ "$archs" != "arm64" ]; then
+        echo "error: $macho has unexpected architectures: $archs" >&2
+        exit 1
+    fi
+
+    minos="$(otool -l "$macho" | awk '$1 == "cmd" { in_bv = ($2 == "LC_BUILD_VERSION") } in_bv && $1 == "minos" { print $2 }')"
+    if [ "$minos" != "13.0" ]; then
+        echo "error: $macho has unexpected minimum macOS version: ${minos:-<missing>}" >&2
+        exit 1
+    fi
+
+    while IFS= read -r dependency; do
+        [ -n "$dependency" ] || continue
+        case "$dependency" in
+            @rpath/*)
+                basename="${dependency#@rpath/}"
+                if [ ! -f "$LIB_DIR/$basename" ]; then
+                    echo "error: unresolved runtime dependency in $macho: $dependency" >&2
+                    exit 1
+                fi
+                ;;
+            /System/Library/*|/usr/lib/*) ;;
+            *)
+                echo "error: forbidden dependency in $macho: $dependency" >&2
+                exit 1
+                ;;
+        esac
+    done < <(otool -L "$macho" | tail -n +2 | awk '{print $1}')
+
+    while IFS= read -r rpath; do
+        [ -n "$rpath" ] || continue
+        case "$mode:$rpath" in
+            dylib:@loader_path|dylib:@executable_path/../Frameworks) ;;
+            ffmpeg:@loader_path|ffmpeg:@loader_path/../lib|ffmpeg:@executable_path/../lib|ffmpeg:@executable_path/../Frameworks) ;;
+            *)
+                echo "error: forbidden rpath in $macho: $rpath" >&2
+                exit 1
+                ;;
+        esac
+    done < <(otool -l "$macho" | awk '$1 == "cmd" { in_rpath = ($2 == "LC_RPATH") } in_rpath && $1 == "path" { sub(/^[[:space:]]*path[[:space:]]+/, ""); sub(/[[:space:]]+\(offset [0-9]+\)$/, ""); print }')
+}
+
 if [ ! -x "$FFMPEG_EXECUTABLE" ]; then
     echo "error: missing bundled ffmpeg executable" >&2
     exit 1
 fi
-if [ "$(lipo -archs "$FFMPEG_EXECUTABLE")" != "arm64" ]; then
-    echo "error: bundled ffmpeg executable is not ARM64-only" >&2
-    exit 1
-fi
-while read -r dependency; do
-    case "$dependency" in
-        @rpath/*|/System/Library/*|/usr/lib/*) ;;
-        *)
-            echo "error: forbidden ffmpeg executable dependency: $dependency" >&2
-            exit 1
-            ;;
-    esac
-done < <(otool -L "$FFMPEG_EXECUTABLE" | tail -n +2 | awk '{print $1}')
+verify_macho "$FFMPEG_EXECUTABLE" ffmpeg
 
 for dylib in "$LIB_DIR"/*.dylib; do
-    [ -f "$dylib" ] || continue
-    archs="$(lipo -archs "$dylib")"
-    if [ "$archs" != "arm64" ]; then
-        echo "error: $dylib has unexpected architectures: $archs" >&2
-        exit 1
-    fi
+    [ -f "$dylib" ] && [ ! -L "$dylib" ] || continue
+    verify_macho "$dylib" dylib
 
     install_id="$(otool -D "$dylib" | tail -n +2 | head -n 1)"
     case "$install_id" in
@@ -69,16 +107,6 @@ for dylib in "$LIB_DIR"/*.dylib; do
             exit 1
             ;;
     esac
-
-    while read -r dependency; do
-        case "$dependency" in
-            @rpath/*|/System/Library/*|/usr/lib/*) ;;
-            *)
-                echo "error: forbidden dependency in $dylib: $dependency" >&2
-                exit 1
-                ;;
-        esac
-    done < <(otool -L "$dylib" | tail -n +2 | awk '{print $1}')
 done
 
 if grep -Eq '^CONFIG_(GPL|NONFREE)=yes' "$ROOT/ffmpeg-config.mak"; then

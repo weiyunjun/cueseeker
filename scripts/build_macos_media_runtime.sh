@@ -95,11 +95,12 @@ extract_sources() {
 
 bootstrap_meson() {
     TOOL_VENV="$BUILD_ROOT/tools"
-    if [ ! -x "$TOOL_VENV/bin/meson" ] || [ ! -x "$TOOL_VENV/bin/ninja" ]; then
+    if [ ! -x "$TOOL_VENV/bin/meson" ] || [ ! -x "$TOOL_VENV/bin/ninja" ] || \
+        ! "$TOOL_VENV/bin/python" -c 'import jinja2, markupsafe' >/dev/null 2>&1; then
         rm -rf "$TOOL_VENV"
         python3 -m venv "$TOOL_VENV"
         "$TOOL_VENV/bin/python" -m pip install --disable-pip-version-check \
-            'meson==1.9.1' 'ninja==1.13.0'
+            'meson==1.9.1' 'ninja==1.13.0' 'Jinja2==3.1.6' 'MarkupSafe==3.0.3'
     fi
     MESON="$TOOL_VENV/bin/meson"
 }
@@ -418,7 +419,7 @@ build_ffmpeg() {
             --install-name-dir='@rpath' \
             --extra-cflags="$CFLAGS -I$PREFIX/include" \
             --extra-cxxflags="$CXXFLAGS -I$PREFIX/include" \
-            --extra-ldflags="$LDFLAGS -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -Wl,-rpath,@executable_path/../Frameworks"
+            --extra-ldflags="$LDFLAGS -L$PREFIX/lib -Wl,-rpath,@executable_path/../lib -Wl,-rpath,@executable_path/../Frameworks"
         if grep -Eq '^CONFIG_(GPL|NONFREE)=yes' ffbuild/config.mak; then
             echo "error: FFmpeg configured with GPL or nonfree components" >&2
             exit 1
@@ -430,26 +431,45 @@ build_ffmpeg() {
     )
 }
 
-stage_libplacebo() {
-    if [ -d "/opt/homebrew/opt/libplacebo/include/libplacebo" ] && [ -f "/opt/homebrew/opt/libplacebo/lib/libplacebo.360.dylib" ]; then
-        rm -rf "$PREFIX/include/libplacebo"
-        cp -R "/opt/homebrew/opt/libplacebo/include/libplacebo" "$PREFIX/include/libplacebo"
-        cp -f "/opt/homebrew/opt/libplacebo/lib/libplacebo.360.dylib" "$PREFIX/lib/libplacebo.360.dylib"
-        ln -sf libplacebo.360.dylib "$PREFIX/lib/libplacebo.dylib"
-        if [ -f "/opt/homebrew/opt/shaderc/lib/libshaderc_shared.1.dylib" ]; then
-            cp -f "/opt/homebrew/opt/shaderc/lib/libshaderc_shared.1.dylib" "$PREFIX/lib/libshaderc_shared.1.dylib"
-            ln -sf libshaderc_shared.1.dylib "$PREFIX/lib/libshaderc_shared.dylib"
-        fi
-        if [ -f "/opt/homebrew/opt/vulkan-loader/lib/libvulkan.1.dylib" ]; then
-            cp -f "/opt/homebrew/opt/vulkan-loader/lib/libvulkan.1.dylib" "$PREFIX/lib/libvulkan.1.dylib"
-            ln -sf libvulkan.1.dylib "$PREFIX/lib/libvulkan.dylib"
-        fi
-        if [ -f "/opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib" ]; then
-            cp -f "/opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib" "$PREFIX/lib/liblcms2.2.dylib"
-            ln -sf liblcms2.2.dylib "$PREFIX/lib/liblcms2.dylib"
-        fi
-        chmod u+w "$PREFIX/lib"/lib*.dylib
-    fi
+build_libplacebo() {
+    source="$BUILD_ROOT/sources/libplacebo-v7.360.1"
+    rm -rf "$source/3rdparty/fast_float"
+    cp -R "$BUILD_ROOT/sources/fast_float-9.0.0" "$source/3rdparty/fast_float"
+    "$TOOL_VENV/bin/python" - "$source/src/vulkan/meson.build" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+target = "else\n  sources += 'vulkan/stubs.c'\nendif"
+if target not in text:
+    raise SystemExit(f"error: expected vulkan/stubs.c block not found in {path}")
+path.write_text(text.replace(target, "endif", 1), encoding="utf-8")
+PYEOF
+    meson_build libplacebo "$source" \
+        -Dvulkan=disabled \
+        -Dopengl=disabled \
+        -Dshaderc=disabled \
+        -Dglslang=disabled \
+        -Dlcms=disabled \
+        -Dd3d11=disabled \
+        -Ddovi=enabled \
+        -Dlibdovi=disabled \
+        -Ddemos=false \
+        -Dtests=false
+}
+
+strip_rpaths() {
+    macho="$1"
+    mode="$2"
+    while IFS= read -r rpath; do
+        [ -n "$rpath" ] || continue
+        case "$mode:$rpath" in
+            dylib:@loader_path|dylib:@executable_path/../Frameworks) ;;
+            ffmpeg:@loader_path|ffmpeg:@loader_path/../lib|ffmpeg:@executable_path/../lib|ffmpeg:@executable_path/../Frameworks) ;;
+            *)
+                install_name_tool -delete_rpath "$rpath" "$macho"
+                ;;
+        esac
+    done < <(otool -l "$macho" | awk '$1 == "cmd" { in_rpath = ($2 == "LC_RPATH") } in_rpath && $1 == "path" { sub(/^[[:space:]]*path[[:space:]]+/, ""); sub(/[[:space:]]+\(offset [0-9]+\)$/, ""); print }')
 }
 
 rewrite_install_names() {
@@ -469,6 +489,7 @@ rewrite_install_names() {
                 install_name_tool -change "$old_id" "$new_id" "$dylib"
             fi
         done < "$mapfile_path"
+        strip_rpaths "$dylib" dylib
     done
 
     if [ -x "$PREFIX/bin/ffmpeg" ]; then
@@ -478,6 +499,7 @@ rewrite_install_names() {
                 install_name_tool -change "$old_id" "$new_id" "$PREFIX/bin/ffmpeg"
             fi
         done < "$mapfile_path"
+        strip_rpaths "$PREFIX/bin/ffmpeg" ffmpeg
     fi
 }
 
@@ -494,6 +516,8 @@ stage_licenses_and_manifest() {
     cp "$BUILD_ROOT/sources/lame-3.100/COPYING" "$licenses/LAME-COPYING"
     cp "$BUILD_ROOT/sources/libsmb2-libsmb2-6.2/LICENCE-LGPL-2.1.txt" "$licenses/libsmb2-LICENCE-LGPL-2.1.txt"
     cp "$BUILD_ROOT/sources/libnfs-libnfs-6.0.2/LICENCE-LGPL-2.1.txt" "$licenses/libnfs-LICENCE-LGPL-2.1.txt"
+    cp "$BUILD_ROOT/sources/libplacebo-v7.360.1/LICENSE" "$licenses/libplacebo-LICENSE"
+    cp "$BUILD_ROOT/sources/fast_float-9.0.0/LICENSE-MIT" "$licenses/fast_float-LICENSE-MIT"
     cp "$LOCK_FILE" "$PREFIX/sources.lock"
     cp "$PATCH_FILE" "$PREFIX/ffmpeg-cueseeker.patch"
     cp "$LAME_PATCH_FILE" "$PREFIX/lame-cueseeker.patch"
@@ -526,7 +550,7 @@ build_dav1d
 build_libsmb2
 build_libnfs
 build_ffmpeg
-stage_libplacebo
+build_libplacebo
 rewrite_install_names
 stage_licenses_and_manifest
 "$SCRIPT_DIR/verify_macos_media_runtime.sh" "$PREFIX"

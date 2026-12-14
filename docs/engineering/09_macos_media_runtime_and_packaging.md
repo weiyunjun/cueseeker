@@ -13,6 +13,7 @@ Human-owned direction:
 - `docs/human/requirements/20261016-Engineering-App Bundle Size Reduction.md`
 - `docs/human/requirements/20261019-Feature-SMB Folder Support.md`
 - `docs/human/requirements/20261020-Feature-FTP And NFS Folder Support.md`
+- `docs/human/requirements/20261215-Engineering-Self-Contained macOS 13 Media Runtime And Bundled Library Path Isolation.md`
 
 ## 2. Supported Platform
 
@@ -70,7 +71,9 @@ The required FFmpeg app libraries are:
 The required external codec and protocol libraries include `libdav1d`,
 `libmp3lame`, `libsmb2`, and `libnfs`.
 
-## 4. libass Runtime
+## 4. libass and libplacebo Runtime
+
+### libass
 
 - libass and its non-system dependencies must be built from pinned source
   versions for `arm64` and macOS 13.0 or later.
@@ -85,6 +88,24 @@ The required external codec and protocol libraries include `libdav1d`,
   and subtitle regression coverage. The first packaging implementation may
   retain a small additional dependency rather than silently reduce rendering
   compatibility.
+
+### libplacebo
+
+- `libplacebo` 7.360.1 (`LGPL-2.1-or-later`) must be built from pinned source
+  in `third_party/media-runtime/sources.lock` for `arm64` with
+  `MACOSX_DEPLOYMENT_TARGET=13.0`, never copied from prebuilt Homebrew binaries.
+- Pinned header-only `fast_float` 9.0.0 is staged into
+  `3rdparty/fast_float` before compilation so floating-point parsing stays
+  compatible with macOS 13.0 `libc++` without importing macOS 13.3+ symbols,
+  and the isolated Meson tool virtual environment pins `Jinja2==3.1.6` and
+  `MarkupSafe==3.0.3` for shader template generation.
+- Unused GPU, shader-compiler, and ICC backends are disabled
+  (`-Dvulkan=disabled -Dopengl=disabled -Dshaderc=disabled -Dglslang=disabled
+  -Dlcms=disabled -Dd3d11=disabled -Ddovi=enabled -Dlibdovi=disabled
+  -Ddemos=false -Dtests=false`), and `src/vulkan/stubs.c` is omitted during the
+  build so no external Vulkan headers are required. This keeps the shipped
+  runtime to 16 dynamic libraries and excludes `libshaderc_shared`,
+  `libvulkan`, and `liblcms2`.
 
 ## 5. Reproducible Build Inputs
 
@@ -111,10 +132,16 @@ Rules:
 
 - Each library install ID must be `@rpath/<versioned-library-name>`.
 - Dependencies between bundled libraries must use `@rpath`.
-- The main executable must search
-  `@executable_path/../Frameworks`.
+- The main executable, `Contents/Helpers/ffmpeg`, and every bundled `.dylib`
+  under `Contents/Frameworks/` may retain only `@loader_path` or
+  `@executable_path/../Frameworks` `LC_RPATH` entries inside the `.app` bundle
+  (staged `$PREFIX/bin/ffmpeg` may additionally keep `@executable_path/../lib`
+  so it can run directly from the staging prefix during verification and local
+  development, whereas staged `.dylib` files must never carry build-directory
+  or external `LC_RPATH` entries).
 - Runtime artifacts must not contain references to Homebrew, `/private/tmp`,
-  the repository, or a build workspace.
+  the repository, or a build workspace in install names, linked dependencies,
+  or `LC_RPATH` load commands.
 - macOS system frameworks and libraries under `/System/Library` and `/usr/lib`
   remain system dependencies and must not be copied into the app.
 
@@ -149,20 +176,27 @@ review described in `docs/engineering/07_release_rules.md`.
 
 The packaging workflow must support ad-hoc signing for local validation. A
 future distribution identity may be supplied without rebuilding the media
-runtime. Before code signing, `strip -x` is applied to `Contents/MacOS/CueSeeker`,
-`Contents/Helpers/ffmpeg`, and all bundled `.dylib` files under
-`Contents/Frameworks/` to remove unexported local symbols. Nested dylibs are
-signed individually before the executable and the outer app; `codesign --deep`
-must not be used as a substitute for ordered signing.
+runtime. Before code signing, `scripts/package_macos_app.sh` strips all
+disallowed `LC_RPATH` entries (everything except `@loader_path` and
+`@executable_path/../Frameworks`) and runs `strip -x` on
+`Contents/MacOS/CueSeeker`, `Contents/Helpers/ffmpeg`, and every bundled
+`.dylib` under `Contents/Frameworks/` to remove unexported local symbols.
+Nested dylibs are signed individually before the executable and the outer app;
+`codesign --deep` must not be used as a substitute for ordered signing.
 
 ## 8. Verification Gates
 
 Before accepting a packaged runtime:
 
-- Verify every Mach-O artifact is `arm64` only.
-- Verify the minimum OS is macOS 13.0.
-- Recursively inspect install IDs and dependencies.
-- Reject forbidden absolute paths and unresolved non-system dependencies.
+- Verify the main executable, `ffmpeg` helper, and every `.dylib` are `arm64`
+  only and carry `LC_BUILD_VERSION` `minos == 13.0`.
+- Recursively inspect install IDs, linked dependencies, and `LC_RPATH` entries
+  on the main executable, `ffmpeg` helper, and every `.dylib`.
+- Reject forbidden absolute paths, non-bundle `LC_RPATH` entries, unresolved
+  non-system dependencies, and forbidden unused libraries
+  (`libshaderc_shared*`, `libvulkan*`, `liblcms2*`) in both
+  `scripts/verify_macos_media_runtime.sh` and
+  `scripts/verify_macos_app_bundle.sh`.
 - Verify the app code signature after packaging.
 - Verify that FFmpeg records `CONFIG_LIBDAV1D_DECODER=yes`, exposes the
   `libdav1d` decoder, and links `libavcodec` to the bundled `libdav1d` through

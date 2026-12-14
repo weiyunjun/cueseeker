@@ -36,6 +36,16 @@ if ! find "$FRAMEWORKS" -type f -name 'libnfs*.dylib' -print -quit | grep -q .; 
     echo "error: bundled libnfs is missing" >&2
     exit 1
 fi
+if ! find "$FRAMEWORKS" -type f -name 'libplacebo*.dylib' -print -quit | grep -q .; then
+    echo "error: bundled libplacebo is missing" >&2
+    exit 1
+fi
+for stem in libshaderc_shared libvulkan liblcms2; do
+    if find "$FRAMEWORKS" -maxdepth 1 -name "$stem*.dylib" -print -quit | grep -q .; then
+        echo "error: forbidden bundled library present: $stem" >&2
+        exit 1
+    fi
+done
 if ! "$FFMPEG_EXECUTABLE" -hide_banner -decoders 2>/dev/null | \
     grep -E '^[[:space:]]*V[^[:space:]]*[[:space:]]+libdav1d[[:space:]]' >/dev/null; then
     echo "error: bundled ffmpeg executable does not expose libdav1d" >&2
@@ -91,7 +101,14 @@ verify_macho() {
         exit 1
     fi
 
-    while read -r dependency; do
+    minos="$(otool -l "$macho" | awk '$1 == "cmd" { in_bv = ($2 == "LC_BUILD_VERSION") } in_bv && $1 == "minos" { print $2 }')"
+    if [ "$minos" != "13.0" ]; then
+        echo "error: $macho has unexpected minimum macOS version: ${minos:-<missing>}" >&2
+        exit 1
+    fi
+
+    while IFS= read -r dependency; do
+        [ -n "$dependency" ] || continue
         case "$dependency" in
             @rpath/*)
                 basename="${dependency#@rpath/}"
@@ -107,6 +124,17 @@ verify_macho() {
                 ;;
         esac
     done < <(otool -L "$macho" | tail -n +2 | awk '{print $1}')
+
+    while IFS= read -r rpath; do
+        [ -n "$rpath" ] || continue
+        case "$rpath" in
+            @loader_path|@executable_path/../Frameworks) ;;
+            *)
+                echo "error: forbidden rpath in $macho: $rpath" >&2
+                exit 1
+                ;;
+        esac
+    done < <(otool -l "$macho" | awk '$1 == "cmd" { in_rpath = ($2 == "LC_RPATH") } in_rpath && $1 == "path" { sub(/^[[:space:]]*path[[:space:]]+/, ""); sub(/[[:space:]]+\(offset [0-9]+\)$/, ""); print }')
 }
 
 verify_macho "$EXECUTABLE"
@@ -123,26 +151,6 @@ for dylib in "$FRAMEWORKS"/*.dylib; do
             ;;
     esac
 done
-
-while read -r rpath; do
-    case "$rpath" in
-        @loader_path|@executable_path/../Frameworks) ;;
-        *)
-            echo "error: forbidden executable rpath: $rpath" >&2
-            exit 1
-            ;;
-    esac
-done < <(otool -l "$EXECUTABLE" | awk '/LC_RPATH/{getline; getline; print $2}')
-
-while read -r rpath; do
-    case "$rpath" in
-        @loader_path|@executable_path/../Frameworks) ;;
-        *)
-            echo "error: forbidden ffmpeg helper rpath: $rpath" >&2
-            exit 1
-            ;;
-    esac
-done < <(otool -l "$FFMPEG_EXECUTABLE" | awk '/LC_RPATH/{getline; getline; print $2}')
 
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 echo "Verified self-contained ARM64 CueSeeker app: $APP_PATH"

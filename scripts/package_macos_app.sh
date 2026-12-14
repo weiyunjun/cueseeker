@@ -86,27 +86,27 @@ cp "$MEDIA_ROOT/lame-cueseeker.patch" \
 cp "$MEDIA_ROOT/build-info.txt" \
     "$APP_PATH/Contents/Resources/ThirdPartyLicenses/media-runtime-build-info.txt"
 
-for rpath in $(otool -l "$APP_PATH/Contents/MacOS/CueSeeker" | awk '/LC_RPATH/{getline; getline; print $2}'); do
-    case "$rpath" in
-        @loader_path|@executable_path/../Frameworks) ;;
-        *)
-            install_name_tool -delete_rpath "$rpath" "$APP_PATH/Contents/MacOS/CueSeeker"
-            ;;
-    esac
-done
-for rpath in $(otool -l "$APP_PATH/Contents/Helpers/ffmpeg" | awk '/LC_RPATH/{getline; getline; print $2}'); do
-    case "$rpath" in
-        @loader_path|@executable_path/../Frameworks) ;;
-        *)
-            install_name_tool -delete_rpath "$rpath" "$APP_PATH/Contents/Helpers/ffmpeg"
-            ;;
-    esac
-done
+strip_disallowed_rpaths() {
+    macho="$1"
+    while IFS= read -r rpath; do
+        [ -n "$rpath" ] || continue
+        case "$rpath" in
+            @loader_path|@executable_path/../Frameworks) ;;
+            *)
+                install_name_tool -delete_rpath "$rpath" "$macho"
+                ;;
+        esac
+    done < <(otool -l "$macho" | awk '$1 == "cmd" { in_rpath = ($2 == "LC_RPATH") } in_rpath && $1 == "path" { sub(/^[[:space:]]*path[[:space:]]+/, ""); sub(/[[:space:]]+\(offset [0-9]+\)$/, ""); print }')
+}
+
+strip_disallowed_rpaths "$APP_PATH/Contents/MacOS/CueSeeker"
+strip_disallowed_rpaths "$APP_PATH/Contents/Helpers/ffmpeg"
 
 strip -x "$APP_PATH/Contents/MacOS/CueSeeker"
 strip -x "$APP_PATH/Contents/Helpers/ffmpeg"
 
 find "$APP_PATH/Contents/Frameworks" -type f -name '*.dylib' -print | sort | while read -r dylib; do
+    strip_disallowed_rpaths "$dylib"
     strip -x "$dylib"
     if [ "$SIGNING_IDENTITY" = "-" ]; then
         codesign --force --sign - --timestamp=none "$dylib"

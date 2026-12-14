@@ -10,3 +10,5 @@ libunibreak|6.1|libunibreak-6.1.tar.gz|https://github.com/adah1972/libunibreak/r
 lame|3.100|lame-3.100.tar.gz|https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz|ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e|lame-3.100
 libsmb2|6.2|libsmb2-6.2.tar.gz|https://github.com/sahlberg/libsmb2/archive/refs/tags/libsmb2-6.2.tar.gz|8e1f9efc6b2e0f6546f0fe121ac0ddf4fc2f0908ae5a6bd1f185be7c9e0bcbb3|libsmb2-libsmb2-6.2
 libnfs|6.0.2|libnfs-6.0.2.tar.gz|https://github.com/sahlberg/libnfs/archive/refs/tags/libnfs-6.0.2.tar.gz|4e5459cc3e0242447879004e9ad28286d4d27daa42cbdcde423248fad911e747|libnfs-libnfs-6.0.2
+libplacebo|7.360.1|libplacebo-v7.360.1.tar.bz2|https://code.videolan.org/videolan/libplacebo/-/archive/v7.360.1/libplacebo-v7.360.1.tar.bz2|937aa5eeea596798b3274d362de2e3bd32bc537a66d149dd85043349c74dffb6|libplacebo-v7.360.1
+fast_float|9.0.0|fast_float-9.0.0.tar.gz|https://github.com/fastfloat/fast_float/archive/refs/tags/v9.0.0.tar.gz|cfba46a91942ccf9261a442f3e07b7b3e08f59cf50cbcaeff2c442732f2441d7|fast_float-9.0.0
