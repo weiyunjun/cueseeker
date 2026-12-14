@@ -4,20 +4,22 @@ import Foundation
 struct SubtitleTableClipboardColumn {
     let id: String
     let title: String
-    let value: (SubtitleTableRow) -> String
+    let value: (SubtitleTableRow, Int) -> String
 
     static func make(from column: WorkbenchTableColumn) -> SubtitleTableClipboardColumn? {
         switch column.id {
+        case "rowNumber":
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { _, rowNumber in String(rowNumber) }
         case "dateAdded":
-            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { $0.dateAdded }
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row, _ in row.dateAdded }
         case "display":
-            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { $0.displayTitle }
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row, _ in row.displayTitle }
         case "time":
-            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { $0.timeRange }
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row, _ in row.timeRange }
         case "cues":
-            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { $0.primaryCueText }
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row, _ in row.primaryCueText }
         case "language":
-            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row in
+            return SubtitleTableClipboardColumn(id: column.id, title: column.title) { row, _ in
                 row.tags.map(\.label).joined(separator: ", ")
             }
         default:
@@ -30,7 +32,7 @@ struct SubtitleTableTextCopyColumn: Equatable, Sendable {
     let id: String
     let title: String
 
-    func text(for row: SubtitleTableRow, showsCueGroup: Bool) -> String {
+    func text(for row: SubtitleTableRow) -> String {
         switch id {
         case "dateAdded":
             return row.dateAdded
@@ -39,8 +41,7 @@ struct SubtitleTableTextCopyColumn: Equatable, Sendable {
         case "time":
             return row.timeRange
         case "cues":
-            let cueTexts = [row.primaryCueText] + (showsCueGroup ? row.additionalCueTexts : [])
-            return cueTexts.joined(separator: "\n")
+            return row.primaryCueText
         case "language":
             return row.tags.map(\.label).joined(separator: ", ")
         default:
@@ -81,51 +82,61 @@ struct SubtitleTableTextCopyRequest: Equatable, Sendable {
         let upperBound = min(max(lowerBound, endExclusive), safeRowCount)
         return lowerBound..<upperBound
     }
-    func trimmedSelectedCells(
+    func trimmedSelectedRows(
         for row: SubtitleTableTextRow,
         bodyRow: SubtitleTableRow?
-    ) -> [String]? {
-        guard !columns.isEmpty else { return nil }
+    ) -> [[String]] {
+        guard !columns.isEmpty else { return [] }
         var firstNonEmpty: Int?
         var lastNonEmpty: Int?
-        var extracted: [String] = []
-        extracted.reserveCapacity(columns.count)
+        var primaryCells: [String] = []
+        primaryCells.reserveCapacity(columns.count)
+        var extraCueColumn: (index: Int, extras: [String])?
+
         for (columnIndex, column) in columns.enumerated() {
-            let rawText: String
+            let segments: [String]
             switch row {
             case .header:
-                rawText = column.title
+                segments = [column.title]
             case .body:
-                guard let bodyRow else { return nil }
-                rawText = column.text(for: bodyRow, showsCueGroup: showsCueGroup)
+                guard let bodyRow else { return [] }
+                segments = column.id == "cues"
+                    ? [bodyRow.primaryCueText] + (showsCueGroup ? bodyRow.additionalCueTexts : [])
+                    : [column.text(for: bodyRow)]
             }
-            let cellSelection = selection.cellSelection(
-                row: row,
-                columnIndex: columnIndex,
-                utf16Length: (rawText as NSString).length
-            )
-            let text = Self.selectedText(rawText, selection: cellSelection)
-            if !text.isEmpty {
-                if firstNonEmpty == nil {
-                    firstNonEmpty = columnIndex
-                }
+            let selected = selectedSegments(segments, row: row, columnIndex: columnIndex)
+            if !selected.primary.isEmpty || !selected.extras.isEmpty {
+                firstNonEmpty = firstNonEmpty ?? columnIndex
                 lastNonEmpty = columnIndex
             }
-            extracted.append(text)
+            if !selected.extras.isEmpty {
+                extraCueColumn = (columnIndex, selected.extras)
+            }
+            primaryCells.append(selected.primary)
         }
-        guard let firstNonEmpty, let lastNonEmpty else { return nil }
-        return Array(extracted[firstNonEmpty...lastNonEmpty])
+
+        guard let firstNonEmpty, let lastNonEmpty else { return [] }
+        let primarySlice = Array(primaryCells[firstNonEmpty...lastNonEmpty])
+        var rows: [[String]] = primarySlice.contains { !$0.isEmpty } ? [primarySlice] : []
+        if let extraCueColumn {
+            for extra in extraCueColumn.extras {
+                var cells = Array(repeating: "", count: primarySlice.count)
+                cells[extraCueColumn.index - firstNonEmpty] = extra
+                rows.append(cells)
+            }
+        }
+        return rows
     }
 
     func hasCopyableText(rowProvider: (Int) -> SubtitleTableRow?) -> Bool {
         guard !columns.isEmpty else { return false }
-        if includesHeader, trimmedSelectedCells(for: .header, bodyRow: nil) != nil {
+        if includesHeader, !trimmedSelectedRows(for: .header, bodyRow: nil).isEmpty {
             return true
         }
         guard !bodyRowRange.isEmpty, let range = selection.orderedRange else { return false }
         for rowIndex in bodyRowRange {
             if let row = rowProvider(rowIndex) {
-                if trimmedSelectedCells(for: .body(rowIndex), bodyRow: row) != nil {
+                if !trimmedSelectedRows(for: .body(rowIndex), bodyRow: row).isEmpty {
                     return true
                 }
             } else if SubtitleTableTextPosition(row: .body(rowIndex), columnIndex: 0, utf16Offset: 0) < range.end {
@@ -135,26 +146,47 @@ struct SubtitleTableTextCopyRequest: Equatable, Sendable {
         return false
     }
 
-    private static func selectedText(
-        _ text: String,
-        selection: SubtitleTableTextCellSelection
-    ) -> String {
-        switch selection {
+    private func selectedSegments(
+        _ segments: [String],
+        row: SubtitleTableTextRow,
+        columnIndex: Int
+    ) -> (primary: String, extras: [String]) {
+        let lengths = segments.map { ($0 as NSString).length }
+        let totalLength = lengths.reduce(0, +) + max(0, segments.count - 1)
+        switch selection.cellSelection(row: row, columnIndex: columnIndex, utf16Length: totalLength) {
         case .none:
-            return ""
+            return ("", [])
         case .full:
-            return text
+            return (segments[0], segments.dropFirst().filter { !$0.isEmpty })
         case .range(let range):
-            let source = text as NSString
-            let safeRange = NSIntersectionRange(
-                range,
-                NSRange(location: 0, length: source.length)
-            )
-            guard safeRange.length > 0 else { return "" }
-            return source.substring(
-                with: source.rangeOfComposedCharacterSequences(for: safeRange)
-            )
+            var primary = ""
+            var extras: [String] = []
+            var offset = 0
+            for (index, segment) in segments.enumerated() {
+                let length = lengths[index]
+                let intersection = NSIntersectionRange(range, NSRange(location: offset, length: length))
+                if intersection.length > 0 {
+                    let selected = Self.selectedText(
+                        segment,
+                        range: NSRange(location: intersection.location - offset, length: intersection.length)
+                    )
+                    if index == 0 {
+                        primary = selected
+                    } else if !selected.isEmpty {
+                        extras.append(selected)
+                    }
+                }
+                offset += length + 1
+            }
+            return (primary, extras)
         }
+    }
+
+    private static func selectedText(_ text: String, range: NSRange) -> String {
+        let source = text as NSString
+        let safeRange = NSIntersectionRange(range, NSRange(location: 0, length: source.length))
+        guard safeRange.length > 0 else { return "" }
+        return source.substring(with: source.rangeOfComposedCharacterSequences(for: safeRange))
     }
 }
 
@@ -166,10 +198,10 @@ struct SubtitleTableTextCopyBuilder {
 
     init(request: SubtitleTableTextCopyRequest) {
         self.request = request
-        if request.includesHeader,
-           let headerCells = request.trimmedSelectedCells(for: .header, bodyRow: nil)
-        {
-            appendTrimmedRow(cells: headerCells, isHeader: true)
+        if request.includesHeader {
+            for cells in request.trimmedSelectedRows(for: .header, bodyRow: nil) {
+                appendTrimmedRow(cells: cells)
+            }
         }
     }
 
@@ -177,14 +209,14 @@ struct SubtitleTableTextCopyBuilder {
         guard !request.columns.isEmpty else { return }
         for (offset, row) in rows.enumerated() {
             let rowIndex = startingRow + offset
-            guard request.bodyRowRange.contains(rowIndex),
-                  let cells = request.trimmedSelectedCells(for: .body(rowIndex), bodyRow: row)
-            else { continue }
-            appendTrimmedRow(cells: cells, isHeader: false)
+            guard request.bodyRowRange.contains(rowIndex) else { continue }
+            for cells in request.trimmedSelectedRows(for: .body(rowIndex), bodyRow: row) {
+                appendTrimmedRow(cells: cells)
+            }
         }
     }
 
-    private mutating func appendTrimmedRow(cells: [String], isHeader: Bool) {
+    private mutating func appendTrimmedRow(cells: [String]) {
         guard !cells.isEmpty else { return }
         appendedRowCount += 1
         if appendedRowCount == 1, cells.count == 1 {
@@ -192,7 +224,7 @@ struct SubtitleTableTextCopyBuilder {
         } else {
             singleCellPlainText = nil
         }
-        representationBuilder.append(cells: cells, isHeader: isHeader)
+        representationBuilder.append(cells: cells)
     }
 
     var representations: SubtitleTableClipboard.Representations {
@@ -223,7 +255,7 @@ enum SubtitleTableClipboard {
         private var htmlRows = ""
         private var hasRows = false
 
-        mutating func append(cells: [String], isHeader: Bool = false) {
+        mutating func append(cells: [String]) {
             guard !cells.isEmpty else { return }
             let normalizedCells = cells.map(SubtitleTableClipboard.normalizedCell)
             if hasRows {
@@ -233,9 +265,8 @@ enum SubtitleTableClipboard {
                 normalizedCells.map(SubtitleTableClipboard.tsvCell).joined(separator: "\t")
             )
 
-            let tag = isHeader ? "th" : "td"
             let htmlCells = normalizedCells.map { value in
-                "<\(tag) style=\"mso-number-format:'\\@';white-space:pre-wrap\">\(SubtitleTableClipboard.htmlCell(value))</\(tag)>"
+                "<td style=\"\(SubtitleTableClipboard.htmlCellStyle)\">\(SubtitleTableClipboard.htmlCell(value, lineBreak: SubtitleTableClipboard.htmlTableLineBreak))</td>"
             }
             htmlRows.append("<tr>\(htmlCells.joined())</tr>")
             hasRows = true
@@ -268,9 +299,10 @@ enum SubtitleTableClipboard {
         }
         let cueColumnIndex = showsCueGroup ? columns.firstIndex { $0.id == "cues" } : nil
         var builder = RepresentationBuilder()
-        builder.append(cells: columns.map(\.title), isHeader: true)
-        for row in rows {
-            builder.append(cells: columns.map { $0.value(row) })
+        builder.append(cells: columns.map(\.title))
+        for (offset, row) in rows.enumerated() {
+            let rowNumber = offset + 1
+            builder.append(cells: columns.map { $0.value(row, rowNumber) })
             if let cueColumnIndex {
                 for cueText in row.additionalCueTexts {
                     var cells = Array(repeating: "", count: columns.count)
@@ -374,7 +406,10 @@ enum SubtitleTableClipboard {
         return "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 
-    private static func htmlCell(_ value: String) -> String {
+    private static let htmlCellStyle = "mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left"
+    private static let htmlTableLineBreak = "<br style=\"mso-data-placement:same-cell;\">"
+
+    private static func htmlCell(_ value: String, lineBreak: String = "<br>") -> String {
         value
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -382,6 +417,6 @@ enum SubtitleTableClipboard {
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "'", with: "&#39;")
             .replacingOccurrences(of: "\t", with: "&#9;")
-            .replacingOccurrences(of: "\n", with: "<br>")
+            .replacingOccurrences(of: "\n", with: lineBreak)
     }
 }
