@@ -924,8 +924,11 @@ func subtitleTableHeaderIndexCheckboxRectCentersSquareHitArea() {
 }
 
 @Test
-func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() {
-    let searchSingle = SubtitleTableRowActionMenuModel(style: .search, includesCopyCueGroupText: false)
+func subtitleTableRowActionMenuOmitsCopyTimeRangeAndOrdersCueGroupDeepLinkAfterCopyCueDeepLink() {
+    #expect(SubtitleTableRowAction.copyDeepLink.icon == .linkSimple)
+    #expect(SubtitleTableRowAction.copyCueGroupDeepLink.icon == .linkSimple)
+
+    let searchSingle = SubtitleTableRowActionMenuModel(style: .search, includesCueGroupActions: false)
     #expect(searchSingle.actions == [
         .play,
         .openSubtitleFolder,
@@ -934,7 +937,7 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .copyDeepLink,
     ])
 
-    let searchGroup = SubtitleTableRowActionMenuModel(style: .search, includesCopyCueGroupText: true)
+    let searchGroup = SubtitleTableRowActionMenuModel(style: .search, includesCueGroupActions: true)
     #expect(searchGroup.actions == [
         .play,
         .openSubtitleFolder,
@@ -942,9 +945,10 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .copyCueText,
         .copyCueGroupText,
         .copyDeepLink,
+        .copyCueGroupDeepLink,
     ])
 
-    let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, includesCopyCueGroupText: false)
+    let excerptSingle = SubtitleTableRowActionMenuModel(style: .excerpt, includesCueGroupActions: false)
     #expect(excerptSingle.actions == [
         .play,
         .openSubtitleFolder,
@@ -955,13 +959,14 @@ func subtitleTableRowActionMenuOmitsCopyTimeRangeAndPreservesOtherCopyActions() 
         .removeExcerpt,
     ])
 
-    let excerptGroup = SubtitleTableRowActionMenuModel(style: .excerpt, includesCopyCueGroupText: true)
+    let excerptGroup = SubtitleTableRowActionMenuModel(style: .excerpt, includesCueGroupActions: true)
     #expect(excerptGroup.actions == [
         .play,
         .openSubtitleFolder,
         .copyCueText,
         .copyCueGroupText,
         .copyDeepLink,
+        .copyCueGroupDeepLink,
         .moveToList,
         .duplicateToList,
         .removeExcerpt,
@@ -977,6 +982,7 @@ func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
         displayTitle: "EP01",
         primaryCueText: "primary",
         cueGroupTexts: ["primary"],
+        cueGroupCueIDs: [10],
         primaryGroupIndex: 0
     )
     let groupRow = SubtitleTableRow(
@@ -986,6 +992,7 @@ func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
         displayTitle: "EP02",
         primaryCueText: "same",
         cueGroupTexts: ["same", "same", "tail"],
+        cueGroupCueIDs: [19, 20, 21],
         primaryGroupIndex: 1
     )
     let unavailableGroupRow = SubtitleTableRow(
@@ -1010,8 +1017,12 @@ func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
     )
 
     #expect(singleRow.cueGroupCopyText == nil)
+    #expect(singleRow.additionalCueDeepLinkInputs.isEmpty)
     #expect(groupRow.cueGroupCopyText == "same\ntail")
+    #expect(groupRow.additionalCueDeepLinkInputs.map(\.cueText) == ["same", "tail"])
+    #expect(groupRow.additionalCueDeepLinkInputs.map(\.cueID) == [19, 21])
     #expect(unavailableGroupRow.cueGroupCopyText == "sibling")
+    #expect(unavailableGroupRow.additionalCueDeepLinkInputs.isEmpty)
     #expect(unavailableSingleRow.cueGroupCopyText == nil)
 
     func makePresentation(
@@ -1031,7 +1042,9 @@ func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
     }
 
     #expect(!makePresentation(style: .search, showsCueGroup: true, target: singleRow).model.actions.contains(.copyCueGroupText))
+    #expect(!makePresentation(style: .search, showsCueGroup: true, target: singleRow).model.actions.contains(.copyCueGroupDeepLink))
     #expect(!makePresentation(style: .search, showsCueGroup: false, target: groupRow).model.actions.contains(.copyCueGroupText))
+    #expect(!makePresentation(style: .search, showsCueGroup: false, target: groupRow).model.actions.contains(.copyCueGroupDeepLink))
     #expect(
         makePresentation(style: .search, showsCueGroup: true, target: groupRow).model.actions == [
             .play,
@@ -1040,20 +1053,34 @@ func subtitleTableRowCueGroupCopyTextAndMenuPresentationGateOnAdditionalCues() {
             .copyCueText,
             .copyCueGroupText,
             .copyDeepLink,
+            .copyCueGroupDeepLink,
         ]
     )
     #expect(!makePresentation(style: .excerpt, showsCueGroup: true, target: unavailableSingleRow).model.actions.contains(.copyCueGroupText))
+    #expect(!makePresentation(style: .excerpt, showsCueGroup: true, target: unavailableSingleRow).model.actions.contains(.copyCueGroupDeepLink))
+    let unavailableGroupPresentation = makePresentation(
+        style: .excerpt,
+        showsCueGroup: true,
+        target: unavailableGroupRow
+    )
     #expect(
-        makePresentation(style: .excerpt, showsCueGroup: true, target: unavailableGroupRow).model.actions == [
+        unavailableGroupPresentation.model.actions == [
             .play,
             .openSubtitleFolder,
             .copyCueText,
             .copyCueGroupText,
             .copyDeepLink,
+            .copyCueGroupDeepLink,
             .moveToList,
             .duplicateToList,
             .removeExcerpt,
         ]
+    )
+    #expect(
+        unavailableGroupPresentation.model.isEnabled(
+            .copyCueGroupDeepLink,
+            disabledActions: unavailableGroupPresentation.disabledActions
+        )
     )
 }
 
@@ -1076,7 +1103,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let remoteSearch = SubtitleTableRowActionMenuModel(
         style: .search,
-        includesCopyCueGroupText: false,
+        includesCueGroupActions: false,
         includesOpenFolder: false
     )
     #expect(remoteSearch.actions == [
@@ -1088,7 +1115,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let remoteExcerpt = SubtitleTableRowActionMenuModel(
         style: .excerpt,
-        includesCopyCueGroupText: true,
+        includesCueGroupActions: true,
         includesOpenFolder: false
     )
     #expect(remoteExcerpt.actions == [
@@ -1096,6 +1123,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
         .copyCueText,
         .copyCueGroupText,
         .copyDeepLink,
+        .copyCueGroupDeepLink,
         .moveToList,
         .duplicateToList,
         .removeExcerpt,
@@ -1103,7 +1131,7 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
 
     let localExcerpt = SubtitleTableRowActionMenuModel(
         style: .excerpt,
-        includesCopyCueGroupText: false,
+        includesCueGroupActions: false,
         includesOpenFolder: true
     )
     let unavailableStates: [SubtitleTableCueState] = [
@@ -1114,10 +1142,71 @@ func subtitleTableRowActionMenuLocalOnlyRevealAndUnavailableExcerptRows() {
     ]
     for state in unavailableStates {
         #expect(!state.disabledRowActions.contains(.openSubtitleFolder))
+        #expect(!state.disabledRowActions.contains(.copyCueGroupDeepLink))
         #expect(state.disabledRowActions == [.play, .saveToExcerpt, .moveToList, .duplicateToList])
         #expect(localExcerpt.isEnabled(.openSubtitleFolder, disabledActions: state.disabledRowActions))
         let selectable = localExcerpt.selectablePositions(disabledActions: state.disabledRowActions)
         #expect(selectable.contains(1))
         #expect(!selectable.contains(0))
     }
+}
+
+@Test
+func copyDeepLinksFollowsShowsCueGroupWithSingleNewlinesAndPlainTextOnly() {
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+
+    let groupRow = SubtitleTableRow(
+        id: 1,
+        primaryCueID: 102,
+        displayTitle: "Show - 01",
+        primaryCueText: "Primary [line]",
+        cueGroupTexts: ["Top extra", "Primary [line]", "Bottom\nextra"],
+        cueGroupCueIDs: [101, 102, 103],
+        primaryGroupIndex: 1
+    )
+    let soloRow = SubtitleTableRow(
+        id: 2,
+        primaryCueID: 205,
+        displayTitle: "Show - 02",
+        primaryCueText: "Solo line",
+        cueGroupTexts: ["Solo line"],
+        cueGroupCueIDs: [205],
+        primaryGroupIndex: 0
+    )
+
+    #expect(SubtitleTableClipboard.copyDeepLinks(rows: [groupRow, soloRow], showsCueGroup: false, to: pasteboard))
+    #expect(
+        pasteboard.string(forType: .string)
+            == "[Primary \\[line\\]](cueseeker://cue?id=102)\n[Solo line](cueseeker://cue?id=205)"
+    )
+    #expect(pasteboard.string(forType: .html) == nil)
+    #expect(pasteboard.string(forType: .tabularText) == nil)
+
+    #expect(SubtitleTableClipboard.copyDeepLinks(rows: [groupRow, soloRow], showsCueGroup: true, to: pasteboard))
+    #expect(
+        pasteboard.string(forType: .string)
+            == [
+                "[Primary \\[line\\]](cueseeker://cue?id=102)",
+                "[Top extra](cueseeker://cue?id=101)",
+                "[Bottom extra](cueseeker://cue?id=103)",
+                "[Solo line](cueseeker://cue?id=205)",
+            ].joined(separator: "\n")
+    )
+    #expect(pasteboard.string(forType: .html) == nil)
+    #expect(pasteboard.string(forType: .tabularText) == nil)
+
+    // Empty rows or rows missing primaryCueID return false without altering clipboard.
+    let previous = pasteboard.string(forType: .string)
+    #expect(!SubtitleTableClipboard.copyDeepLinks(rows: [], showsCueGroup: true, to: pasteboard))
+    let missingIDRow = SubtitleTableRow(
+        id: 3,
+        primaryCueID: nil,
+        displayTitle: "Show - 03",
+        primaryCueText: "Missing",
+        cueGroupTexts: ["Missing"],
+        primaryGroupIndex: 0
+    )
+    #expect(!SubtitleTableClipboard.copyDeepLinks(rows: [missingIDRow], showsCueGroup: true, to: pasteboard))
+    #expect(pasteboard.string(forType: .string) == previous)
 }

@@ -60,6 +60,7 @@ public final class CueContentDatabase: @unchecked Sendable {
                 content: cueRecord.line.content,
                 cueLines: [cueRecord.line.content],
                 cueGroupLines: groupRecords.map(\.line.content),
+                cueGroupCueIDs: groupRecords.count == 1 ? [] : groupRecords.map(\.id),
                 languages: languagesByCueID[cueID] ?? [.unknown]
             ))
         }

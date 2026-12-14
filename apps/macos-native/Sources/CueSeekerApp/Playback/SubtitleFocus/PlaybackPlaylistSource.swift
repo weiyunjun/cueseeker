@@ -39,7 +39,7 @@ enum PlaybackCueQueueSource: Hashable, Sendable {
         case .excerpt(let listName):
             listName
         case .deepLink:
-            "Deep Link"
+            L("playback.cue_queue.source.deep_link")
         }
     }
 
@@ -106,11 +106,19 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
     let ordinal: Int
     let primaryCueText: String
     let additionalCueTexts: [String]
+    let additionalCueIDs: [Int64]
     let target: PlaybackPlaylistItemTarget
     let actionContext: PlaybackSubtitleFocusActionContext?
 
     var cueGroupCopyText: String? {
         additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
+    }
+
+    var additionalCueDeepLinkInputs: [(cueText: String, cueID: Int64)] {
+        guard additionalCueIDs.count == additionalCueTexts.count else {
+            return []
+        }
+        return zip(additionalCueTexts, additionalCueIDs).map { (cueText: $0, cueID: $1) }
     }
 
     var subtitlePath: String {
@@ -164,10 +172,16 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         primaryCueIdentity = .cue(searchResult.entryID)
         self.ordinal = resolvedOrdinal
         primaryCueText = searchResult.content
-        additionalCueTexts = Self.additionalCueTexts(
-            cueGroupTexts: searchResult.cueGroupLines,
+        additionalCueTexts = Self.additionalValues(
+            from: searchResult.cueGroupLines,
             primaryGroupIndex: searchResult.primaryGroupIndex
         )
+        additionalCueIDs = searchResult.cueGroupCueIDs.count == searchResult.cueGroupLines.count
+            ? Self.additionalValues(
+                from: searchResult.cueGroupCueIDs,
+                primaryGroupIndex: searchResult.primaryGroupIndex
+            )
+            : []
         target = .search(searchResult)
         actionContext = PlaybackSubtitleFocusActionContext(
             source: SubtitleFocusSourceIdentity(
@@ -209,10 +223,18 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         } ?? .legacyExcerpt(excerpt.id)
         self.ordinal = resolvedOrdinal
         primaryCueText = excerpt.content
-        additionalCueTexts = Self.additionalCueTexts(
-            cueGroupTexts: cuePresentation?.cueGroupTexts ?? [],
+        let cueGroupTexts = cuePresentation?.cueGroupTexts ?? []
+        let cueGroupCueIDs = cuePresentation?.cueGroupCueIDs ?? []
+        additionalCueTexts = Self.additionalValues(
+            from: cueGroupTexts,
             primaryGroupIndex: cuePresentation?.primaryGroupIndex
         )
+        additionalCueIDs = cueGroupCueIDs.count == cueGroupTexts.count
+            ? Self.additionalValues(
+                from: cueGroupCueIDs,
+                primaryGroupIndex: cuePresentation?.primaryGroupIndex
+            )
+            : []
         target = .excerpt(excerpt)
 
         if let cueID = cuePresentation?.cueID,
@@ -249,6 +271,7 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
             ordinal: ordinal,
             primaryCueText: primaryCueText,
             additionalCueTexts: additionalCueTexts,
+            additionalCueIDs: additionalCueIDs,
             target: target,
             actionContext: actionContext.map {
                 PlaybackSubtitleFocusActionContext(
@@ -274,6 +297,7 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         ordinal: Int,
         primaryCueText: String,
         additionalCueTexts: [String],
+        additionalCueIDs: [Int64],
         target: PlaybackPlaylistItemTarget,
         actionContext: PlaybackSubtitleFocusActionContext?
     ) {
@@ -282,6 +306,7 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         self.ordinal = ordinal
         self.primaryCueText = primaryCueText
         self.additionalCueTexts = additionalCueTexts
+        self.additionalCueIDs = additionalCueIDs
         self.target = target
         self.actionContext = actionContext
     }
@@ -300,17 +325,17 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         )
     }
 
-    private static func additionalCueTexts(
-        cueGroupTexts: [String],
+    private static func additionalValues<Element>(
+        from values: [Element],
         primaryGroupIndex: Int?
-    ) -> [String] {
+    ) -> [Element] {
         guard let primaryGroupIndex,
-              cueGroupTexts.indices.contains(primaryGroupIndex)
+              values.indices.contains(primaryGroupIndex)
         else {
             return []
         }
 
-        var result = cueGroupTexts
+        var result = values
         result.remove(at: primaryGroupIndex)
         return result
     }

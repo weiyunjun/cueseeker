@@ -722,8 +722,9 @@ func changedAndClearedShortcutsSurviveARelaunch() throws {
     #expect(PlaybackShortcutStore(userDefaults: userDefaults).keymap == .defaults)
 }
 
+@MainActor
 @Test
-func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() {
+func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() throws {
     let generalActions = PlaybackShortcutAction.allCases.filter { $0.group == .general }
     #expect(generalActions == [.toggleSidebar, .navigateBack, .navigateForward, .openTasks, .previousTab, .nextTab])
 
@@ -735,12 +736,29 @@ func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() {
 
     let overlayActions = PlaybackShortcutAction.allCases.filter { $0.group == .overlay }
     #expect(overlayActions.first == .openCommandPanel)
-    #expect(overlayActions.count == 15)
+    #expect(overlayActions.count == 16)
+    let copyDeepLinkIndex = try #require(overlayActions.firstIndex(of: .copyDeepLink))
+    #expect(overlayActions[copyDeepLinkIndex + 1] == .copyCueGroupDeepLink)
     for action in overlayActions {
         #expect(!action.allowsKeyRepeat, "\(action)")
     }
 
     var keymap = PlaybackShortcutKeymap.defaults
+    #expect(keymap.effectiveKey(for: .copyCueGroupDeepLink) == key(kVK_ANSI_D))
+    #expect(keymap.effectiveKey(for: .next) == key(kVK_ANSI_D))
+    #expect(keymap.conflicts(for: .copyCueGroupDeepLink).isEmpty)
+    #expect(keymap.conflicts(for: .next).isEmpty)
+    #expect(PlaybackShortcutAction.copyCueGroupDeepLink.surfaces == [.playbackOverlayCuePlaylist, .commandPanelSearch])
+
+    // Rebinding Copy Cue Group Deep Link to X conflicts bidirectionally with Copy Cue Deep Link.
+    keymap.set(key(kVK_ANSI_X), for: .copyCueGroupDeepLink)
+    #expect(keymap.conflicts(for: .copyCueGroupDeepLink) == [.copyDeepLink])
+    #expect(keymap.conflicts(for: .copyDeepLink) == [.copyCueGroupDeepLink])
+    #expect(keymap.effectiveKey(for: .copyCueGroupDeepLink) == nil)
+    #expect(keymap.effectiveKey(for: .copyDeepLink) == nil)
+    keymap.reset(.copyCueGroupDeepLink)
+    #expect(keymap.conflicts(for: .copyDeepLink).isEmpty)
+    #expect(keymap.effectiveKey(for: .copyCueGroupDeepLink) == key(kVK_ANSI_D))
 
     // Edit Cover -> I conflicts bidirectionally with Get Info on Video surfaces
     keymap.set(key(kVK_ANSI_I), for: .editCover)
@@ -761,9 +779,22 @@ func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() {
     keymap.reset(.editExcerptList)
     #expect(keymap.conflicts(for: .openCommandPanel).isEmpty)
 
-    // Copy Cue Group Text does not share a surface with Current, only Cue Playlist & Search Results
+    // Copy Cue Group Text & Copy Cue Group Deep Link share Cue Playlist & Search Results, never Current.
     #expect(PlaybackShortcutAction.copyCueGroupText.surfaces == [.playbackOverlayCuePlaylist, .commandPanelSearch])
+    #expect(PlaybackShortcutAction.copyCueGroupDeepLink.surfaces == [.playbackOverlayCuePlaylist, .commandPanelSearch])
     #expect(PlaybackShortcutAction.openMoreMenu.surfaces == .allMoreMenuSurfaces)
     #expect(PlaybackShortcutAction.revealInFinder.surfaces == [.allCueSurfaces, .allVideoSurfaces])
+
+    // Persisted legacy rawValue "copyDeepLink" override survives relaunch under renamed Copy Cue Deep Link.
+    let suiteName = "CueSeekerLegacyCopyDeepLinkOverride-\(UUID().uuidString)"
+    let legacyDefaults = UserDefaults.temporary(suiteName: suiteName)!
+    defer { legacyDefaults.removePersistentDomainAndPlist(forName: suiteName) }
+    let encodedOverride = try JSONEncoder().encode([
+        "copyDeepLink": PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_L))
+    ])
+    legacyDefaults.set(encodedOverride, forKey: "playbackShortcutOverrides")
+    let restored = PlaybackShortcutStore(userDefaults: legacyDefaults)
+    #expect(restored.keymap.effectiveKey(for: .copyDeepLink) == key(kVK_ANSI_L))
+    #expect(restored.keymap.effectiveKey(for: .copyCueGroupDeepLink) == key(kVK_ANSI_D))
 }
 }

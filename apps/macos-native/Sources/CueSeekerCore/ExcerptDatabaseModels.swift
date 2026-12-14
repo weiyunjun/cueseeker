@@ -519,6 +519,7 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
     public let cueGroupID: Int64?
     public let primaryGroupIndex: Int?
     public let cueGroupTexts: [String]
+    public let cueGroupCueIDs: [Int64]
     public let languages: Set<SubtitleLanguageCode>
 
     public init(
@@ -526,12 +527,14 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
         cueGroupID: Int64?,
         primaryGroupIndex: Int?,
         cueGroupTexts: [String],
+        cueGroupCueIDs: [Int64] = [],
         languages: Set<SubtitleLanguageCode>
     ) {
         self.cueID = cueID
         self.cueGroupID = cueGroupID
         self.primaryGroupIndex = primaryGroupIndex
         self.cueGroupTexts = cueGroupTexts
+        self.cueGroupCueIDs = cueGroupCueIDs
         self.languages = languages.isEmpty ? [.unknown] : languages
     }
 
@@ -541,6 +544,7 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
             cueGroupID: cueContent.cueGroupID,
             primaryGroupIndex: cueContent.primaryGroupIndex,
             cueGroupTexts: cueContent.cueGroupLines,
+            cueGroupCueIDs: cueContent.cueGroupCueIDs,
             languages: cueContent.languages
         )
     }

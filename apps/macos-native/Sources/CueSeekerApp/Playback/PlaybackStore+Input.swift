@@ -723,7 +723,8 @@ extension PlaybackStore {
                 }
                 cycleOverlayModule(subtitleFocusSession, forward: true)
                 return true
-            case .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink,
+            case .saveToExcerpt, .openMoreMenu, .revealInFinder, .copyCueText, .copyCueGroupText,
+                 .copyDeepLink, .copyCueGroupDeepLink,
                  .getInfo, .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching:
                 return performFooterShortcut(
                     overlayShortcut,
@@ -907,7 +908,7 @@ extension PlaybackStore {
             return true
         case .toggleSidebar, .navigateBack, .navigateForward, .previousTab,
              .nextTab, .openCommandPanel, .saveToExcerpt, .openMoreMenu,
-             .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink,
+             .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink,
              .getInfo, .editCover, .markAsFinished, .markAsUnwatched,
              .markAsWatching, .editExcerptList, .copyCollage, .exportCollage:
             return false

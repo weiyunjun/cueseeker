@@ -389,14 +389,17 @@ enum SubtitleTableClipboard {
     @discardableResult
     static func copyDeepLinks(
         rows: [SubtitleTableRow],
+        showsCueGroup: Bool = false,
         to pasteboard: NSPasteboard = .general
     ) -> Bool {
-        let cues = rows.compactMap { row -> (cueText: String, cueID: Int64)? in
-            guard let cueID = row.primaryCueID else { return nil }
-            return (row.primaryCueText, cueID)
-        }
-        guard cues.count == rows.count else {
-            return false
+        var cues: [(cueText: String, cueID: Int64)] = []
+        cues.reserveCapacity(rows.count)
+        for row in rows {
+            guard let cueID = row.primaryCueID else { return false }
+            cues.append((row.primaryCueText, cueID))
+            if showsCueGroup {
+                cues.append(contentsOf: row.additionalCueDeepLinkInputs)
+            }
         }
         return CueClipboard.copyDeepLinks(cues, to: pasteboard)
     }

@@ -78,6 +78,8 @@ struct SubtitleTableRow: Identifiable, Equatable {
     let primaryCueText: String
     /// Additional Cue Group texts in stable source display order, excluding the primary Cue.
     let additionalCueTexts: [String]
+    /// Cue IDs aligned 1-to-1 with `additionalCueTexts` when available (empty for tombstone snapshots).
+    let additionalCueIDs: [Int64]
     let tags: [WorkbenchTag]
     let cueState: SubtitleTableCueState
     /// 1-based `#` column sequence number for available rows, or `nil` for
@@ -96,6 +98,15 @@ struct SubtitleTableRow: Identifiable, Equatable {
     /// or `nil` when the row has no additional Cue Group lines.
     var cueGroupCopyText: String? {
         additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
+    }
+
+    /// Deep link inputs for additional Cue Group lines in stable source display order,
+    /// excluding the primary Cue.
+    var additionalCueDeepLinkInputs: [(cueText: String, cueID: Int64)] {
+        guard additionalCueIDs.count == additionalCueTexts.count else {
+            return []
+        }
+        return zip(additionalCueTexts, additionalCueIDs).map { (cueText: $0, cueID: $1) }
     }
 
     /// Decoded human-readable subtitle path for the Display Title cell Tooltip.
@@ -124,6 +135,7 @@ struct SubtitleTableRow: Identifiable, Equatable {
         timeRange: String = "",
         primaryCueText: String,
         cueGroupTexts: [String],
+        cueGroupCueIDs: [Int64] = [],
         primaryGroupIndex: Int?,
         tags: [WorkbenchTag] = [],
         cueState: SubtitleTableCueState = .normal,
@@ -140,8 +152,16 @@ struct SubtitleTableRow: Identifiable, Equatable {
             var remaining = cueGroupTexts
             remaining.remove(at: primaryGroupIndex)
             self.additionalCueTexts = remaining
+            if cueGroupCueIDs.count == cueGroupTexts.count {
+                var remainingIDs = cueGroupCueIDs
+                remainingIDs.remove(at: primaryGroupIndex)
+                self.additionalCueIDs = remainingIDs
+            } else {
+                self.additionalCueIDs = []
+            }
         } else {
             self.additionalCueTexts = []
+            self.additionalCueIDs = []
         }
         self.tags = tags
         self.cueState = cueState

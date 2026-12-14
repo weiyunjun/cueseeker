@@ -20,9 +20,17 @@ public struct CueContent: Equatable, Sendable, Identifiable {
     public let content: String
     public let cueLines: [String]
     public let cueGroupLines: [String]
+    fileprivate let storedCueGroupCueIDs: [Int64]
     public let languages: Set<SubtitleLanguageCode>
 
     public var id: Int64 { cueID }
+
+    public var cueGroupCueIDs: [Int64] {
+        if storedCueGroupCueIDs.isEmpty, cueGroupLines.count == 1 {
+            return [cueID]
+        }
+        return storedCueGroupCueIDs
+    }
 
     public init(
         cueID: Int64,
@@ -45,6 +53,7 @@ public struct CueContent: Equatable, Sendable, Identifiable {
         content: String,
         cueLines: [String],
         cueGroupLines: [String],
+        cueGroupCueIDs: [Int64]? = nil,
         languages: Set<SubtitleLanguageCode>
     ) {
         self.cueID = cueID
@@ -71,8 +80,28 @@ public struct CueContent: Equatable, Sendable, Identifiable {
         self.characterWidth = max(0, characterWidth ?? CueCharacterFacet.characterWidth(of: content))
         self.content = content
         self.cueLines = cueLines
-        self.cueGroupLines = cueGroupLines.isEmpty ? [content] : cueGroupLines
+        let resolvedCueGroupLines = cueGroupLines.isEmpty ? [content] : cueGroupLines
+        self.cueGroupLines = resolvedCueGroupLines
+        self.storedCueGroupCueIDs = Self.normalizedStoredCueGroupCueIDs(
+            cueGroupCueIDs,
+            cueID: cueID,
+            cueGroupLineCount: resolvedCueGroupLines.count
+        )
         self.languages = languages.isEmpty ? [.unknown] : languages
+    }
+
+    fileprivate static func normalizedStoredCueGroupCueIDs(
+        _ cueGroupCueIDs: [Int64]?,
+        cueID: Int64,
+        cueGroupLineCount: Int
+    ) -> [Int64] {
+        guard let cueGroupCueIDs, !cueGroupCueIDs.isEmpty else {
+            return []
+        }
+        if cueGroupLineCount == 1, cueGroupCueIDs.count == 1, cueGroupCueIDs[0] == cueID {
+            return []
+        }
+        return cueGroupCueIDs
     }
 }
 
@@ -96,8 +125,16 @@ public struct SubtitleSearchResult: Equatable, Sendable {
     public let content: String
     public let cueLines: [String]
     public let cueGroupLines: [String]
+    fileprivate let storedCueGroupCueIDs: [Int64]
     public let languages: Set<SubtitleLanguageCode>
     public var searchRank: Int
+
+    public var cueGroupCueIDs: [Int64] {
+        if storedCueGroupCueIDs.isEmpty, cueGroupLines.count == 1 {
+            return [entryID]
+        }
+        return storedCueGroupCueIDs
+    }
 
     public var cueIdentity: SubtitleCueIdentity {
         SubtitleCueIdentity(
@@ -128,6 +165,7 @@ public struct SubtitleSearchResult: Equatable, Sendable {
         content: String,
         cueLines: [String],
         cueGroupLines: [String]? = nil,
+        cueGroupCueIDs: [Int64]? = nil,
         languages: Set<SubtitleLanguageCode> = [.unknown],
         searchRank: Int = 0
     ) {
@@ -155,7 +193,13 @@ public struct SubtitleSearchResult: Equatable, Sendable {
         self.characterWidth = max(0, characterWidth ?? CueCharacterFacet.characterWidth(of: content))
         self.content = content
         self.cueLines = cueLines
-        self.cueGroupLines = cueGroupLines ?? (cueLines.isEmpty ? [content] : cueLines)
+        let resolvedCueGroupLines = cueGroupLines ?? (cueLines.isEmpty ? [content] : cueLines)
+        self.cueGroupLines = resolvedCueGroupLines
+        self.storedCueGroupCueIDs = CueContent.normalizedStoredCueGroupCueIDs(
+            cueGroupCueIDs,
+            cueID: entryID,
+            cueGroupLineCount: resolvedCueGroupLines.count
+        )
         self.languages = languages.isEmpty ? [.unknown] : languages
         self.searchRank = searchRank
     }
@@ -181,6 +225,7 @@ public struct SubtitleSearchResult: Equatable, Sendable {
             content: cueContent.content,
             cueLines: cueContent.cueLines,
             cueGroupLines: cueContent.cueGroupLines,
+            cueGroupCueIDs: cueContent.storedCueGroupCueIDs,
             languages: cueContent.languages,
             searchRank: searchRank
         )
@@ -207,6 +252,7 @@ public struct SubtitleSearchResult: Equatable, Sendable {
             content: content,
             cueLines: cueLines,
             cueGroupLines: cueGroupLines,
+            cueGroupCueIDs: storedCueGroupCueIDs,
             languages: languages
         )
     }

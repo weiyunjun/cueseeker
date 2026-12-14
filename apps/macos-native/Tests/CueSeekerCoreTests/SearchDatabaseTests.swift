@@ -3124,3 +3124,95 @@ func searchAndCueContentDatabasesComputeMillisecondTimeRangesFromVideoDurationIg
     #expect(contentByPath[longVideo.path] == "00:15:18.120 - 00:15:21.450")
 }
 
+@Test
+func cueGroupCueIDsAlignOneToOneAcrossSearchCoveringIndexedAllCuesAndCueContent() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+
+    let subtitleFile = URL(fileURLWithPath: "/Media/GroupShow/EP01.ass")
+    let videoFile = URL(fileURLWithPath: "/Media/GroupShow/EP01.mkv")
+    try indexing.replaceCueGroups(
+        subtitleFile: subtitleFile,
+        videoFile: videoFile,
+        format: .ass,
+        cueGroups: [
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:01.00",
+                endTimecode: "0:00:03.00",
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_000,
+                searchContent: "groupalpha first\ngroupalpha second\ngroupalpha third",
+                cueLines: [
+                    testCueLine(eventIndex: 1, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "groupalpha first", displayOrder: 0),
+                    testCueLine(eventIndex: 2, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "groupalpha second", displayOrder: 1),
+                    testCueLine(eventIndex: 3, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "groupalpha third", displayOrder: 2),
+                ]
+            ),
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:05.00",
+                endTimecode: "0:00:06.00",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_000,
+                searchContent: "groupalpha solo",
+                cueLines: [
+                    testCueLine(eventIndex: 4, startMilliseconds: 5_000, endMilliseconds: 6_000, content: "groupalpha solo", displayOrder: 0),
+                ]
+            ),
+        ]
+    )
+
+    let searchDB = try SearchDatabase(path: databaseURL)
+    let coveringPage = try searchDB.searchPage("groupalpha", limit: 10, cursor: .start)
+    #expect(coveringPage.results.count == 4)
+
+    let groupResults = Array(coveringPage.results.prefix(3))
+    let expectedGroupIDs = groupResults.map(\.entryID)
+    let expectedGroupLines = ["groupalpha first", "groupalpha second", "groupalpha third"]
+    for (idx, result) in groupResults.enumerated() {
+        #expect(result.primaryGroupIndex == idx)
+        #expect(result.cueGroupLines == expectedGroupLines)
+        #expect(result.cueGroupCueIDs == expectedGroupIDs)
+        #expect(result.cueContent.cueGroupCueIDs == expectedGroupIDs)
+        #expect(
+            SubtitleSearchResult(cueContent: result.cueContent, searchRank: result.searchRank)
+                == result
+        )
+    }
+
+    let soloResult = coveringPage.results[3]
+    #expect(soloResult.cueGroupLines == ["groupalpha solo"])
+    #expect(soloResult.cueGroupCueIDs == [soloResult.entryID])
+    #expect(soloResult.cueContent.cueGroupCueIDs == [soloResult.entryID])
+    #expect(
+        SubtitleSearchResult(cueContent: soloResult.cueContent, searchRank: soloResult.searchRank)
+            == soloResult
+    )
+
+    let allCues = try searchDB.allCuesVisiblePage(limit: 10, cursor: .start)
+    #expect(allCues.results[1].cueGroupCueIDs == expectedGroupIDs)
+    #expect(allCues.results[3].cueGroupCueIDs == [soloResult.entryID])
+
+    let indexWindow = SubtitleSearchResultIDIndexWindow(
+        cueIDs: coveringPage.cueIDs,
+        offset: 0,
+        totalCount: coveringPage.totalCount,
+        fileSummaries: coveringPage.fileSummaries,
+        countSnapshot: coveringPage.countSnapshot,
+        appliedCursor: .start,
+        nextCursor: nil
+    )
+    let indexedPage = try #require(try searchDB.searchIndexedVisiblePage(from: indexWindow))
+    #expect(indexedPage.results[1].cueGroupCueIDs == expectedGroupIDs)
+    #expect(indexedPage.results[3].cueGroupCueIDs == [soloResult.entryID])
+
+    let cueContents = try CueContentDatabase(path: databaseURL).cueContents(forCueIDs: coveringPage.cueIDs)
+    #expect(cueContents[1].cueGroupCueIDs == expectedGroupIDs)
+    #expect(cueContents[3].cueGroupCueIDs == [soloResult.entryID])
+}
+

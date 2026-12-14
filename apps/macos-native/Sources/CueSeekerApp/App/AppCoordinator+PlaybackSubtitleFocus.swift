@@ -246,6 +246,7 @@ extension AppCoordinator {
                 shortcutSurface: shortcutSurface,
                 cueText: execution.target.primaryCueText,
                 cueGroupCopyText: execution.target.cueGroupCopyText,
+                cueGroupDeepLinkInputs: execution.target.cueGroupDeepLinkInputs,
                 subtitlePath: execution.target.subtitlePath,
                 cueID: execution.target.cueID,
                 actionContext: execution.target.actionContext,

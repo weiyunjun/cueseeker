@@ -788,6 +788,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                         content: row.content,
                         cueLines: [row.content],
                         cueGroupLines: resolved.cueGroupLines,
+                        cueGroupCueIDs: resolved.cueGroupCueIDs,
                         languages: languages
                     ))
                 } else {
@@ -998,27 +999,38 @@ public final class ExcerptDatabase: @unchecked Sendable {
         from row: SnapshotRow,
         displayTitles: [Int64: String],
         cueGroupsByID: [Int64: CueGroupData]
-    ) -> (excerpt: Excerpt, cueGroupLines: [String], primaryGroupIndex: Int, cueContentDisplayTitle: String) {
+    ) -> (
+        excerpt: Excerpt,
+        cueGroupLines: [String],
+        cueGroupCueIDs: [Int64],
+        primaryGroupIndex: Int,
+        cueContentDisplayTitle: String
+    ) {
         let sorDisplayTitle = row.subtitleFileID.flatMap { displayTitles[$0] }
         let cueGroupLines: [String]
+        let cueGroupCueIDs: [Int64]
         let primaryGroupIndex: Int
         let cueGroupContent: String
         if let cueGroupID = row.cueGroupID {
             if row.cueGroupLineCount == 1 {
                 cueGroupLines = [row.content]
+                cueGroupCueIDs = []
                 primaryGroupIndex = 0
                 cueGroupContent = row.content
             } else if let group = cueGroupsByID[cueGroupID], !group.lines.isEmpty {
                 cueGroupLines = group.lines
+                cueGroupCueIDs = group.cueIDs
                 primaryGroupIndex = group.cueIDs.firstIndex(of: row.cueID) ?? 0
                 cueGroupContent = group.joinedContent
             } else {
                 cueGroupLines = [row.content]
+                cueGroupCueIDs = []
                 primaryGroupIndex = 0
                 cueGroupContent = row.content
             }
         } else {
             cueGroupLines = []
+            cueGroupCueIDs = []
             primaryGroupIndex = 0
             cueGroupContent = row.tombstoneCueGroupContent
         }
@@ -1048,6 +1060,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
         return (
             excerpt: excerpt,
             cueGroupLines: cueGroupLines,
+            cueGroupCueIDs: cueGroupCueIDs,
             primaryGroupIndex: primaryGroupIndex,
             cueContentDisplayTitle: sorDisplayTitle ?? excerpt.displayTitle
         )

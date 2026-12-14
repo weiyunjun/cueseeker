@@ -813,8 +813,11 @@ private struct WorkbenchExcerptTableContent: View {
             return
         }
 
-        SubtitleTableClipboard.copyDeepLinks(rows: validRows)
-        appState.toast.show(TableToastRequest.copyDeepLinks(count: validRows.count))
+        SubtitleTableClipboard.copyDeepLinks(
+            rows: validRows,
+            showsCueGroup: effectiveShowCueGroup
+        )
+        appState.toast.show(TableToastRequest.copyDeepLinks)
     }
 
     private func selectedValidExcerptsForBatchAction() -> (selectedCount: Int, validItems: [Excerpt])? {

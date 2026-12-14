@@ -122,16 +122,6 @@ extension PlaybackViewModel {
         )
     }
 
-    func showSubtitleMarkdownLinkCopyFeedback(copied: Bool) {
-        showFeedback(
-            PlaybackFeedback(
-                icon: copied ? .copy : .warning,
-                text: copied ? L("playback.hud.deep_link_copied") : L("playback.hud.no_subtitle")
-            ),
-            durationMilliseconds: copied ? 1_500 : 3_000
-        )
-    }
-
     /// A `Save to Excerpt` result on the playback page and in the Command Panel.
     /// The sentence is the registry's, the same one the Workbench shows in a
     /// Toast; only the container differs, and every outcome wears the same

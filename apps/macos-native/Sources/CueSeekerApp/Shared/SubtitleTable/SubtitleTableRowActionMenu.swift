@@ -8,6 +8,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
     case copyCueText
     case copyCueGroupText
     case copyDeepLink
+    case copyCueGroupDeepLink
     case moveToList
     case duplicateToList
     case removeExcerpt
@@ -22,10 +23,12 @@ enum SubtitleTableRowAction: Hashable, Sendable {
             return L("row_menu.save_to_excerpt")
         case .copyCueText:
             return L("row_menu.copy_cue_text")
-        case .copyDeepLink:
-            return L("row_menu.copy_deep_link")
         case .copyCueGroupText:
             return L("row_menu.copy_cue_group_text")
+        case .copyDeepLink:
+            return L("row_menu.copy_deep_link")
+        case .copyCueGroupDeepLink:
+            return L("row_menu.copy_cue_group_deep_link")
         case .moveToList:
             return L("row_menu.move_to")
         case .duplicateToList:
@@ -45,7 +48,7 @@ enum SubtitleTableRowAction: Hashable, Sendable {
             return .arrowRight
         case .copyCueText, .copyCueGroupText:
             return .copy
-        case .copyDeepLink:
+        case .copyDeepLink, .copyCueGroupDeepLink:
             return .linkSimple
         case .moveToList:
             return .arrowRight
@@ -90,7 +93,7 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
 
     init(
         style: SubtitleTableRowActionMenuStyle,
-        includesCopyCueGroupText: Bool,
+        includesCueGroupActions: Bool,
         includesOpenFolder: Bool = true
     ) {
         var elements: [SubtitleTableRowActionMenuElement] = [
@@ -106,10 +109,13 @@ struct SubtitleTableRowActionMenuModel: Equatable, Sendable {
             .divider,
             .action(.copyCueText),
         ]
-        if includesCopyCueGroupText {
+        if includesCueGroupActions {
             elements.append(.action(.copyCueGroupText))
         }
         elements.append(.action(.copyDeepLink))
+        if includesCueGroupActions {
+            elements.append(.action(.copyCueGroupDeepLink))
+        }
         if style == .excerpt {
             elements.append(.divider)
             elements.append(.action(.moveToList))

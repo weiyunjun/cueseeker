@@ -668,8 +668,11 @@ struct WorkbenchSearchView: View {
             return
         }
 
-        SubtitleTableClipboard.copyDeepLinks(rows: validRows)
-        appState.toast.show(TableToastRequest.copyDeepLinks(count: validRows.count))
+        SubtitleTableClipboard.copyDeepLinks(
+            rows: validRows,
+            showsCueGroup: effectiveShowCueGroup
+        )
+        appState.toast.show(TableToastRequest.copyDeepLinks)
     }
 
     private func selectedCueIDsForBatchAction() -> (selectedCount: Int, cueIDs: [Int64])? {

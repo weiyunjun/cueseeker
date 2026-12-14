@@ -259,10 +259,12 @@ extension SubtitleTableView.Coordinator {
             openSubtitleFile(target: target)
         case .copyCueText:
             copyRow(target: target)
-        case .copyDeepLink:
-            copyDeepLink(target: target)
         case .copyCueGroupText:
             copyCueGroup(target: target)
+        case .copyDeepLink:
+            copyDeepLink(target: target)
+        case .copyCueGroupDeepLink:
+            copyCueGroupDeepLink(target: target)
         case .saveToExcerpt, .moveToList, .duplicateToList:
             break
         case .removeExcerpt:
@@ -276,6 +278,7 @@ extension SubtitleTableView.Coordinator {
         var actions = target.cueState.disabledRowActions
         if target.primaryCueID.map({ $0 <= 0 }) ?? true {
             actions.insert(.copyDeepLink)
+            actions.insert(.copyCueGroupDeepLink)
             actions.insert(.saveToExcerpt)
         }
         return actions
@@ -300,6 +303,18 @@ extension SubtitleTableView.Coordinator {
             to: .general
         )
         actions.onToast?(TableToastRequest.copyDeepLink)
+    }
+
+    private func copyCueGroupDeepLink(target: SubtitleTableRow) {
+        guard let cueID = target.primaryCueID else { return }
+        if let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
+            actions.onToast?(TableToastRequest.cueNotInLibrary)
+            return
+        }
+        guard CueClipboard.copyDeepLinks(target.additionalCueDeepLinkInputs, to: .general) else {
+            return
+        }
+        actions.onToast?(TableToastRequest.copyCueGroupDeepLink)
     }
 
     private func copyCueGroup(target: SubtitleTableRow) {

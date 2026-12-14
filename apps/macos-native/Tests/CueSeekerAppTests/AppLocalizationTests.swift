@@ -651,6 +651,60 @@ struct AppLocalizationTests {
         #expect(libraryOverviewSummaryText(folderCount: 5, videoCount: 13, subtitleCount: 26) == "5 個資料夾  13 部影片  26 個字幕")
     }
 
+    @MainActor
+    @Test
+    func deepLinkTrilingualLocalizationCueQueueSourceAndRetiredKeysRemoved() {
+        defer { AppLocalization.apply(.english) }
+
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        let expectedEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("row_menu.copy_deep_link", "Copy Cue Deep Link", "复制台词深度链接", "拷貝台詞深度連結"),
+            ("row_menu.copy_cue_group_deep_link", "Copy Cue Group Deep Link", "复制台词组深度链接", "拷貝台詞組深度連結"),
+            ("settings.shortcuts.action.copyDeepLink", "Copy Cue Deep Link", "复制台词深度链接", "拷貝台詞深度連結"),
+            ("settings.shortcuts.action.copyCueGroupDeepLink", "Copy Cue Group Deep Link", "复制台词组深度链接", "拷貝台詞組深度連結"),
+            ("table.toolbar.copy_deep_links", "Copy Deep Links", "复制深度链接", "拷貝深度連結"),
+            ("toast.table.cue_deep_link_copied", "Cue Deep Link Copied", "已复制台词深度链接", "已拷貝台詞深度連結"),
+            ("toast.table.cue_group_deep_link_copied", "Cue Group Deep Link Copied", "已复制台词组深度链接", "已拷貝台詞組深度連結"),
+            ("toast.table.deep_links_copied", "Deep Links Copied", "已复制深度链接", "已拷貝深度連結"),
+            ("toast.deep_link.invalid", "Invalid Deep Link", "无效的深度链接", "無效的深度連結"),
+            ("anki_export.item.deep_link", "Deep Link", "深度链接", "深度連結"),
+            ("playback.cue_queue.source.deep_link", "Deep Link", "深度链接", "深度連結"),
+            (
+                "settings.about.description",
+                "CueSeeker is a language learning tool centered around subtitle search, excerpt, and queue playback, complemented by practical features such as Anki card export, deep links, and collage.",
+                "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、深度链接、长截图等诸多实用功能。",
+                "字幕求索是一個以搜尋字幕、摘錄字幕和佇列播放字幕為核心的語言學習工具，兼具匯出 Anki 卡片、深度連結、長截圖等諸多實用功能。"
+            ),
+        ]
+        for entry in expectedEntries {
+            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
+            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
+            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
+        }
+
+        for retiredKey in ["toast.table.deep_link_copied", "playback.hud.deep_link_copied"] {
+            #expect(en[retiredKey] == nil)
+            #expect(zhHans[retiredKey] == nil)
+            #expect(zhHant[retiredKey] == nil)
+        }
+
+        let liveChecks: [(AppLanguage, source: String, cueToast: String, groupToast: String, invalidToast: String)] = [
+            (.english, "Deep Link", "Cue Deep Link Copied", "Cue Group Deep Link Copied", "Invalid Deep Link"),
+            (.simplifiedChinese, "深度链接", "已复制台词深度链接", "已复制台词组深度链接", "无效的深度链接"),
+            (.traditionalChinese, "深度連結", "已拷貝台詞深度連結", "已拷貝台詞組深度連結", "無效的深度連結"),
+        ]
+        for entry in liveChecks {
+            AppLocalization.apply(entry.0)
+            #expect(PlaybackCueQueueSource.deepLink.displayText == entry.source)
+            #expect(PlaybackToastRequest.deepLinkCopied.message == entry.cueToast)
+            #expect(PlaybackToastRequest.cueGroupDeepLinkCopied.message == entry.groupToast)
+            #expect(DeepLinkToastRequest.invalid.message == entry.invalidToast)
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

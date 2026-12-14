@@ -462,6 +462,7 @@ func tableSandboxSearchRow(for result: SubtitleSearchResult) -> SubtitleTableRow
         timeRange: result.timeRange,
         primaryCueText: result.content,
         cueGroupTexts: result.cueGroupLines,
+        cueGroupCueIDs: result.cueGroupCueIDs,
         primaryGroupIndex: result.primaryGroupIndex,
         tags: SubtitleLanguageWorkbenchTags.tags(for: result.languages)
     )
@@ -481,6 +482,7 @@ private func tableSandboxExcerptRow(
         timeRange: cueContent.timeRange,
         primaryCueText: cueContent.content,
         cueGroupTexts: cueContent.cueGroupLines,
+        cueGroupCueIDs: cueContent.cueGroupCueIDs,
         primaryGroupIndex: cueContent.primaryGroupIndex,
         tags: SubtitleLanguageWorkbenchTags.tags(for: cueContent.languages),
         cueState: resolvedExcerpt.map(tableSandboxCueState(for:)) ?? .normal

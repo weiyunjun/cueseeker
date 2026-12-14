@@ -117,19 +117,20 @@ enum TableToastRequest {
         copy("table.row.copy_cue_text", L("toast.table.cue_text_copied"))
     }
 
-    static var copyDeepLink: ToastRequest {
-        copy("table.row.copy_deep_link", L("toast.table.deep_link_copied"))
-    }
-
     static var copyCueGroupText: ToastRequest {
         copy("table.row.copy_cue_group_text", L("toast.table.cue_group_text_copied"))
     }
 
-    static func copyDeepLinks(count: Int) -> ToastRequest {
-        copy(
-            "table.selection.copy_deep_links",
-            L(count == 1 ? "toast.table.deep_link_copied" : "toast.table.deep_links_copied")
-        )
+    static var copyDeepLink: ToastRequest {
+        copy("table.row.copy_deep_link", L("toast.table.cue_deep_link_copied"))
+    }
+
+    static var copyCueGroupDeepLink: ToastRequest {
+        copy("table.row.copy_cue_group_deep_link", L("toast.table.cue_group_deep_link_copied"))
+    }
+
+    static var copyDeepLinks: ToastRequest {
+        copy("table.selection.copy_deep_links", L("toast.table.deep_links_copied"))
     }
 
     static var copyTable: ToastRequest {
@@ -238,7 +239,11 @@ enum PlaybackToastRequest {
     }
 
     static var deepLinkCopied: ToastRequest {
-        copy("playback.feedback.deep_link_copied", L("playback.hud.deep_link_copied"))
+        copy("playback.feedback.deep_link_copied", L("toast.table.cue_deep_link_copied"))
+    }
+
+    static var cueGroupDeepLinkCopied: ToastRequest {
+        copy("playback.feedback.cue_group_deep_link_copied", L("toast.table.cue_group_deep_link_copied"))
     }
 
     static var selectedTextCopied: ToastRequest {
@@ -308,6 +313,10 @@ enum PlaybackToastRequest {
 
     static func subtitleMarkdownLinkCopy(copied: Bool) -> ToastRequest {
         copied ? deepLinkCopied : noSubtitle
+    }
+
+    static func subtitleGroupDeepLinkCopy(copied: Bool) -> ToastRequest {
+        copied ? cueGroupDeepLinkCopied : noSubtitle
     }
 
     static func selectedTextCopy(copied: Bool) -> ToastRequest {

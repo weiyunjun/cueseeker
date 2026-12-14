@@ -949,18 +949,19 @@ struct MenuPlacementTests {
     @Test
     @MainActor
     func menuHighlightRemapsBySemanticIDOnLiveInsertionRemovalAndLanguageSwitch() {
-        let withGroupPositions = [0, 2, 3, 4]
+        let withGroupPositions = [0, 2, 3, 4, 5]
         let withGroupIDs = [
-            0: "library.open_folder",
-            2: "row_menu.copy_cue_text",
-            3: "row_menu.copy_cue_group_text",
-            4: "row_menu.copy_deep_link",
+            0: "revealInFinder",
+            2: "copyCueText",
+            3: "copyCueGroupText",
+            4: "copyDeepLink",
+            5: "copyCueGroupDeepLink",
         ]
         let withoutGroupPositions = [0, 2, 3]
         let withoutGroupIDs = [
-            0: "library.open_folder",
-            2: "row_menu.copy_cue_text",
-            3: "row_menu.copy_deep_link",
+            0: "revealInFinder",
+            2: "copyCueText",
+            3: "copyDeepLink",
         ]
 
         // 1. Highlighted Copy Cue Group Text clears both highlight and accessibility focus when removed.
@@ -968,7 +969,7 @@ struct MenuPlacementTests {
         model.open(selectablePositions: withGroupPositions, selectableItemIDs: withGroupIDs)
         _ = model.moveAccessibility(forward: true) // 0
         _ = model.moveAccessibility(forward: true) // 2
-        _ = model.moveAccessibility(forward: true) // 3 (copy_cue_group_text)
+        _ = model.moveAccessibility(forward: true) // 3 (copyCueGroupText)
         #expect(model.highlightedPosition == 3)
         #expect(model.accessibilityPosition == 3)
         model.updateSelectablePositions(withoutGroupPositions, selectableItemIDs: withoutGroupIDs, notifies: false)
@@ -976,9 +977,19 @@ struct MenuPlacementTests {
         #expect(model.accessibilityPosition == nil)
         #expect(model.selectablePositions == withoutGroupPositions)
 
-        // 2. Highlighted Copy Deep Link remaps across insertion and removal (4 -> 3 -> 4).
+        // 1b. Highlighted Copy Cue Group Deep Link also clears highlight and accessibility focus when removed.
         model.open(selectablePositions: withGroupPositions, selectableItemIDs: withGroupIDs)
-        _ = model.moveHighlight(by: -1) // 4 (copy_deep_link)
+        _ = model.moveHighlight(by: -1) // 5 (copyCueGroupDeepLink)
+        model.setPinnedPosition(5)
+        #expect(model.highlightedPosition == 5)
+        model.updateSelectablePositions(withoutGroupPositions, selectableItemIDs: withoutGroupIDs, notifies: false)
+        #expect(model.highlightedPosition == nil)
+        #expect(model.pinnedPosition == nil)
+
+        // 2. Highlighted Copy Cue Deep Link remaps across simultaneous insertion and removal (4 -> 3 -> 4).
+        model.open(selectablePositions: withGroupPositions, selectableItemIDs: withGroupIDs)
+        _ = model.moveHighlight(by: -1) // 5 (copyCueGroupDeepLink)
+        _ = model.moveHighlight(by: -1) // 4 (copyDeepLink)
         model.setPinnedPosition(4)
         model.updateSelectablePositions(withoutGroupPositions, selectableItemIDs: withoutGroupIDs, notifies: false)
         #expect(model.highlightedPosition == 3)

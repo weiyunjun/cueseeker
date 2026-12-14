@@ -401,6 +401,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case copyCueText
     case copyCueGroupText
     case copyDeepLink
+    case copyCueGroupDeepLink
     case getInfo
     case editCover
     case markAsFinished
@@ -438,7 +439,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
              .openTasks, .previousTab, .nextTab:
             .general
         case .openCommandPanel, .saveToExcerpt, .openMoreMenu, .revealInFinder,
-             .copyCueText, .copyCueGroupText, .copyDeepLink, .getInfo,
+             .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink, .getInfo,
              .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching,
              .editExcerptList, .copyCollage, .exportCollage:
             .overlay
@@ -471,7 +472,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             .allMoreMenuSurfaces
         case .revealInFinder:
             [.allCueSurfaces, .allVideoSurfaces]
-        case .copyCueGroupText:
+        case .copyCueGroupText, .copyCueGroupDeepLink:
             [.playbackOverlayCuePlaylist, .commandPanelSearch]
         case .getInfo, .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching:
             .allVideoSurfaces
@@ -544,6 +545,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_G))
         case .copyDeepLink:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_X))
+        case .copyCueGroupDeepLink:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_D))
         case .getInfo:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_I))
         case .editCover:

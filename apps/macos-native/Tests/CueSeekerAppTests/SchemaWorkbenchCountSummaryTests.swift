@@ -97,20 +97,20 @@ func schemaWorkbenchFormatsSearchAndSelectionCounts() {
         }
     }
 
-    // Batch Deep Link copy toast selects singular for 1 item and plural for multiple items.
-    let deepLinkToastExpectations: [(AppLanguage, String, String)] = [
-        (.english, "Deep Link Copied", "Deep Links Copied"),
-        (.simplifiedChinese, "已复制 Deep Link", "已复制 Deep Links"),
-        (.traditionalChinese, "已拷貝 Deep Link", "已拷貝 Deep Links"),
+    // Deep Link copy toasts use unified trilingual copy; batch Copy Deep Links stays fixed plural.
+    let deepLinkToastExpectations: [(AppLanguage, cue: String, cueGroup: String, batch: String)] = [
+        (.english, "Cue Deep Link Copied", "Cue Group Deep Link Copied", "Deep Links Copied"),
+        (.simplifiedChinese, "已复制台词深度链接", "已复制台词组深度链接", "已复制深度链接"),
+        (.traditionalChinese, "已拷貝台詞深度連結", "已拷貝台詞組深度連結", "已拷貝深度連結"),
     ]
-    for (language, expectedSingular, expectedPlural) in deepLinkToastExpectations {
-        AppLocalization.apply(language)
-        let singleRequest = TableToastRequest.copyDeepLinks(count: 1)
-        let multiRequest = TableToastRequest.copyDeepLinks(count: 2)
-        #expect(singleRequest.scenarioID == "table.selection.copy_deep_links")
-        #expect(singleRequest.message == expectedSingular)
-        #expect(multiRequest.scenarioID == "table.selection.copy_deep_links")
-        #expect(multiRequest.message == expectedPlural)
+    for entry in deepLinkToastExpectations {
+        AppLocalization.apply(entry.0)
+        #expect(TableToastRequest.copyDeepLink.scenarioID == "table.row.copy_deep_link")
+        #expect(TableToastRequest.copyDeepLink.message == entry.cue)
+        #expect(TableToastRequest.copyCueGroupDeepLink.scenarioID == "table.row.copy_cue_group_deep_link")
+        #expect(TableToastRequest.copyCueGroupDeepLink.message == entry.cueGroup)
+        #expect(TableToastRequest.copyDeepLinks.scenarioID == "table.selection.copy_deep_links")
+        #expect(TableToastRequest.copyDeepLinks.message == entry.batch)
     }
 }
 

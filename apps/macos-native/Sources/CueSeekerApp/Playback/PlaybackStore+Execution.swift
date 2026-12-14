@@ -1243,6 +1243,7 @@ extension PlaybackStore {
         shortcutSurface: PlaybackShortcutSurface,
         cueText: String,
         cueGroupCopyText: String?,
+        cueGroupDeepLinkInputs: [(cueText: String, cueID: Int64)] = [],
         subtitlePath: String,
         cueID: Int64?,
         actionContext: PlaybackSubtitleFocusActionContext?,
@@ -1284,6 +1285,7 @@ extension PlaybackStore {
                         shortcutSurface: shortcutSurface,
                         cueText: cueText,
                         cueGroupCopyText: cueGroupCopyText,
+                        cueGroupDeepLinkInputs: cueGroupDeepLinkInputs,
                         subtitlePath: subtitlePath,
                         cueID: cueID,
                         isTargetInLibrary: isTargetInLibrary
@@ -1291,12 +1293,13 @@ extension PlaybackStore {
                 }
             )
             return true
-        case .revealInFinder, .copyCueText, .copyCueGroupText, .copyCueMarkdownLink:
+        case .revealInFinder, .copyCueText, .copyCueGroupText, .copyCueMarkdownLink, .copyCueGroupDeepLink:
             guard let shortcut = action.shortcutAction,
                   let item = cueFooterMoreMenuItems(
                       shortcutSurface: shortcutSurface,
                       cueText: cueText,
                       cueGroupCopyText: cueGroupCopyText,
+                      cueGroupDeepLinkInputs: cueGroupDeepLinkInputs,
                       subtitlePath: subtitlePath,
                       cueID: cueID,
                       isTargetInLibrary: isTargetInLibrary
@@ -1343,10 +1346,26 @@ extension PlaybackStore {
         )
     }
 
+    private func copySharedPlaybackCueGroupDeepLinks(
+        cues: [(cueText: String, cueID: Int64)],
+        cueID: Int64?,
+        isTargetInLibrary: () -> Bool
+    ) {
+        if cueID != nil, !isTargetInLibrary() {
+            toast.show(PlaybackToastRequest.cueNotInLibrary)
+            return
+        }
+        let copied = CueClipboard.copyDeepLinks(cues, to: .general)
+        toast.show(
+            PlaybackToastRequest.subtitleGroupDeepLinkCopy(copied: copied)
+        )
+    }
+
     private func cueFooterMoreMenuItems(
         shortcutSurface: PlaybackShortcutSurface,
         cueText: String,
         cueGroupCopyText: String?,
+        cueGroupDeepLinkInputs: [(cueText: String, cueID: Int64)],
         subtitlePath: String,
         cueID: Int64?,
         isTargetInLibrary: @escaping () -> Bool
@@ -1392,6 +1411,19 @@ extension PlaybackStore {
                 isTargetInLibrary: isTargetInLibrary
             )
         })
+        if showsCueGroup, cueGroupCopyText != nil {
+            items.append(WorkbenchCardMenuItem(
+                title: L("row_menu.copy_cue_group_deep_link"),
+                icon: .linkSimple,
+                shortcutAction: .copyCueGroupDeepLink
+            ) { [weak self] in
+                self?.copySharedPlaybackCueGroupDeepLinks(
+                    cues: cueGroupDeepLinkInputs,
+                    cueID: cueID,
+                    isTargetInLibrary: isTargetInLibrary
+                )
+            })
+        }
         return items
     }
 
@@ -1472,6 +1504,7 @@ extension PlaybackStore {
                     shortcutSurface: shortcutSurface,
                     cueText: target.primaryCueText,
                     cueGroupCopyText: target.cueGroupCopyText,
+                    cueGroupDeepLinkInputs: target.cueGroupDeepLinkInputs,
                     subtitlePath: target.subtitlePath,
                     cueID: target.cueID,
                     isTargetInLibrary: { [weak self] in
@@ -1497,6 +1530,7 @@ extension PlaybackStore {
                         shortcutSurface: .commandPanelSearch,
                         cueText: result.content,
                         cueGroupCopyText: item.cueGroupCopyText,
+                        cueGroupDeepLinkInputs: item.additionalCueDeepLinkInputs,
                         subtitlePath: result.subtitlePath,
                         cueID: result.entryID,
                         isTargetInLibrary: { [weak self] in

@@ -112,8 +112,9 @@
 "row_menu.play" = "Play";
 "row_menu.save_to_excerpt" = "Save to Excerpt List";
 "row_menu.copy_cue_text" = "Copy Cue Text";
-"row_menu.copy_deep_link" = "Copy Deep Link";
 "row_menu.copy_cue_group_text" = "Copy Cue Group Text";
+"row_menu.copy_deep_link" = "Copy Cue Deep Link";
+"row_menu.copy_cue_group_deep_link" = "Copy Cue Group Deep Link";
 "row_menu.move_to" = "Move to";
 "row_menu.duplicate_to" = "Duplicate to";
 "row_menu.remove_excerpt" = "Remove Cue";
@@ -237,8 +238,9 @@
 "toast.excerpt.duplicate_failed" = "Couldn’t duplicate the cue";
 "toast.excerpt.already_exists" = "This cue already exists in “%@”";
 "toast.table.cue_text_copied" = "Cue Text Copied";
-"toast.table.deep_link_copied" = "Deep Link Copied";
 "toast.table.cue_group_text_copied" = "Cue Group Text Copied";
+"toast.table.cue_deep_link_copied" = "Cue Deep Link Copied";
+"toast.table.cue_group_deep_link_copied" = "Cue Group Deep Link Copied";
 "toast.table.deep_links_copied" = "Deep Links Copied";
 "toast.table.table_copied" = "Table Copied";
 "toast.cue_not_in_library" = "Cue Not in Library";
@@ -274,12 +276,12 @@
 "playback.auto_pause" = "Auto Pause";
 "playback.auto_switch" = "Auto Switch";
 "playback.cue_queue.source_label" = "Source:";
+"playback.cue_queue.source.deep_link" = "Deep Link";
 
 /* Playback HUD */
 "playback.hud.cue_text_copied" = "Cue Text Copied";
 "playback.hud.selected_text_copied" = "Selected Text Copied";
 "playback.hud.screenshot_copied" = "Screenshot Copied";
-"playback.hud.deep_link_copied" = "Deep Link Copied";
 "playback.hud.copy_failed" = "Copy Failed";
 "playback.error.video_load_failed" = "Couldn’t load the video file: %@";
 "playback.error.subtitle_load_failed" = "Couldn’t load the subtitle file: %@";
@@ -440,7 +442,8 @@
 "settings.shortcuts.action.revealInFinder" = "Reveal in Finder";
 "settings.shortcuts.action.copyCueText" = "Copy Cue Text";
 "settings.shortcuts.action.copyCueGroupText" = "Copy Cue Group Text";
-"settings.shortcuts.action.copyDeepLink" = "Copy Deep Link";
+"settings.shortcuts.action.copyDeepLink" = "Copy Cue Deep Link";
+"settings.shortcuts.action.copyCueGroupDeepLink" = "Copy Cue Group Deep Link";
 "settings.shortcuts.action.getInfo" = "Get Info";
 "settings.shortcuts.action.editCover" = "Edit Cover";
 "settings.shortcuts.action.markAsFinished" = "Mark as Finished";

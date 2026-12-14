@@ -7,6 +7,7 @@ enum PlaybackSubtitleFocusAction: CaseIterable, Equatable, Sendable {
     case copyCueText
     case copyCueGroupText
     case copyCueMarkdownLink
+    case copyCueGroupDeepLink
     case playFromThisCue
 
     var shortcutAction: PlaybackShortcutAction? {
@@ -17,6 +18,7 @@ enum PlaybackSubtitleFocusAction: CaseIterable, Equatable, Sendable {
         case .copyCueText: .copyCueText
         case .copyCueGroupText: .copyCueGroupText
         case .copyCueMarkdownLink: .copyDeepLink
+        case .copyCueGroupDeepLink: .copyCueGroupDeepLink
         case .playFromThisCue: nil
         }
     }
@@ -50,6 +52,15 @@ enum PlaybackSubtitleFocusActionTarget: Equatable, Sendable {
             nil
         case .playlist(let item):
             item.cueGroupCopyText
+        }
+    }
+
+    var cueGroupDeepLinkInputs: [(cueText: String, cueID: Int64)] {
+        switch self {
+        case .current:
+            []
+        case .playlist(let item):
+            item.additionalCueDeepLinkInputs
         }
     }
 

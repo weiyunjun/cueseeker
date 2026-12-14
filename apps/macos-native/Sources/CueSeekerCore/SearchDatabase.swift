@@ -295,6 +295,7 @@ public final class SearchDatabase: @unchecked Sendable {
                         $0.id == item.cueLineRecord.id
                     } ?? 0,
                     cueGroupLines: groupRecords.map(\.line.content),
+                    cueGroupCueIDs: groupRecords.count == 1 ? [] : groupRecords.map(\.id),
                     displayLanguages: item.displayLanguages
                 )
             ).result
@@ -406,6 +407,7 @@ public final class SearchDatabase: @unchecked Sendable {
                     cueLineRecord: cueRecord,
                     primaryGroupIndex: groupRecords.firstIndex { $0.id == cueID } ?? 0,
                     cueGroupLines: groupRecords.map(\.line.content),
+                    cueGroupCueIDs: groupRecords.count == 1 ? [] : groupRecords.map(\.id),
                     displayLanguages: languages
                 )
             ).result
@@ -1233,6 +1235,7 @@ public final class SearchDatabase: @unchecked Sendable {
         let cueLineRecord: SubtitleCueLineRecord
         let primaryGroupIndex: Int
         let cueGroupLines: [String]
+        let cueGroupCueIDs: [Int64]
         let displayLanguages: Set<SubtitleLanguageCode>
     }
 
@@ -1309,6 +1312,7 @@ public final class SearchDatabase: @unchecked Sendable {
     ) -> [OrderedSearchResult] {
         var results: [OrderedSearchResult] = []
         var lazyCueGroupLines: [String]?
+        var lazyCueGroupCueIDs: [Int64]?
         let hasFilterSet = !filterSet.isEffectivelyEmpty
 
         for (index, record) in cueLineRecords.enumerated() {
@@ -1332,14 +1336,20 @@ public final class SearchDatabase: @unchecked Sendable {
 
             let singleLineArray = [record.content]
             let cueGroupLines: [String]
+            let cueGroupCueIDs: [Int64]
             if cueLineRecords.count == 1 {
                 cueGroupLines = singleLineArray
-            } else if let existing = lazyCueGroupLines {
-                cueGroupLines = existing
+                cueGroupCueIDs = []
+            } else if let existingLines = lazyCueGroupLines, let existingCueIDs = lazyCueGroupCueIDs {
+                cueGroupLines = existingLines
+                cueGroupCueIDs = existingCueIDs
             } else {
-                let computed = cueLineRecords.map(\.content)
-                lazyCueGroupLines = computed
-                cueGroupLines = computed
+                let computedLines = cueLineRecords.map(\.content)
+                let computedCueIDs = cueLineRecords.map(\.id)
+                lazyCueGroupLines = computedLines
+                lazyCueGroupCueIDs = computedCueIDs
+                cueGroupLines = computedLines
+                cueGroupCueIDs = computedCueIDs
             }
 
             results.append(
@@ -1364,6 +1374,7 @@ public final class SearchDatabase: @unchecked Sendable {
                         content: record.content,
                         cueLines: singleLineArray,
                         cueGroupLines: cueGroupLines,
+                        cueGroupCueIDs: cueGroupCueIDs,
                         languages: displayLanguages
                     ),
                     order: fileMetadata.order
@@ -1399,6 +1410,7 @@ public final class SearchDatabase: @unchecked Sendable {
                 content: cue.line.content,
                 cueLines: [cue.line.content],
                 cueGroupLines: match.cueGroupLines,
+                cueGroupCueIDs: match.cueGroupCueIDs,
                 languages: match.displayLanguages
             ),
             order: candidate.order

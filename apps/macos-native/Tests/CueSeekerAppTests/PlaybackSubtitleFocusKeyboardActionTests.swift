@@ -831,7 +831,7 @@ func subtitleFocusCopyKeyCopiesExactCueAndKeepsPausedSession() async throws {
         )
         #expect(
             app.toast.visibleItems.last?.request.message
-                == "Deep Link Copied"
+                == "Cue Deep Link Copied"
         )
         #expect(app.playback.playbackViewModel?.feedback == nil)
 
@@ -1372,12 +1372,15 @@ func playlistItemCueGroupCopyTextContainsOnlyAdditionalCuesInDisplayOrder() {
         content: "Second line",
         cueLines: ["Second line"],
         cueGroupLines: ["First line", "Second line", "Third line"],
+        cueGroupCueIDs: [54, 55, 56],
         searchRank: 0
     )
     let item = PlaybackPlaylistItem(searchResult: result, ordinal: 0)
     #expect(item.primaryCueText == "Second line")
     #expect(item.additionalCueTexts == ["First line", "Third line"])
     #expect(item.cueGroupCopyText == "First line\nThird line")
+    #expect(item.additionalCueDeepLinkInputs.map(\.cueText) == ["First line", "Third line"])
+    #expect(item.additionalCueDeepLinkInputs.map(\.cueID) == [54, 56])
 
     let singleResult = keyboardActionPlaylistSearchResult(
         id: 56,
@@ -1389,6 +1392,193 @@ func playlistItemCueGroupCopyTextContainsOnlyAdditionalCuesInDisplayOrder() {
     let singleItem = PlaybackPlaylistItem(searchResult: singleResult, ordinal: 0)
     #expect(singleItem.additionalCueTexts.isEmpty)
     #expect(singleItem.cueGroupCopyText == nil)
+    #expect(singleItem.additionalCueDeepLinkInputs.isEmpty)
+}
+
+@MainActor
+@Test
+func cueGroupDeepLinkShortcutAndFooterMenuFollowShowCueGroupAndLibraryMembership() async throws {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.english)
+
+    try await withKeyboardActionApp { app, database in
+        try database.replaceCueGroups(
+            subtitleFile: URL(fileURLWithPath: "/Media/GroupShow.ass"),
+            videoFile: URL(fileURLWithPath: "/Media/GroupShow.mkv"),
+            format: .ass,
+            cueGroups: [
+                SubtitleCueGroup(
+                    sequenceNumber: nil,
+                    startTimecode: "0:00:12.00",
+                    endTimecode: "0:00:12.90",
+                    startMilliseconds: 12_000,
+                    endMilliseconds: 12_900,
+                    searchContent: "group cue top\ngroup cue mid\ngroup cue bot",
+                    cueLines: [
+                        SubtitleCueLine(
+                            eventIndex: 1,
+                            sourceFormat: .ass,
+                            sourceStyle: "Default",
+                            sourceLayer: 0,
+                            startTimecode: "0:00:12.00",
+                            endTimecode: "0:00:12.90",
+                            startMilliseconds: 12_000,
+                            endMilliseconds: 12_900,
+                            content: "group cue top",
+                            displayX: nil,
+                            displayY: nil,
+                            displayOrder: 0
+                        ),
+                        SubtitleCueLine(
+                            eventIndex: 2,
+                            sourceFormat: .ass,
+                            sourceStyle: "Default",
+                            sourceLayer: 0,
+                            startTimecode: "0:00:12.00",
+                            endTimecode: "0:00:12.90",
+                            startMilliseconds: 12_000,
+                            endMilliseconds: 12_900,
+                            content: "group cue mid",
+                            displayX: nil,
+                            displayY: nil,
+                            displayOrder: 1
+                        ),
+                        SubtitleCueLine(
+                            eventIndex: 3,
+                            sourceFormat: .ass,
+                            sourceStyle: "Default",
+                            sourceLayer: 0,
+                            startTimecode: "0:00:12.00",
+                            endTimecode: "0:00:12.90",
+                            startMilliseconds: 12_000,
+                            endMilliseconds: 12_900,
+                            content: "group cue bot",
+                            displayX: nil,
+                            displayY: nil,
+                            displayOrder: 2
+                        ),
+                    ]
+                ),
+            ]
+        )
+        let searchDB = try SearchDatabase(path: database.path)
+        let groupResults = try searchDB.searchPage("group cue mid", limit: 10, cursor: .start).results
+        let groupResult = try #require(groupResults.first { $0.cueGroupLines.count == 3 })
+        #expect(groupResult.primaryGroupIndex == 1)
+        let expectedGroupLink = [
+            "[group cue top](cueseeker://cue?id=\(groupResult.cueGroupCueIDs[0]))",
+            "[group cue bot](cueseeker://cue?id=\(groupResult.cueGroupCueIDs[2]))",
+        ].joined(separator: "\n")
+
+        // 1. Playback Overlay -> Playlist: gated by Show Cue Group, live More menu, D copies additional cues only.
+        let playlistItem = PlaybackPlaylistItem(searchResult: groupResult, ordinal: 0)
+        let (session, _) = try await beginKeyboardActionPlaylistSession(app: app, item: playlistItem)
+        app.settings.cueGroupPresentation.set(false)
+        NSPasteboard.general.clearContents()
+
+        app.playback.toggleFooterMoreMenu(on: .playbackOverlay)
+        #expect(
+            app.playback.footerMoreMenu?.items.compactMap(\.shortcutAction)
+                == [.revealInFinder, .copyCueText, .copyDeepLink]
+        )
+        app.playback.closeFooterMoreMenu()
+        #expect(!app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0)) // D with Show Cue Group OFF
+
+        app.settings.cueGroupPresentation.set(true)
+        app.playback.toggleFooterMoreMenu(on: .playbackOverlay)
+        #expect(
+            app.playback.footerMoreMenu?.items.compactMap(\.shortcutAction)
+                == [.revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink]
+        )
+        // Toggling Show Cue Group while More menu stays open updates items live.
+        app.settings.cueGroupPresentation.set(false)
+        #expect(
+            app.playback.footerMoreMenu?.items.compactMap(\.shortcutAction)
+                == [.revealInFinder, .copyCueText, .copyDeepLink]
+        )
+        app.settings.cueGroupPresentation.set(true)
+        #expect(
+            app.playback.footerMoreMenu?.items.compactMap(\.shortcutAction)
+                == [.revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink]
+        )
+        app.playback.closeFooterMoreMenu()
+
+        #expect(app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0)) // D with Show Cue Group ON
+        #expect(NSPasteboard.general.string(forType: .string) == expectedGroupLink)
+        #expect(app.toast.visibleItems.last?.request.message == "Cue Group Deep Link Copied")
+
+        // 2. Playback Overlay -> Current never shows Copy Cue Group Deep Link and rejects D.
+        #expect(session.selectModule(.current))
+        app.playback.toggleFooterMoreMenu(on: .playbackOverlay)
+        #expect(
+            app.playback.footerMoreMenu?.items.compactMap(\.shortcutAction)
+                == [.revealInFinder, .copyCueText, .copyDeepLink]
+        )
+        app.playback.closeFooterMoreMenu()
+        #expect(!app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0))
+        app.playback.releaseSubtitleFocusSession(session)
+
+        // 3. Command Panel -> Search Results: D copies cue group links when in library and intercepts when out of library.
+        app.search.replaceResultState(
+            results: [groupResult],
+            orderedCueIDs: [groupResult.entryID],
+            status: .completed,
+            totalCount: 1,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: 1,
+            knownFileCount: 1,
+            hasMore: false
+        )
+        app.playback.isPlaybackSurfaceExpanded = true
+        #expect(app.presentPlaybackCommandPanelSearch(query: "group cue mid", startsSearch: false))
+        NSPasteboard.general.clearContents()
+        app.settings.cueGroupPresentation.set(false)
+        #expect(!app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0))
+
+        app.settings.cueGroupPresentation.set(true)
+        #expect(app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0))
+        #expect(NSPasteboard.general.string(forType: .string) == expectedGroupLink)
+        #expect(app.toast.visibleItems.last?.request.message == "Cue Group Deep Link Copied")
+
+        // Stale result no longer in library intercepts without touching clipboard.
+        let staleResult = SubtitleSearchResult(
+            entryID: 999_999,
+            cueGroupID: 999_999,
+            cueEventIndex: 1,
+            cueDisplayOrder: 0,
+            primaryGroupIndex: 0,
+            subtitlePath: "/Media/Removed.ass",
+            subtitleFormat: .ass,
+            videoPath: "/Media/Removed.mkv",
+            videoName: "Removed.mkv",
+            displayTitle: "Removed",
+            startMilliseconds: 1_000,
+            endMilliseconds: 2_000,
+            content: "Removed primary",
+            cueLines: ["Removed primary"],
+            cueGroupLines: ["Removed primary", "Removed sibling"],
+            cueGroupCueIDs: [999_999, 1_000_000],
+            searchRank: 0
+        )
+        app.search.replaceResultState(
+            results: [staleResult],
+            orderedCueIDs: [staleResult.entryID],
+            status: .completed,
+            totalCount: 1,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: 1,
+            knownFileCount: 1,
+            hasMore: false
+        )
+        app.synchronizePlaybackCommandPanelSearchResults()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("preserve-clipboard", forType: .string)
+        #expect(app.handlePlaybackKeyDown(keyCode: 2, modifierFlagsRawValue: 0))
+        #expect(NSPasteboard.general.string(forType: .string) == "preserve-clipboard")
+        #expect(app.toast.visibleItems.last?.request.message == "Cue Not in Library")
+    }
 }
 }
 

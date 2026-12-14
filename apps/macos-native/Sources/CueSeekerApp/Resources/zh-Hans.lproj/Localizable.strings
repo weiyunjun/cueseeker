@@ -93,7 +93,7 @@
 "table.search_empty_hint" = "输入关键词以搜索台词。";
 "table.search_no_results" = "未找到匹配的台词。";
 "table.toolbar.anki" = "导出到 Anki";
-"table.toolbar.copy_deep_links" = "复制 Deep Links";
+"table.toolbar.copy_deep_links" = "复制深度链接";
 "table.toolbar.copy_table" = "复制表格";
 "table.toolbar.exit" = "退出";
 "search.sort.default" = "默认排序";
@@ -112,8 +112,9 @@
 "row_menu.play" = "播放";
 "row_menu.save_to_excerpt" = "保存到摘录集";
 "row_menu.copy_cue_text" = "复制台词文本";
-"row_menu.copy_deep_link" = "复制 Deep Link";
 "row_menu.copy_cue_group_text" = "复制台词组文本";
+"row_menu.copy_deep_link" = "复制台词深度链接";
+"row_menu.copy_cue_group_deep_link" = "复制台词组深度链接";
 "row_menu.move_to" = "移动到";
 "row_menu.duplicate_to" = "复制到";
 "row_menu.remove_excerpt" = "移除台词";
@@ -237,9 +238,10 @@
 "toast.excerpt.duplicate_failed" = "复制台词出错";
 "toast.excerpt.already_exists" = "“%@”中已存在该台词";
 "toast.table.cue_text_copied" = "已复制台词文本";
-"toast.table.deep_link_copied" = "已复制 Deep Link";
 "toast.table.cue_group_text_copied" = "已复制台词组文本";
-"toast.table.deep_links_copied" = "已复制 Deep Links";
+"toast.table.cue_deep_link_copied" = "已复制台词深度链接";
+"toast.table.cue_group_deep_link_copied" = "已复制台词组深度链接";
+"toast.table.deep_links_copied" = "已复制深度链接";
 "toast.table.table_copied" = "已复制表格";
 "toast.cue_not_in_library" = "台词不在媒体库中";
 "toast.cues_not_in_library" = "台词不在媒体库中";
@@ -248,7 +250,7 @@
 "toast.library.subtitle_not_in_library" = "字幕不在媒体库中";
 "toast.library.excerpt_list_not_in_library" = "摘录集不在媒体库中";
 "toast.library.folder_not_found" = "找不到文件夹";
-"toast.deep_link.invalid" = "无效的 Deep Link";
+"toast.deep_link.invalid" = "无效的深度链接";
 "toast.deep_link.close_dialog_first" = "请先关闭当前弹窗";
 "toast.deep_link.close_command_panel_first" = "请先关闭命令面板";
 
@@ -274,12 +276,12 @@
 "playback.auto_pause" = "自动暂停";
 "playback.auto_switch" = "自动切换";
 "playback.cue_queue.source_label" = "来源：";
+"playback.cue_queue.source.deep_link" = "深度链接";
 
 /* Playback HUD */
 "playback.hud.cue_text_copied" = "已复制台词文本";
 "playback.hud.selected_text_copied" = "已复制选中文本";
 "playback.hud.screenshot_copied" = "已复制截图";
-"playback.hud.deep_link_copied" = "已复制 Deep Link";
 "playback.hud.copy_failed" = "复制失败";
 "playback.error.video_load_failed" = "无法加载视频文件：%@";
 "playback.error.subtitle_load_failed" = "无法加载字幕文件：%@";
@@ -356,7 +358,7 @@
 
 /* Settings: About category */
 "settings.about.version" = "版本 %@";
-"settings.about.description" = "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、Deep Link、长截图等诸多实用功能。";
+"settings.about.description" = "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、深度链接、长截图等诸多实用功能。";
 "settings.about.update.title" = "版本更新";
 "settings.about.update.check" = "检查更新";
 "settings.about.update.checking" = "正在检查…";
@@ -440,7 +442,8 @@
 "settings.shortcuts.action.revealInFinder" = "在访达中显示";
 "settings.shortcuts.action.copyCueText" = "复制台词文本";
 "settings.shortcuts.action.copyCueGroupText" = "复制台词组文本";
-"settings.shortcuts.action.copyDeepLink" = "复制 Deep Link";
+"settings.shortcuts.action.copyDeepLink" = "复制台词深度链接";
+"settings.shortcuts.action.copyCueGroupDeepLink" = "复制台词组深度链接";
 "settings.shortcuts.action.getInfo" = "显示简介";
 "settings.shortcuts.action.editCover" = "编辑封面";
 "settings.shortcuts.action.markAsFinished" = "标记为已看完";
@@ -654,7 +657,7 @@
 "anki_export.item.cue_group_text" = "台词组文本";
 "anki_export.item.display_title" = "显示标题";
 "anki_export.item.time_range" = "时间范围";
-"anki_export.item.deep_link" = "Deep Link";
+"anki_export.item.deep_link" = "深度链接";
 "anki_export.file_name" = "文件名";
 "anki_export.location" = "位置";
 "anki_export.choose_folder" = "选择文件夹";

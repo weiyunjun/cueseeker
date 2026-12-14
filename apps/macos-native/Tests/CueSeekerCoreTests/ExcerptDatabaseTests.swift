@@ -2477,3 +2477,74 @@ func excerptResidentSnapshotComputesAllSixSortOrdersOnDemandWithEarliestTieBreak
     #expect(snapshot.relations(for: .fewestCharacters).map(\.id) == [1, 3, 2])
     #expect(snapshot.relations(for: .mostCharacters).map(\.id) == [2, 1, 3])
 }
+
+@Test
+func excerptResidentSnapshotAndCuePresentationPreserveCueGroupCueIDs() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+
+    let subtitleFile = URL(fileURLWithPath: "/Media/ExcerptGroup/EP01.ass")
+    let videoFile = URL(fileURLWithPath: "/Media/ExcerptGroup/EP01.mkv")
+    try indexing.replaceCueGroups(
+        subtitleFile: subtitleFile,
+        videoFile: videoFile,
+        format: .ass,
+        cueGroups: [
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:01.00",
+                endTimecode: "0:00:03.00",
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_000,
+                searchContent: "exgroup top\nexgroup mid\nexgroup bot",
+                cueLines: [
+                    testCueLine(eventIndex: 1, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "exgroup top", displayOrder: 0),
+                    testCueLine(eventIndex: 2, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "exgroup mid", displayOrder: 1),
+                    testCueLine(eventIndex: 3, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "exgroup bot", displayOrder: 2),
+                ]
+            ),
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:05.00",
+                endTimecode: "0:00:06.00",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_000,
+                searchContent: "exgroup solo",
+                cueLines: [
+                    testCueLine(eventIndex: 4, startMilliseconds: 5_000, endMilliseconds: 6_000, content: "exgroup solo", displayOrder: 0),
+                ]
+            ),
+        ]
+    )
+
+    let searchResults = try SearchDatabase(path: databaseURL).searchPage("exgroup", limit: 10, cursor: .start).results
+    #expect(searchResults.count == 4)
+    let groupIDs = searchResults.prefix(3).map(\.entryID)
+    let midCueID = groupIDs[1]
+    let soloCueID = searchResults[3].entryID
+
+    let list = try excerptDB.createExcerptList(name: "Group Links")
+    _ = try excerptDB.upsertExcerpts(cueIDs: [midCueID, soloCueID], listID: list.id)
+
+    let snapshot = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    let byCueID = Dictionary(uniqueKeysWithValues: snapshot.cueContents.map { ($0.cueID, $0) })
+
+    let midContent = try #require(byCueID[midCueID])
+    #expect(midContent.primaryGroupIndex == 1)
+    #expect(midContent.cueGroupLines == ["exgroup top", "exgroup mid", "exgroup bot"])
+    #expect(midContent.cueGroupCueIDs == groupIDs)
+    let midPresentation = ExcerptCuePresentation(cueContent: midContent)
+    #expect(midPresentation.cueGroupTexts == ["exgroup top", "exgroup mid", "exgroup bot"])
+    #expect(midPresentation.cueGroupCueIDs == groupIDs)
+
+    let soloContent = try #require(byCueID[soloCueID])
+    #expect(soloContent.cueGroupLines == ["exgroup solo"])
+    #expect(soloContent.cueGroupCueIDs == [soloCueID])
+    let soloPresentation = ExcerptCuePresentation(cueContent: soloContent)
+    #expect(soloPresentation.cueGroupCueIDs == [soloCueID])
+}
