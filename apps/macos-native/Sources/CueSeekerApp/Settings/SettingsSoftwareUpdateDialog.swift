@@ -24,7 +24,7 @@ struct SettingsSoftwareUpdateDialog: View {
         let _ = localization.language
         let primary = primaryButtonState
         let cardShape = RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius, style: .continuous)
-        let notesText = session.manifest.notes.localizedText(for: AppLocalization.activeLocalizationIdentifier)
+        let notesText = session.manifest.notes.localizedText(for: AppLocalization.activeLocalization)
 
         WorkbenchDialogContainer(
             title: L("settings.about.update.title"),
@@ -118,17 +118,17 @@ struct SettingsSoftwareUpdateDialog: View {
         switch session.phase {
         case .readyToDownload: EmptyView()
         case .readOnlyLocation: warningRow(L("settings.about.update.error.read_only_location"))
-        case .downloading(let received, let total): progressSection(receivedBytes: received, totalBytes: total, errorMessage: nil)
-        case .downloadFailed(let received, let total):
-            progressSection(receivedBytes: received, totalBytes: total, errorMessage: L("settings.about.update.error.download_failed"))
+        case .downloading(let received): progressSection(receivedBytes: received, errorMessage: nil)
+        case .downloadFailed(let received):
+            progressSection(receivedBytes: received, errorMessage: L("settings.about.update.error.download_failed"))
         case .downloaded, .installing:
-            progressSection(receivedBytes: session.manifest.byteSize, totalBytes: session.manifest.byteSize, errorMessage: nil)
+            progressSection(receivedBytes: session.manifest.byteSize, errorMessage: nil)
         case .installFailed: warningRow(L("settings.about.update.error.install_failed"))
         }
     }
 
-    private func progressSection(receivedBytes: Int64, totalBytes: Int64, errorMessage: String?) -> some View {
-        let total = max(Int64(1), totalBytes)
+    private func progressSection(receivedBytes: Int64, errorMessage: String?) -> some View {
+        let total = max(Int64(1), session.manifest.byteSize)
         let received = min(max(Int64(0), receivedBytes), total)
         let fraction = Double(received) / Double(total)
         let percent = min(100, max(0, Int((fraction * 100).rounded())))

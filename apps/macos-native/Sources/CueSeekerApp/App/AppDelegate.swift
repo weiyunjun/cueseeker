@@ -722,7 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
-        appState.settings.handleSettingsWindowWillClose()
+        _ = appState.settings.closeSoftwareUpdateDialogIfAllowed()
         appState.settings.shortcutRecorder.stop()
         _ = appState.workbenchAccessibility.clearSettingsFocus(
             keepTextInputFocus: false

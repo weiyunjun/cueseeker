@@ -219,8 +219,8 @@ final class SettingsStore: ObservableObject {
     struct SoftwareUpdateDialogSession: Identifiable, Equatable {
         enum Phase: Equatable {
             case readOnlyLocation, readyToDownload, installing, installFailed
-            case downloading(receivedBytes: Int64, totalBytes: Int64)
-            case downloadFailed(receivedBytes: Int64, totalBytes: Int64)
+            case downloading(receivedBytes: Int64)
+            case downloadFailed(receivedBytes: Int64)
             case downloaded(fileURL: URL)
         }
         let id = UUID()
@@ -261,7 +261,6 @@ final class SettingsStore: ObservableObject {
     private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?
     private var softwareUpdateDownloadDriver: SoftwareUpdateDownloadDriver?
-    private var activeSoftwareUpdateDownloadID: UUID?
     private var cachedDownloadedUpdate: (manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest, fileURL: URL)?
     private var softwareUpdateInstallTask: Task<Void, Never>?
     private var isTerminatingForSoftwareUpdate = false
@@ -847,8 +846,6 @@ final class SettingsStore: ObservableObject {
         return true
     }
 
-    func handleSettingsWindowWillClose() { _ = closeSoftwareUpdateDialogIfAllowed() }
-
     func handleAppWillTerminate() {
         releaseUpdateTask?.cancel(); releaseUpdateTask = nil
         cancelIncompleteSoftwareUpdateDownload()
@@ -867,7 +864,6 @@ final class SettingsStore: ObservableObject {
     }
 
     private func cancelIncompleteSoftwareUpdateDownload() {
-        activeSoftwareUpdateDownloadID = nil
         softwareUpdateDownloadDriver?.cancel()
         softwareUpdateDownloadDriver = nil
     }
@@ -880,29 +876,27 @@ final class SettingsStore: ObservableObject {
         }
         let cacheDir = GitHubReleaseUpdateChecker.updatesCacheDirectoryURL()
         guard (try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)) != nil else {
-            softwareUpdateDialogSession?.phase = .downloadFailed(receivedBytes: 0, totalBytes: manifest.byteSize)
+            softwareUpdateDialogSession?.phase = .downloadFailed(receivedBytes: 0)
             return
         }
-        let downloadID = UUID()
-        let destURL = cacheDir.appendingPathComponent("CueSeeker-\(manifest.version.displayString)-\(downloadID.uuidString).dmg")
-        activeSoftwareUpdateDownloadID = downloadID
-        softwareUpdateDialogSession?.phase = .downloading(receivedBytes: 0, totalBytes: manifest.byteSize)
+        let destURL = cacheDir.appendingPathComponent("CueSeeker-\(manifest.version.displayString)-\(UUID().uuidString).dmg")
+        softwareUpdateDialogSession?.phase = .downloading(receivedBytes: 0)
         _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
 
+        weak var weakDriver: SoftwareUpdateDownloadDriver?
         let driver = SoftwareUpdateDownloadDriver(
             url: manifest.downloadURL, destinationURL: destURL, expectedTotalBytes: manifest.byteSize,
             onProgress: { [weak self] received in
-                guard let self, self.activeSoftwareUpdateDownloadID == downloadID,
+                guard let self, let driver = weakDriver, self.softwareUpdateDownloadDriver === driver,
                       var session = self.softwareUpdateDialogSession, case .downloading = session.phase else { return }
-                session.phase = .downloading(receivedBytes: min(received, manifest.byteSize), totalBytes: manifest.byteSize)
+                session.phase = .downloading(receivedBytes: min(received, manifest.byteSize))
                 self.softwareUpdateDialogSession = session
             },
             onCompletion: { [weak self] succeeded, received in
-                guard let self, self.activeSoftwareUpdateDownloadID == downloadID else {
+                guard let self, let driver = weakDriver, self.softwareUpdateDownloadDriver === driver else {
                     try? FileManager.default.removeItem(at: destURL)
                     return
                 }
-                self.activeSoftwareUpdateDownloadID = nil
                 self.softwareUpdateDownloadDriver = nil
                 if succeeded {
                     self.cachedDownloadedUpdate = (manifest: manifest, fileURL: destURL)
@@ -912,12 +906,13 @@ final class SettingsStore: ObservableObject {
                 } else {
                     try? FileManager.default.removeItem(at: destURL)
                     if var s = self.softwareUpdateDialogSession, s.manifest == manifest {
-                        s.phase = .downloadFailed(receivedBytes: min(received, manifest.byteSize), totalBytes: manifest.byteSize)
+                        s.phase = .downloadFailed(receivedBytes: min(received, manifest.byteSize))
                         self.softwareUpdateDialogSession = s
                     }
                 }
             }
         )
+        weakDriver = driver
         softwareUpdateDownloadDriver = driver
         driver.start()
     }

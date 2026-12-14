@@ -37,7 +37,7 @@ enum AppLocalization {
     static let availableLocalizations = ["en", "zh-Hans", "zh-Hant"]
 
     nonisolated(unsafe) private static var activeBundle = fallbackBundle
-    nonisolated(unsafe) private static var activeLocalization = "en"
+    nonisolated(unsafe) private(set) static var activeLocalization = "en"
 
     static var bundle: Bundle {
         activeBundle
@@ -47,10 +47,6 @@ enum AppLocalization {
     /// language names.
     static var locale: Locale {
         Locale(identifier: activeLocalization)
-    }
-
-    static var activeLocalizationIdentifier: String {
-        activeLocalization
     }
 
     static func apply(_ language: AppLanguage) {

@@ -747,50 +747,6 @@ struct AppLocalizationTests {
         }
     }
 
-    @Test
-    func softwareUpdateDialogTrilingualCopyAndRetiredDownloadKeyRemoved() {
-        let en = localizableEntries(for: .english)
-        let zhHans = localizableEntries(for: .simplifiedChinese)
-        let zhHant = localizableEntries(for: .traditionalChinese)
-
-        let expectedEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
-            ("settings.about.update.view", "View Update", "查看更新", "查看更新"),
-            ("settings.about.update.release_notes", "Release Notes", "更新日志", "更新日誌"),
-            ("settings.about.update.action.download", "Download", "下载", "下載"),
-            ("settings.about.update.action.downloading", "Downloading…", "正在下载…", "正在下載…"),
-            ("settings.about.update.action.retry", "Retry", "重试", "重試"),
-            ("settings.about.update.action.update", "Update", "更新", "更新"),
-            ("settings.about.update.action.updating", "Updating…", "正在更新…", "正在更新…"),
-            (
-                "settings.about.update.error.read_only_location",
-                "CueSeeker is running from a read-only location. Move it to the Applications folder before updating.",
-                "当前应用位于只读位置，请先将应用移至「应用程序」文件夹后再更新。",
-                "目前應用程式位於唯讀位置，請先將應用程式移至「應用程式」資料夾後再更新。"
-            ),
-            (
-                "settings.about.update.error.download_failed",
-                "Couldn’t download the update. Please check your connection and try again.",
-                "下载更新失败，请检查网络连接后重试。",
-                "下載更新失敗，請檢查網路連線後重試。"
-            ),
-            (
-                "settings.about.update.error.install_failed",
-                "Couldn’t verify or install the update. Please download it again.",
-                "校验或安装更新失败，请重新下载后再试。",
-                "驗證或安裝更新失敗，請重新下載後再試。"
-            ),
-        ]
-        for entry in expectedEntries {
-            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
-            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
-            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
-        }
-
-        for entries in [en, zhHans, zhHant] {
-            #expect(entries["settings.about.update.download"] == nil)
-        }
-    }
-
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

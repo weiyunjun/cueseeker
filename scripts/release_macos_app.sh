@@ -107,7 +107,7 @@ xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
 echo "=== Step 6/7: Stapling and verifying notarization on DMG ==="
 xcrun stapler staple "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
-spctl --assess --type open -vv "$DMG_PATH"
+spctl --assess --type open --context context:primary-signature -vv "$DMG_PATH"
 
 echo "=== Step 7/7: Generating latest.json and RELEASE_NOTES.md ==="
 APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist" | tr -d '[:space:]')"
@@ -118,25 +118,57 @@ import hashlib, json, os, re, sys
 
 repo_root, dmg_path, output_dir, raw_version, override_url = sys.argv[1:6]
 version = raw_version.lstrip("vV")
-if not version: sys.exit("error: invalid app version")
+ver_re = re.compile(r"^\d+(?:\.\d+)*$")
+if not ver_re.match(version): sys.exit("error: invalid app version")
 
-def extract_section(filename):
+def ver_key(v):
+    parts = [int(p) for p in v.split(".")]
+    while len(parts) > 1 and parts[-1] == 0: parts.pop()
+    return tuple(parts)
+
+target_key = ver_key(version)
+heading_re = re.compile(r"^##\s+[vV]?(\d+(?:\.\d+)*)(?:\s+.*)?$")
+
+def parse_changelog(filename):
     path = os.path.join(repo_root, filename)
     if not os.path.isfile(path): sys.exit(f"error: missing changelog file: {path}")
-    heading = re.compile(rf"^##\s+[vV]?{re.escape(version)}(?:\s+.*)?$")
-    collecting, lines = False, []
+    sections, cur_ver, cur_key, lines = {}, None, None, []
+    def flush():
+        if cur_key is None: return
+        body = "\n".join(lines).strip()
+        if not body: sys.exit(f"error: empty '## {cur_ver}' section in {filename}")
+        if cur_key in sections: sys.exit(f"error: duplicate version '{cur_ver}' in {filename}")
+        sections[cur_key] = (cur_ver, body)
     with open(path, "r", encoding="utf-8") as fh:
-        for line in fh:
-            s = line.rstrip("\r\n")
-            if not collecting:
-                if heading.match(s): collecting = True
-            elif re.match(r"^#{1,2}\s+", s): break
-            else: lines.append(s)
-    body = "\n".join(lines).strip()
-    if not body: sys.exit(f"error: empty or missing '## {version}' section in {filename}")
-    return body
+        for raw in fh:
+            s = raw.rstrip("\r\n")
+            m = heading_re.match(s)
+            if m:
+                flush()
+                v, k = m.group(1), ver_key(m.group(1))
+                cur_ver, cur_key, lines = (v, k, []) if k <= target_key else (None, None, [])
+            elif re.match(r"^#{1,2}\s+", s):
+                flush()
+                cur_ver = cur_key = None; lines = []
+            elif cur_key is not None:
+                lines.append(s)
+    flush()
+    return sections
 
-notes = {k: extract_section(f) for k, f in [("en", "CHANGELOG.md"), ("zh-Hans", "CHANGELOG.zh-Hans.md"), ("zh-Hant", "CHANGELOG.zh-Hant.md")]}
+langs = [("en", "CHANGELOG.md"), ("zh-Hans", "CHANGELOG.zh-Hans.md"), ("zh-Hant", "CHANGELOG.zh-Hant.md")]
+parsed = {lang: parse_changelog(fname) for lang, fname in langs}
+en_keys = set(parsed["en"])
+if target_key not in en_keys: sys.exit(f"error: missing '## {version}' section in CHANGELOG.md")
+if en_keys != set(parsed["zh-Hans"]) or en_keys != set(parsed["zh-Hant"]):
+    sys.exit("error: version sets do not match across CHANGELOG*.md files")
+
+releases = [
+    {
+        "version": version if k == target_key else parsed["en"][k][0],
+        "notes": {lang: parsed[lang][k][1] for lang, _ in langs},
+    }
+    for k in sorted(en_keys, reverse=True)
+]
 digest = hashlib.sha256()
 with open(dmg_path, "rb") as fh:
     for chunk in iter(lambda: fh.read(1024 * 1024), b""): digest.update(chunk)
@@ -145,14 +177,15 @@ if size <= 0: sys.exit(f"error: invalid DMG size for {dmg_path}")
 
 download_url = override_url.strip() or f"https://github.com/weiyunjun/cueseeker/releases/download/v{version}/CueSeeker.dmg"
 with open(os.path.join(output_dir, "latest.json"), "w", encoding="utf-8") as fh:
-    json.dump({"version": version, "url": download_url, "size": size, "sha256": digest.hexdigest(), "notes": notes}, fh, ensure_ascii=False, indent=2)
+    json.dump({"version": version, "url": download_url, "size": size, "sha256": digest.hexdigest(), "releases": releases}, fh, ensure_ascii=False, indent=2)
     fh.write("\n")
 
+latest_notes = releases[0]["notes"]
 with open(os.path.join(output_dir, "RELEASE_NOTES.md"), "w", encoding="utf-8") as fh:
     fh.write(
-        f"{notes['en']}\n\n"
-        f"<details>\n<summary>简体中文</summary>\n\n{notes['zh-Hans']}\n\n</details>\n\n"
-        f"<details>\n<summary>繁體中文</summary>\n\n{notes['zh-Hant']}\n\n</details>\n"
+        f"{latest_notes['en']}\n\n"
+        f"<details>\n<summary>简体中文</summary>\n\n{latest_notes['zh-Hans']}\n\n</details>\n\n"
+        f"<details>\n<summary>繁體中文</summary>\n\n{latest_notes['zh-Hant']}\n\n</details>\n"
     )
 PY
 

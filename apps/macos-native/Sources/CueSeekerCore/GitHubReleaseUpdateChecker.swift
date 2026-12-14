@@ -90,21 +90,25 @@ public enum GitHubReleaseUpdateChecker {
     }
 
     private struct ManifestPayload: Decodable {
-        struct NotesPayload: Decodable {
-            let en, zhHans, zhHant: String
-            private enum CodingKeys: String, CodingKey { case en, zhHans = "zh-Hans", zhHant = "zh-Hant" }
+        struct ReleaseEntryPayload: Decodable {
+            struct NotesPayload: Decodable {
+                let en, zhHans, zhHant: String
+                private enum CodingKeys: String, CodingKey { case en, zhHans = "zh-Hans", zhHant = "zh-Hant" }
+            }
+            let version: String
+            let notes: NotesPayload
         }
         let version, url, sha256: String
         let size: Int64
-        let notes: NotesPayload
+        let releases: [ReleaseEntryPayload]
     }
 
-    public static func isLoopbackHost(_ host: String?) -> Bool {
+    private static func isLoopbackHost(_ host: String?) -> Bool {
         let lowercased = host?.lowercased()
         return lowercased == "127.0.0.1" || lowercased == "localhost"
     }
 
-    public static func isValidRemoteURL(_ url: URL, allowsLoopbackHTTP: Bool) -> Bool {
+    private static func isValidRemoteURL(_ url: URL, allowsLoopbackHTTP: Bool) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return false }
         return scheme == "https" || (allowsLoopbackHTTP && scheme == "http" && isLoopbackHost(host))
     }
@@ -118,7 +122,7 @@ public enum GitHubReleaseUpdateChecker {
         return (url, isLoopbackHost(url.host))
     }
 
-    public static func isValidLowercaseSHA256(_ value: String) -> Bool {
+    private static func isValidLowercaseSHA256(_ value: String) -> Bool {
         value.count == 64 && value.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
     }
 
@@ -127,7 +131,7 @@ public enum GitHubReleaseUpdateChecker {
         String(format: "%.1f MB", locale: Locale(identifier: "en_US_POSIX"), Double(max(Int64(0), byteCount)) / 1_000_000.0)
     }
 
-    public static func sha256Hex(ofFileAt fileURL: URL) throws -> String {
+    private static func sha256Hex(ofFileAt fileURL: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         var hasher = SHA256()
@@ -164,7 +168,7 @@ public enum GitHubReleaseUpdateChecker {
 
     /// Checks whether the running bundle can be replaced in place before downloading.
     public static func canReplaceBundleInPlace(
-        bundleURL: URL, fileManager: FileManager = .default, isVolumeReadOnly: ((URL) -> Bool?)? = nil
+        bundleURL: URL, fileManager: FileManager = .default
     ) -> Bool {
         let url = bundleURL.standardizedFileURL
         guard url.pathExtension.lowercased() == "app",
@@ -173,8 +177,9 @@ public enum GitHubReleaseUpdateChecker {
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { return false }
         let parentURL = url.deletingLastPathComponent()
-        let readOnly: (URL) -> Bool? = isVolumeReadOnly ?? { try? $0.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly }
-        guard readOnly(url) != true, readOnly(parentURL) != true else { return false }
+        guard (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) != true,
+              (try? parentURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) != true
+        else { return false }
         return fileManager.isWritableFile(atPath: url.path) && fileManager.isWritableFile(atPath: parentURL.path)
     }
 
@@ -205,14 +210,42 @@ public enum GitHubReleaseUpdateChecker {
               let remoteVersion = SemanticVersion(string: payload.version),
               let localVersion = SemanticVersion(string: currentVersion),
               payload.size > 0, isValidLowercaseSHA256(payload.sha256),
-              !payload.notes.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let downloadURL = URL(string: payload.url.trimmingCharacters(in: .whitespacesAndNewlines)),
-              isValidRemoteURL(downloadURL, allowsLoopbackHTTP: allowsLoopbackHTTP)
+              isValidRemoteURL(downloadURL, allowsLoopbackHTTP: allowsLoopbackHTTP),
+              !payload.releases.isEmpty
         else { return .failed }
+
+        var parsedReleases: [(version: SemanticVersion, notes: ReleaseNotes)] = []
+        parsedReleases.reserveCapacity(payload.releases.count)
+        for entry in payload.releases {
+            guard let entryVersion = SemanticVersion(string: entry.version),
+                  !parsedReleases.contains(where: { $0.version == entryVersion }),
+                  !entry.notes.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return .failed }
+            parsedReleases.append((
+                entryVersion,
+                ReleaseNotes(en: entry.notes.en, zhHans: entry.notes.zhHans, zhHant: entry.notes.zhHant)
+            ))
+        }
+        guard parsedReleases.first?.version == remoteVersion else { return .failed }
         guard remoteVersion > localVersion else { return .upToDate }
+
+        let eligible = parsedReleases
+            .filter { $0.version > localVersion && $0.version <= remoteVersion }
+            .sorted { $0.version > $1.version }
+        guard eligible.first?.version == remoteVersion else { return .failed }
+
+        func assemble(_ languageCode: String) -> String {
+            if eligible.count == 1 {
+                return eligible[0].notes.localizedText(for: languageCode)
+            }
+            return eligible
+                .map { "\($0.version.normalizedTagString)\n\($0.notes.localizedText(for: languageCode))" }
+                .joined(separator: "\n\n")
+        }
         return .updateAvailable(ReleaseUpdateManifest(
             version: remoteVersion, downloadURL: downloadURL, byteSize: payload.size, sha256: payload.sha256,
-            notes: ReleaseNotes(en: payload.notes.en, zhHans: payload.notes.zhHans, zhHant: payload.notes.zhHant)
+            notes: ReleaseNotes(en: assemble("en"), zhHans: assemble("zh-Hans"), zhHant: assemble("zh-Hant"))
         ))
     }
 
