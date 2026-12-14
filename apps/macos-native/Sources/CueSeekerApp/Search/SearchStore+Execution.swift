@@ -26,16 +26,22 @@ private final class SearchInterruptibleReadHandle: @unchecked Sendable {
     private let lock = NSLock()
     private let database: SearchDatabase
     private var token: UInt64 = 0
-    private var isCancelled = false
+    private var cancelled = false
 
     init(database: SearchDatabase) {
         self.database = database
     }
 
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
     func begin() throws -> UInt64 {
         lock.lock()
         defer { lock.unlock() }
-        if isCancelled {
+        if cancelled {
             throw CancellationError()
         }
         let assigned = database.beginInterruptibleRead()
@@ -54,7 +60,7 @@ private final class SearchInterruptibleReadHandle: @unchecked Sendable {
 
     func cancel() {
         lock.lock()
-        isCancelled = true
+        cancelled = true
         let activeToken = token
         lock.unlock()
         if activeToken != 0 {
@@ -134,15 +140,24 @@ extension SearchStore {
                     )
                 }
 
-                let (firstPages, firstPageContinuation) = AsyncStream.makeStream(
-                    of: SearchStorePageLoad.self
-                )
+                @MainActor func isCurrent() -> Bool {
+                    generation == self.resultListGeneration
+                        && self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedQuery
+                        && self.resultFilterSetSignature == filterSignature
+                        && isContextCurrent()
+                }
+
+                var didFinish = false
+                defer { didFinish = true }
                 let interruptHandle = SearchInterruptibleReadHandle(database: database)
-                // Not `async let`: in release builds Swift 6.1 frees an async let
-                // with a result this large out of order, and the runtime aborts
-                // the App as the search finishes.
-                let scan = Task.detached(priority: .userInitiated) {
-                    defer { firstPageContinuation.finish() }
+                // Keep `withTaskCancellationHandler` to a single detached task via
+                // `runCancellableDetached`: in release builds Swift 6.1 can free
+                // inner `for await` / `async let` allocations after removing the
+                // handler, triggering a LIFO abort on macOS 13/14.
+                let pageLoad = try await Self.runCancellableDetached(
+                    priority: .userInitiated,
+                    onCancel: { interruptHandle.cancel() }
+                ) {
                     let started = Self.timingNow()
                     let interruptToken = try interruptHandle.begin()
                     defer { interruptHandle.end(interruptToken) }
@@ -184,21 +199,22 @@ extension SearchStore {
                             guard !hadFirstPage, reportedRows.results.count >= pageSize else {
                                 return
                             }
-                            firstPageContinuation.yield(SearchStorePageLoad(
-                                page: SubtitleSearchPage(
-                                    results: Array(reportedRows.results.prefix(pageSize)),
-                                    totalCount: pageSize,
-                                    fileSummaries: progress.fileSummaries,
-                                    countSnapshot: .exactProgress(
-                                        knownResultCount: pageSize,
-                                        knownFileCount: progress.knownFileCount
-                                    ),
-                                    nextCursor: SubtitleSearchCursor(offset: pageSize),
-                                    pageMode: .visibleWindow
+                            let firstPage = SubtitleSearchPage(
+                                results: Array(reportedRows.results.prefix(pageSize)),
+                                totalCount: pageSize,
+                                fileSummaries: progress.fileSummaries,
+                                countSnapshot: .exactProgress(
+                                    knownResultCount: pageSize,
+                                    knownFileCount: progress.knownFileCount
                                 ),
-                                databaseSearchMilliseconds:
-                                    Self.elapsedMilliseconds(since: started)
-                            ))
+                                nextCursor: SubtitleSearchCursor(offset: pageSize),
+                                pageMode: .visibleWindow
+                            )
+                            Task { @MainActor in
+                                guard !didFinish, !interruptHandle.isCancelled, isCurrent() else { return }
+                                self.commitVisibleSearchPage(firstPage, appending: false, offset: 0)
+                                onResultsChanged(generation)
+                            }
                         }
                     )
                     let facetDistribution = page.facetSnapshot?.filteredCueIDs(
@@ -255,35 +271,8 @@ extension SearchStore {
                             Self.elapsedMilliseconds(since: started)
                     )
                 }
-
-                @MainActor func isCurrent() -> Bool {
-                    generation == self.resultListGeneration
-                        && self.searchQuery.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        ) == trimmedQuery
-                        && self.resultFilterSetSignature == filterSignature
-                        && isContextCurrent()
-                }
-
-                let pageLoad = try await withTaskCancellationHandler {
-                    for await firstPage in firstPages where isCurrent() {
-                        self.commitVisibleSearchPage(firstPage.page, appending: false, offset: 0)
-                        onResultsChanged(generation)
-                    }
-                    return try await scan.value
-                } onCancel: {
-                    interruptHandle.cancel()
-                    firstPageContinuation.finish()
-                    scan.cancel()
-                }
                 let page = pageLoad.page
-
-                guard !Task.isCancelled else {
-                    return
-                }
-                guard isCurrent() else {
-                    return
-                }
+                guard !Task.isCancelled, isCurrent() else { return }
 
                 if appending {
                     self.commitVisibleSearchPage(page, appending: true, offset: offset)
@@ -406,7 +395,10 @@ extension SearchStore {
                     )
                 }
                 let interruptHandle = SearchInterruptibleReadHandle(database: database)
-                let scan = Task.detached(priority: .userInitiated) {
+                let result = try await Self.runCancellableDetached(
+                    priority: .userInitiated,
+                    onCancel: { interruptHandle.cancel() }
+                ) {
                     let started = Self.timingNow()
                     let interruptToken = try interruptHandle.begin()
                     defer { interruptHandle.end(interruptToken) }
@@ -420,13 +412,6 @@ extension SearchStore {
                     )
                     let elapsedMs = Self.elapsedMilliseconds(since: started)
                     return (totalCount: totalCount, databaseSearchMilliseconds: elapsedMs)
-                }
-
-                let result = try await withTaskCancellationHandler {
-                    try await scan.value
-                } onCancel: {
-                    interruptHandle.cancel()
-                    scan.cancel()
                 }
 
                 guard !Task.isCancelled,
@@ -768,12 +753,14 @@ extension SearchStore {
 
     nonisolated private static func runCancellableDetached<T: Sendable>(
         priority: TaskPriority,
+        onCancel: (@Sendable () -> Void)? = nil,
         operation: @Sendable @escaping () throws -> T
     ) async throws -> T {
         let task = Task.detached(priority: priority, operation: operation)
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
+            onCancel?()
             task.cancel()
         }
     }
