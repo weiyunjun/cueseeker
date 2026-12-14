@@ -2,6 +2,18 @@ import AppKit
 import Testing
 @testable import CueSeekerApp
 
+private let expectedExcelHTMLPrefix = "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"http://www.w3.org/TR/REC-html40\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><meta name=\"ProgId\" content=\"Excel.Sheet\"><style>br{mso-data-placement:same-cell;}td{vertical-align:middle;text-align:left;}</style></head><body>"
+private let expectedSameCellBreak = "<br style=\"mso-data-placement:same-cell;\">"
+private let expectedEmptyTD = "<td align=\"left\" valign=\"middle\" style=\"vertical-align:middle;text-align:left\"></td>"
+
+private func expectedTextTD(_ content: String) -> String {
+    "<td align=\"left\" valign=\"middle\" style=\"mso-number-format:'\\@';vertical-align:middle;text-align:left\">\(content)</td>"
+}
+
+private func expectedNumericTD(_ content: String) -> String {
+    "<td x:num align=\"left\" valign=\"middle\" style=\"mso-number-format:0;vertical-align:middle;text-align:left\">\(content)</td>"
+}
+
 @Test
 func subtitleTableClipboardCopiesHeadersAndPreservesMultilineCueCell() {
     let columns = SubtitleTableClipboard.columns(from: [
@@ -176,8 +188,6 @@ func subtitleTableClipboardAlwaysUsesCompletePrimaryCueInsteadOfCueGroup() {
 
 @Test
 func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
-    let cellStyle = "mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left"
-    let sameCellBreak = "<br style=\"mso-data-placement:same-cell;\">"
     let searchColumns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.columns)
     let excerptColumns = SubtitleTableClipboard.columns(from: SchemaWorkbenchSearchDefaults.excerptColumns)
     let groupRow = SubtitleTableRow(
@@ -203,7 +213,7 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
         displayIndex: 7
     )
 
-    // Off: one row per selected item, sequential 1..K index, no additional cue rows.
+    // Off: one row per selected item, sequential 1..K numeric index, no additional cue rows.
     let searchOff = SubtitleTableClipboard.representations(
         rows: [groupRow, singleRow],
         columns: searchColumns,
@@ -216,20 +226,28 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
             "2\tsingle cue\tEpisode 02\t00:03.000 - 00:04.000",
         ].joined(separator: "\n")
     )
+    #expect(searchOff.html?.hasPrefix(expectedExcelHTMLPrefix) == true)
     #expect(searchOff.html?.contains("<th") == false)
+    #expect(searchOff.html?.contains("white-space:pre-wrap") == false)
     #expect(
         searchOff.html?.contains(
-            "<tr><td style=\"\(cellStyle)\">#</td><td style=\"\(cellStyle)\">Cues</td><td style=\"\(cellStyle)\">Display Title</td><td style=\"\(cellStyle)\">Time Range</td></tr>"
+            "<tr>\(expectedTextTD("#"))\(expectedTextTD("Cues"))\(expectedTextTD("Display Title"))\(expectedTextTD("Time Range"))</tr>"
         ) == true
     )
     #expect(
         searchOff.html?.contains(
-            "<td style=\"\(cellStyle)\">primary line 1\(sameCellBreak)primary line 2</td>"
+            "<tr>\(expectedNumericTD("1"))\(expectedTextTD("primary line 1\(expectedSameCellBreak)primary line 2"))\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))</tr>"
         ) == true
     )
+    #expect(
+        searchOff.html?.contains(
+            "<tr>\(expectedNumericTD("2"))\(expectedTextTD("single cue"))\(expectedTextTD("Episode 02"))\(expectedTextTD("00:03.000 - 00:04.000"))</tr>"
+        ) == true
+    )
+    #expect((searchOff.html?.components(separatedBy: "x:num").count ?? 0) - 1 == 2)
     #expect((searchOff.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 3)
 
-    // Search On (4 columns): primary row + 2 expanded rows with empty index and trailing cells.
+    // Search On (4 columns): primary row + 2 expanded rows with clean empty index and trailing cells (no x:num).
     let searchOn = SubtitleTableClipboard.representations(
         rows: [groupRow, singleRow],
         columns: searchColumns,
@@ -246,14 +264,15 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
     )
     #expect(
         searchOn.html?.contains(
-            "<tr><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\">extra upper</td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td></tr>"
+            "<tr>\(expectedEmptyTD)\(expectedTextTD("extra upper"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
         ) == true
     )
     #expect(
         searchOn.html?.contains(
-            "<tr><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\">extra lower 1\(sameCellBreak)extra lower 2</td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td></tr>"
+            "<tr>\(expectedEmptyTD)\(expectedTextTD("extra lower 1\(expectedSameCellBreak)extra lower 2"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
         ) == true
     )
+    #expect((searchOn.html?.components(separatedBy: "x:num").count ?? 0) - 1 == 2)
     #expect((searchOn.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 5)
 
     // Excerpt On (5 columns): expanded rows have empty # and 3 empty trailing cells.
@@ -273,9 +292,15 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
     )
     #expect(
         excerptOn.html?.contains(
-            "<tr><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\">extra upper</td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td></tr>"
+            "<tr>\(expectedNumericTD("1"))\(expectedTextTD("primary line 1\(expectedSameCellBreak)primary line 2"))\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))\(expectedTextTD("2026-12-13"))</tr>"
         ) == true
     )
+    #expect(
+        excerptOn.html?.contains(
+            "<tr>\(expectedEmptyTD)\(expectedTextTD("extra upper"))\(expectedEmptyTD)\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
+        ) == true
+    )
+    #expect((excerptOn.html?.components(separatedBy: "x:num").count ?? 0) - 1 == 2)
 
     // Columns without Cues never emit empty expansion rows even when showsCueGroup is true.
     let nonCueColumns = SubtitleTableClipboard.columns(from: [
@@ -287,17 +312,19 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
             == "Display Title\tTime Range\nEpisode 01\t00:01.000 - 00:02.000"
     )
 
-    // Large sequential index uses plain Arabic digits without thousands separators.
+    // Large sequential index uses plain integer digits without thousands separators.
     let indexOnlyColumns = SubtitleTableClipboard.columns(from: [
         WorkbenchTableColumn(id: "rowNumber", title: "#", kind: .rowNumber, width: .fixed(50)),
     ])
     let thousandRows = Array(repeating: singleRow, count: 1000)
-    let thousandLines = SubtitleTableClipboard.representations(
+    let thousandReps = SubtitleTableClipboard.representations(
         rows: thousandRows,
         columns: indexOnlyColumns
-    ).plainText.split(separator: "\n")
+    )
+    let thousandLines = thousandReps.plainText.split(separator: "\n")
     #expect(thousandLines.first == "#")
     #expect(thousandLines.last == "1000")
+    #expect(thousandReps.html?.contains(expectedNumericTD("1000")) == true)
 }
 
 @Test
@@ -305,27 +332,28 @@ func subtitleTableClipboardRepresentationsPreserveGridAndEscapeContent() {
     var builder = SubtitleTableClipboard.RepresentationBuilder()
     builder.append(cells: ["Cues", "Tags"])
     builder.append(cells: ["<first>\r\nsecond & \"third\"", "A\tB"])
+    builder.append(cells: ["", "trailing"], numericColumnIndex: 0)
 
     let representations = builder.representations
 
     #expect(
         representations.tabularText
-            == "Cues\tTags\n\"<first>\nsecond & \"\"third\"\"\"\t\"A\tB\""
+            == "Cues\tTags\n\"<first>\nsecond & \"\"third\"\"\"\t\"A\tB\"\n\ttrailing"
     )
     #expect(representations.plainText == representations.tabularText)
+    #expect(representations.html?.hasPrefix(expectedExcelHTMLPrefix) == true)
     #expect(representations.html?.contains("<th") == false)
+    #expect(representations.html?.contains("white-space:pre-wrap") == false)
+    #expect(representations.html?.contains(expectedTextTD("Cues")) == true)
     #expect(
         representations.html?.contains(
-            "<td style=\"mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left\">Cues</td>"
-        ) == true
-    )
-    #expect(
-        representations.html?.contains(
-            "&lt;first&gt;<br style=\"mso-data-placement:same-cell;\">second &amp; &quot;third&quot;"
+            "&lt;first&gt;\(expectedSameCellBreak)second &amp; &quot;third&quot;"
         ) == true
     )
     #expect(representations.html?.contains("A&#9;B") == true)
-    #expect((representations.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 2)
+    #expect(representations.html?.contains("<tr>\(expectedEmptyTD)\(expectedTextTD("trailing"))</tr>") == true)
+    #expect(representations.html?.contains("x:num") == false)
+    #expect((representations.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 3)
 }
 
 @Test
@@ -429,7 +457,7 @@ func subtitleTableTextCopyTrimsEachRowToSelectedColumnSpanForPartialCrossRowSele
     #expect(builder.representations.plainText == "st cue\t00:01.000 - 00:02.000\nEpisode")
     #expect(
         builder.representations.html
-            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left\">st cue</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left\">00:01.000 - 00:02.000</td></tr><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left\">Episode</td></tr></table></body></html>"
+            == "\(expectedExcelHTMLPrefix)<table><tr>\(expectedTextTD("st cue"))\(expectedTextTD("00:01.000 - 00:02.000"))</tr><tr>\(expectedTextTD("Episode"))</tr></table></body></html>"
     )
 }
 
@@ -688,8 +716,6 @@ func subtitleTableTextCopySelectAllIncludesHeaderAndSplitsDisplayedCueGroup() {
 
 @Test
 func subtitleTableTextCopySplitsCueGroupAcrossSegmentsRightColumnsAndSeparatorOnlyBoundary() {
-    let cellStyle = "mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left"
-    let sameCellBreak = "<br style=\"mso-data-placement:same-cell;\">"
     let columns = [
         SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
         SubtitleTableTextCopyColumn(id: "display", title: "Display Title"),
@@ -731,7 +757,7 @@ func subtitleTableTextCopySplitsCueGroupAcrossSegmentsRightColumnsAndSeparatorOn
     #expect(primaryAndExtra1Builder.representations.tabularText == "Main 2\nExtra")
     #expect(
         primaryAndExtra1Builder.representations.html
-            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"\(cellStyle)\">Main 2</td></tr><tr><td style=\"\(cellStyle)\">Extra</td></tr></table></body></html>"
+            == "\(expectedExcelHTMLPrefix)<table><tr>\(expectedTextTD("Main 2"))</tr><tr>\(expectedTextTD("Extra"))</tr></table></body></html>"
     )
 
     // 2. Spanning extra1 + extra2 only (no primary, no right columns): 1-col x 2-row table without primary row.
@@ -750,7 +776,7 @@ func subtitleTableTextCopySplitsCueGroupAcrossSegmentsRightColumnsAndSeparatorOn
     #expect(twoExtrasBuilder.representations.tabularText == "One\n\"Extra Two\nSub\"")
     #expect(
         twoExtrasBuilder.representations.html
-            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"\(cellStyle)\">One</td></tr><tr><td style=\"\(cellStyle)\">Extra Two\(sameCellBreak)Sub</td></tr></table></body></html>"
+            == "\(expectedExcelHTMLPrefix)<table><tr>\(expectedTextTD("One"))</tr><tr>\(expectedTextTD("Extra Two\(expectedSameCellBreak)Sub"))</tr></table></body></html>"
     )
 
     // 3. Starting mid-extra1 and dragging rightward/downward into right columns & next row:
@@ -775,9 +801,10 @@ func subtitleTableTextCopySplitsCueGroupAcrossSegmentsRightColumnsAndSeparatorOn
             "Second row\tEpisode",
         ].joined(separator: "\n")
     )
+    #expect(midExtraBuilder.representations.html?.contains("x:num") == false)
     #expect(
         midExtraBuilder.representations.html?.contains(
-            "<tr><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\">Episode 01</td><td style=\"\(cellStyle)\">00:01.000 - 00:02.000</td></tr><tr><td style=\"\(cellStyle)\">One</td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td></tr><tr><td style=\"\(cellStyle)\">Extra Two\(sameCellBreak)Sub</td><td style=\"\(cellStyle)\"></td><td style=\"\(cellStyle)\"></td></tr>"
+            "<tr>\(expectedEmptyTD)\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))</tr><tr>\(expectedTextTD("One"))\(expectedEmptyTD)\(expectedEmptyTD)</tr><tr>\(expectedTextTD("Extra Two\(expectedSameCellBreak)Sub"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
         ) == true
     )
 
@@ -828,16 +855,11 @@ func subtitleTableTextCopyHeaderRangeAndEmojiStayStructurallySafe() {
 
     #expect(builder.representations.tabularText == "Title\tCues\n😀")
     #expect(builder.representations.html?.contains("<th") == false)
-    #expect(
-        builder.representations.html?.contains(
-            "<td style=\"mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left\">Title</td>"
-        ) == true
-    )
+    #expect(builder.representations.html?.contains(expectedTextTD("Title")) == true)
 }
 
 @Test
 func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
-    let cellStyle = "mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left"
     let columns = [
         SubtitleTableTextCopyColumn(id: "display", title: "Name"),
         SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
@@ -865,7 +887,7 @@ func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
     #expect(combined.tabularText == nil)
     #expect(
         combined.html
-            == "<html><head><meta charset=\"utf-8\"></head><body>Summary &lt;1&gt; &amp; more<br>5 cues\n<table><tr><td style=\"\(cellStyle)\">Name</td><td style=\"\(cellStyle)\">Cues</td></tr><tr><td style=\"\(cellStyle)\">Ep 1</td><td style=\"\(cellStyle)\">Hello &amp; &lt;world&gt;</td></tr></table></body></html>"
+            == "\(expectedExcelHTMLPrefix)Summary &lt;1&gt; &amp; more<br>5 cues\n<table><tr>\(expectedTextTD("Name"))\(expectedTextTD("Cues"))</tr><tr>\(expectedTextTD("Ep 1"))\(expectedTextTD("Hello &amp; &lt;world&gt;"))</tr></table></body></html>"
     )
 
     let tableOnly = SubtitleTableClipboard.combine(

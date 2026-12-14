@@ -255,7 +255,7 @@ enum SubtitleTableClipboard {
         private var htmlRows = ""
         private var hasRows = false
 
-        mutating func append(cells: [String]) {
+        mutating func append(cells: [String], numericColumnIndex: Int? = nil) {
             guard !cells.isEmpty else { return }
             let normalizedCells = cells.map(SubtitleTableClipboard.normalizedCell)
             if hasRows {
@@ -265,8 +265,8 @@ enum SubtitleTableClipboard {
                 normalizedCells.map(SubtitleTableClipboard.tsvCell).joined(separator: "\t")
             )
 
-            let htmlCells = normalizedCells.map { value in
-                "<td style=\"\(SubtitleTableClipboard.htmlCellStyle)\">\(SubtitleTableClipboard.htmlCell(value, lineBreak: SubtitleTableClipboard.htmlTableLineBreak))</td>"
+            let htmlCells = normalizedCells.enumerated().map { index, value in
+                SubtitleTableClipboard.htmlTableCell(value, isNumeric: index == numericColumnIndex)
             }
             htmlRows.append("<tr>\(htmlCells.joined())</tr>")
             hasRows = true
@@ -276,7 +276,7 @@ enum SubtitleTableClipboard {
             guard !tabularText.isEmpty else {
                 return Representations(plainText: "", tabularText: nil, html: nil)
             }
-            let html = "<html><head><meta charset=\"utf-8\"></head><body><table>\(htmlRows)</table></body></html>"
+            let html = SubtitleTableClipboard.htmlDocument(body: "<table>\(htmlRows)</table>")
             return Representations(
                 plainText: tabularText,
                 tabularText: tabularText,
@@ -297,12 +297,13 @@ enum SubtitleTableClipboard {
         guard !columns.isEmpty else {
             return Representations(plainText: "", tabularText: nil, html: nil)
         }
+        let rowNumberColumnIndex = columns.firstIndex { $0.id == "rowNumber" }
         let cueColumnIndex = showsCueGroup ? columns.firstIndex { $0.id == "cues" } : nil
         var builder = RepresentationBuilder()
         builder.append(cells: columns.map(\.title))
         for (offset, row) in rows.enumerated() {
             let rowNumber = offset + 1
-            builder.append(cells: columns.map { $0.value(row, rowNumber) })
+            builder.append(cells: columns.map { $0.value(row, rowNumber) }, numericColumnIndex: rowNumberColumnIndex)
             if let cueColumnIndex {
                 for cueText in row.additionalCueTexts {
                     var cells = Array(repeating: "", count: columns.count)
@@ -359,7 +360,7 @@ enum SubtitleTableClipboard {
             let html: String? = tableRepresentations.html.map { tableHTML in
                 let escapedStatic = htmlCell(normalizedCell(leadingStatic))
                 let tableBodyHTML = extractHTMLBodyContent(from: tableHTML)
-                return "<html><head><meta charset=\"utf-8\"></head><body>\(escapedStatic)\n\(tableBodyHTML)</body></html>"
+                return htmlDocument(body: "\(escapedStatic)\n\(tableBodyHTML)")
             }
             return Representations(
                 plainText: plainText,
@@ -406,8 +407,20 @@ enum SubtitleTableClipboard {
         return "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 
-    private static let htmlCellStyle = "mso-number-format:'\\@';white-space:pre-wrap;vertical-align:middle;text-align:left"
-    private static let htmlTableLineBreak = "<br style=\"mso-data-placement:same-cell;\">"
+    private static func htmlDocument(body: String) -> String {
+        "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"http://www.w3.org/TR/REC-html40\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><meta name=\"ProgId\" content=\"Excel.Sheet\"><style>br{mso-data-placement:same-cell;}td{vertical-align:middle;text-align:left;}</style></head><body>\(body)</body></html>"
+    }
+
+    private static func htmlTableCell(_ value: String, isNumeric: Bool) -> String {
+        guard !value.isEmpty else {
+            return "<td align=\"left\" valign=\"middle\" style=\"vertical-align:middle;text-align:left\"></td>"
+        }
+        let escaped = htmlCell(value, lineBreak: "<br style=\"mso-data-placement:same-cell;\">")
+        if isNumeric {
+            return "<td x:num align=\"left\" valign=\"middle\" style=\"mso-number-format:0;vertical-align:middle;text-align:left\">\(escaped)</td>"
+        }
+        return "<td align=\"left\" valign=\"middle\" style=\"mso-number-format:'\\@';vertical-align:middle;text-align:left\">\(escaped)</td>"
+    }
 
     private static func htmlCell(_ value: String, lineBreak: String = "<br>") -> String {
         value
