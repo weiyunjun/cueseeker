@@ -320,7 +320,6 @@ class CueSeekerWindow: NSWindow {
         }
         invalidateHoverGeometry()
         pointerController.invalidateAppliedCursorShape()
-        wasInNativeChromeHotzone = isResize || isNativeChromeHotzone(at: mouseLocationOutsideOfEventStream)
         WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
         PointerHoverSession.invalidateTopmostWindowCache()
         let remainingButtonsMask = Int(NSEvent.pressedMouseButtons)
@@ -341,7 +340,6 @@ class CueSeekerWindow: NSWindow {
     @objc private func handleApplicationWillResignActive(_ notification: Notification) {
         MainActor.assumeIsolated {
             isMouseInsideTrackingArea = false
-            wasInNativeChromeHotzone = false
             pointerController.invalidateAppliedCursorShape()
             if isKeyWindow {
                 captureFocusStateBeforeResign()
@@ -703,7 +701,6 @@ class CueSeekerWindow: NSWindow {
     var tooltipSurface: TooltipSurface { .settings }
     @MainActor lazy var pointerController = AppPointerShape.WindowController(window: self)
     private var isDispatchingSendEventMouseMove = false
-    private var wasInNativeChromeHotzone = false
 
     override func nextEvent(
         matching mask: NSEvent.EventTypeMask,
@@ -844,23 +841,10 @@ class CueSeekerWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         let shouldDispatch = MainActor.assumeIsolated { handleSendEventPreDispatch(event) }
         if event.type == .mouseMoved {
-            let (forwardSuper, didLeaveChrome) = MainActor.assumeIsolated { () -> (Bool, Bool) in
-                let inChrome = isNativeChromeHotzone(at: event.locationInWindow)
-                let didLeave = wasInNativeChromeHotzone && !inChrome
-                wasInNativeChromeHotzone = inChrome
-                return (inChrome || didLeave, didLeave)
-            }
-            if forwardSuper { isDispatchingSendEventMouseMove = true; super.sendEvent(event); isDispatchingSendEventMouseMove = false }
+            isDispatchingSendEventMouseMove = true; super.sendEvent(event); isDispatchingSendEventMouseMove = false
             MainActor.assumeIsolated {
-                if didLeaveChrome { PointerHoverSession.invalidateTopmostWindowCache(); pointerController.invalidateAppliedCursorShape() }
-                if shouldDispatch {
-                    isMouseInsideTrackingArea = true
-                    if didLeaveChrome { cancelPendingPointerMove(); handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow) }
-                    else { scheduleCoalescedPointerMoved(atWindowPoint: event.locationInWindow) }
-                } else {
-                    cancelPendingPointerMove(); TableScrollbarOverlayView.syncPointerMoved(in: self, atWindowPoint: event.locationInWindow)
-                    if didLeaveChrome { pointerController.reevaluate(at: event.locationInWindow) }
-                }
+                if shouldDispatch { isMouseInsideTrackingArea = true; scheduleCoalescedPointerMoved(atWindowPoint: event.locationInWindow) }
+                else { cancelPendingPointerMove(); TableScrollbarOverlayView.syncPointerMoved(in: self, atWindowPoint: event.locationInWindow) }
             }
         } else if shouldDispatch {
             if event.type == .keyDown {
@@ -871,8 +855,6 @@ class CueSeekerWindow: NSWindow {
                 super.sendEvent(event)
             }
             if event.isPressDragEvent { MainActor.assumeIsolated { handleMouseDraggedSync(for: event) } }
-        } else if event.type == .cursorUpdate, MainActor.assumeIsolated({ wasInNativeChromeHotzone || isNativeChromeHotzone(at: event.locationInWindow) }) {
-            super.sendEvent(event)
         }
         MainActor.assumeIsolated { handleSendEventPostDispatch(event) }
     }
@@ -1079,8 +1061,6 @@ class CueSeekerWindow: NSWindow {
                 }
             }
             if consumedLeftMouseUpSynchronously {
-                pointerController.invalidateAppliedCursorShape()
-                wasInNativeChromeHotzone = wasInNativeChromeHotzone || isNativeChromeHotzone(at: event.locationInWindow)
                 WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
                 if PointerHoverSession.hasActivePress(in: self) {
                     finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
@@ -1138,7 +1118,6 @@ class CueSeekerWindow: NSWindow {
     @MainActor
     private func finishMouseButtonReleaseIfNeeded(releasingMask: Int = 0) {
         guard (Int(NSEvent.pressedMouseButtons) & ~releasingMask) == 0 else { return }
-        pointerController.invalidateAppliedCursorShape()
         PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
         PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
             atScreenLocation: NSEvent.mouseLocation,
@@ -1204,46 +1183,41 @@ class CueSeekerWindow: NSWindow {
         at windowPoint: CGPoint,
         contentRect: CGRect,
         isResizable: Bool,
-        isFullScreen: Bool,
-        includeOuterBand: Bool = false
+        isFullScreen: Bool
     ) -> Bool {
-        guard isResizable, !isFullScreen, !contentRect.isEmpty else { return false }
-        if !contentRect.contains(windowPoint) {
-            return includeOuterBand && contentRect.insetBy(dx: -12, dy: -12).contains(windowPoint)
+        guard isResizable, !isFullScreen, contentRect.contains(windowPoint) else {
+            return false
         }
-        let left = windowPoint.x - contentRect.minX, right = contentRect.maxX - windowPoint.x
-        let bottom = windowPoint.y - contentRect.minY, top = contentRect.maxY - windowPoint.y
-        return left <= windowResizeEdgeBand || right <= windowResizeEdgeBand
-            || bottom <= windowResizeEdgeBand || top <= windowResizeEdgeBand
-            || ((left <= 14 || right <= 14) && (bottom <= 14 || top <= 14))
-    }
-
-    static func isNativeChromeHotzone(at windowPoint: CGPoint, contentRect: CGRect, trafficLightBounds: CGRect?, isResizable: Bool, isFullScreen: Bool) -> Bool {
-        guard !isFullScreen else { return false }
-        if trafficLightBounds?.insetBy(dx: -8, dy: -8).contains(windowPoint) == true { return true }
-        return isWindowResizeEdgeCandidate(at: windowPoint, contentRect: contentRect, isResizable: isResizable, isFullScreen: false, includeOuterBand: true)
+        let left = windowPoint.x - contentRect.minX
+        let right = contentRect.maxX - windowPoint.x
+        let bottom = windowPoint.y - contentRect.minY
+        let top = contentRect.maxY - windowPoint.y
+        let edgeBand: CGFloat = windowResizeEdgeBand
+        let cornerBand: CGFloat = 14
+        let nearHorizontalEdge = left <= edgeBand || right <= edgeBand
+        let nearVerticalEdge = bottom <= edgeBand || top <= edgeBand
+        let nearCorner = (left <= cornerBand || right <= cornerBand)
+            && (bottom <= cornerBand || top <= cornerBand)
+        return nearHorizontalEdge || nearVerticalEdge || nearCorner
     }
 
     @MainActor
-    private func visibleTrafficLightBounds() -> CGRect? {
-        guard !styleMask.contains(.fullScreen) else { return nil }
-        let union = ([.closeButton, .miniaturizeButton, .zoomButton] as [NSWindow.ButtonType]).reduce(CGRect.null) { acc, type in
-            guard let b = standardWindowButton(type), b.window === self, !b.isHiddenOrHasHiddenAncestor else { return acc }
-            return acc.union(b.convert(b.bounds, to: nil))
+    private func isWindowResizeEdgeCandidate(at windowPoint: NSPoint) -> Bool {
+        for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            if let button = standardWindowButton(buttonType),
+               !button.isHiddenOrHasHiddenAncestor,
+               button.convert(button.bounds, to: nil).contains(windowPoint)
+            {
+                return false
+            }
         }
-        return union.isNull ? nil : union
-    }
-
-    @MainActor
-    func isWindowResizeEdgeCandidate(at windowPoint: NSPoint, includeOuterBand: Bool = false) -> Bool {
-        guard visibleTrafficLightBounds()?.contains(windowPoint) != true, let contentView else { return false }
-        return Self.isWindowResizeEdgeCandidate(at: windowPoint, contentRect: contentView.convert(contentView.bounds, to: nil), isResizable: styleMask.contains(.resizable), isFullScreen: styleMask.contains(.fullScreen), includeOuterBand: includeOuterBand)
-    }
-
-    @MainActor
-    private func isNativeChromeHotzone(at windowPoint: NSPoint) -> Bool {
-        guard attachedSheet == nil else { return true }
-        return Self.isNativeChromeHotzone(at: windowPoint, contentRect: contentView.map { $0.convert($0.bounds, to: nil) } ?? .zero, trafficLightBounds: visibleTrafficLightBounds(), isResizable: styleMask.contains(.resizable), isFullScreen: styleMask.contains(.fullScreen))
+        guard let contentView else { return false }
+        return Self.isWindowResizeEdgeCandidate(
+            at: windowPoint,
+            contentRect: contentView.convert(contentView.bounds, to: nil),
+            isResizable: styleMask.contains(.resizable),
+            isFullScreen: styleMask.contains(.fullScreen)
+        )
     }
 
     @MainActor

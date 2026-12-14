@@ -105,7 +105,7 @@ enum AppPointerShape {
             if !hasDrag {
                 if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling || PointerHoverSession.hasActiveScrollbarDrag(in: window) { return }
                 if isSuppressed && !window.preservesNativeIBeamDuringHoverSuppression {
-                    set(model.reset(), at: explicitPoint)
+                    set(model.reset())
                     return
                 }
             }
@@ -132,7 +132,7 @@ enum AppPointerShape {
                 isHoverSuppressed: isSuppressed,
                 preservesNativeIBeamDuringSuppression: window.preservesNativeIBeamDuringHoverSuppression,
                 hasActiveTextDrag: hasDrag
-            ), at: point)
+            ))
         }
 
         func noteKeyboardOrControllerSuppressedHover() {
@@ -153,7 +153,7 @@ enum AppPointerShape {
             appliedCursorShape = nil
             let hadCustomShape = model.shape != .arrow
             _ = model.reset()
-            if hadCustomShape && NSApp?.isActive == true && AppPointerShape.isAppManagedCursor(NSCursor.current) {
+            if hadCustomShape && NSApp?.isActive == true {
                 NSCursor.arrow.set()
             }
         }
@@ -172,25 +172,22 @@ enum AppPointerShape {
             reevaluate(isExposedOwner: true)
         }
 
-        func preservesExternalCursor(_ current: NSCursor, at windowPoint: CGPoint? = nil) -> Bool {
-            !AppPointerShape.isAppManagedCursor(current) && window.map {
-                $0.attachedSheet != nil || $0.isWindowResizeEdgeCandidate(at: windowPoint ?? $0.mouseLocationOutsideOfEventStream, includeOuterBand: true)
-            } == true
-        }
-
         func restoreIfAppKitTookOver() {
-            let cursor = model.shape.cursor, current = NSCursor.current
-            guard current !== cursor else { return }
-            if preservesExternalCursor(current) { appliedCursorShape = nil; return }
+            let cursor = model.shape.cursor
+            let current = NSCursor.current
+            guard current !== cursor,
+                  current === NSCursor.arrow || current === NSCursor.iBeam || current === NSCursor.pointingHand
+            else { return }
             cursor.set()
             appliedCursorShape = model.shape
         }
 
-        private func set(_ shape: PointerShape, at windowPoint: CGPoint? = nil) {
-            guard !isPointerOutsideOwnWindow && NSApp?.isActive == true else { appliedCursorShape = nil; return }
-            let current = NSCursor.current
-            if preservesExternalCursor(current, at: windowPoint) { appliedCursorShape = nil; return }
-            if appliedCursorShape != shape || current !== shape.cursor {
+        private func set(_ shape: PointerShape) {
+            guard !isPointerOutsideOwnWindow && NSApp?.isActive == true else {
+                appliedCursorShape = nil
+                return
+            }
+            if appliedCursorShape != shape || NSCursor.current !== shape.cursor {
                 shape.cursor.set()
                 appliedCursorShape = shape
             }
@@ -214,8 +211,6 @@ enum AppPointerShape {
             body(cueWindow.pointerController)
         }
     }
-
-    static func isAppManagedCursor(_ cursor: NSCursor) -> Bool { cursor === NSCursor.arrow || cursor === NSCursor.iBeam || cursor === NSCursor.pointingHand }
 
     static func rectCursor(for window: NSWindow?) -> NSCursor {
         (window as? CueSeekerWindow)?.pointerController.rectCursor ?? .arrow
@@ -293,9 +288,6 @@ enum AppPointerShape {
     /// AppKit asked what the cursor should be, for the rect a surface carries.
     /// The answer is the shape already decided; nothing is decided again.
     static func restate(in window: NSWindow? = nil) {
-        if let controller = (window as? CueSeekerWindow)?.pointerController, controller.preservesExternalCursor(NSCursor.current) {
-            controller.invalidateAppliedCursorShape(); return
-        }
         rectCursor(for: window).set()
     }
 
