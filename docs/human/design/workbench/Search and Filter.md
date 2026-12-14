@@ -13,4 +13,4 @@
 1. `Characters` 字数计算：字幕文本去除首尾空白后，按东亚字符宽度（East Asian Width）统计，全角与宽字符（`W`/`F`）计 2，其余字符计 1。
 2. 参与筛选与排序的属性（时长、字符数、语言、观看状态、文件夹、摘录添加时间等）均在搜索前已确定，搜索、筛选统计与排序直接读取，不临时计算。
 # 5. 表格批量选择业务规则
-1. `Copy Table`：按当前表格实际展示列（`Search` 为 `Cues`、`Display Title`、`Time Range`；`Excerpt` 二级增加 `Date Added`）同时向剪贴板写入纯文本 TSV 与富文本 HTML `<table>`（含表头行）。未开启 `Show Cue Group` 或该勾选行不存在 `Cue Group Text` 时，每条勾选记录输出 `1` 行；开启 `Show Cue Group` 且该勾选行存在 `Cue Group Text` 时，第 `1` 行输出主台词及右侧各列，随后每条 `Cue Group Text` 按显示顺序各自另起一行且仅填 `Cues` 列、右侧其余列均为空单元格（单条主台词或单条 `Cue Group Text` 自身的内部换行仍保留在所属单个单元格内）。
+1. `Copy Table`：首列新增按本次勾选复制顺序从 `1` 连续递增的整数 `#` 序号列，其后接当前表格实际展示数据列（`Search` 为 `#`、`Cues`、`Display Title`、`Time Range`；`Excerpt` 二级增加 `Date Added`），同时向剪贴板写入纯文本 TSV 与富文本 HTML `<table>`（含不加粗表头行；主台词行 `#` 为整数数值，非空文本列保持纯文本格式防自动转型）。未开启 `Show Cue Group` 或该勾选行不存在 `Cue Group Text` 时，每条勾选记录输出 `1` 行；开启 `Show Cue Group` 且该勾选行存在 `Cue Group Text` 时，第 `1` 行输出 `#`、主台词及右侧各列，随后每条 `Cue Group Text` 按显示顺序各自另起一行且仅填 `Cues` 列、`#` 与右侧其余列均为未合并空单元格（单条主台词或单条 `Cue Group Text` 自身的内部换行保持在所属单个单元格内换行，不拆分为多行）。
