@@ -357,8 +357,8 @@
 "settings.category.about" = "About";
 
 /* Settings: About category */
-"settings.about.version" = "Version %@";
 "settings.about.description" = "CueSeeker is a language learning tool centered around subtitle search, excerpt, and queue playback, complemented by practical features such as Anki card export, deep links, and collage.";
+"settings.about.version.title" = "Version";
 "settings.about.update.title" = "Software Update";
 "settings.about.update.check" = "Check for Updates";
 "settings.about.update.checking" = "Checking…";
@@ -366,8 +366,14 @@
 "settings.about.update.available" = "New version %@ available";
 "settings.about.update.download" = "Download %@";
 "settings.about.update.failed" = "Couldn’t check for updates. Please try again later.";
-"settings.about.repository.title" = "Repository";
-"settings.about.repository.link" = "GitHub Repository";
+"settings.about.homepage.title" = "Project Homepage";
+"settings.about.issues.title" = "Report an Issue";
+"settings.about.contact.title" = "Contact";
+"settings.about.contact.email" = "Email";
+"settings.about.contact.bilibili" = "Bilibili";
+"settings.about.license.title" = "License";
+"settings.about.third_party_licenses.title" = "Third-Party Licenses";
+"settings.about.third_party_licenses.link" = "Third-Party Notices";
 
 /* File page */
 "file.status.indexed" = "Indexed %@";

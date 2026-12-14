@@ -815,8 +815,20 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    func openGitHubRepository() {
-        NSWorkspace.shared.open(GitHubReleaseUpdateChecker.repositoryURL)
+    enum AboutLink: String {
+        case homepage = "https://github.com/weiyunjun/cueseeker"
+        case issues = "https://github.com/weiyunjun/cueseeker/issues"
+        case email = "mailto:shanmoweiyunjun@gmail.com"
+        case bilibili = "https://space.bilibili.com/3546707295996650"
+        case x = "https://x.com/weiyunjun"
+        case license = "https://github.com/weiyunjun/cueseeker/blob/main/LICENSE"
+        case thirdPartyLicenses = "https://github.com/weiyunjun/cueseeker/blob/main/THIRD_PARTY_LICENSES.md"
+
+        var url: URL { URL(string: rawValue)! }
+    }
+
+    func openAboutLink(_ link: AboutLink) {
+        NSWorkspace.shared.open(link.url)
     }
 
     private func recordSettingsCategoryInHistory(_ category: SettingsCategory) {

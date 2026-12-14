@@ -1,13 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Settings / About page: project overview, manual release update check, and repository link.
+/// Settings / About page: project overview, version, update check, contact links, and licenses.
 struct SettingsAboutCategory: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
-
-    @State private var isRepositoryHovered = false
-    @StateObject private var repositoryHotspot = SettingsLinkHotspotBox()
 
     var body: some View {
         // Read localization language to force body evaluation when switching languages.
@@ -16,6 +13,20 @@ struct SettingsAboutCategory: View {
             projectInfoSection
 
             SettingsGroup {
+                SettingsRow(L("settings.about.version.title")) {
+                    WorkbenchSelectableText(
+                        settingsStore.appShortVersion,
+                        fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                        monospacedDigits: true,
+                        color: WorkbenchRedesignColors.textSecondary,
+                        lineLimit: 1,
+                        alignment: .trailing
+                    )
+                    .fixedSize(horizontal: true, vertical: true)
+                }
+
+                SettingsRowDivider()
+
                 SettingsRow(L("settings.about.update.title")) {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                         updateStatusIndicator
@@ -25,16 +36,91 @@ struct SettingsAboutCategory: View {
 
                 SettingsRowDivider()
 
-                SettingsRow(L("settings.about.repository.title")) {
-                    repositoryLinkHotspot
+                SettingsRow(L("settings.about.homepage.title")) {
+                    WorkbenchButton(
+                        title: "GitHub",
+                        icon: .githubLogo,
+                        accessibilityNodeID: "settings.about.homepage",
+                        action: { settingsStore.openAboutLink(.homepage) }
+                    )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.about.issues.title")) {
+                    WorkbenchButton(
+                        title: "GitHub Issues",
+                        accessibilityNodeID: "settings.about.issues",
+                        action: { settingsStore.openAboutLink(.issues) }
+                    )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.about.contact.title")) {
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                        contactIconButton(
+                            icon: .envelopeSimple,
+                            label: L("settings.about.contact.email"),
+                            id: "settings.about.contact.email",
+                            link: .email
+                        )
+                        contactIconButton(
+                            icon: .bilibiliLogo,
+                            label: L("settings.about.contact.bilibili"),
+                            id: "settings.about.contact.bilibili",
+                            link: .bilibili
+                        )
+                        contactIconButton(
+                            icon: .xLogo,
+                            label: "X",
+                            id: "settings.about.contact.x",
+                            link: .x
+                        )
+                    }
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.about.license.title")) {
+                    SettingsAboutExternalLink(
+                        title: "MIT License",
+                        accessibilityNodeID: "settings.about.licenseLink",
+                        action: { settingsStore.openAboutLink(.license) }
+                    )
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(L("settings.about.third_party_licenses.title")) {
+                    SettingsAboutExternalLink(
+                        title: L("settings.about.third_party_licenses.link"),
+                        accessibilityNodeID: "settings.about.thirdPartyLicensesLink",
+                        action: { settingsStore.openAboutLink(.thirdPartyLicenses) }
+                    )
                 }
             }
         }
     }
 
+    private func contactIconButton(
+        icon: AppIcon,
+        label: String,
+        id: String,
+        link: SettingsStore.AboutLink
+    ) -> some View {
+        WorkbenchIconButton(
+            icon: icon,
+            accessibilityNodeID: id,
+            action: { settingsStore.openAboutLink(link) }
+        )
+        .workbenchTooltip(scenarioID: id, label: label, shortcut: .none)
+        .accessibilityLabel(label)
+    }
+
     private var projectInfoSection: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            VStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing3) {
                 Image(nsImage: settingsStore.aboutAppIconImage)
                     .resizable()
                     .interpolation(.high)
@@ -45,27 +131,11 @@ struct SettingsAboutCategory: View {
                     )
                     .accessibilityHidden(true)
 
-                Color.clear
-                    .frame(height: WorkbenchControlMetrics.redesignSpacing3)
-
                 WorkbenchSelectableText(
                     L("app.name"),
                     fontSize: WorkbenchControlMetrics.redesignFontSizePageTitle,
                     weight: WorkbenchControlMetrics.redesignFontWeightPageTitle,
                     color: WorkbenchRedesignColors.textPrimary,
-                    lineLimit: 1,
-                    alignment: .center
-                )
-                .fixedSize(horizontal: true, vertical: true)
-
-                Color.clear
-                    .frame(height: WorkbenchControlMetrics.redesignSpacing1)
-
-                WorkbenchSelectableText(
-                    L("settings.about.version", settingsStore.appShortVersion),
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-                    weight: .regular,
-                    color: WorkbenchRedesignColors.textMuted,
                     lineLimit: 1,
                     alignment: .center
                 )
@@ -158,22 +228,29 @@ struct SettingsAboutCategory: View {
         )
         .disabled(isDisabled)
     }
+}
 
-    private var repositoryLinkHotspot: some View {
+private struct SettingsAboutExternalLink: View {
+    let title: String
+    let accessibilityNodeID: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @StateObject private var hotspot = SettingsLinkHotspotBox()
+
+    var body: some View {
         HStack(spacing: 0) {
             WorkbenchSelectableText(
-                L("settings.about.repository.link"),
+                title,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                 weight: WorkbenchControlMetrics.redesignFontWeightControl,
                 color: WorkbenchRedesignColors.textSecondary,
                 lineLimit: 1,
                 preferredPointerShape: .grab,
-                showsUnderline: isRepositoryHovered,
-                onTap: {
-                    settingsStore.openGitHubRepository()
-                },
+                showsUnderline: isHovered,
+                onTap: action,
                 tapContainsWindowPoint: { windowPoint in
-                    repositoryHotspot.containsWindowPoint(windowPoint)
+                    hotspot.containsWindowPoint(windowPoint)
                 }
             )
             .fixedSize(horizontal: true, vertical: true)
@@ -186,7 +263,7 @@ struct SettingsAboutCategory: View {
                     )
 
                 AppIconImage(
-                    .linkSimple,
+                    .arrowSquareOut,
                     size: WorkbenchControlMetrics.redesignButtonIconSize
                 )
                 .foregroundStyle(WorkbenchRedesignColors.textSecondary)
@@ -195,32 +272,26 @@ struct SettingsAboutCategory: View {
             .contentShape(Rectangle())
             .overlay(
                 SettingsPointerCursorArea(
-                    pointerShape: isRepositoryHovered ? .grab : .arrow,
+                    pointerShape: isHovered ? .grab : .arrow,
                     hotspotContainsWindowPoint: { windowPoint in
-                        repositoryHotspot.containsWindowPoint(windowPoint)
+                        hotspot.containsWindowPoint(windowPoint)
                     },
-                    onTap: {
-                        settingsStore.openGitHubRepository()
-                    }
+                    onTap: action
                 )
             )
             .cueSeekerInteractiveControl()
         }
-        .background(SettingsLinkHotspotAnchor(box: repositoryHotspot))
+        .background(SettingsLinkHotspotAnchor(box: hotspot))
         .contentShape(Rectangle())
-        .onPointerHover(showsHand: true) { isHovered in
-            isRepositoryHovered = isHovered
-        }
-        .onDisappear {
-            isRepositoryHovered = false
-        }
-        .accessibilityLabel(L("settings.about.repository.link"))
+        .onPointerHover(showsHand: true) { isHovered = $0 }
+        .onDisappear { isHovered = false }
+        .accessibilityLabel(title)
         .accessibilityAddTraits(.isLink)
         .workbenchAccessibilityNode(
-            id: "settings.about.repositoryLink",
+            id: accessibilityNodeID,
             cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
             onActivate: {
-                settingsStore.openGitHubRepository()
+                action()
                 return true
             }
         )

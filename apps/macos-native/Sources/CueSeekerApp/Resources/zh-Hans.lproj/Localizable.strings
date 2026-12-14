@@ -357,8 +357,8 @@
 "settings.category.about" = "关于";
 
 /* Settings: About category */
-"settings.about.version" = "版本 %@";
 "settings.about.description" = "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、深度链接、长截图等诸多实用功能。";
+"settings.about.version.title" = "软件版本";
 "settings.about.update.title" = "版本更新";
 "settings.about.update.check" = "检查更新";
 "settings.about.update.checking" = "正在检查…";
@@ -366,8 +366,14 @@
 "settings.about.update.available" = "发现新版本 %@";
 "settings.about.update.download" = "前往下载 %@";
 "settings.about.update.failed" = "检查更新失败，请稍后重试";
-"settings.about.repository.title" = "开源仓库";
-"settings.about.repository.link" = "GitHub 仓库";
+"settings.about.homepage.title" = "项目主页";
+"settings.about.issues.title" = "问题反馈";
+"settings.about.contact.title" = "联系作者";
+"settings.about.contact.email" = "电子邮箱";
+"settings.about.contact.bilibili" = "哔哩哔哩";
+"settings.about.license.title" = "开源协议";
+"settings.about.third_party_licenses.title" = "第三方开源许可";
+"settings.about.third_party_licenses.link" = "查看许可声明";
 
 /* File page */
 "file.status.indexed" = "已索引：%@";

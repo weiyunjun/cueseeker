@@ -357,8 +357,8 @@
 "settings.category.about" = "關於";
 
 /* Settings: About category */
-"settings.about.version" = "版本 %@";
 "settings.about.description" = "字幕求索是一個以搜尋字幕、摘錄字幕和佇列播放字幕為核心的語言學習工具，兼具匯出 Anki 卡片、深度連結、長截圖等諸多實用功能。";
+"settings.about.version.title" = "軟體版本";
 "settings.about.update.title" = "版本更新";
 "settings.about.update.check" = "檢查更新";
 "settings.about.update.checking" = "正在檢查…";
@@ -366,8 +366,14 @@
 "settings.about.update.available" = "發現新版本 %@";
 "settings.about.update.download" = "前往下載 %@";
 "settings.about.update.failed" = "檢查更新失敗，請稍後重試";
-"settings.about.repository.title" = "開源儲存庫";
-"settings.about.repository.link" = "GitHub 儲存庫";
+"settings.about.homepage.title" = "專案主頁";
+"settings.about.issues.title" = "問題回報";
+"settings.about.contact.title" = "聯絡作者";
+"settings.about.contact.email" = "電子郵件";
+"settings.about.contact.bilibili" = "嗶哩嗶哩";
+"settings.about.license.title" = "開源授權";
+"settings.about.third_party_licenses.title" = "第三方開源授權";
+"settings.about.third_party_licenses.link" = "檢視授權聲明";
 
 /* File page */
 "file.status.indexed" = "已索引：%@";
