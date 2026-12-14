@@ -705,6 +705,48 @@ struct AppLocalizationTests {
         }
     }
 
+    @MainActor
+    @Test
+    func pluralEnglishNavigationAndSettingsLabelsPreserveChineseAndLiveBindings() {
+        defer { AppLocalization.apply(.english) }
+
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        let expectedEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("sidebar.file", "Files", "文件", "檔案"),
+            ("library.view_in_file", "View in Files", "在文件中查看", "在檔案中檢視"),
+            ("onboarding.no_folder.go_to_file", "Go to Files", "前往文件", "前往檔案"),
+            ("sidebar.excerpt", "Excerpts", "摘录", "摘錄"),
+            ("settings.category.subtitle", "Subtitles", "字幕", "字幕"),
+        ]
+        for entry in expectedEntries {
+            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
+            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
+            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
+        }
+
+        let liveChecks: [(AppLanguage, files: String, excerpts: String, subtitles: String)] = [
+            (.english, "Files", "Excerpts", "Subtitles"),
+            (.simplifiedChinese, "文件", "摘录", "字幕"),
+            (.traditionalChinese, "檔案", "摘錄", "字幕"),
+        ]
+        for entry in liveChecks {
+            AppLocalization.apply(entry.0)
+            #expect(WorkbenchPanelMode.file.sidebarLabel == entry.files)
+            #expect(AppTopBar.pageTitle(for: .file) == entry.files)
+            #expect(AppTopBar.pageTitle(for: .fileFolder(rootPath: "/Media")) == entry.files)
+            #expect(AppTopBar.pageTitle(for: .fileFiles(rootPath: "/Media", folderPath: "/Media/Show")) == entry.files)
+
+            #expect(WorkbenchPanelMode.excerpt.sidebarLabel == entry.excerpts)
+            #expect(AppTopBar.pageTitle(for: .excerpt) == entry.excerpts)
+            #expect(AppTopBar.pageTitle(for: .excerptList(id: 1)) == entry.excerpts)
+
+            #expect(SettingsCategory.subtitle.title == entry.subtitles)
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

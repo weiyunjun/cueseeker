@@ -998,7 +998,7 @@ struct FileRouteNavigationTests {
         #expect(localCardMenu.map { $0.isDivider ? "---" : $0.title } == [
             "Resume",
             "Reveal in Finder",
-            "View in File",
+            "View in Files",
             "Get Info",
             "---",
             "Edit Cover",
@@ -1014,7 +1014,7 @@ struct FileRouteNavigationTests {
         )
         #expect(remoteCardMenu.map { $0.isDivider ? "---" : $0.title } == [
             "Play",
-            "View in File",
+            "View in Files",
             "Get Info",
             "---",
             "Edit Cover",
