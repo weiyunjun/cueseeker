@@ -93,9 +93,10 @@
 - Font Family：`--font-family-base`
 - Font Size：`--font-size-library-time-badge`
 - Text Color：`--color-library-time-badge-text`
+- Maximum Lines：`1`（超出封面左右对称内边距可用宽度时尾部省略 `...`）
 - States
   - Time：按秒向下取整，随视频总时长统一为 `MM:SS/MM:SS` 或全程补零 `HH:MM:SS/HH:MM:SS`（小时位规则同 `C-12.2`；未知总时长时仅显示已播放时间）
-  - Count
+  - Count：`Library` 一级文件夹封面展示 `1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles`（中间以 2 个英文空格分隔，同 `L-04.3` 第 1 行口径）；`Excerpt` 摘录集封面展示 `1 cue` / `xx cues`
   - Hidden
 
 ##### Task Count Badge
@@ -169,7 +170,7 @@
 - Icon Size：`--size-control-icon`
 - Gap：`--spacing-2`
 - Selection：Enabled（详见 `UI Text Selection Rules.md`）
-- Usage：File `Last Updated`、Search `xx results`、Excerpt `xx cues`、Select Mode `xx / yy rows selected`、Library `xx folders`、Excerpt `xx excerpt lists  yy cues`、Settings / About `Software Update`
+- Usage：File `Last Updated`、Search `xx results`、Excerpt `xx cues`、Select Mode `xx / yy rows selected`、Library `xx folders  yy videos  zz subtitles`、Excerpt `xx excerpt lists  yy cues`、Settings / About `Software Update`
 
 ##### Cue State Indicator
 
@@ -670,10 +671,10 @@
     - Excerpt List 默认封面：单层圆角燕尾书签底板（`--color-library-cover-placeholder-icon-mid`）
 - Badge Slot
   - Presence：Optional
-  - Placement：左下角，距左、下边缘各 `--spacing-2`（位于 Progress Slot 上方）
+  - Placement：左下角，距左、下边缘各 `--spacing-2`（位于 Progress Slot 上方；常态未显示 `More Action Slot` 时右侧最大延伸至对称右内边距处单行尾部省略）
 - More Action Slot
   - Component：Icon Button / Default（Icon `dots-three`（Fill））
-  - Placement：右下角，距右、下边缘各 `--spacing-2`（与 Badge Slot 同一水平高度）
+  - Placement：右下角，距右、下边缘各 `--spacing-2`（与 Badge Slot 同一水平高度；显示期间位于 `Badge Slot` 上层盖住右侧重叠部分，并将底层 `Badge Slot` 与按钮圆角矩形重叠的区域同步裁切隐藏，防止底层白字透过半透明按钮重影且保持角标左侧文字零位移）
   - Presence：仅工作台封面卡片（`Recent`、`Library` 一/二级、`Excerpt` 一级）配备，在所属卡片指针 Hover、无障碍直接选中该按钮或通过该按钮打开菜单期间显示，Disabled 态不显示；播放侧 `3` 个媒体卡片网格界面（`Playback Overlay -> Video Playlist`、`Command Panel -> Recent Videos`、`Command Panel -> Recent Excerpt Lists`）不配备该按钮且禁用卡片右键菜单（操作统一由底栏 `L-08.3 Playback Footer` 承载）
 - Progress Slot
   - Presence：Optional

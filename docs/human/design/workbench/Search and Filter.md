@@ -6,7 +6,7 @@
 2. 纯字面连续子串匹配：所有文字（含叠字符 `々`、`〇` 等）、字母、数字、标点与特殊符号均作为普通字面字符（无通配符或布尔操作符语法），目标文本归一化后包含搜索词归一化后的完整连续子串（含内部空格）即命中；同时间轴多条独立字幕按单条独立判定，不跨条拼凑。
 3. 适用范围：工作台 `Search`、播放页 `Command Panel`（及深链接搜索）、`Excerpt` 表内搜索、`Library` 文件夹搜索、`Excerpt` 列表名搜索与筛选文本条件共用上述归一化与匹配规则。
 # 2. 搜索结果排序与高亮
-1. 默认排序依次按扁平化文件夹默认排序、同文件夹视频排序（见 `/docs/human/design/workbench/Library and File.md`）、配对字幕顺序（见 `/docs/human/design/data/Data.md`）与台词起始时间升序排列；按 `字符数量：从少到多` 或 `字符数量：从多到少` 排序时，字符数相同按默认排序正序兜底。
+1. 默认排序依次按扁平化文件夹默认排序、同文件夹视频排序（见 `/docs/human/design/workbench/Library and File.md`）、配对字幕顺序（见 `/docs/human/design/data/Data.md`）与台词起始时间升序排列；按 `时长：从短到长`、`时长：从长到短`（单条台词精确毫秒时长）或 `字符数量：从少到多`、`字符数量：从多到少` 排序时，时长或字符数相同均按默认排序正序兜底。
 # 3. Cue Group 聚合与展示
 1. 开启 `Show Cue Group` 时，工作台 `Search`、`Excerpt` 二级详情页表格及播放页 `Playback Overlay -> Playlist`（字幕播放列表）、`Command Panel -> Search Results` 在主台词下方按源显示顺序附加展示同 `Cue Group` 内的其余台词（`Cue Group Text`），不改变结果条数与主台词身份；`Copy Cue Group Text` 仅在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时可用，触发后仅将 `Cue Group Text`（不含主台词，多条按显示顺序以单个换行符连接）写入剪贴板。
 # 4. 多维筛选（Filter）交并集与计数

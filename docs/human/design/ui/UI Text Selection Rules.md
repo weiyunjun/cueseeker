@@ -144,7 +144,7 @@
 | --- | --- | --- |
 | **App Shell & 通用反馈**（`L-01.1` ~ `L-01.4`、`C-09.2`） | 各处 `Empty State` 图标下方的提示语（`I-beam`） | 主窗口顶栏（红绿灯、前后退、侧栏开关、顶栏页面标题、任务/设置入口）、左侧 `Sidebar`、`Empty State` 操作按钮、`Toast`、`Tooltip` |
 | **Recent**（`L-03.1`） | 时间分组标题 `Last 7 Days` / `Last 30 Days` / `Earlier` / `Never Played`、空状态提示语（`I-beam`） | 顶栏 `Videos` / `Excerpt Lists` 标签页、全部 `C-11.5 Media Card` 封面卡片（含封面、进度、徽章、标题、集数、`dots-three`） |
-| **Library 一级**（`L-04.1`） | 搜索框（输入 `I-beam`）；`xx folders` 统计文字、空状态提示语（`I-beam`） | 排序按钮、全部文件夹封面卡片 |
+| **Library 一级**（`L-04.1`） | 搜索框（输入 `I-beam`）；`xx folders  yy videos  zz subtitles` 统计文字、空状态提示语（`I-beam`） | 排序按钮、全部文件夹封面卡片 |
 | **Library 二级详情**（`L-04.3`） | `Cover Summary` 完整单行主标题、`xx videos  yy subtitles`、远程文件夹路径、进度文字、空状态提示语（`I-beam`）；单行截断主标题（`Grab`，单击展开浮层）与本地文件夹路径（`Grab`，单击在 Finder 定位选中）；展开态 `Title Detail Popover` 全文（独立浮层流 `I-beam`） | `Cover Summary` 封面图、进度条、底部操作按钮；下方全部剧集封面卡片 |
 | **File 一/二/三级**（`L-04.5` / `L-04.6`） | 顶部状态文字中 `Last Updated: -`（`I-beam`）与其余可点击状态文字（`Grab`，单击打开 `Task Info`）；一级 `All Folders` 标题、二/三级 `C-05.6 Breadcrumb` 当前目录末级节点、单集分组顶部 `Display Title` 标题栏、空状态提示语（`I-beam`）；二/三级面包屑上级可点击节点（默认箭头，单击返回上级，支持原地拖选）；一/二级文件夹卡片标题与路径、二/三级单集内视频/字幕卡片文件名与属性副标题（卡片主体 `Grab`，单击进入下级目录或起播/续播，支持原地拖选） | `Add Folder` / `Index All` 按钮、状态指示器左侧图标、面包屑 `caret-right` 分隔符图标（支持起手拖选）、各级卡片左侧大图标、文件夹卡片右侧常驻 `caret-right` 指示箭头、卡片右侧 `dots-three` 按钮 |
 | **Search**（`L-05.4` / `L-05.5`） | 搜索框（输入 `I-beam`）；工具栏 `xx results`、`Select Mode` 下 `xx / yy rows selected` 与批量选择提示文案、空状态提示语、普通模式表头数据列标题、表体 `Display Title` / `Time Range` 及失效行 `Cues` 文本（页面连续流 `I-beam`），有效行 `Cues` 文本（页面连续流 `Grab`，单击播放） | 工具栏全部按钮、`Select Mode` 下整张表格、普通模式表头与行首 `#` 字符/序号及正中央 `Checkbox` 圆圈控件、失效行 `?` 图标、行尾 `dots-three` 按钮 |

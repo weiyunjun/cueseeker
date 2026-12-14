@@ -38,7 +38,7 @@
      - 处于 `Collapsed` 状态的容器或部分（如收起态的 `Sidebar`、收起态的音量滑块区域），以及处于 `Closed` 状态的界面层级（未打开的菜单、二级菜单、未展开的 `Color Well` 预设色块面板、对话框、`Playback Overlay`、`Command Panel`），在未通过对应开关动作展开或打开前，其内部组件均不参与无障碍；
      - **窄窗口浮层导航栏（`Overlay Sidebar`）展开时不跳过下层同级组件**：当主窗口处于窄窗口模式且左侧导航栏展开为 `Overlay` 浮层时，被其视觉遮挡的页面组件仍然正常参与无障碍聚焦与触发，不做特殊跳过处理。
 5. **非白名单元素（不参与无障碍）**：
-   - **纯展示与仅拖拽元素**：标题、普通文本、各页面数量统计文本（如 `xx folders`、`xx results`、`xx cues`、`xx / yy rows selected`）、静态图标、分割线（含 `Menu Divider`）、面包屑导航最右侧不可交互的当前末级节点（`Current Item`）、`File` 单集容器顶部的 `Display Title` 标题栏、远程目录浏览中的纯视频/字幕文件行、表格行（`Table Row`）整体、表格已失效（`Unavailable`）行的首列空白槽位与台词文字、播放页进度条与音量滑块轨道、封面裁剪编辑态下的裁剪框与角点手柄、导出 Anki 数据对象胶囊本体与左侧拖拽手柄、长截图预览组、所有字幕流 `Playback Cue Reel` 及其内部项。
+   - **纯展示与仅拖拽元素**：标题、普通文本、各页面数量统计文本（如 `xx folders  yy videos  zz subtitles`、`xx results`、`xx cues`、`xx / yy rows selected`）、静态图标、分割线（含 `Menu Divider`）、面包屑导航最右侧不可交互的当前末级节点（`Current Item`）、`File` 单集容器顶部的 `Display Title` 标题栏、远程目录浏览中的纯视频/字幕文件行、表格行（`Table Row`）整体、表格已失效（`Unavailable`）行的首列空白槽位与台词文字、播放页进度条与音量滑块轨道、封面裁剪编辑态下的裁剪框与角点手柄、导出 Anki 数据对象胶囊本体与左侧拖拽手柄、长截图预览组、所有字幕流 `Playback Cue Reel` 及其内部项。
    - **特殊排除项**：系统原生窗口红绿灯（关闭、最小化、全屏）不参与无障碍；展开态 `Cover Summary` 标题/简介详情浮层与处于 `Recording` 录制状态期间的设置页快捷键录制框（`Shortcut Field`）全局禁用无障碍（未录制态的 `Shortcut Field` 正常参与无障碍）。
 
 ## 1.2 开启、移动、触发与退出
@@ -203,7 +203,7 @@
 
 1. **`C-08.5 Workbench Status Indicator`（File 页面状态指示器）**：
    - File 页面顶部操作栏（及一级空状态下方）仅**可点击状态文字**（已完成、失败、进行中）参与无障碍选中（套上无障碍光圈，不显示 Hover 下划线）；不可点击的从未索引状态（`Last Updated: --`）直接跳过；
-   - 其他页面（`Library`、`Excerpt`、`Search`）中的纯数量统计文本（如 `xx folders`、`xx results`）不参与无障碍。
+   - 其他页面（`Library`、`Excerpt`、`Search`）中的纯数量统计文本（如 `xx folders  yy videos  zz subtitles`、`xx results`）不参与无障碍。
 2. **`C-11.2 Cover Summary`**：
    - 可点击文本按从上到下的视觉顺序排在底部操作按钮行之前（围绕文字点击热区绘制圆角 `--radius-field` 外圈光环，`Split Form` 使用 `--color-focus-ring`、`Backdrop Form` 使用 `--color-player-focus-ring`，不显示 Hover 下划线）：
      - **主标题（`Library` 二级与 `Excerpt` 二级）**：仅**收起态实际发生单行截断的主标题**参与无障碍（完整单行标题不参与），按触发键原地展开标题详情浮层并立即退出无障碍（若 `Excerpt` 二级已部分上滚使浮层上外沿会越过 `45px` 顶栏下沿，自动回滚页面后再展开）；
