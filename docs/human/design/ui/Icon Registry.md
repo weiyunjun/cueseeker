@@ -112,7 +112,7 @@
 | `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
 | `clipboard` | Regular | 粘贴 | Command Panel Root / Paste Current Cue |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
-| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
+| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单与 Playback Footer 台词界面 More 菜单 / Copy Cue Deep Link、Copy Cue Group Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
 | `info` | Regular | 简介、详情、关于 | 媒体卡片、Library Cover Summary 与 File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |
 | `dots-three` | Regular | 更多 | 表格行 / More；File Page 卡片 / More；Task Card / More；Cover Summary / More |
 | `dots-three` | Fill | 更多 | Cover / More（21px 下圆点直径 3px） |

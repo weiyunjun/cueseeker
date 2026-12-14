@@ -829,12 +829,12 @@
 - Workbench `File` 一级根目录卡片菜单：Reveal in Finder、View in Library（仅根目录自身直属含已配对入库视频时显示）、Get Info；Menu Divider；Index Folder、Rename Folder；Menu Divider；Remove Folder（Destructive）
 - Workbench `File` 二级子文件夹卡片菜单：Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Folder
 - Workbench `File` 二级直属与三级单集视频/字幕行菜单：Play / Resume、Reveal in Finder、View in Library、Get Info；Menu Divider；Rename Files
-- Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Cue Group Text、Copy Deep Link
-- Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Cue Group Text、Copy Deep Link；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
-- `Playback Footer` 台词界面（`Playback Current`、`Playback Subtitle Playlist`、`Command Panel -> Search Results`）`More` 菜单（右侧均带快捷键键帽）：Reveal in Finder；Menu Divider（随 Reveal in Finder 一并显隐）；Copy Cue Text、Copy Cue Group Text（`Playback Current` 固定不显示）、Copy Deep Link
+- Workbench Search 表格行菜单：Play、Reveal in Finder、Save to Excerpt List；Menu Divider；Copy Cue Text、Copy Cue Group Text、Copy Cue Deep Link、Copy Cue Group Deep Link
+- Workbench Excerpt 表格行菜单：Play、Reveal in Finder；Menu Divider；Copy Cue Text、Copy Cue Group Text、Copy Cue Deep Link、Copy Cue Group Deep Link；Menu Divider；Move to、Duplicate to；Menu Divider；Remove Cue
+- `Playback Footer` 台词界面（`Playback Current`、`Playback Subtitle Playlist`、`Command Panel -> Search Results`）`More` 菜单（右侧均带快捷键键帽）：Reveal in Finder；Menu Divider（随 Reveal in Finder 一并显隐）；Copy Cue Text、Copy Cue Group Text（`Playback Current` 固定不显示）、Copy Cue Deep Link、Copy Cue Group Deep Link（`Playback Current` 固定不显示）
 - `Playback Footer` 视频界面（`Playback Video Playlist`、`Command Panel -> Recent Videos`）`More` 菜单（卡片自身无 `...` 按钮与右键菜单，菜单项右侧均带快捷键键帽）：Reveal in Finder、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
 - `Playback Footer` `Command Panel -> Recent Excerpt Lists` `More` 菜单（卡片自身无 `...` 按钮与右键菜单）：Edit Excerpt List（带快捷键键帽）；Menu Divider；Delete Excerpt List（Destructive，不设快捷键）
-- Reveal in Finder 只在本地项目的菜单中出现（远程项目隐藏该项；Excerpt 表格本地失效行同样保持可用）；Copy Cue Group Text 只在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时出现（`Playback Current` 固定不显示；Excerpt 表格已失效行满足该条件时同样出现，触发时仅复制 `Cue Group Text` 本身，不含主字幕）
+- Reveal in Finder 只在本地项目的菜单中出现（远程项目隐藏该项；Excerpt 表格本地失效行同样保持可用）；Copy Cue Group Text 与 Copy Cue Group Deep Link 均只在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时出现（`Playback Current` 固定不显示；Excerpt 表格已失效行满足该条件时同样出现且不置灰，其中 Copy Cue Group Text 触发时仅复制 `Cue Group Text` 本身，Copy Cue Group Deep Link 在条目位于媒体库中时仅复制附加台词组各自的深度链接［均不含主字幕］、已不在媒体库中时拦截并提示 `Cue Not in Library`）
 
 ##### Player Subtitle Menu
 

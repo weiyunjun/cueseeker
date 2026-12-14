@@ -1171,7 +1171,7 @@
 ##### Interaction
 
 - 与 `Settings -> Playback` 中的台词队列播放设置实时双向同步，联动约束与基于 `gap` / `非 gap` 状态的即时生效规则详见 [`Playback Core.md`](../playback/Playback%20Core.md)（`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
-- 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / `Deep Link`），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip（长短来源切换后按当前实际截断状态实时恢复或收起）
+- 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / 单条台词链接来源［英 `Deep Link`、简 `深度链接`、繁 `深度連結`，随应用语言实时切换］），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip（长短来源切换后按当前实际截断状态实时恢复或收起）
 - 显隐完全跟随 `Player UI`（无独立固定常驻开关，详见 [`UI Interaction Rules.md`](UI%20Interaction%20Rules.md) `# 10`）
 - 步进按钮步长 `100ms`，范围 `0 ~ 10000 ms`
 - 操作本组件内任意控件均不触发 `Playback Feedback` 或 `Toast`

@@ -8,9 +8,10 @@
 # 2. 搜索结果排序与高亮
 1. 默认排序依次按扁平化文件夹默认排序、同文件夹视频排序（见 `/docs/human/design/workbench/Library and File.md`）、配对字幕顺序（见 `/docs/human/design/data/Data.md`）与台词起始时间升序排列；按 `时长：从短到长`、`时长：从长到短`（单条台词精确毫秒时长）或 `字符数量：从少到多`、`字符数量：从多到少` 排序时，时长或字符数相同均按默认排序正序兜底。
 # 3. Cue Group 聚合与展示
-1. 开启 `Show Cue Group` 时，工作台 `Search`、`Excerpt` 二级详情页表格及播放页 `Playback Overlay -> Playlist`（字幕播放列表）、`Command Panel -> Search Results` 在主台词下方按源显示顺序附加展示同 `Cue Group` 内的其余台词（`Cue Group Text`），不改变结果条数与主台词身份；`Copy Cue Group Text` 仅在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时可用，触发后仅将 `Cue Group Text`（不含主台词，多条按显示顺序以单个换行符连接）写入剪贴板。
+1. 开启 `Show Cue Group` 时，工作台 `Search`、`Excerpt` 二级详情页表格及播放页 `Playback Overlay -> Playlist`（字幕播放列表）、`Command Panel -> Search Results` 在主台词下方按源显示顺序附加展示同 `Cue Group` 内的其余台词（`Cue Group Text`），不改变结果条数与主台词身份；`Copy Cue Group Text` 与 `Copy Cue Group Deep Link` 均仅在开启 `Show Cue Group` 且当前条目实际存在 `Cue Group Text` 时可用，触发后分别仅将 `Cue Group Text` 或各条附加台词各自的 Markdown 深度链接（均不含主台词，多条按显示顺序以单个换行符连接）写入剪贴板。
 # 4. 多维筛选（Filter）交并集与计数
 1. `Characters` 字数计算：字幕文本去除首尾空白后，按东亚字符宽度（East Asian Width）统计，全角与宽字符（`W`/`F`）计 2，其余字符计 1。
 2. 参与筛选与排序的属性（时长、字符数、语言、观看状态、文件夹、摘录添加时间等）均在搜索前已确定，搜索、筛选统计与排序直接读取，不临时计算。
 # 5. 表格批量选择业务规则
 1. `Copy Table`：首列新增按本次勾选复制顺序从 `1` 连续递增的整数 `#` 序号列，其后接当前表格实际展示数据列（`Search` 为 `#`、`Cues`、`Display Title`、`Time Range`；`Excerpt` 二级增加 `Date Added`），同时向剪贴板写入纯文本 TSV 与富文本 HTML `<table>`（含不加粗表头行；主台词行 `#` 为整数数值，非空文本列保持纯文本格式防自动转型）。未开启 `Show Cue Group` 或该勾选行不存在 `Cue Group Text` 时，每条勾选记录输出 `1` 行；开启 `Show Cue Group` 且该勾选行存在 `Cue Group Text` 时，第 `1` 行输出 `#`、主台词及右侧各列，随后每条 `Cue Group Text` 按显示顺序各自另起一行且仅填 `Cues` 列、`#` 与右侧其余列均为未合并空单元格（单条主台词或单条 `Cue Group Text` 自身的内部换行保持在所属单个单元格内换行，不拆分为多行）。
+2. `Copy Deep Links`：跳过已不在媒体库中的勾选行，按当前表格从上到下的展示顺序向剪贴板写入纯文本 Markdown 深度链接（一行一个，统一以单个换行符连接，不插空行）。未开启 `Show Cue Group` 或该勾选有效行不存在 `Cue Group Text` 时，每条有效行仅输出 `1` 行主台词深度链接；开启 `Show Cue Group` 且存在 `Cue Group Text` 时，每条有效行先输出 `1` 行主台词深度链接，紧随其后按界面显示顺序逐行输出该行各句附加台词各自的深度链接。

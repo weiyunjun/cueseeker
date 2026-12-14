@@ -537,7 +537,7 @@
 - 所在位置：Command Panel Secondary Header 标题区
 
 ### 44. 台词队列控制栏来源文本（Cue Queue Source）
-- 显示内容：完整的台词队列来源原文本（搜索词、摘录集名称或 `Deep Link`）
+- 显示内容：完整的台词队列来源原文本（搜索词、摘录集名称或单条台词链接来源 `Deep Link` / `深度链接` / `深度連結`）
 - 触发条件：单行来源文本超出控制栏上排可用宽度发生尾部省略（`...`）时
 - 触发延迟：1秒
 - Scenario ID：truncated.player.cue_queue_source

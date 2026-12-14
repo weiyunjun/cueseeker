@@ -28,16 +28,6 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 复制单行 Deep Link
-- 英文：Deep Link Copied
-- 简体中文：已复制 Deep Link
-- 繁体中文：已拷貝 Deep Link
-- 图标：copy
-- 持续时间：1.5秒
-- Scenario ID：table.row.copy_deep_link
-- 出现位置：App Center
-- 动画：Default
-
 ### 复制单行台词组文本
 - 英文：Cue Group Text Copied
 - 简体中文：已复制台词组文本
@@ -48,10 +38,30 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 复制选中行 Deep Links（按实际复制有效条数区分单复数）
-- 英文（`1` 条 / 多条）：Deep Link Copied / Deep Links Copied
-- 简体中文（`1` 条 / 多条）：已复制 Deep Link / 已复制 Deep Links
-- 繁体中文（`1` 条 / 多条）：已拷貝 Deep Link / 已拷貝 Deep Links
+### 复制单行台词深度链接
+- 英文：Cue Deep Link Copied
+- 简体中文：已复制台词深度链接
+- 繁体中文：已拷貝台詞深度連結
+- 图标：copy
+- 持续时间：1.5秒
+- Scenario ID：table.row.copy_deep_link
+- 出现位置：App Center
+- 动画：Default
+
+### 复制单行台词组深度链接
+- 英文：Cue Group Deep Link Copied
+- 简体中文：已复制台词组深度链接
+- 繁体中文：已拷貝台詞組深度連結
+- 图标：copy
+- 持续时间：1.5秒
+- Scenario ID：table.row.copy_cue_group_deep_link
+- 出现位置：App Center
+- 动画：Default
+
+### 复制选中行深度链接
+- 英文：Deep Links Copied
+- 简体中文：已复制深度链接
+- 繁体中文：已拷貝深度連結
 - 图标：copy
 - 持续时间：1.5秒
 - Scenario ID：table.selection.copy_deep_links
@@ -165,7 +175,7 @@
 - Scenario ID：cue_not_in_library
 - 出现位置：App Center
 - 动画：Default
-- 说明：在 Workbench 表格行菜单或批量选择工具栏中点击 `Copy Deep Link`（`Copy Deep Links`）或 `Save to Excerpt List` 且所属视频已从媒体库移除时，或外部唤起 `cueseeker://cue?id=...` 的目标 `CueID` 不存在/已不在媒体库中时触发拦截。
+- 说明：在 Workbench 表格行菜单或批量选择工具栏中点击 `Copy Cue Deep Link`、`Copy Cue Group Deep Link`、`Copy Deep Links` 或 `Save to Excerpt List` 且所属视频已从媒体库移除时，或外部唤起 `cueseeker://cue?id=...` 的目标 `CueID` 不存在/已不在媒体库中时触发拦截。
 
 ### 文件夹不在媒体库中
 - 英文：Folder Not in Library
@@ -248,13 +258,23 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 复制单句 Deep Link
-- 英文：Deep Link Copied
-- 简体中文：已复制 Deep Link
-- 繁体中文：已拷貝 Deep Link
+#### 复制单句台词深度链接
+- 英文：Cue Deep Link Copied
+- 简体中文：已复制台词深度链接
+- 繁体中文：已拷貝台詞深度連結
 - 图标：copy
 - 持续时间：1.5秒
 - Scenario ID：playback.feedback.deep_link_copied
+- 出现位置：Bottom Right
+- 动画：Default
+
+#### 复制单句台词组深度链接
+- 英文：Cue Group Deep Link Copied
+- 简体中文：已复制台词组深度链接
+- 繁体中文：已拷貝台詞組深度連結
+- 图标：copy
+- 持续时间：1.5秒
+- Scenario ID：playback.feedback.cue_group_deep_link_copied
 - 出现位置：Bottom Right
 - 动画：Default
 
@@ -351,7 +371,7 @@
 - Scenario ID：playback.feedback.not_in_library
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：在 Playback Overlay 或 Command Panel 中，当所属视频已从媒体库移除，用户尝试保存到摘录或复制 Deep Link 时触发拦截。
+- 说明：在 Playback Overlay 或 Command Panel 中，当所属视频已从媒体库移除，用户尝试保存到摘录或执行 `Copy Cue Deep Link` / `Copy Cue Group Deep Link` 时触发拦截。
 
 ---
 
@@ -503,10 +523,10 @@
 
 ## 六、外部唤起校验与拦截（Deep Link Toast）
 
-### 无效的 Deep Link
+### 无效的深度链接
 - 英文：Invalid Deep Link
-- 简体中文：无效的 Deep Link
-- 繁体中文：無效的 Deep Link
+- 简体中文：无效的深度链接
+- 繁体中文：無效的深度連結
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：deep_link.invalid

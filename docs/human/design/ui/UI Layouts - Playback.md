@@ -320,8 +320,8 @@
 
 - 视频与摘录集 `3` 个卡片网格界面（`Video Playlist`、`Recent Videos`、`Recent Excerpt Lists`）首按钮随当前选中卡片状态在 `Play` 与 `Resume` 间实时切换（判定规则与工作台卡片菜单一致；选中 `0` 条有效台词的摘录集时显示 `Play`）
 - `Save to Excerpt List` 打开 `Excerpt Destination Submenu` 选择目标列表，不直接保存；结果由主窗口右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
-- `More` 以该按钮为锚点展开 `Dropdown Menu`（打开期间按钮呈 `Open` 态，各界面菜单项定义详见 [`UI Components - Controls.md` `C-04.1`](UI%20Components%20-%20Controls.md)，双菜单互切与子项全态快捷键规则详见 [`UI Interaction Rules.md` §3.1 & §7](UI%20Interaction%20Rules.md)）；底栏 `More` 或 `Save to Excerpt List` 菜单打开期间，在独立 `Settings` 窗口切换 `Show Cue Group` 或 `Application Language` 时菜单保持打开，在当前选中条目存在 `Cue Group Text` 时原地增删 `Copy Cue Group Text`（无 `Cue Group Text` 时保持不出现）、刷新多语言文案，并同步更新菜单可选范围、宽高与挂靠在对应底栏按钮最新位置上的弹出坐标
-- 对不在数据库中的项执行 `Save to Excerpt List` 或 `Copy Deep Link` 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 `Play` 时关闭浮层，进入黑屏播放界面并由 `Player Error Banner` 报错；从 `Playback Overlay` 正常执行 `Play` 进入播放时不显示 `Play` `Playback Feedback`
+- `More` 以该按钮为锚点展开 `Dropdown Menu`（打开期间按钮呈 `Open` 态，各界面菜单项定义详见 [`UI Components - Controls.md` `C-04.1`](UI%20Components%20-%20Controls.md)，双菜单互切与子项全态快捷键规则详见 [`UI Interaction Rules.md` §3.1 & §7](UI%20Interaction%20Rules.md)）；底栏 `More` 或 `Save to Excerpt List` 菜单打开期间，在独立 `Settings` 窗口切换 `Show Cue Group` 或 `Application Language` 时菜单保持打开，在当前选中条目存在 `Cue Group Text` 时同步原地增删 `Copy Cue Group Text` 与 `Copy Cue Group Deep Link`（无 `Cue Group Text` 时保持不出现）、刷新多语言文案，并同步更新菜单可选范围、宽高与挂靠在对应底栏按钮最新位置上的弹出坐标
+- 对不在数据库中的项执行 `Save to Excerpt List`、`Copy Cue Deep Link` 或 `Copy Cue Group Deep Link` 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 `Play` 时关闭浮层，进入黑屏播放界面并由 `Player Error Banner` 报错；从 `Playback Overlay` 正常执行 `Play` 进入播放时不显示 `Play` `Playback Feedback`
 - 在 `Command Panel` 的 `Recent Excerpt Lists` 中打开在当前搜索与筛选下没有有效台词的摘录集时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Cues`，面板保持打开
 - 表中字母为默认键位，Keycap 显示 `Settings -> Shortcuts` 中的当前生效键位，修饰键（`⌃ → ⌥ → ⇧ → ⌘`）与主键各占一个 Keycap；快捷键已清空或处于同界面冲突时不显示 Keycap
 
