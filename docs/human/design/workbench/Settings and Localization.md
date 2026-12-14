@@ -11,8 +11,8 @@
 4. `General Playback -> Auto Play Next Video`（简体中文：`自动播放下一个视频`；繁体中文：`自動播放下一部影片`）：位于 `Default Current Cue` 正下方，默认开启，跨应用重启持久化；修改后立即生效，控制视频播放列表模式的片尾自动连播与片尾暂停态触发播放行为（详见 [`Library and File.md` §1.1](Library%20and%20File.md)），不影响台词队列播放（运行期间将开关由关闭改为开启时，已停在片尾暂停的视频保持当前暂停态不变，待主动触发播放时按开启态规则响应）。
 5. `General Playback -> Decoder`（简体中文 / 繁体中文：`解码器` / `解碼器`）：位于 `Auto Play Next Video` 正下方，提供 `Hardware` 与 `Software` 两项，默认 `Hardware`（历史保存为 `Auto` 的配置自动归为 `Hardware`）。`Hardware` 优先使用硬件解码，当设备芯片不支持该编码硬解（如 M1 / M2 播放 AV1）、视频色深或色彩采样超出硬件支持规格（如 12-bit 视频、VP9 / AV1 的非 4:2:0 视频、H.264 的非 8-bit 4:2:0 视频）或硬解失败时，自动回退为软件解码；`Software` 强制使用软件解码。
 6. `Cue Queue Playback -> Auto Pause After Current Cue Finishes` / `Auto Switch to Next Cue in Playlist` / `Auto Switch Gap`：依次排列在第二分组，与播放页台词队列控制栏实时双向同步并跨应用重启持久化，联动禁用与即时生效规则详见 [`../playback/Playback Core.md` §2](../playback/Playback%20Core.md)。
-# 3. Shortcuts 与 Subtitle 样式设置规则
-1. `Subtitle -> Text -> Size`：全新默认字号及底部 `Restore Defaults` 恢复默认值为 `70 px`（仅作用于非 ASS 字幕，已有自定义保存值在升级时保留）。
+# 3. Shortcuts 与 Subtitles 样式设置规则
+1. `Subtitles -> Text -> Size`：全新默认字号及底部 `Restore Defaults` 恢复默认值为 `70 px`（仅作用于非 ASS 字幕，已有自定义保存值在升级时保留）。
 # 4. About 与版本更新规则
 1. 入口与历史：系统菜单栏应用菜单顶部 `About CueSeeker`（简体中文：`关于字幕求索`；繁体中文：`關於字幕求索`）打开或前置 `Settings` 窗口并定位至 `About` 分类（本次运行首次经该入口打开时以 `About` 为分类历史起点，已打开过则纳入前进/后退历史）；常规入口首次打开默认选中 `General`，运行期间再次打开保持上次停留分类。
 2. 手动检查更新与外部链接：启动应用或进入 `About` 页时不自动联网，仅在手动点击按钮时检查最新正式版 Release（忽略草稿与预发布版本；发现更高版本时支持在默认浏览器打开对应版本页）。检查状态与结果仅在 App 本次运行期间保留，不持久化，重启后恢复初始态。`Project Homepage`、`Report an Issue`、`Contact`（电子邮箱、哔哩哔哩、X）及 `Licenses`（`MIT License` 与根目录独立 `THIRD_PARTY_LICENSES.md`）分别调用系统默认浏览器或默认邮件客户端打开对应外部地址。

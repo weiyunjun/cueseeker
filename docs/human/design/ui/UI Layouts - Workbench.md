@@ -14,8 +14,8 @@
    1. Search / Magnifying Glass
    2. Recent / Clock
    3. Library / Grid
-   4. File / Folder
-   5. Excerpt / Bookmark
+   4. Files / Folder
+   5. Excerpts / Bookmark
 
 #### Components
 
@@ -85,9 +85,9 @@
 
 #### Page Title
 
-- 一级页：Search、Recent、Library、File、Excerpt
-- 二级页：Library 二级页显示 `Library`，Excerpt 二级页显示 `Excerpt`，其它二级页为 None
-- 页面已不存在：顶栏保持所属业务页面标题（如 Library、Excerpt）
+- 一级页：Search、Recent、Library、Files、Excerpts
+- 二级页：Library 二级页显示 `Library`，Excerpts 二级页显示 `Excerpts`，其它二级页为 None
+- 页面已不存在：顶栏保持所属业务页面标题（如 Library、Excerpts）
 - 宽度：Back、Forward 与 Trailing Function Region 之外的剩余宽度，不足时尾部截断
 
 #### States
@@ -106,8 +106,8 @@
 - Search
 - Recent
 - Library
-- File
-- Excerpt
+- Files
+- Excerpts
 
 #### Structure
 
@@ -217,7 +217,7 @@
 
 #### Structure
 
-1. Category List：General、Playback、Shortcuts、Subtitle、About；常规入口首次打开时选中 General，系统菜单栏 `About CueSeeker` 打开时定位至 About
+1. Category List：General、Playback、Shortcuts、Subtitles、About；常规入口首次打开时选中 General，系统菜单栏 `About CueSeeker` 打开时定位至 About
 
 #### Components
 
@@ -420,7 +420,7 @@
 - 按本地自然日凌晨 `00:00` 划分为 `Last 7 Days`、`Last 30 Days`、`Earlier`、`Never Played` 四个分组，仅展示非空分组；分组标题左边缘与未 Hover 时的卡片封面左边缘齐平。
 - `Excerpt Lists` 收录全部已存在的摘录集（仅在无任何摘录集时展示 Empty State，卡片徽章显示完整有效字幕数），按历史实际播放时间归组，曾播放过的摘录集不因列表清空或摘录全部失效而改变分组；打开在当前搜索与筛选下无有效台词的摘录集时拦截并弹出右下角 `No Available Cues` Toast（持续 3 秒），不进入播放且不更新最近播放时间。
 - `Never Played`：Videos 收录无播放记录的文件夹（默认展示 `EP01`，按扁平化文件夹默认排序排列，详见 `/docs/human/design/workbench/Library and File.md`）；Excerpt Lists 收录从未实际播放过的摘录集（按 `编辑时间：从晚到早` 排列，详见 `/docs/human/design/workbench/Excerpt and Export.md`；当前搜索与筛选下有有效摘录时按列表当前排序从第 1 条有效字幕播放）。
-- 空状态（保留顶栏 `Videos` / `Excerpt Lists` 切换标签）：当前子标签无可显示记录时，若 `File` 无任何已入库文件夹则居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹则分别居中显示图标 `video`（文案 `No recent videos yet.`）或 `excerpt`（文案 `No recent excerpt lists yet.`）的 Empty State。
+- 空状态（保留顶栏 `Videos` / `Excerpt Lists` 切换标签）：当前子标签无可显示记录时，若 `File` 无任何已入库文件夹则居中显示带 `Go to Files` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹则分别居中显示图标 `video`（文案 `No recent videos yet.`）或 `excerpt`（文案 `No recent excerpt lists yet.`）的 Empty State。
 
 #### Sizes
 
@@ -487,7 +487,7 @@
 - 搜索框宽度与换行规则：右侧整串统计文本作为不可拆分的单行整体参与排版——单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与整串统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，整串统计文本一起换至第二行靠左单行显示（行间距 `--spacing-2`，不分拆跨行；若超出第二行整行宽度则单行尾部 `...` 省略），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
 - 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项依次为 `默认排序`（`Default Order`，默认）、`入库时间：从晚到早`（`Date Added: Newest to Oldest`）、`入库时间：从早到晚`（`Date Added: Oldest to Newest`）、`视频数量：从少到多`（`Video Count: Fewest to Most`）、`视频数量：从多到少`（`Video Count: Most to Fewest`）、`字幕数量：从少到多`（`Subtitle Count: Fewest to Most`）、`字幕数量：从多到少`（`Subtitle Count: Most to Fewest`）。
 - 排序规则：`默认排序` 按扁平化文件夹默认排序排列；`入库时间：从早到晚` 按文件夹首次入库时间升序（同批按 `默认排序` 正序兜底），`入库时间：从晚到早` 为其严格倒序；`视频数量` 与 `字幕数量` 的 `从少到多` / `从多到少` 分别按单层文件夹内已配对入库视频数量或有效字幕数量升/降序排列（数量相同时均按 `默认排序` 正序兜底，详见 `/docs/human/design/workbench/Library and File.md`）。排序选择持久化保存。
-- 空状态：`File` 无任何已入库文件夹时隐藏 Action Bar，居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；已有已入库文件夹但媒体库无视频文件夹时隐藏 Action Bar 并居中显示 Empty State（图标 `video`）；有文件夹但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
+- 空状态：`File` 无任何已入库文件夹时隐藏 Action Bar，居中显示带 `Go to Files` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；已有已入库文件夹但媒体库无视频文件夹时隐藏 Action Bar 并居中显示 Empty State（图标 `video`）；有文件夹但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Sizes
 
@@ -544,7 +544,7 @@
 - Cover Summary 内容：
   - Supporting Content 第 1 行为当前单层文件夹（不含子文件夹）视频与已配对入库有效字幕真实总数（`1 video` / `xx videos` 与 `1 subtitle` / `yy subtitles` 各自按是否为 `1` 独立区分单复数，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中定位该文件夹，父目录回退与失效拦截详见 [`Library and File.md` §8.3](../workbench/Library%20and%20File.md)，Hover 显示同色下划线与 Grab 指针）。
   - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（按秒向下取整，目标视频总时长达 `1` 小时时两侧全程补零为 `HH:MM:SS / HH:MM:SS`，同 `C-08.3 Cover Badge`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
-  - Action Row：`Resume` / `Play`、`View in File`（图标 `folder`，跳转至承载该文件夹卡片的 `File` 一/二级列表页并首帧对齐目标文件夹卡片位置，目标文件夹已不在媒体库时拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
+  - Action Row：`Resume` / `Play`、`View in Files`（图标 `folder`，跳转至承载该文件夹卡片的 `File` 一/二级列表页并首帧对齐目标文件夹卡片位置，目标文件夹已不在媒体库时拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
 
 #### Spacing
 
@@ -614,10 +614,10 @@
 #### Layout
 
 - Page Layout：Workbench Titled Page Layout
-- 顶栏后退与前进按钮响应三级界面的下钻与返回，顶栏标题恒定为 `File`。
+- 顶栏后退与前进按钮响应三级界面的下钻与返回，顶栏标题恒定为 `Files`。
 - Status and Action Row、列表标题、面包屑、单集 `Display Title` 与各级容器/卡片均左边缘对齐。
 - Status and Action Row 在已存在根目录的 Level 1 及 Level 2、Level 3 第一行常驻展示，高 36px（`--height-control`）：左侧靠左固定排列 `Add Folder` 按钮与 `Index All` 按钮，右侧靠右对齐状态指示器（二者最小间距 `--spacing-4`，状态文字超长时尾部省略并仍贴齐内容区右边缘）。
-- Level 1 无任何已入库根目录时隐藏 Status and Action Row（仅保留主窗口顶栏 `File`），居中展示 Empty State（图标 `folder-hint`，文案 `Add a folder containing video and subtitle files.`，按钮为 `folder-plus` 图标 + `Add Folder`）；处于正在索引或索引失败状态时，在按钮正下方 `--spacing-3` 处另起一行居中展示可点击的 Status Indicator（出现或消失不改变上方主体位置）。
+- Level 1 无任何已入库根目录时隐藏 Status and Action Row（仅保留主窗口顶栏 `Files`），居中展示 Empty State（图标 `folder-hint`，文案 `Add a folder containing video and subtitle files.`，按钮为 `folder-plus` 图标 + `Add Folder`）；处于正在索引或索引失败状态时，在按钮正下方 `--spacing-3` 处另起一行居中展示可点击的 Status Indicator（出现或消失不改变上方主体位置）。
 - 所有带列表层级的第一行（Status and Action Row）与第二行（Level 1 的 `All Folders` 标题行、Level 2 与 Level 3 的面包屑行）在顶部固定冻结，纵向滚动时仅下方列表区域滚动。
 - Level 1 统一按添加顺序展示全部根文件夹卡片，顶部标题固定为 `All Folders`，样式为 `--font-size-body`、`--font-weight-control`、`--color-text-primary`；Level 2 子文件夹按扁平化文件夹默认排序排列（详见 `/docs/human/design/workbench/Library and File.md`）。
 - 面包屑节点（Level 2 与 Level 3 第二行）：以 `All Folders` 为起点（点击返回 Level 1），样式遵循 `C-05.6 Breadcrumb`。
@@ -695,7 +695,7 @@
 - Page Layout：Workbench Titled Page Layout
 - Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `arrows-down-up`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标，文案 `New Excerpt List`），右侧靠右对齐统计文本（`xx excerpt lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
 - Action Bar 顶部固定置顶、下方卡片网格独立纵向滚动及搜索框宽度与统计文本换行规则同 `L-04.1 Library Overview Layout`。
-- 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New Excerpt List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to save cues.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
+- 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to Files` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New Excerpt List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to save cues.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Ordering
 
@@ -888,7 +888,7 @@
 
 #### States
 
-- No Folders（仅 Search）：`File` 无任何已入库文件夹时隐藏页内 Toolbar 与表头，整页居中展示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）
+- No Folders（仅 Search）：`File` 无任何已入库文件夹时隐藏页内 Toolbar 与表头，整页居中展示带 `Go to Files` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）
 - Empty Query：Search 已有已入库文件夹但未输入搜索词，表头隐藏，正文居中展示 Empty State（图标 `search-hint`，文案 `Enter keywords to search cues.`）
 - Calculating
 - Results：有数据，正常展示表头与数据行

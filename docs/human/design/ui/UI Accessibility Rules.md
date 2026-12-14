@@ -209,7 +209,7 @@
      - **主标题（`Library` 二级与 `Excerpt` 二级）**：仅**收起态实际发生单行截断的主标题**参与无障碍（完整单行标题不参与），按触发键原地展开标题详情浮层并立即退出无障碍（若 `Excerpt` 二级已部分上滚使浮层上外沿会越过 `45px` 顶栏下沿，自动回滚页面后再展开）；
      - `Library` 二级详情页第 2 行：**本地文件夹路径文字**参与无障碍（远程路径不可点击，不参与），按触发键在 Finder 中定位该文件夹（缺失时按父目录回退或拦截规则响应）；
      - `Excerpt` 二级详情页第 2 行：**收起态发生单行截断或包含换行的简介文字**参与无障碍（完整单行描述及未填写描述时的留白不参与），按触发键**展开简介详情浮层并立即退出无障碍**；标题或简介详情浮层展开期间均不可开启无障碍（按 `Esc` / 手柄 `◯` 或点击外部收起），收起后恢复可开启无障碍；
-   - 左下角操作按钮区（`Resume` / `Play` 按钮、`View in File` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
+   - 左下角操作按钮区（`Resume` / `Play` 按钮、`View in Files` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
 3. **`C-11.3 Cover Crop Editor`**：
    - 未选择新图片时，封面区域中间的选图触发按钮参与无障碍（选中时仅在封面外围套上无障碍光圈，不显示 Hover 态的 `Choose Image` 遮罩）；
    - 已选择图片进入裁剪状态时，裁剪框与四个角点手柄均不参与无障碍（直接跳过）。
@@ -253,30 +253,30 @@
 1. **顶栏（`L-01.2 App Topbar`）**：`Sidebar Toggle` → `Back` → `Forward` →（仅 `Recent` 页：顶栏中间的 2 个 `Tab`，从左到右依次为 `Videos` → `Excerpt Lists`） → `Task Entry` → `Settings Entry`。
 2. **左侧导航栏（`L-01.1 App Sidebar`）**：
    - 仅在 `Expanded`（含宽窗口并排 `Docked` 与窄窗口浮层 `Overlay`）状态下参与无障碍；收起（`Collapsed`）状态下不参与；
-   - 展开时按从上到下顺序依次遍历全部 5 个页面入口（`Search` → `Recent` → `Library` → `File` → `Excerpt`，含当前 `Selected` 项）。
+   - 展开时按从上到下顺序依次遍历全部 5 个页面入口（`Search` → `Recent` → `Library` → `Files` → `Excerpts`，含当前 `Selected` 项）。
 3. **页面内容区（`L-01.3 Page Content`）**：遍历完当前页面内容区最后一个无障碍组件后，循环回顶栏第 1 个组件（`Sidebar Toggle`）。
 
 ### 3.1.2 各业务页面内容区内部顺序
 1. **`L-03.1 Recent`**：
-   - 展示无文件夹引导空状态时：居中 `Go to File` 按钮；有卡片时：按非空时间分组（`Last 7 Days` → `Last 30 Days` → `Earlier` → `Never Played`）从上到下、每组网格内从左到右依次遍历封面卡片（`Videos` 与 `Excerpt Lists` 标签页下均为每张卡片先选整体再选右下角 `dots-three` 按钮）。
+   - 展示无文件夹引导空状态时：居中 `Go to Files` 按钮；有卡片时：按非空时间分组（`Last 7 Days` → `Last 30 Days` → `Earlier` → `Never Played`）从上到下、每组网格内从左到右依次遍历封面卡片（`Videos` 与 `Excerpt Lists` 标签页下均为每张卡片先选整体再选右下角 `dots-three` 按钮）。
 2. **`L-04.1 Library` 一级总览页**：
-   - 展示无文件夹引导空状态时：居中 `Go to File` 按钮；已有已入库文件夹时：搜索框（及内部 `✕`） → 排序按钮 → 下方文件夹卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）。
+   - 展示无文件夹引导空状态时：居中 `Go to Files` 按钮；已有已入库文件夹时：搜索框（及内部 `✕`） → 排序按钮 → 下方文件夹卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）。
 3. **`L-04.3 Library` 二级详情页**：
-   - `Cover Summary`（仅单行截断时的收起态主标题 → 仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `View in File` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
+   - `Cover Summary`（仅单行截断时的收起态主标题 → 仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `View in Files` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
 4. **`L-04.5 File` 一/二/三级页面**：
    - 一级无根目录空状态时：`Add Folder` 按钮 → 下方独立行可点击 `Status Indicator` 状态文字（仅正在索引或索引失败显示时）；
    - 其余带顶部操作行的状态：顶部操作行（`Add Folder` 按钮 → `Index All` 按钮 → 可点击 `Status Indicator` 状态文字） → 面包屑行（仅二/三级页面，从左到右依次选中未激活的上级链接节点） → 列表区（一级根目录文件夹卡片 / 二级子文件夹卡片从上到下每张先选卡片整体再选右侧 `dots-three` 按钮，其后为二/三级单集容器内各视频/字幕卡片从上到下每张先选卡片整体再选右侧 `dots-three` 按钮）。
 5. **`L-05.1 Excerpt` 一级总览页**：
-   - 有摘录集时：搜索框（及内部 `✕`） → 排序按钮 → 新建按钮（`+`） → 下方摘录集卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）；无任何摘录集时：无已入库文件夹为空状态居中的 `Go to File` 按钮，已有已入库文件夹为空状态居中的 `+ New Excerpt List` 按钮。
+   - 有摘录集时：搜索框（及内部 `✕`） → 排序按钮 → 新建按钮（`+`） → 下方摘录集卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）；无任何摘录集时：无已入库文件夹为空状态居中的 `Go to Files` 按钮，已有已入库文件夹为空状态居中的 `+ New Excerpt List` 按钮。
 6. **`Search` 一级页面与 `L-05.3 Excerpt` 二级详情页**：
-   - `Search` 一级页面展示无文件夹引导空状态时：仅居中 `Go to File` 按钮；
+   - `Search` 一级页面展示无文件夹引导空状态时：仅居中 `Go to Files` 按钮；
    - `Excerpt` 二级详情页先遍历顶部 `Cover Summary`（仅单行截断时的收起态主标题 → 仅截断或含换行时的收起态简介文字 → 操作按钮 `Resume` / `Play` → `More`）；
    - **普通模式（`Normal Mode`）下工具栏与表格**：搜索框（及内部 `✕`） → `Filter` 按钮 → `Sort` 按钮 → 表格表头首列 `#` 全选框（存在有效行时） → 表格各数据行（从上到下：有效行依次走「首列勾选框 → 台词文字 → 右侧 `dots-three` 按钮」；`Unavailable` 行仅走「右侧 `dots-three` 按钮」）；
    - **批量选择模式（`Select Mode`）下工具栏与表格**：第一行右侧 `Exit Selection` 按钮 → 第二行批量操作按钮（按当前页面从左到右：`Export to Anki` → `Copy Deep Links` → `Copy Table` → Search 页 `Save to Excerpt List` / Excerpt 页 `Move to` → `Duplicate to` → `Remove Cue`） → 表格表头首列 `#` 全选框 → 表格各有效数据行的首列勾选框（从上到下；`Unavailable` 行跳过）。
 
 ## 3.2 设置窗口布局（`L-02 Settings`）
 
-1. **全局顺序**：**顶栏（`L-02.1 Settings Topbar`）**（`Back` → `Forward`，禁用态跳过） → **左侧分类导航栏（`L-02.2 Settings Sidebar`）**（从上到下依次遍历全部 5 个分类项：`General` → `Playback` → `Shortcuts` → `Subtitle` → `About`，含当前 `Selected` 项） → **右侧分类内容区（`L-02.3 Category Content`）**（按各分组卡片从上到下、每行控件从左到右依次遍历，禁用态跳过）。
+1. **全局顺序**：**顶栏（`L-02.1 Settings Topbar`）**（`Back` → `Forward`，禁用态跳过） → **左侧分类导航栏（`L-02.2 Settings Sidebar`）**（从上到下依次遍历全部 5 个分类项：`General` → `Playback` → `Shortcuts` → `Subtitles` → `About`，含当前 `Selected` 项） → **右侧分类内容区（`L-02.3 Category Content`）**（按各分组卡片从上到下、每行控件从左到右依次遍历，禁用态跳过）。
 2. **各分类页右侧内容区遍历顺序**：
    - **`General` 页**：`Appearance` 分段控制器的 3 个选项（从左到右，含当前已选项） → `Show Cue Group` 开关 → `Language` 语言下拉按钮；
    - **`Playback` 页**：`General Playback` 分组（`Seek Forward Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Seek Backward Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Playback Speed Interval` 步进器［依次为外围 → `−` → `+`，禁用按钮跳过］ → `Default Current Cue` 下拉按钮 → `Auto Play Next Video` 开关 → `Decoder` 分段控制器的 2 个选项［从左到右，含当前已选项］） → `Cue Queue Playback` 分组（`Auto Pause` 开关 → `Auto Switch` 开关［禁用态跳过］ → `Auto Switch Gap` 步进器［禁用态跳过；可用时依次为外围 → `−` → `+`，禁用按钮跳过］）；
@@ -339,6 +339,6 @@
    - 打开（含从二级视图返回）时默认聚焦顶部搜索框并全选已有文字（无外圈光圈）；
    - 完整遍历顺序为：顶部搜索框（及有文字时的内部 `✕`） → 中间选项列表（`Search Action`［Filled Query 时］ → `Paste Current Cue`［存在可用台词时］ → `Recent Videos` → `Recent Excerpt Lists` → `Return to Workbench` → `Quit CueSeeker`；无障碍位于该选项列表内时与 `Select` 双向跟随） → 底栏 `Close` 按钮 → `Open` / `Paste` 按钮（顶部搜索框聚焦期间按 `Tab` 开启无障碍时按 §1.2.2 直接选中紧随其后的下一项——有文字时为内部 `✕`、空词时为下方第 1 个选项，按 `Shift + Tab` 选中底栏末项按钮）；无论退出前光圈停留在首页哪个组件，只要退出无障碍后仍停在一级首页，均自动将普通输入焦点交还顶部搜索框（按 `Esc` / 手柄 `◯` 或鼠标左键点击面板空白处/外侧遮罩等留页非输入区退出时全选已有文字；触发 `✕` 时清空文字；触发 `Paste Current Cue` 或底栏 `Paste` 按钮时将光标停在刚粘贴台词之后、不全选；鼠标直接点击框内某位置时保持点击光标位置）。
 2. **二级视图 — `Recent Videos` / `Recent Excerpt Lists`（`L-09.2`）**：
-   - 顶部返回按钮 → 中间区域（展示无文件夹引导空状态时为居中 `Go to File` 按钮；有卡片时按分组从上到下、从左到右遍历封面卡片网格，在网格内与 `Select` 双向跟随，每张卡片仅选中卡片整体） →（仅存在卡片时）底栏 `Play` / `Resume` 按钮 → `More` 按钮。
+   - 顶部返回按钮 → 中间区域（展示无文件夹引导空状态时为居中 `Go to Files` 按钮；有卡片时按分组从上到下、从左到右遍历封面卡片网格，在网格内与 `Select` 双向跟随，每张卡片仅选中卡片整体） →（仅存在卡片时）底栏 `Play` / `Resume` 按钮 → `More` 按钮。
 3. **二级视图 — `Search Results`（`L-09.2` / `L-09.3`）**：
    - 顶部返回按钮 → `Filter` 按钮 → `Sort` 按钮 →（中间搜索结果字幕流 `Reel` 跳过） → 底栏各 `Shortcut Action Button`（从左到右）。

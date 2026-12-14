@@ -819,9 +819,9 @@
 ##### Context Menu & Action More Menus
 
 - Item：Menu Item / Action Menu Item、Destructive Menu Item、Submenu Trigger
-- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引或移除任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in File`、`View in Library`、`Go to Excerpt List`）均保持可用
-- Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
-- Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in File、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
+- 分组排布通则：被动查看/播放与定位操作在上、主动修改操作在下、破坏性移除操作（`Destructive Menu Item`）单独置底，分组间以 `Menu Divider` 分隔；后台索引或移除任务运行期间，被动操作（`Play` / `Resume`、`Reveal in Finder`、`Get Info`、`View in Files`、`View in Library`、`Go to Excerpt List`）均保持可用
+- Workbench `Recent -> Videos` 与 `Library` 二级视频卡片菜单：Play / Resume、Reveal in Finder、View in Files、Get Info；Menu Divider；Edit Cover、Mark as Finished、Mark as Unwatched、Mark as Watching
+- Workbench `Library` 一级文件夹卡片菜单：Play / Resume、Reveal in Finder、View in Files、Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Library` 二级 `Cover Summary` `More` 菜单：Get Info；Menu Divider；Edit Cover、Mark All as Finished、Mark All as Unwatched、Mark All as Watching
 - Workbench `Recent -> Excerpt Lists` 卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）、Go to Excerpt List；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）
 - Workbench `Excerpt` 一级卡片菜单：Play / Resume（无有效台词时为 Disabled `Play`）；Menu Divider；Edit Excerpt List；Menu Divider；Delete Excerpt List（Destructive）

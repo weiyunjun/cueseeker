@@ -57,9 +57,9 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in File；Library File Tree / Root Path、Object Folder |
+| `folder` | Regular | 文件夹 | Sidebar Item / Files；Empty State / Go to Files；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in Files；Library File Tree / Root Path、Object Folder |
 | `finder` | 原色 | 在访达中显示（macOS 系统原生访达图标） | 表格行菜单与媒体/File 卡片菜单 / Reveal in Finder |
-| `bookmark-simple` | Regular | Excerpt（圆角顶边与圆润燕尾书签，对齐默认封面造型） | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists |
+| `bookmark-simple` | Regular | Excerpt（圆角顶边与圆润燕尾书签，对齐默认封面造型） | Sidebar Item / Excerpts；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists |
 | `bookmark-simple` | Fill | 已存入 Excerpt、摘录来源 | Toast 与 Playback Feedback（Save to Excerpt List / Move / Duplicate）；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple-slash` | Regular | 从摘录集移除台词（完整圆角 `bookmark-simple` 底图直接叠加左上至右下斜杠） | Excerpt 表格行菜单 / Remove Cue；Search / Excerpt Toolbar / Remove Cue |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
@@ -82,7 +82,7 @@
 | `minus-circle` | Fill | 半选 | Checkbox / Indeterminate |
 | `stack` | Regular | 剧集 | Library File Tree / Display Title |
 | `video` | Regular | 视频（无底横线圆角矩形外框 + 居中播放三角，外框与 `subtitles` 等大对齐） | Library File Tree / Video；Command Panel Root / Recent Videos；File Info / 配对文件菜单 |
-| `subtitles` | Regular | 字幕（圆角矩形外框 + 两排四段字幕横线） | Library File Tree / Subtitle；播放控制条 / 字幕（开启态）；Playback Feedback（字幕开启、切换）；Settings / Subtitle；File Info / 配对文件菜单 |
+| `subtitles` | Regular | 字幕（圆角矩形外框 + 两排四段字幕横线） | Library File Tree / Subtitle；播放控制条 / 字幕（开启态）；Playback Feedback（字幕开启、切换）；Settings / Subtitles；File Info / 配对文件菜单 |
 | `subtitles-slash` | Regular | 关闭字幕（完整圆角 `subtitles` 底图直接叠加左上至右下斜杠） | 播放控制条 / 字幕（关闭态）；Playback Feedback（字幕关闭） |
 
 ## 3.4 状态与提示
@@ -148,7 +148,7 @@
 | `eye` | Regular | 观看状态 | Filter Menu / Watch Status |
 | `gear-fine` | Regular | 通用 | Settings / General |
 | `keyboard` | Regular | 快捷键 | Settings / Shortcuts |
-| `arrow-counter-clockwise` | Regular | 恢复默认 | Settings / Shortcuts / Restore Default；Settings / Subtitle / Restore Defaults |
+| `arrow-counter-clockwise` | Regular | 恢复默认 | Settings / Shortcuts / Restore Default；Settings / Subtitles / Restore Defaults |
 | `envelope-simple` | Regular | 电子邮箱 | Settings / About / Email |
 | `github-logo` | 实心 | GitHub | Settings / About / GitHub，18px |
 | `bilibili-logo` | 实心 | 哔哩哔哩 | Settings / About / Bilibili |

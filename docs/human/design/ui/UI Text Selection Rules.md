@@ -155,7 +155,7 @@
 
 | 界面 / 模块 | 可选文本（及指针） | 不可选边界 |
 | --- | --- | --- |
-| **General / Playback / Shortcuts / Subtitle** | 右侧当前分类内所有分组标题（`Group Title`）、每行左侧设置项名称或快捷键功能名称、`Shortcuts` 校验报错红字（分类页连续文本流 `I-beam`）；`Text Field` / `Text Area` / `Number Field` / `Color Well Hex Input`（输入 `I-beam`） | 设置窗口顶栏（红绿灯、前后退、顶栏分类标题）、左侧分类 `Sidebar`、开关/复选框/分段控制器/下拉按钮、颜色色块与预设面板、`C-01.5 Shortcut Field`（及内部 `Keycap`）、恢复默认图标按钮与底部 `Restore Defaults` 按钮 |
+| **General / Playback / Shortcuts / Subtitles** | 右侧当前分类内所有分组标题（`Group Title`）、每行左侧设置项名称或快捷键功能名称、`Shortcuts` 校验报错红字（分类页连续文本流 `I-beam`）；`Text Field` / `Text Area` / `Number Field` / `Color Well Hex Input`（输入 `I-beam`） | 设置窗口顶栏（红绿灯、前后退、顶栏分类标题）、左侧分类 `Sidebar`、开关/复选框/分段控制器/下拉按钮、颜色色块与预设面板、`C-01.5 Shortcut Field`（及内部 `Keycap`）、恢复默认图标按钮与底部 `Restore Defaults` 按钮 |
 | **About**（`L-02.6`） | 应用名称、项目简介、每行左侧名称、`Version` 行右侧版本号、更新状态提示文字（分类页连续文本流 `I-beam`）；`Licenses` 行右侧 `MIT License` 与 `Third-Party Notices` 两项外链文字（`Grab`，单击打开对应许可页面） | 顶部应用图标、状态提示左侧图标、各行右侧按钮与联系图标按钮、外链右侧 `arrow-square-out` 图标 |
 
 ## 5.3 模态对话框与任务面板（`L-06.1` ~ `L-06.11`）

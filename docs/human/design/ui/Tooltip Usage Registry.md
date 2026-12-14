@@ -512,7 +512,7 @@
 - 繁体中文：目前全部字幕設定皆為預設值。
 - 触发延迟：1秒
 - Scenario ID：disabled.settings.subtitle.restore_defaults
-- 所在位置：Settings -> Subtitle 底部 `Restore Defaults` 按钮
+- 所在位置：Settings -> Subtitles 底部 `Restore Defaults` 按钮
 
 ### 38. 编辑封面弹窗“保存”按钮禁用（Edit Cover Save Disabled）
 - 英文：Choose an image first.
