@@ -20,23 +20,12 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @State private var moreMenuAnchor = MenuAnchorHandle()
-    @State private var isHovered = false
-    @State private var isMoreButtonHovered = false
-    @State private var isCardFocused = false
 
     private var rowCornerRadius: CGFloat {
         showsCardChrome ? WorkbenchControlMetrics.redesignCornerRadius : 0
     }
 
-    private var cardBackgroundColor: Color {
-        if isHovered || isCardMenuOpen {
-            return WorkbenchRedesignColors.rowHover
-        }
-        return showsCardChrome ? WorkbenchRedesignColors.tableBg : Color.clear
-    }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
         HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchCardIcon(icon: icon)
                 .allowsHitTesting(false)
@@ -48,17 +37,12 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
             Spacer(minLength: 0)
 
             HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                WorkbenchIconButton(
-                    icon: .dotsThree,
-                    isOpen: isButtonMenuOpen,
-                    surface: .rowAction,
-                    isRevealed: isHovered || isCardMenuOpen,
-                    suppressesHoverHighlight: isCardMenuOpen && !isButtonMenuOpen,
-                    accessibilityNodeID: moreAccessibilityNodeID,
-                    onHoverChange: { isMoreButtonHovered = $0 },
-                    action: { onOpenButtonMenu(moreMenuAnchor) }
-                )
-                .background(MenuAnchorProbe(handle: moreMenuAnchor))
+                Color.clear
+                    .frame(
+                        width: WorkbenchControlMetrics.redesignIconButtonSize,
+                        height: WorkbenchControlMetrics.redesignIconButtonSize
+                    )
+                    .allowsHitTesting(false)
 
                 if showsChevron {
                     AppIconImage(.caretRight, size: WorkbenchControlMetrics.redesignCardChevronSize)
@@ -78,37 +62,17 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
             minHeight: WorkbenchControlMetrics.redesignCardBaselineHeight,
             alignment: .topLeading
         )
-        .background(shape.fill(cardBackgroundColor))
-        .overlay(
-            shape
-                .strokeBorder(
-                    WorkbenchRedesignColors.borderControl,
-                    lineWidth: (showsCardChrome && !isCardFocused)
-                        ? WorkbenchControlMetrics.redesignControlBorderWidth
-                        : 0
-                )
-                .allowsHitTesting(false)
-        )
-        .contentShape(shape)
-        .workbenchCardInteractionSurface(
-            tracksDragRegion: false,
-            showsHand: onTap != nil && !isMoreButtonHovered,
-            focusRingCornerRadius: rowCornerRadius,
-            focusRingStyle: .inner,
-            showsFocusRingOverlay: showsFocusRingOverlay,
-            accessibilityNodeID: cardAccessibilityNodeID,
-            isAccessibilityEnabled: true,
-            onHoverChange: { isHovered = $0 },
-            onAccessibilityFocusChange: { isCardFocused = $0 },
-            rightClickEnabled: isRightClickEnabled,
-            onRightClick: onOpenContextMenu,
-            onCardTap: onTap,
-            excludedTapAnchor: moreMenuAnchor,
-            onAccessibilityActivate: {
-                guard let onTap else { return false }
-                onTap()
-                return true
-            }
-        )
+        .contentShape(Rectangle())
+        .modifier(WorkbenchCardInteractionSurfaceModifier(spec: WorkbenchCardSurfaceSpec(
+            chromeKind: .row(showsCardChrome: showsCardChrome, showsChevron: showsChevron, isCardMenuOpen: isCardMenuOpen, isButtonMenuOpen: isButtonMenuOpen),
+            tracksDragRegion: false, showsHand: onTap != nil,
+            focusRingCornerRadius: rowCornerRadius, showsFocusRingOverlay: showsFocusRingOverlay,
+            accessibilityNodeID: cardAccessibilityNodeID, moreAccessibilityNodeID: moreAccessibilityNodeID,
+            isAccessibilityEnabled: true, rightClickEnabled: isRightClickEnabled,
+            onRightClick: onOpenContextMenu, onCardTap: onTap, moreMenuAnchor: moreMenuAnchor,
+            onOpenMoreMenu: { onOpenButtonMenu(moreMenuAnchor) },
+            onAccessibilityActivate: { guard let onTap else { return false }; onTap(); return true },
+            onAccessibilityActivateMoreMenu: { onOpenButtonMenu(moreMenuAnchor) }
+        )))
     }
 }

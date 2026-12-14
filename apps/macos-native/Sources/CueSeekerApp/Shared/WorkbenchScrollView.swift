@@ -197,7 +197,11 @@ struct WorkbenchWindowedVerticalListModel<Payload> {
 }
 
 struct WorkbenchWindowedVerticalListView<Payload, RowContent: View>: View {
-    private final class ScrollStageBox { var lastStagedRequestID: UUID?; var pendingInitialOffset: CGFloat? }
+    private final class ScrollStageBox {
+        var lastStagedRequestID: UUID?, pendingInitialOffset: CGFloat?
+        var liveOffsetY: CGFloat = 0, liveViewportHeight: CGFloat = 0, overscan: CGFloat = 0, fallbackViewportHeight: CGFloat = 1
+        var latestPlan: WorkbenchVerticalListPlan?, latestPinned: Set<Int> = [], latestMountedIndices: [Int] = []
+    }
 
     let listID: AnyHashable, rangeID: String, overscan: CGFloat, defaultViewportHeight: CGFloat, bottomPadding: CGFloat
     let leadingPadding: CGFloat, trailingPadding: CGFloat
@@ -208,20 +212,24 @@ struct WorkbenchWindowedVerticalListView<Payload, RowContent: View>: View {
 
     @State private var scrollController = WorkbenchScrollViewController()
     @State private var stageBox = ScrollStageBox()
-    @State private var viewportOffsetY: CGFloat = 0
-    @State private var observedViewportHeight: CGFloat = 0
+    @State private var mountRevision: UInt64 = 0
     @State private var focusedNodeID: String?
 
     var body: some View {
+        let _ = mountRevision
         GeometryReader { geo in
-            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : (observedViewportHeight > 0 ? observedViewportHeight : defaultViewportHeight))
+            let viewportHeight = max(1, geo.size.height > 0 ? geo.size.height : (stageBox.liveViewportHeight > 0 ? stageBox.liveViewportHeight : defaultViewportHeight))
             let resolved = resolve(geo.size)
             let expectedContentHeight = resolved.plan.totalHeight + bottomPadding
             let _ = {
                 scrollController.onVerticalScrollChange = { offset, height in
                     stageBox.pendingInitialOffset = nil
-                    if abs(offset - viewportOffsetY) > 0.5 { viewportOffsetY = offset }
-                    if height > 0, abs(height - observedViewportHeight) > 0.5 { observedViewportHeight = height }
+                    stageBox.liveOffsetY = max(0, offset)
+                    if height > 0 { stageBox.liveViewportHeight = height }
+                    guard let plan = stageBox.latestPlan else { return }
+                    let vpH = max(1, height > 0 ? height : (stageBox.liveViewportHeight > 0 ? stageBox.liveViewportHeight : stageBox.fallbackViewportHeight))
+                    let nextMounted = plan.visibleIndices(in: stageBox.liveOffsetY ... (stageBox.liveOffsetY + vpH), overscan: stageBox.overscan, pinnedIndices: stageBox.latestPinned)
+                    if nextMounted != stageBox.latestMountedIndices { stageBox.latestMountedIndices = nextMounted; mountRevision &+= 1 }
                 }
                 guard geo.size.width > 0, geo.size.height > 0,
                       let pending = resolved.pendingScroll, stageBox.lastStagedRequestID != pending.requestID
@@ -239,13 +247,14 @@ struct WorkbenchWindowedVerticalListView<Payload, RowContent: View>: View {
                     onApplied: { DispatchQueue.main.async(execute: pending.onConsume) }
                 )
             }()
-            let offsetY = max(0, stageBox.pendingInitialOffset ?? viewportOffsetY)
+            let offsetY = max(0, stageBox.pendingInitialOffset ?? stageBox.liveOffsetY)
             var pinned = resolved.pinnedIndices
             let _ = {
                 if let focusedNodeID, let t = resolved.revealTarget(focusedNodeID) { pinned.insert(t.itemIndex) }
                 if let idx = resolved.pendingScroll?.itemIndex { pinned.insert(idx) }
             }()
             let mountedIndices = resolved.plan.visibleIndices(in: offsetY ... (offsetY + viewportHeight), overscan: overscan, pinnedIndices: pinned)
+            let _ = { stageBox.latestPlan = resolved.plan; stageBox.latestPinned = pinned; stageBox.latestMountedIndices = mountedIndices; stageBox.overscan = overscan; stageBox.fallbackViewportHeight = viewportHeight }()
             WorkbenchScrollView([.vertical], accessibilityRevealTopInset: 0, accessibilityRevealBottomInset: bottomPadding, controller: scrollController, lazyTextItems: lazyTextItems, bridge: bridge) {
                 WorkbenchVerticalListLayout(totalHeight: resolved.plan.totalHeight) {
                     ForEach(mountedIndices, id: \.self) { index in
@@ -827,6 +836,7 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     @objc
     private func scrollGeometryDidChange(_ notification: Notification) {
+        (scrollView?.window as? CueSeekerWindow)?.invalidateHoverGeometry()
         updatePresentation()
     }
 

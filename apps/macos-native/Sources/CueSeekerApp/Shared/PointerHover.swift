@@ -39,6 +39,9 @@ final class PointerHoverScrollState {
     private var scrollWakeOriginScreenLocation: CGPoint?
     private(set) var pointerMoveGeneration: UInt64 = 0
     private var debounceTask: Task<Void, Never>?
+    private var scrollDebounceDeadlineNs: UInt64 = 0
+    private var didHideTooltipForScrollSurfaces: Set<TooltipSurface> = []
+    private var didHideTooltipForAllSurfaces = false
     private var pendingWindowHoverSyncs: [ObjectIdentifier: (postNotification: Bool, allowsActivePress: Bool)] = [:]
     nonisolated(unsafe) private var focusObserverTokens: [NSObjectProtocol] = []
 
@@ -139,17 +142,41 @@ final class PointerHoverScrollState {
         return pointerMoveGeneration
     }
 
+    private func invalidateWindowHoverGeometry(in window: NSWindow? = nil, for surface: TooltipSurface? = nil) {
+        if let cueWindow = window as? CueSeekerWindow { cueWindow.invalidateHoverGeometry(); return }
+        for case let cueWindow as CueSeekerWindow in NSApp?.windows ?? [] where surface == nil || cueWindow.tooltipSurface == surface {
+            cueWindow.invalidateHoverGeometry()
+        }
+    }
+
+    private func resetScrollDebounceState() {
+        debounceTask?.cancel(); debounceTask = nil; scrollDebounceDeadlineNs = 0
+        didHideTooltipForScrollSurfaces.removeAll(keepingCapacity: true); didHideTooltipForAllSurfaces = false
+    }
+
     func noteScrolled(for surface: TooltipSurface? = nil) {
+        invalidateWindowHoverGeometry(for: surface)
         if !isScrolling {
             isScrolling = true
             scrollWakeOriginScreenLocation = NSEvent.mouseLocation
+            didHideTooltipForScrollSurfaces.removeAll(keepingCapacity: true); didHideTooltipForAllSurfaces = false
         }
-        TooltipCenter.shared.hideImmediately(for: surface, reason: .scroll)
-        debounceTask?.cancel()
-        debounceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.debounceNanoseconds)
-            guard !Task.isCancelled else { return }
-            self?.settleScroll()
+        if let surface {
+            if !didHideTooltipForAllSurfaces && didHideTooltipForScrollSurfaces.insert(surface).inserted {
+                TooltipCenter.shared.hideImmediately(for: surface, reason: .scroll)
+            }
+        } else if !didHideTooltipForAllSurfaces {
+            didHideTooltipForAllSurfaces = true
+            TooltipCenter.shared.hideImmediately(for: nil, reason: .scroll)
+        }
+        scrollDebounceDeadlineNs = DispatchTime.now().uptimeNanoseconds &+ Self.debounceNanoseconds
+        guard debounceTask == nil else { return }
+        debounceTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                let now = DispatchTime.now().uptimeNanoseconds
+                if now >= self.scrollDebounceDeadlineNs { self.debounceTask = nil; self.settleScroll(); return }
+                try? await Task.sleep(nanoseconds: self.scrollDebounceDeadlineNs - now)
+            }
         }
     }
 
@@ -313,8 +340,7 @@ final class PointerHoverScrollState {
         let previouslySuppressed = suppressedSurfaces
         let wasSuppressed = !previouslySuppressed.isEmpty
         let wasScrolling = isScrolling
-        debounceTask?.cancel()
-        debounceTask = nil
+        resetScrollDebounceState()
         isScrolling = false
         suppressedSurfaces.removeAll()
 
@@ -342,6 +368,7 @@ final class PointerHoverScrollState {
         recheckMenus: Bool = false
     ) {
         let resolvedSurface = surface ?? (window as? CueSeekerWindow)?.tooltipSurface
+        invalidateWindowHoverGeometry(in: window, for: resolvedSurface)
         if let window {
             PointerHoverSession.evaluateWindow(window)
         } else {
@@ -364,10 +391,9 @@ final class PointerHoverScrollState {
     }
 
     func settleScroll(recalculate: Bool = true) {
-        debounceTask?.cancel()
-        debounceTask = nil
+        resetScrollDebounceState()
         scrollWakeOriginScreenLocation = nil
-        if isScrolling { isScrolling = false }
+        if isScrolling { isScrolling = false; invalidateWindowHoverGeometry() }
         guard recalculate else { return }
         let unsuppressedSurfaces = TooltipSurface.allCases.filter { !isSuppressed(for: $0) }
         guard !unsuppressedSurfaces.isEmpty else { return }
@@ -574,6 +600,7 @@ struct PointerHoverPressState: Equatable {
     var hasEditableTextPress = false
     var menuDragKind: MenuDragKind? = nil
     var consumedByDismiss = false
+    var isScrollbarDrag = false
 
     var isMenuDrag: Bool {
         menuDragKind == .menuItem
@@ -651,15 +678,46 @@ final class PointerHoverSession: ObservableObject {
         weak var pointerShapeTargetView: NSView?
     }
 
+    private static let topmostWindowThrottleInterval: TimeInterval = 0.05
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var windowPressContexts: [ObjectIdentifier: WindowPressContext] = [:]
     private static var cachedTopmostWindowNumber: Int?
+    private static var cachedTopmostWindowTimestamp: TimeInterval = 0
 
-    private static func liveSessions() -> [PointerHoverSession] {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        return registeredSessions.values.compactMap(\.value)
+    private static func forEachLiveSession(_ body: (PointerHoverSession) -> Void) {
+        var hasDead = false
+        for box in registeredSessions.values { if let s = box.value { body(s) } else { hasDead = true } }
+        if hasDead { registeredSessions = registeredSessions.filter { $0.value.value != nil } }
     }
+
+    private static func activeUnfrozenHoverSessions(in window: NSWindow) -> [PointerHoverSession] {
+        activeHoverSessions.values.compactMap { box in
+            guard let s = box.value, s.probeView?.window === window, !s.isFrozen, s.hasActiveHover else { return nil }
+            return s
+        }
+    }
+
+    static func beginScrollbarDrag(in window: NSWindow) {
+        let key = ObjectIdentifier(window)
+        if var context = windowPressContexts[key] {
+            let preservedMenuScrollbar = context.state.menuDragKind == .menuScrollbar ? PointerHoverPressState.MenuDragKind.menuScrollbar : nil
+            context.state.blockAllHover(); context.state.menuDragKind = preservedMenuScrollbar; context.state.isScrollbarDrag = true
+            context.pointerShapeTargetView = nil; windowPressContexts[key] = context
+        } else {
+            let state = PointerHoverPressState(pressedButtonsMask: max(1, Int(NSEvent.pressedMouseButtons)), blocksAllHover: true, originSessionIDs: [], isScrollbarDrag: true)
+            windowPressContexts[key] = WindowPressContext(window: window, state: state, pressOriginWindowPoint: window.mouseLocationOutsideOfEventStream, pointerShapeTargetView: nil)
+        }
+        let toClear = activeUnfrozenHoverSessions(in: window)
+        for session in toClear { session.applyGate(.outside, isScrolling: false, isCursorHidden: false, isSuppressedByKeyboard: false) }
+        if !toClear.isEmpty { CardHighlightModel.syncAllForPointerStateChange() }
+        AppPointerShape.reset(in: window)
+    }
+
+    static func endScrollbarDragFlagIfNeeded(in window: NSWindow?) { if let window { windowPressContexts[ObjectIdentifier(window)]?.state.isScrollbarDrag = false } }
+    static func hasActiveScrollbarDrag(in window: NSWindow) -> Bool { windowPressContexts[ObjectIdentifier(window)]?.state.isScrollbarDrag == true }
+    static func updateScrollbarDragMaskIfNeeded(in window: NSWindow, buttonMask: Int) { windowPressContexts[ObjectIdentifier(window)]?.state.pressedButtonsMask = buttonMask != 0 ? buttonMask : 1 }
+    static func suppressCardHandShapeDuringPress(in window: NSWindow?) { if let window { windowPressContexts[ObjectIdentifier(window)]?.state.suppressesCardHandShape = true } }
 
     static func hasActivePress(in window: NSWindow? = nil) -> Bool {
         window.map { windowPressContexts[ObjectIdentifier($0)] != nil } ?? !windowPressContexts.isEmpty
@@ -688,6 +746,7 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func hasActiveHandSession(in window: NSWindow, duringPress: Bool = false) -> Bool {
+        guard !activeHoverSessions.isEmpty else { return false }
         let originIDs: Set<ObjectIdentifier>?
         if duringPress {
             guard let state = windowPressContexts[ObjectIdentifier(window)]?.state, !state.blocksAllHover else {
@@ -697,13 +756,17 @@ final class PointerHoverSession: ObservableObject {
         } else {
             originIDs = nil
         }
-        return liveSessions().contains { session in
-            session.showsHand
-                && !session.isFrozen
-                && session.probeView?.window === window
-                && session.gate.deliveredIsHovered
-                && (originIDs?.contains(ObjectIdentifier(session)) ?? true)
+        for box in activeHoverSessions.values {
+            guard let session = box.value,
+                  session.showsHand,
+                  !session.isFrozen,
+                  session.probeView?.window === window,
+                  session.gate.deliveredIsHovered,
+                  originIDs?.contains(ObjectIdentifier(session)) ?? true
+            else { continue }
+            return true
         }
+        return false
     }
 
     static func hasActiveNonMenuDragPress(in window: NSWindow? = nil) -> Bool {
@@ -738,15 +801,16 @@ final class PointerHoverSession: ObservableObject {
         var originIDs: Set<ObjectIdentifier> = []
         var nonLocationCount = 0
         if (!blocksAllHover && effectiveMenuDragKind != .menuScrollbar) || isIndependentSecondaryPress {
-            for session in liveSessions() {
+            forEachLiveSession { session in
                 guard session.probeView?.window === window,
                       !session.isFrozen,
                       !session.isTooltip,
                       !isIndependentSecondaryPress || session.gate.deliveredIsHovered,
+                      let rect = session.currentVisibleWindowRect(),
+                      rect.contains(windowPoint),
                       session.hasVisibleOpacity,
-                      !session.isWindowPointOccluded(windowPoint),
-                      session.probeLocalPointIfInside(windowPoint) != nil
-                else { continue }
+                      !session.isWindowPointOccluded(windowPoint)
+                else { return }
                 originIDs.insert(ObjectIdentifier(session))
                 if !blocksAllHover, !session.tracksLocation { nonLocationCount += 1 }
             }
@@ -893,9 +957,7 @@ final class PointerHoverSession: ObservableObject {
     private static func finishPress(in window: NSWindow, clearsHover: Bool) {
         NotificationCenter.default.post(name: .cueSeekerMousePressEnded, object: window, userInfo: ["clearsHover": clearsHover])
         guard clearsHover else { return }
-        for session in liveSessions() where session.probeView?.window === window && !session.isFrozen && session.hasActiveHover {
-            session.clearHoverForInterfaceSwitch()
-        }
+        for session in activeUnfrozenHoverSessions(in: window) { session.clearHoverForInterfaceSwitch() }
         CardHighlightModel.syncAllForPointerStateChange()
         PlaybackSubtitleFocusReelDocumentView.clearActiveTextDrag(in: window)
         AppPointerShape.reset(in: window)
@@ -913,30 +975,46 @@ final class PointerHoverSession: ObservableObject {
         }
         let originIDs = state?.originSessionIDs ?? []
         let isMenuDrag = state?.isMenuDrag == true && state?.blocksAllHover != true
-        for session in liveSessions() where !session.isFrozen && !session.isTooltip && session.probeView?.window === window {
+        var targets: [PointerHoverSession] = []
+        forEachLiveSession { session in
+            guard !session.isFrozen, !session.isTooltip, session.probeView?.window === window else { return }
             if originIDs.contains(ObjectIdentifier(session))
                 || session.hasActiveHover
                 || clearsAllNonFrozen
                 || (isMenuDrag && session.ignoresLayerFreeze)
             {
-                session.evaluate(atWindowPoint: windowPoint)
+                targets.append(session)
             }
+        }
+        for session in targets {
+            session.evaluate(atWindowPoint: windowPoint)
         }
     }
 
     static func topmostWindowNumber() -> Int {
-        if let cached = cachedTopmostWindowNumber {
-            return cached
-        }
         AppPointerShape.installRestoreIfNeeded()
-        let resolved = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
-        cachedTopmostWindowNumber = resolved
+        let screenPoint = NSEvent.mouseLocation
+        let appWindows = NSApp?.windows ?? []
+        let containsCueWindow = appWindows.contains {
+            ($0 is CueSeekerWindow) && $0.isVisible && !$0.isMiniaturized && $0.windowNumber > 0 && $0.frame.contains(screenPoint)
+        }
+        guard containsCueWindow else { return 0 }
+        if NSApp?.isActive == true, let key = NSApp?.keyWindow as? CueSeekerWindow,
+           key.isVisible, !key.isMiniaturized, key.windowNumber > 0, key.attachedSheet == nil,
+           key.isMouseInsideTrackingArea, key.frame.contains(screenPoint)
+        {
+            let blocks: (NSWindow) -> Bool = { $0.isVisible && !$0.isMiniaturized && !$0.ignoresMouseEvents && $0.frame.contains(screenPoint) }
+            let overlapped = appWindows.contains { $0 !== key && blocks($0) } || (key.childWindows?.contains(where: blocks) == true)
+            if !overlapped { return key.windowNumber }
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = cachedTopmostWindowNumber, now - cachedTopmostWindowTimestamp < topmostWindowThrottleInterval { return cached }
+        let resolved = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+        cachedTopmostWindowNumber = resolved; cachedTopmostWindowTimestamp = now
         return resolved
     }
 
-    static func invalidateTopmostWindowCache() {
-        cachedTopmostWindowNumber = nil
-    }
+    static func invalidateTopmostWindowCache() { cachedTopmostWindowNumber = nil; cachedTopmostWindowTimestamp = 0 }
 
     static func isTopmostWindowOwner(_ window: NSWindow, topWindowNumber: Int? = nil) -> Bool {
         guard window.windowNumber > 0 else { return false }
@@ -954,14 +1032,14 @@ final class PointerHoverSession: ObservableObject {
         var windowsByID: [ObjectIdentifier: NSWindow] = [:]
         var detachedSessions: [PointerHoverSession] = []
         let isCursorHidden = AppCursorVisibility.isCursorHidden
-        for session in liveSessions() {
+        forEachLiveSession { session in
             if let window = session.probeView?.window {
                 if let surface, (window as? CueSeekerWindow)?.tooltipSurface != surface {
-                    continue
+                    return
                 }
                 windowsByID[ObjectIdentifier(window)] = window
             } else if (session.hasActiveHover || includeFrozen) && (includeFrozen || !session.isFrozen) {
-                if let surface, session.resolvedSurface != surface { continue }
+                if let surface, session.resolvedSurface != surface { return }
                 detachedSessions.append(session)
             }
         }
@@ -988,7 +1066,12 @@ final class PointerHoverSession: ObservableObject {
     /// Clears unfrozen hover sessions in `window` when `window` is no longer
     /// the topmost exposed owner under the pointer.
     static func evaluateWindowIfNeededForExit(_ window: NSWindow) {
-        guard liveSessions().contains(where: { $0.probeView?.window === window && !$0.isFrozen && $0.hasActiveHover }) else { return }
+        guard !activeHoverSessions.isEmpty,
+              activeHoverSessions.values.contains(where: {
+                  guard let session = $0.value else { return false }
+                  return session.probeView?.window === window && !session.isFrozen && session.hasActiveHover
+              })
+        else { return }
         evaluateWindow(window, atWindowPoint: nil, forceOutside: true)
     }
 
@@ -1002,37 +1085,49 @@ final class PointerHoverSession: ObservableObject {
         serverTopWindowNumber: Int? = nil
     ) {
         let scrollState = PointerHoverScrollState.shared
-        guard !window.isWindowChromeDragging else { return }
+        guard !window.isWindowChromeDragging, forceOutside || !hasActiveScrollbarDrag(in: window) else { return }
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         let isSuppressedByKeyboard = scrollState.isSuppressed(in: window)
         let serverOwnsWindow = !forceOutside && (menuOnly || isTopmostWindowOwner(window, topWindowNumber: serverTopWindowNumber))
         let windowPoint = serverOwnsWindow ? (explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream) : nil
         let effectiveForceOutside = !serverOwnsWindow || forceOutside
+        var leaveCandidates: [(session: PointerHoverSession, candidate: PointerHoverValue?, isScrolling: Bool)] = []
         var enterCandidates: [(session: PointerHoverSession, candidate: PointerHoverValue)] = []
 
-        // Phase 1 (Leave): clear all sessions that no longer contain the single point before firing any Enter.
-        for session in liveSessions() where session.probeView?.window === window {
-            if session.isDisappeared { continue }
-            if menuOnly && (session.isFrozen || session.isTooltip || !session.ignoresLayerFreeze) { continue }
+        forEachLiveSession { session in
+            guard session.probeView?.window === window, !session.isDisappeared else { return }
+            if menuOnly && (session.isFrozen || session.isTooltip || !session.ignoresLayerFreeze) { return }
             if session.isFrozen {
-                if includeFrozen {
-                    session.applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
+                if includeFrozen && session.hasActiveHover {
+                    leaveCandidates.append((session, nil, isScrolling))
                 }
-                continue
+                return
             }
             if !effectiveForceOutside, isScrolling || isCursorHidden || isSuppressedByKeyboard {
-                session.applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
-                continue
+                if session.hasActiveHover {
+                    leaveCandidates.append((session, nil, isScrolling))
+                }
+                return
             }
             guard let candidate = session.singlePointCandidate(in: window, atWindowPoint: windowPoint, forceOutside: effectiveForceOutside) else {
-                continue
+                return
             }
             if candidate.isHovered {
                 enterCandidates.append((session, candidate))
-            } else {
-                session.applyGate(candidate, isScrolling: effectiveForceOutside ? false : isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
+            } else if session.hasActiveHover {
+                leaveCandidates.append((session, candidate, effectiveForceOutside ? false : isScrolling))
             }
+        }
+
+        // Phase 1 (Leave): clear all sessions that no longer contain the single point before firing any Enter.
+        for (session, candidate, effectiveScrolling) in leaveCandidates {
+            session.applyGate(
+                candidate,
+                isScrolling: effectiveScrolling,
+                isCursorHidden: isCursorHidden,
+                isSuppressedByKeyboard: isSuppressedByKeyboard
+            )
         }
 
         // Phase 2 (Enter): notify surfaces containing the single pointer coordinate.
@@ -1040,6 +1135,9 @@ final class PointerHoverSession: ObservableObject {
             let wasHovered = session.gate.deliveredIsHovered
             let previousRect = session.lastSyncedWindowRect
             session.applyGate(candidate, isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
+            if session.gate.deliveredIsHovered {
+                session.onHoverWindowPoint?(windowPoint)
+            }
             if session.isTooltip,
                wasHovered,
                session.gate.deliveredIsHovered,
@@ -1051,26 +1149,27 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func syncActiveHoverWindowRectsIfNeeded() {
-        guard !activeHoverSessions.isEmpty else { return }
-        activeHoverSessions = activeHoverSessions.filter { $0.value.value?.hasActiveHover == true }
+        guard !PointerHoverScrollState.shared.isScrolling, !activeHoverSessions.isEmpty else { return }
+        var hasDead = false
         for box in activeHoverSessions.values {
-            guard let session = box.value,
-                  let window = session.probeView?.window,
-                  !window.isWindowChromeDragging,
-                  (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
-                  session.currentVisibleWindowRect() != session.lastSyncedWindowRect
+            guard let s = box.value, s.hasActiveHover else { hasDead = true; continue }
+            guard !s.isBoundsSyncScheduled, let w = s.probeView?.window, !w.isWindowChromeDragging,
+                  (w as? CueSeekerWindow)?.isSizeTransitionFrozen() != true, !hasActiveScrollbarDrag(in: w),
+                  s.currentVisibleWindowRect(useCache: false) != s.lastSyncedWindowRect
             else { continue }
-            session.scheduleSyncIfNeeded()
+            (w as? CueSeekerWindow)?.invalidateHoverGeometry()
+            s.scheduleSyncIfNeeded()
         }
+        if hasDead { activeHoverSessions = activeHoverSessions.filter { $0.value.value?.hasActiveHover == true } }
     }
 
     static func syncFrozenStates(in registry: InterfaceLayerRegistry) {
         var affectedWindows: [ObjectIdentifier: NSWindow] = [:]
         var unfrozenTrackLocations: [ObjectIdentifier: PointerHoverValue] = [:]
         var hasDetachedHover = false
-        for session in liveSessions() {
+        forEachLiveSession { session in
             guard session.registry === registry || (!session.ignoresLayerFreeze && session.registry == nil) else {
-                continue
+                return
             }
             let wasFrozen = session.isFrozen
             let frozen = session.ignoresLayerFreeze
@@ -1078,7 +1177,7 @@ final class PointerHoverSession: ObservableObject {
                 : registry.isFrozen(session.layer)
             session.hasInitializedFreeze = true
             session.isFrozen = frozen
-            guard wasFrozen != frozen || (frozen && session.hasActiveHover) else { continue }
+            guard wasFrozen != frozen || (frozen && session.hasActiveHover) else { return }
             if session.tracksLocation && wasFrozen && !frozen && session.gate.deliveredIsHovered {
                 unfrozenTrackLocations[ObjectIdentifier(session)] = session.gate.deliveredValue
             }
@@ -1112,20 +1211,28 @@ final class PointerHoverSession: ObservableObject {
         in registry: InterfaceLayerRegistry? = nil
     ) {
         var unfrozenWindows: [ObjectIdentifier: NSWindow] = [:]
-        for session in liveSessions() {
+        var frozenSessions: [PointerHoverSession] = []
+        var detachedSessions: [PointerHoverSession] = []
+        forEachLiveSession { session in
             guard (registry == nil || session.registry == nil || session.registry === registry),
                   session.layer == layer
             else {
-                continue
+                return
             }
             if session.isFrozen {
-                session.setFrozen(false)
-                session.setFrozen(true)
+                frozenSessions.append(session)
             } else if let window = session.probeView?.window {
                 unfrozenWindows[ObjectIdentifier(window)] = window
             } else {
-                session.evaluate()
+                detachedSessions.append(session)
             }
+        }
+        for session in frozenSessions {
+            session.setFrozen(false)
+            session.setFrozen(true)
+        }
+        for session in detachedSessions {
+            session.evaluate()
         }
         for window in unfrozenWindows.values {
             evaluateWindow(window)
@@ -1133,7 +1240,13 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func clearHoverForSurfaceTransition(_ surface: TooltipSurface) {
-        for session in liveSessions() where session.resolvedSurface == surface {
+        var targets: [PointerHoverSession] = []
+        forEachLiveSession { session in
+            if session.resolvedSurface == surface && session.hasActiveHover {
+                targets.append(session)
+            }
+        }
+        for session in targets {
             session.clearHoverForInterfaceSwitch()
         }
     }
@@ -1150,6 +1263,7 @@ final class PointerHoverSession: ObservableObject {
     var isTooltip = false
     var action: ((Bool) -> Void)?
     var locationAction: ((CGPoint?) -> Void)?
+    var onHoverWindowPoint: ((CGPoint?) -> Void)?
     var windowHitRect: (() -> CGRect?)?
     var viewportClipWindowRect: (() -> CGRect?)?
     var onDisappear: (() -> Void)?
@@ -1159,8 +1273,13 @@ final class PointerHoverSession: ObservableObject {
     private var hasInitializedFreeze = false
     private var isDisappeared = false
     private var lastSyncedWindowRect: CGRect?
+    private var cachedVisibleWindowRect: CGRect?
+    private var cachedGeometryWindowID: ObjectIdentifier?
+    private var cachedGeometryGeneration: UInt64 = .max
     private var isBoundsSyncScheduled = false
     private var boundsSyncGeneration: UInt64 = 0
+
+    func invalidateGeometryCache() { cachedGeometryWindowID = nil; cachedGeometryGeneration = .max; cachedVisibleWindowRect = nil }
 
     private var hasActiveHover: Bool {
         gate.hasActiveHover
@@ -1204,6 +1323,7 @@ final class PointerHoverSession: ObservableObject {
         gate = PointerHoverGate()
         unregisterActiveHoverTracking()
         guard hadDeliveredHover else { return }
+        onHoverWindowPoint?(nil)
         action?(false)
         if !isTooltip { AppPointerShape.reevaluate(in: window) }
     }
@@ -1284,6 +1404,7 @@ final class PointerHoverSession: ObservableObject {
 
     func syncOnAppear(registry: InterfaceLayerRegistry?, layerContext: InterfaceLayerContext) {
         isDisappeared = false
+        invalidateGeometryCache()
         self.registry = registry
         self.layer = layerContext.layer
         self.sublayer = layerContext.sublayer
@@ -1309,20 +1430,15 @@ final class PointerHoverSession: ObservableObject {
         evaluate(reemitTracksLocationOnUnfreeze: tracksLocation && wasFrozen && !isFrozen)
     }
 
-    private var hasVisibleOpacity: Bool {
-        guard let probeView else { return false }
-        var view: NSView? = probeView
-        while let current = view {
-            if current.isHidden || current.alphaValue <= 0.001 { return false }
-            view = current.superview
-        }
-        var layer = probeView.layer
-        while let current = layer {
-            if current.isHidden || current.opacity <= 0.001 { return false }
-            layer = current.superlayer
-        }
+    static func hasVisibleOpacity(_ target: NSView) -> Bool {
+        var view: NSView? = target
+        while let current = view { if current.isHidden || current.alphaValue <= 0.001 { return false }; view = current.superview }
+        var layer = target.layer
+        while let current = layer { if current.isHidden || current.opacity <= 0.001 { return false }; layer = current.superlayer }
         return true
     }
+
+    private var hasVisibleOpacity: Bool { probeView.map(Self.hasVisibleOpacity) ?? false }
 
     private func resolvePressFilteredValue(candidate value: PointerHoverValue, windowPoint: CGPoint?) -> PointerHoverValue? {
         guard let window = probeView?.window,
@@ -1351,12 +1467,21 @@ final class PointerHoverSession: ObservableObject {
         let rawValue: PointerHoverValue
         if !forceOutside,
            let windowPoint,
-           !isWindowPointOccluded(windowPoint),
-           let localPoint = probeLocalPointIfInside(windowPoint)
+           let rect = currentVisibleWindowRect(),
+           rect.contains(windowPoint),
+           !isWindowPointOccluded(windowPoint)
         {
-            rawValue = tracksLocation ? .located(localPoint) : .hovered
+            if tracksLocation {
+                guard let probeView else { return nil }
+                rawValue = .located(probeView.convert(windowPoint, from: nil))
+            } else {
+                rawValue = .hovered
+            }
         } else {
             rawValue = .outside
+        }
+        if !rawValue.isHovered && !hasActiveHover && Self.windowPressContexts[ObjectIdentifier(window)] == nil {
+            return .outside
         }
         return resolvePressFilteredValue(candidate: rawValue, windowPoint: windowPoint)
     }
@@ -1384,7 +1509,12 @@ final class PointerHoverSession: ObservableObject {
             )
         }
         syncActiveHoverTracking()
-        if let delivered { emitDelivery(delivered) }
+        if let delivered {
+            if !delivered.isHovered {
+                onHoverWindowPoint?(nil)
+            }
+            emitDelivery(delivered)
+        }
     }
 
     func evaluate(atWindowPoint explicitWindowPoint: CGPoint? = nil, reemitTracksLocationOnUnfreeze: Bool = false) {
@@ -1411,6 +1541,9 @@ final class PointerHoverSession: ObservableObject {
         }
         let previousDelivered = gate.deliveredValue
         applyGate(candidate, isScrolling: false, isCursorHidden: false, isSuppressedByKeyboard: false)
+        if gate.deliveredIsHovered {
+            onHoverWindowPoint?(windowPoint)
+        }
         if reemitTracksLocationOnUnfreeze, tracksLocation, candidate.isHovered, previousDelivered == candidate {
             emitDelivery(candidate)
         }
@@ -1434,12 +1567,16 @@ final class PointerHoverSession: ObservableObject {
         )
         syncActiveHoverTracking()
         if let hadDelivered {
+            if !hadDelivered.isHovered {
+                onHoverWindowPoint?(nil)
+            }
             emitDelivery(hadDelivered)
         }
     }
 
     func handleViewDisappeared() {
         isDisappeared = true
+        invalidateGeometryCache()
         boundsSyncGeneration &+= 1
         isBoundsSyncScheduled = false
         onDisappear?()
@@ -1462,29 +1599,33 @@ final class PointerHoverSession: ObservableObject {
         }
     }
 
-    func currentVisibleWindowRect() -> CGRect? {
-        guard let probeView, let window = probeView.window, !probeView.isHiddenOrHasHiddenAncestor,
-              probeView.bounds.width > 0, probeView.bounds.height > 0
-        else { return nil }
-        var resolvedRect: CGRect
-        if let windowHitRect {
-            guard let rect = windowHitRect(), !rect.isNull, !rect.isEmpty else { return nil }
-            resolvedRect = rect.standardized
-        } else {
-            let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
-            guard !visibleBounds.isEmpty else { return nil }
-            resolvedRect = probeView.convert(visibleBounds, to: nil).standardized
+    func currentVisibleWindowRect(useCache: Bool = true) -> CGRect? {
+        guard let probeView, let window = probeView.window else { invalidateGeometryCache(); return nil }
+        let windowID = ObjectIdentifier(window), generation = (window as? CueSeekerWindow)?.hoverGeometryGeneration ?? .max
+        if useCache, generation != .max, cachedGeometryWindowID == windowID, cachedGeometryGeneration == generation {
+            return cachedVisibleWindowRect
         }
-        if let clipRect = viewportClipWindowRect?() {
-            resolvedRect = resolvedRect.intersection(clipRect)
-            guard !resolvedRect.isNull, !resolvedRect.isEmpty else { return nil }
-        }
-        if let layers = registry ?? (window as? CueSeekerWindow)?.interfaceLayers {
-            guard let unoccluded = layers.unoccludedWindowRect(resolvedRect, on: layer, sublayer: sublayer) else {
-                return nil
+        var resolvedRect: CGRect?
+        if !probeView.isHiddenOrHasHiddenAncestor, probeView.bounds.width > 0, probeView.bounds.height > 0 {
+            var candidate: CGRect?
+            if let windowHitRect {
+                if let rect = windowHitRect(), !rect.isNull, !rect.isEmpty { candidate = rect.standardized }
+            } else {
+                let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
+                if !visibleBounds.isEmpty { candidate = probeView.convert(visibleBounds, to: nil).standardized }
             }
-            resolvedRect = unoccluded
+            if var rect = candidate {
+                if let clipRect = viewportClipWindowRect?() { rect = rect.intersection(clipRect) }
+                if !rect.isNull, !rect.isEmpty {
+                    if let layers = registry ?? (window as? CueSeekerWindow)?.interfaceLayers {
+                        resolvedRect = layers.unoccludedWindowRect(rect, on: layer, sublayer: sublayer)
+                    } else {
+                        resolvedRect = rect
+                    }
+                }
+            }
         }
+        if generation != .max { cachedGeometryWindowID = windowID; cachedGeometryGeneration = generation; cachedVisibleWindowRect = resolvedRect }
         return resolvedRect
     }
 
@@ -1493,21 +1634,6 @@ final class PointerHoverSession: ObservableObject {
               let layers = registry ?? (window as? CueSeekerWindow)?.interfaceLayers
         else { return false }
         return layers.isPointOccluded(explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream, on: layer, sublayer: sublayer)
-    }
-
-    private func probeLocalPointIfInside(_ windowPoint: CGPoint) -> CGPoint? {
-        guard let probeView, probeView.window != nil else { return nil }
-        let localPoint = probeView.convert(windowPoint, from: nil)
-        if windowHitRect == nil {
-            guard probeView.bounds.width > 0,
-                  probeView.bounds.height > 0,
-                  probeView.bounds.insetBy(dx: -0.5, dy: -0.5).contains(localPoint)
-            else {
-                return nil
-            }
-        }
-        guard let rect = currentVisibleWindowRect(), rect.contains(windowPoint) else { return nil }
-        return localPoint
     }
 }
 
@@ -1525,32 +1651,11 @@ final class PointerHoverProbeView: NSView {
         nil
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        session?.scheduleSyncIfNeeded(detachedOnly: window == nil)
-    }
-
-    override func viewDidHide() {
-        super.viewDidHide()
-        session?.scheduleSyncIfNeeded()
-    }
-
-    override func viewDidUnhide() {
-        super.viewDidUnhide()
-        session?.scheduleSyncIfNeeded()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let oldSize = frame.size
-        super.setFrameSize(newSize)
-        if oldSize != newSize { session?.scheduleSyncIfNeeded() }
-    }
-
-    override func setFrameOrigin(_ newOrigin: NSPoint) {
-        let oldOrigin = frame.origin
-        super.setFrameOrigin(newOrigin)
-        if oldOrigin != newOrigin { session?.scheduleSyncIfNeeded() }
-    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); session?.invalidateGeometryCache(); session?.scheduleSyncIfNeeded(detachedOnly: window == nil) }
+    override func viewDidHide() { super.viewDidHide(); session?.invalidateGeometryCache(); session?.scheduleSyncIfNeeded() }
+    override func viewDidUnhide() { super.viewDidUnhide(); session?.invalidateGeometryCache(); session?.scheduleSyncIfNeeded() }
+    override func setFrameSize(_ newSize: NSSize) { let c = frame.size != newSize; super.setFrameSize(newSize); if c { session?.invalidateGeometryCache(); session?.scheduleSyncIfNeeded() } }
+    override func setFrameOrigin(_ newOrigin: NSPoint) { let c = frame.origin != newOrigin; super.setFrameOrigin(newOrigin); if c { session?.invalidateGeometryCache(); session?.scheduleSyncIfNeeded() } }
 }
 
 private struct PointerHoverProbe: NSViewRepresentable {

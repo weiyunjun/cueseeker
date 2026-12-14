@@ -137,66 +137,34 @@ struct WorkbenchSelectableText: View {
             lineHeight: resolvedLineHeight
         )
         let sizedContent = WorkbenchSelectableTextSizingLayout(
-            text: text,
-            font: nsFont,
-            lineLimit: lineLimit,
-            lineHeight: resolvedLineHeight,
-            truncationMode: truncationMode,
-            truncatesTail: truncationMode == .tail,
-            usesNativeTextView: usesNativeTextView,
-            usesNativeMultilineHeight: usesNativeMultilineHeight
+            text: text, font: nsFont, lineLimit: lineLimit, lineHeight: resolvedLineHeight,
+            verticalBleed: usesNativeTextView ? verticalBleed : 0,
+            truncationMode: truncationMode, truncatesTail: truncationMode == .tail,
+            usesNativeTextView: usesNativeTextView, usesNativeMultilineHeight: usesNativeMultilineHeight
         ) {
-            Text(text)
-                .font(swiftUIFont)
-                .foregroundStyle(color)
-                .lineLimit(lineLimit)
-                .truncationMode(truncationMode)
-                .multilineTextAlignment(alignment)
-                .opacity(usesNativeTextView ? 0 : 1)
-        }
-        Group {
-            if !usesNativeTextView,
-               lineLimit == 1,
-               let scenarioID = truncationTooltipScenarioID,
-               !scenarioID.isEmpty
-            {
-                sizedContent.workbenchTruncatedTooltip(
-                    scenarioID: scenarioID,
-                    label: fullCopyText ?? text
-                )
-            } else {
-                sizedContent
-            }
-        }
-        .overlay {
             if usesNativeTextView {
                 WorkbenchSelectableTextRepresentable(
-                    text: text,
-                    fullCopyText: fullCopyText,
-                    font: nsFont,
-                    textColor: NSColor(color),
-                    alignment: nsAlignment,
-                    lineLimit: lineLimit,
-                    lineHeight: resolvedLineHeight,
-                    verticalBleed: verticalBleed,
-                    truncatesTail: truncationMode == .tail,
-                    truncationMode: truncationMode,
-                    isSelectable: isSelectable,
-                    allowsMultiClickSelection: !isInsideClickableRowCard && onTap == nil,
+                    text: text, fullCopyText: fullCopyText, font: nsFont, textColor: NSColor(color),
+                    alignment: nsAlignment, lineLimit: lineLimit, lineHeight: resolvedLineHeight,
+                    verticalBleed: verticalBleed, truncatesTail: truncationMode == .tail, truncationMode: truncationMode,
+                    isSelectable: isSelectable, allowsMultiClickSelection: !isInsideClickableRowCard && onTap == nil,
                     preferredPointerShape: (isInsideClickableRowCard && onTap == nil) ? .grab : preferredPointerShape,
-                    showsUnderline: showsUnderline,
-                    allowsMenuModalInteraction: allowsMenuModalInteraction,
-                    onTap: onTap,
-                    tapContainsWindowPoint: tapContainsWindowPoint,
+                    showsUnderline: showsUnderline, allowsMenuModalInteraction: allowsMenuModalInteraction,
+                    onTap: onTap, tapContainsWindowPoint: tapContainsWindowPoint,
                     truncationTooltipScenarioID: truncationTooltipScenarioID,
-                    interfaceLayerContext: interfaceLayerContext,
-                    dialogID: dialogID,
-                    lazyItemID: lazyItemID,
-                    lazyLineIndex: lazyLineIndex,
+                    interfaceLayerContext: interfaceLayerContext, dialogID: dialogID,
+                    lazyItemID: lazyItemID, lazyLineIndex: lazyLineIndex,
                     prefersNewlineHorizontalCopySeparator: prefersNewlineHorizontalCopySeparator
                 )
-                .padding(.vertical, -verticalBleed)
+            } else {
+                Text(text).font(swiftUIFont).foregroundStyle(color).lineLimit(lineLimit)
+                    .truncationMode(truncationMode).multilineTextAlignment(alignment)
             }
+        }
+        if !usesNativeTextView, lineLimit == 1, let scenarioID = truncationTooltipScenarioID, !scenarioID.isEmpty {
+            sizedContent.workbenchTruncatedTooltip(scenarioID: scenarioID, label: fullCopyText ?? text)
+        } else {
+            sizedContent
         }
     }
 
@@ -245,109 +213,52 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let font: NSFont
     let lineLimit: Int?
     let lineHeight: CGFloat?
+    let verticalBleed: CGFloat
     let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
     let usesNativeTextView: Bool
     let usesNativeMultilineHeight: Bool
 
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let subview = subviews.first else { return .zero }
-        if usesNativeTextView, lineLimit == 1 {
-            let resolvedWidth = WorkbenchSelectableTextNSView.measuredSingleLineWidth(
-                for: text,
-                font: font,
-                truncationMode: truncationMode,
-                truncatesTail: truncatesTail,
-                availableWidth: proposal.width
-            )
-            let resolvedHeight: CGFloat
-            if let lineHeight, lineHeight > 0 {
-                resolvedHeight = lineHeight
-            } else {
-                resolvedHeight = subview.sizeThatFits(.unspecified).height
+        if usesNativeTextView {
+            if lineLimit == 1 {
+                let w = WorkbenchSelectableTextNSView.measuredSingleLineWidth(for: text, font: font, truncationMode: truncationMode, truncatesTail: truncatesTail, availableWidth: proposal.width)
+                let h = (lineHeight ?? 0) > 0 ? lineHeight! : WorkbenchSelectableTextNSView.defaultLineHeight(for: font)
+                return CGSize(width: w, height: h)
             }
-            return CGSize(width: resolvedWidth, height: resolvedHeight)
-        }
-        if usesNativeTextView,
-           usesNativeMultilineHeight,
-           lineLimit == nil,
-           let proposedWidth = proposal.width,
-           proposedWidth.isFinite,
-           proposedWidth > 0
-        {
-            let measuredHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
-                for: text,
-                font: font,
-                lineHeight: lineHeight,
-                lineLimit: nil,
-                truncatesTail: truncatesTail,
-                width: proposedWidth
-            )
-            return CGSize(width: proposedWidth, height: measuredHeight)
+            if usesNativeMultilineHeight, lineLimit == nil, let w = proposal.width, w.isFinite, w > 0 {
+                return CGSize(width: w, height: WorkbenchSelectableTextNSView.measuredMultilineHeight(for: text, font: font, lineHeight: lineHeight, lineLimit: nil, truncatesTail: truncatesTail, width: w))
+            }
+            return WorkbenchSelectableTextNSView.measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, proposedWidth: proposal.width)
         }
         let baseSize = subview.sizeThatFits(proposal)
-        guard let lineHeight, lineHeight > 0 else {
-            return baseSize
-        }
-        if lineLimit == 1 {
-            return CGSize(width: baseSize.width, height: lineHeight)
-        }
-        let targetWidth: CGFloat
-        if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
-            targetWidth = proposedWidth
-        } else {
-            targetWidth = baseSize.width
-        }
-        let measuredHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(
-            for: text,
-            font: font,
-            lineHeight: lineHeight,
-            lineLimit: lineLimit,
-            truncatesTail: truncatesTail,
-            width: targetWidth
-        )
-        return CGSize(
-            width: targetWidth,
-            height: max(baseSize.height, measuredHeight)
-        )
+        guard let lineHeight, lineHeight > 0 else { return baseSize }
+        if lineLimit == 1 { return CGSize(width: baseSize.width, height: lineHeight) }
+        let targetWidth = (proposal.width?.isFinite == true && (proposal.width ?? 0) > 0) ? proposal.width! : baseSize.width
+        let measuredHeight = WorkbenchSelectableTextNSView.measuredMultilineHeight(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, width: targetWidth)
+        return CGSize(width: targetWidth, height: max(baseSize.height, measuredHeight))
     }
 
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        for subview in subviews {
-            subview.place(
-                at: bounds.origin,
-                proposal: ProposedViewSize(bounds.size)
-            )
-        }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let bleed = usesNativeTextView ? verticalBleed : 0
+        let target = ProposedViewSize(CGSize(width: bounds.width, height: bounds.height + bleed * 2))
+        for subview in subviews { subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY - bleed), proposal: target) }
     }
 
-    func explicitAlignment(
-        of guide: VerticalAlignment,
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGFloat? {
-        guard lineHeight == nil, let subview = subviews.first else {
-            return nil
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard lineHeight == nil, let subview = subviews.first else { return nil }
+        if usesNativeTextView {
+            guard guide == .firstTextBaseline || guide == .lastTextBaseline else { return nil }
+            let defaultH = WorkbenchSelectableTextNSView.defaultLineHeight(for: font)
+            let baseline = WorkbenchSelectableTextNSView.defaultBaselineOffset(for: font)
+            return guide == .firstTextBaseline
+                ? bounds.minY + (lineLimit == 1 ? max(0, (bounds.height - defaultH) * 0.5) : 0) + baseline
+                : bounds.maxY - max(0, defaultH - baseline)
         }
         let dimensions = subview.dimensions(in: ProposedViewSize(bounds.size))
-        if let explicit = dimensions[explicit: guide] {
-            return bounds.minY + explicit
-        }
-        if guide == .firstTextBaseline || guide == .lastTextBaseline {
-            return bounds.minY + dimensions[guide]
-        }
-        return nil
+        if let explicit = dimensions[explicit: guide] { return bounds.minY + explicit }
+        return (guide == .firstTextBaseline || guide == .lastTextBaseline) ? (bounds.minY + dimensions[guide]) : nil
     }
 }
 
@@ -438,54 +349,87 @@ final class WorkbenchSelectableTextNSView:
         let charRange: NSRange
         let truncatedGlyphRange: NSRange?
         let originalBaselineY: CGFloat
-        let lowestUnderlineOffset: CGFloat
         let deltaY: CGFloat
     }
 
     private struct AppliedTextStorageState: Equatable {
-        let text: String
-        let font: NSFont
-        let textColor: NSColor
-        let alignment: NSTextAlignment
-        let lineBreakMode: NSLineBreakMode
-        let lineHeight: CGFloat?
+        let text: String; let font: NSFont; let textColor: NSColor
+        let alignment: NSTextAlignment; let lineBreakMode: NSLineBreakMode; let lineHeight: CGFloat?
     }
 
     private final class SingleLineMeasurementCache: @unchecked Sendable {
-        private struct NaturalWidthKey: Hashable {
-            let text: String
-            let font: NSFont
-        }
-
+        private struct NaturalWidthKey: Hashable { let text: String; let font: NSFont }
         private struct RecentTruncatedEntry {
-            let text: String
-            let font: NSFont
-            let breakMode: NSLineBreakMode
-            let availableWidth: CGFloat
-            let ceiledUsedWidth: CGFloat?
-            let containerWidth: CGFloat
-            let usedWidth: CGFloat
+            let text: String; let font: NSFont; let breakMode: NSLineBreakMode
+            let availableWidth: CGFloat; let ceiledUsedWidth: CGFloat?; let containerWidth: CGFloat; let usedWidth: CGFloat
         }
+        private struct MultilineKey: Hashable { let text: String; let font: NSFont; let lineHeightKey, maxLines, widthKey: Int; let truncatesTail: Bool }
+        private struct ParagraphStyleKey: Hashable { let alignmentRaw: Int; let breakModeRaw: UInt; let lineHeightKey: Int }
 
-        private static let maxNaturalEntries = 512
-        private static let maxRecentTruncatedEntries = 16
+        private static let maxNaturalEntries = 512, maxMultilineEntries = 1_024, maxRecentTruncatedEntries = 16
 
         private let lock = NSLock()
-        private let textStorage = NSTextStorage()
-        private let layoutManager = NSLayoutManager()
-        private let textContainer = NSTextContainer()
-        private var loadedText: String?
-        private var loadedFont: NSFont?
-        private var loadedBreakMode: NSLineBreakMode?
+        private let textStorage = NSTextStorage(), layoutManager = NSLayoutManager(), textContainer = NSTextContainer()
+        private let multilineStorage = NSTextStorage(), multilineLayoutManager = NSLayoutManager(), multilineContainer = NSTextContainer()
+        private var loadedText: String?, loadedFont: NSFont?, loadedBreakMode: NSLineBreakMode?
         private var naturalWidths: [NaturalWidthKey: CGFloat] = [:]
+        private var multilineSizes: [MultilineKey: CGSize] = [:]
+        private var fontLineMetrics: [NSFont: (lineHeight: CGFloat, baselineOffset: CGFloat)] = [:]
+        private var paragraphStyles: [ParagraphStyleKey: NSParagraphStyle] = [:]
         private var recentTruncated: [RecentTruncatedEntry] = []
 
         init() {
-            textContainer.lineFragmentPadding = 0
-            textContainer.maximumNumberOfLines = 1
-            layoutManager.usesFontLeading = true
-            layoutManager.addTextContainer(textContainer)
-            textStorage.addLayoutManager(layoutManager)
+            for (s, lm, tc, maxL) in [(textStorage, layoutManager, textContainer, 1), (multilineStorage, multilineLayoutManager, multilineContainer, 0)] {
+                tc.lineFragmentPadding = 0; tc.maximumNumberOfLines = maxL; lm.usesFontLeading = true; lm.addTextContainer(tc); s.addLayoutManager(lm)
+            }
+        }
+
+        private func fontMetricsLocked(for font: NSFont) -> (lineHeight: CGFloat, baselineOffset: CGFloat) {
+            if let cached = fontLineMetrics[font] { return cached }
+            let m = (ceil(layoutManager.defaultLineHeight(for: font)), layoutManager.defaultBaselineOffset(for: font))
+            fontLineMetrics[font] = m
+            return m
+        }
+
+        private func paragraphStyleLocked(alignment: NSTextAlignment, lineBreakMode: NSLineBreakMode, lineHeight: CGFloat?) -> NSParagraphStyle {
+            let resolvedH = (lineHeight ?? 0) > 0 ? lineHeight! : 0
+            let key = ParagraphStyleKey(alignmentRaw: alignment.rawValue, breakModeRaw: lineBreakMode.rawValue, lineHeightKey: Int((resolvedH * 100).rounded()))
+            if let cached = paragraphStyles[key] { return cached }
+            let style = NSMutableParagraphStyle()
+            style.alignment = alignment; style.lineBreakMode = lineBreakMode; style.tighteningFactorForTruncation = 0
+            if resolvedH > 0 { style.minimumLineHeight = resolvedH; style.maximumLineHeight = resolvedH }
+            let immutable = (style.copy() as? NSParagraphStyle) ?? style
+            if paragraphStyles.count >= 128 { paragraphStyles.removeAll(keepingCapacity: true) }
+            paragraphStyles[key] = immutable
+            return immutable
+        }
+
+        func fontMetrics(for font: NSFont) -> (lineHeight: CGFloat, baselineOffset: CGFloat) {
+            lock.withLock { fontMetricsLocked(for: font) }
+        }
+
+        func cachedParagraphStyle(alignment: NSTextAlignment, lineBreakMode: NSLineBreakMode, lineHeight: CGFloat?) -> NSParagraphStyle {
+            lock.withLock { paragraphStyleLocked(alignment: alignment, lineBreakMode: lineBreakMode, lineHeight: lineHeight) }
+        }
+
+        func multilineUsedSize(for text: String, font: NSFont, lineHeight: CGFloat?, lineLimit: Int?, truncatesTail: Bool, width: CGFloat) -> CGSize {
+            let resolvedH = (lineHeight ?? 0) > 0 ? lineHeight : nil, maxLines = max(0, lineLimit ?? 0), isUnconstrained = !width.isFinite
+            let key = MultilineKey(text: text, font: font, lineHeightKey: Int(((resolvedH ?? 0) * 100).rounded()), maxLines: maxLines, widthKey: isUnconstrained ? -1 : Int((max(0, width) * 100).rounded()), truncatesTail: truncatesTail)
+            return lock.withLock {
+                if let cached = multilineSizes[key] { return cached }
+                let defaultH = resolvedH ?? fontMetricsLocked(for: font).lineHeight
+                multilineContainer.size = CGSize(width: isUnconstrained ? .greatestFiniteMagnitude : max(0, width + 1.5), height: .greatestFiniteMagnitude)
+                multilineContainer.maximumNumberOfLines = maxLines
+                multilineContainer.lineBreakMode = (maxLines > 0 && truncatesTail) ? .byTruncatingTail : .byWordWrapping
+                let pStyle = paragraphStyleLocked(alignment: .left, lineBreakMode: .byWordWrapping, lineHeight: resolvedH)
+                multilineStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: pStyle]))
+                multilineLayoutManager.ensureLayout(for: multilineContainer)
+                let used = multilineLayoutManager.usedRect(for: multilineContainer)
+                let result = CGSize(width: ceil(used.width), height: max(defaultH, ceil(used.height)))
+                if multilineSizes.count >= Self.maxMultilineEntries { multilineSizes.removeAll(keepingCapacity: true) }
+                multilineSizes[key] = result
+                return result
+            }
         }
 
         private func prepareScratchStack(
@@ -503,12 +447,10 @@ final class WorkbenchSelectableTextNSView:
             textStorage.setAttributedString(
                 NSAttributedString(
                     string: text,
-                    attributes: WorkbenchSelectableTextNSView.makeTextAttributes(
-                        font: font,
-                        alignment: .left,
-                        lineBreakMode: breakMode,
-                        lineHeight: nil
-                    )
+                    attributes: [
+                        .font: font,
+                        .paragraphStyle: paragraphStyleLocked(alignment: .left, lineBreakMode: breakMode, lineHeight: nil),
+                    ]
                 )
             )
         }
@@ -621,10 +563,15 @@ final class WorkbenchSelectableTextNSView:
     private let layoutManager = NSLayoutManager()
     private let textContainer = NSTextContainer()
     private var appliedTextStorageState: AppliedTextStorageState?
-    private var appliedContainerWidth: CGFloat = -1
+    private var appliedContainerWidth: CGFloat = -1, appliedBoundsWidth: CGFloat = -1
     private var appliedContainerMaxLines: Int = -1
     private var appliedContainerBreakMode: NSLineBreakMode?
-    private var appliedBoundsWidth: CGFloat = -1
+    private var cachedTextOrigin: CGPoint?, cachedLineFragmentsOrigin: CGPoint?
+    private var cachedLineFragments: [LineFragmentLayout]?, cachedUnderlineOffsets: [CGFloat]?
+
+    private func invalidateCachedGeometry() {
+        cachedTextOrigin = nil; cachedLineFragments = nil; cachedLineFragmentsOrigin = nil; cachedUnderlineOffsets = nil
+    }
 
     private(set) var text: String = ""
     private(set) var fullCopyText: String? = nil
@@ -886,9 +833,11 @@ final class WorkbenchSelectableTextNSView:
 
         if textChanged || styleChanged || layerChanged || lazyChanged {
             needsTextLayout = true
+            invalidateCachedGeometry()
             updateTextLayout()
-            window?.invalidateCursorRects(for: self)
             needsDisplay = true
+        } else if tooltipChanged, needsTextLayout {
+            updateTextLayout()
         }
 
         configureTruncationTooltip(interfaceLayers: interfaceLayers)
@@ -904,9 +853,10 @@ final class WorkbenchSelectableTextNSView:
         super.setFrameSize(newSize)
         if oldSize != newSize {
             needsTextLayout = true
+            invalidateCachedGeometry()
             updateTextLayout()
+            configureTruncationTooltip(interfaceLayers: interfaceLayers)
             tooltipProbe?.frame = layoutBounds
-            window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
     }
@@ -931,13 +881,14 @@ final class WorkbenchSelectableTextNSView:
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
         if window == nil {
             endTruncationTooltip()
             isTrackingMouse = false
             WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(self)
         } else {
             updateTextLayout()
-            window?.invalidateCursorRects(for: self)
+            configureTruncationTooltip(interfaceLayers: interfaceLayers)
             needsDisplay = true
         }
     }
@@ -953,39 +904,26 @@ final class WorkbenchSelectableTextNSView:
         tooltipSession?.handleViewDisappeared()
     }
 
+    private var needsTruncationTooltipSession: Bool {
+        truncationTooltipScenarioID.map { !$0.isEmpty } == true && (isTextTruncated || hasSyntheticTruncation)
+    }
+
     private func configureTruncationTooltip(interfaceLayers: InterfaceLayerRegistry?) {
-        guard let scenarioID = truncationTooltipScenarioID, !scenarioID.isEmpty else {
-            endTruncationTooltip()
-            tooltipProbe?.removeFromSuperview()
-            tooltipProbe = nil
-            tooltipSession = nil
-            return
+        guard needsTruncationTooltipSession else {
+            endTruncationTooltip(); tooltipProbe?.removeFromSuperview(); tooltipProbe = nil; tooltipSession = nil; return
         }
         let session = tooltipSession ?? {
-            let created = PointerHoverSession()
-            created.isTooltip = true
-            created.windowHitRect = { [weak self] in self?.visibleWindowClipRect() }
-            created.action = { [weak self] _ in self?.syncTruncationTooltip() }
-            created.onDisappear = { [weak self, targetID = created.id] in
-                let surface = (self?.window as? CueSeekerWindow)?.tooltipSurface
-                TooltipCenter.shared.hoverEnded(targetID: targetID, surface: surface, allowSkipWindow: false)
-            }
-            created.onBoundsChanged = { [weak self] in
-                self?.syncTruncationTooltip(allowSkipWindow: false)
-            }
-            let probe = PointerHoverProbeView(frame: layoutBounds)
-            probe.session = created
-            created.probeView = probe
-            addSubview(probe)
-            tooltipProbe = probe
-            tooltipSession = created
-            return created
+            let s = PointerHoverSession(); s.isTooltip = true
+            s.windowHitRect = { [weak self] in self?.visibleWindowClipRect() }
+            s.action = { [weak self] _ in self?.syncTruncationTooltip() }
+            s.onDisappear = { [weak self, id = s.id] in TooltipCenter.shared.hoverEnded(targetID: id, surface: (self?.window as? CueSeekerWindow)?.tooltipSurface, allowSkipWindow: false) }
+            s.onBoundsChanged = { [weak self] in self?.syncTruncationTooltip(allowSkipWindow: false) }
+            let probe = PointerHoverProbeView(frame: layoutBounds); probe.session = s; s.probeView = probe; addSubview(probe)
+            tooltipProbe = probe; tooltipSession = s
+            return s
         }()
-        session.registry = interfaceLayers
-        session.layer = interfaceLayerContext.layer
-        session.sublayer = interfaceLayerContext.sublayer
-        session.setFrozen(isFrozenOrCovered)
-        tooltipProbe?.frame = layoutBounds
+        session.registry = interfaceLayers; session.layer = interfaceLayerContext.layer; session.sublayer = interfaceLayerContext.sublayer
+        session.setFrozen(isFrozenOrCovered); tooltipProbe?.frame = layoutBounds
     }
 
     private var hasSyntheticTruncation: Bool {
@@ -1027,10 +965,6 @@ final class WorkbenchSelectableTextNSView:
             if isPointOccluded(windowPoint) { return nil }
         }
         return super.hitTest(point)
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
 
     override func cursorUpdate(with event: NSEvent) {
@@ -1260,77 +1194,41 @@ final class WorkbenchSelectableTextNSView:
             resolvedContainerWidth = max(0, availableWidth + 1.5)
         }
 
-        let nextStorageState = AppliedTextStorageState(
-            text: text,
-            font: font,
-            textColor: textColor,
-            alignment: effectiveAlignment,
-            lineBreakMode: paragraphLineBreak,
-            lineHeight: lineHeight
-        )
+        let nextStorageState = AppliedTextStorageState(text: text, font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight)
         let storageChanged = appliedTextStorageState != nextStorageState
         let maxLinesChanged = appliedContainerMaxLines != resolvedMaxLines
         let breakModeChanged = appliedContainerBreakMode != resolvedContainerBreakMode
-        let containerWidthChanged = abs(appliedContainerWidth - resolvedContainerWidth) > 0.001
-        let containerChanged = containerWidthChanged || maxLinesChanged || breakModeChanged
-
-        if containerChanged {
-            if maxLinesChanged {
-                textContainer.maximumNumberOfLines = resolvedMaxLines
-                appliedContainerMaxLines = resolvedMaxLines
-            }
-            if breakModeChanged {
-                textContainer.lineBreakMode = resolvedContainerBreakMode
-                appliedContainerBreakMode = resolvedContainerBreakMode
-            }
-            if containerWidthChanged {
-                textContainer.size = CGSize(
-                    width: resolvedContainerWidth,
-                    height: .greatestFiniteMagnitude
-                )
-                appliedContainerWidth = resolvedContainerWidth
-            } else if !storageChanged, textStorage.length > 0 {
-                layoutManager.invalidateLayout(
-                    forCharacterRange: NSRange(location: 0, length: textStorage.length),
-                    actualCharacterRange: nil
-                )
-            }
+        let widthChanged = abs(appliedContainerWidth - resolvedContainerWidth) > 0.001
+        let containerChanged = widthChanged || maxLinesChanged || breakModeChanged
+        if maxLinesChanged { textContainer.maximumNumberOfLines = resolvedMaxLines; appliedContainerMaxLines = resolvedMaxLines }
+        if breakModeChanged { textContainer.lineBreakMode = resolvedContainerBreakMode; appliedContainerBreakMode = resolvedContainerBreakMode }
+        if widthChanged {
+            textContainer.size = CGSize(width: resolvedContainerWidth, height: .greatestFiniteMagnitude); appliedContainerWidth = resolvedContainerWidth
+        } else if containerChanged, !storageChanged, textStorage.length > 0 {
+            layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: textStorage.length), actualCharacterRange: nil)
         }
         if storageChanged {
-            let attributes = Self.makeTextAttributes(
-                font: font,
-                textColor: textColor,
-                alignment: effectiveAlignment,
-                lineBreakMode: paragraphLineBreak,
-                lineHeight: lineHeight
-            )
-            textStorage.setAttributedString(
-                NSAttributedString(string: text, attributes: attributes)
-            )
+            let attrs = Self.makeTextAttributes(font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight)
+            textStorage.setAttributedString(NSAttributedString(string: text, attributes: attrs))
             appliedTextStorageState = nextStorageState
         }
         if storageChanged || containerChanged {
-            layoutManager.ensureLayout(for: textContainer)
-            isTextTruncated = singleLineTruncated ?? (
-                (lineLimit ?? 0) > 0 && truncatesTail && availableWidth > 0 && !text.isEmpty && hasTruncatedGlyphLineFragment()
-            )
-        } else if let singleLineTruncated {
-            isTextTruncated = singleLineTruncated
-        }
-        appliedBoundsWidth = availableWidth
-        needsTextLayout = false
+            layoutManager.ensureLayout(for: textContainer); invalidateCachedGeometry()
+            isTextTruncated = singleLineTruncated ?? ((lineLimit ?? 0) > 0 && truncatesTail && availableWidth > 0 && !text.isEmpty && hasTruncatedGlyphLineFragment())
+        } else if let singleLineTruncated { isTextTruncated = singleLineTruncated }
+        appliedBoundsWidth = availableWidth; needsTextLayout = false
     }
 
     private func hasTruncatedGlyphLineFragment() -> Bool {
-        let validGlyphRange = layoutManager.glyphRange(for: textContainer)
-        var glyphIndex = validGlyphRange.location
-        while glyphIndex < NSMaxRange(validGlyphRange) {
+        let valid = layoutManager.glyphRange(for: textContainer)
+        var i = valid.location
+        while i < NSMaxRange(valid) {
             var lineRange = NSRange(location: 0, length: 0)
-            _ = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineRange)
-            let range = layoutManager.truncatedGlyphRange(inLineFragmentForGlyphAt: glyphIndex)
-            if range.location != NSNotFound && range.length > 0 { return true }
+            _ = layoutManager.lineFragmentRect(forGlyphAt: i, effectiveRange: &lineRange)
+            let t = layoutManager.truncatedGlyphRange(inLineFragmentForGlyphAt: i)
+            if t.location != NSNotFound && t.length > 0 { return true }
             guard lineRange.length > 0 else { break }
-            glyphIndex = NSMaxRange(lineRange)
+            i = NSMaxRange(lineRange)
         }
         return false
     }
@@ -1342,14 +1240,11 @@ final class WorkbenchSelectableTextNSView:
         lineBreakMode: NSLineBreakMode,
         lineHeight: CGFloat?
     ) -> [NSAttributedString.Key: Any] {
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = alignment
-        paragraphStyle.lineBreakMode = lineBreakMode
-        paragraphStyle.tighteningFactorForTruncation = 0
-        if let lineHeight, lineHeight > 0 {
-            paragraphStyle.minimumLineHeight = lineHeight
-            paragraphStyle.maximumLineHeight = lineHeight
-        }
+        let paragraphStyle = singleLineMeasurementCache.cachedParagraphStyle(
+            alignment: alignment,
+            lineBreakMode: lineBreakMode,
+            lineHeight: lineHeight
+        )
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .paragraphStyle: paragraphStyle,
@@ -1359,6 +1254,9 @@ final class WorkbenchSelectableTextNSView:
         }
         return attributes
     }
+
+    nonisolated static func defaultLineHeight(for font: NSFont) -> CGFloat { singleLineMeasurementCache.fontMetrics(for: font).lineHeight }
+    nonisolated static func defaultBaselineOffset(for font: NSFont) -> CGFloat { singleLineMeasurementCache.fontMetrics(for: font).baselineOffset }
 
     nonisolated static func singleLineLineBreakMode(
         truncationMode: Text.TruncationMode?,
@@ -1436,72 +1334,44 @@ final class WorkbenchSelectableTextNSView:
     }
 
     nonisolated static func measuredMultilineHeight(
-        for text: String,
-        font: NSFont,
-        lineHeight: CGFloat? = nil,
-        lineLimit: Int? = nil,
-        truncatesTail: Bool = true,
-        width: CGFloat
+        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, width: CGFloat
     ) -> CGFloat {
-        let resolvedLineHeight = (lineHeight ?? 0) > 0 ? lineHeight : nil
-        let defaultHeight = resolvedLineHeight ?? ceil(NSLayoutManager().defaultLineHeight(for: font))
-        guard !text.isEmpty, width > 0 else {
-            return defaultHeight
-        }
-        let textStorage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
-        let textContainer = NSTextContainer(
-            size: CGSize(width: max(0, width + 1.5), height: .greatestFiniteMagnitude)
-        )
-        let maxLines = max(0, lineLimit ?? 0)
-        textContainer.lineFragmentPadding = 0
-        textContainer.maximumNumberOfLines = maxLines
-        textContainer.lineBreakMode = (maxLines > 0 && truncatesTail) ? .byTruncatingTail : .byWordWrapping
-        layoutManager.usesFontLeading = true
-        layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
+        measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, proposedWidth: width).height
+    }
 
-        textStorage.setAttributedString(
-            NSAttributedString(
-                string: text,
-                attributes: makeTextAttributes(
-                    font: font,
-                    alignment: .left,
-                    lineBreakMode: .byWordWrapping,
-                    lineHeight: resolvedLineHeight
-                )
-            )
-        )
-        layoutManager.ensureLayout(for: textContainer)
-        let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height)
-        return max(defaultHeight, usedHeight)
+    nonisolated static func measuredMultilineSize(
+        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, proposedWidth: CGFloat?
+    ) -> CGSize {
+        let resolvedLineHeight = (lineHeight ?? 0) > 0 ? lineHeight : nil
+        let defaultHeight = resolvedLineHeight ?? defaultLineHeight(for: font)
+        guard !text.isEmpty, !(proposedWidth.map { $0.isFinite && $0 <= 0 } ?? false) else { return CGSize(width: 0, height: defaultHeight) }
+        if !text.contains("\n") {
+            let naturalWidth = measuredSingleLineNaturalWidth(for: text, font: font)
+            if let proposedWidth, proposedWidth.isFinite {
+                if naturalWidth <= proposedWidth { return CGSize(width: min(proposedWidth, ceil(naturalWidth)), height: defaultHeight) }
+            } else {
+                return CGSize(width: ceil(naturalWidth), height: defaultHeight)
+            }
+        }
+        let targetWidth = (proposedWidth?.isFinite == true) ? proposedWidth! : .infinity
+        let used = singleLineMeasurementCache.multilineUsedSize(for: text, font: font, lineHeight: resolvedLineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, width: targetWidth)
+        return CGSize(width: targetWidth.isFinite ? min(targetWidth, used.width) : used.width, height: max(defaultHeight, used.height))
     }
 
     private func textOrigin() -> CGPoint {
-        let contentBounds = layoutBounds
-        let usedRect = layoutManager.usedRect(for: textContainer)
-        let originY = lineLimit == 1
-            ? contentBounds.minY + max(0, (contentBounds.height - usedRect.height) / 2)
-            : (lineHeight != nil
-                ? contentBounds.minY
-                : contentBounds.minY + max(0, (contentBounds.height - usedRect.height) / 2))
-        if lineLimit == 1 {
+        if let cachedTextOrigin { return cachedTextOrigin }
+        let contentBounds = layoutBounds, usedRect = layoutManager.usedRect(for: textContainer)
+        let originY = (lineLimit == 1 || lineHeight == nil) ? (contentBounds.minY + max(0, (contentBounds.height - usedRect.height) / 2)) : contentBounds.minY
+        let originX: CGFloat = if lineLimit == 1 {
             switch alignment {
-            case .center:
-                return CGPoint(
-                    x: (contentBounds.width - usedRect.width) / 2 - usedRect.minX,
-                    y: originY
-                )
-            case .right:
-                return CGPoint(
-                    x: contentBounds.width - usedRect.maxX,
-                    y: originY
-                )
-            default:
-                return CGPoint(x: 0, y: originY)
+            case .center: (contentBounds.width - usedRect.width) / 2 - usedRect.minX
+            case .right: contentBounds.width - usedRect.maxX
+            default: 0
             }
-        }
-        return CGPoint(x: 0, y: originY)
+        } else { 0 }
+        let resolved = CGPoint(x: originX, y: originY)
+        cachedTextOrigin = resolved
+        return resolved
     }
 
     func utf16Offset(at point: CGPoint) -> Int {
@@ -1710,8 +1580,16 @@ final class WorkbenchSelectableTextNSView:
     private func lineFragmentLayouts(at origin: CGPoint? = nil) -> [LineFragmentLayout] {
         prepareLayoutForFlow()
         let resolvedOrigin = origin ?? textOrigin()
+        if let cached = cachedLineFragments, cachedLineFragmentsOrigin == resolvedOrigin {
+            return cached
+        }
         let validGlyphRange = layoutManager.glyphRange(for: textContainer)
-        guard validGlyphRange.length > 0 else { return [] }
+        guard validGlyphRange.length > 0 else {
+            cachedLineFragments = []
+            cachedLineFragmentsOrigin = resolvedOrigin
+            cachedUnderlineOffsets = nil
+            return []
+        }
         let fixedLineHeight = (lineHeight ?? 0) > 0 ? lineHeight : nil
         let centerOffset = ReadOnlyTextSelectionMetrics.fixedLineHeightBaselineCenterOffset(
             fontSize: font.pointSize
@@ -1743,11 +1621,6 @@ final class WorkbenchSelectableTextNSView:
                 let originalBaselineY = layoutManager.location(
                     forGlyphAt: visibleLineGlyphs.location
                 ).y
-                let lowestUnderlineOffset = lineLowestUnderlineOffset(
-                    charRange: charRange,
-                    visibleLineGlyphs: visibleLineGlyphs,
-                    truncatedGlyphRange: truncatedRange
-                )
                 let deltaY = fixedLineHeight.map {
                     ($0 / 2) - (originalBaselineY - centerOffset)
                 } ?? 0
@@ -1759,7 +1632,6 @@ final class WorkbenchSelectableTextNSView:
                         charRange: charRange,
                         truncatedGlyphRange: truncatedRange,
                         originalBaselineY: originalBaselineY,
-                        lowestUnderlineOffset: lowestUnderlineOffset,
                         deltaY: deltaY
                     )
                 )
@@ -1767,6 +1639,9 @@ final class WorkbenchSelectableTextNSView:
             guard lineRange.length > 0 else { break }
             glyphIndex = NSMaxRange(lineRange)
         }
+        cachedLineFragments = fragments
+        cachedLineFragmentsOrigin = resolvedOrigin
+        cachedUnderlineOffsets = nil
         return fragments
     }
 
@@ -1864,12 +1739,19 @@ final class WorkbenchSelectableTextNSView:
         let scale = max(1, backingScaleFactor)
         let lineThickness = max(1 / scale, thickness)
 
-        return lineFragmentLayouts(at: resolvedOrigin).compactMap { fragment in
+        let fragments = lineFragmentLayouts(at: resolvedOrigin)
+        let underlineOffsets = (cachedUnderlineOffsets?.count == fragments.count ? cachedUnderlineOffsets : nil) ?? {
+            let computed = fragments.map { lineLowestUnderlineOffset(charRange: $0.charRange, visibleLineGlyphs: $0.glyphRange, truncatedGlyphRange: $0.truncatedGlyphRange) }
+            cachedUnderlineOffsets = computed
+            return computed
+        }()
+
+        return zip(fragments, underlineOffsets).compactMap { fragment, lowestUnderlineOffset in
             let baseline = resolvedOrigin.y
                 + fragment.lineFragmentRect.minY
                 + fragment.originalBaselineY
                 + fragment.deltaY
-            let y = ((baseline + fragment.lowestUnderlineOffset + offset) * scale).rounded() / scale
+            let y = ((baseline + lowestUnderlineOffset + offset) * scale).rounded() / scale
             let minX = floor(fragment.usedRect.minX * scale) / scale
             let maxX = ceil(fragment.usedRect.maxX * scale) / scale
             let width = max(0, maxX - minX)

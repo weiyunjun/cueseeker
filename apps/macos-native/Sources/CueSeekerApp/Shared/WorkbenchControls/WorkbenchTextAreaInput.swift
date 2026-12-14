@@ -415,6 +415,15 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         false
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        AppPointerShape.restate(in: window)
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 1,
            !event.modifierFlags.contains(.shift),

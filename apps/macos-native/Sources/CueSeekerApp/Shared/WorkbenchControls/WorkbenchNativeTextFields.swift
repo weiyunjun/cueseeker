@@ -1218,6 +1218,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
         updateKeyWindowObserver()
         if autofocusState.isPending {
             ensureFieldEditorUsesTextKit1()
@@ -1384,6 +1385,10 @@ final class WorkbenchSingleLineFieldEditor: NSTextView {
         false
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        AppPointerShape.restate(in: window)
+    }
+
     override func setMarkedText(
         _ string: Any,
         selectedRange: NSRange,
@@ -1480,7 +1485,6 @@ struct WorkbenchSingleLineContainerOverlay: NSViewRepresentable {
 
     func updateNSView(_ nsView: WorkbenchSingleLineContainerOverlayView, context: Context) {
         update(nsView)
-        nsView.window?.invalidateCursorRects(for: nsView)
     }
 
     private func update(_ view: WorkbenchSingleLineContainerOverlayView) {
@@ -1509,12 +1513,19 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
         isEnabled
     }
 
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
     }
 
     override func cursorUpdate(with event: NSEvent) {
         AppPointerShape.restate(in: window)
+    }
+
+    func isPointInTrailingExclusion(windowPoint: CGPoint) -> Bool {
+        guard let sz = trailingExclusionSize else { return false }
+        let r = NSRect(x: bounds.width - trailingExclusionRightInset - sz.width, y: (bounds.height - sz.height) * 0.5, width: sz.width, height: sz.height)
+        return r.contains(convert(windowPoint, from: nil))
     }
 
     func containsWindowPoint(_ windowPoint: NSPoint) -> Bool {
@@ -1762,6 +1773,11 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment { .left }
     func markIntentionalFocus() {}
     func didEndEditingCleanup() {}
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         isEnabled && isEditable

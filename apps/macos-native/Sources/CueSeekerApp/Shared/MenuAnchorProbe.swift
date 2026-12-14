@@ -11,28 +11,34 @@ import SwiftUI
 @MainActor
 final class MenuAnchorHandle {
     fileprivate(set) weak var view: NSView?
+    private var rectInViewProvider: (() -> CGRect?)?
+
+    func bind(view: NSView?, rectInView: (() -> CGRect?)? = nil) { self.view = view; self.rectInViewProvider = rectInView }
+    func unbind(view: NSView) { if self.view === view { self.view = nil; self.rectInViewProvider = nil } }
+    private var anchorRectInView: CGRect? { view.map { rectInViewProvider?() ?? $0.bounds } }
 
     /// This anchor's frame in `host`'s top-left-down space, or nil while
     /// either side is off screen or they are not in the same window.
     func frame(in host: MenuAnchorHandle) -> CGRect? {
         guard let view, let hostView = host.view,
-              let window = view.window, hostView.window === window
+              let window = view.window, hostView.window === window,
+              let localRect = anchorRectInView
         else {
             return nil
         }
-        return hostView.convert(view.convert(view.bounds, to: nil), from: nil)
+        return hostView.convert(view.convert(localRect, to: nil), from: nil)
     }
 
     /// This anchor's frame in the window's own space, or nil while it is off
     /// screen. Callers that already work in AppKit window points, such as the
     /// table's pointer handling, compare against this directly.
     var windowFrame: CGRect? {
-        guard let view, view.window != nil else { return nil }
-        return view.convert(view.bounds, to: nil)
+        guard let view, view.window != nil, let localRect = anchorRectInView else { return nil }
+        return view.convert(localRect, to: nil)
     }
 
     var bounds: CGRect? {
-        view?.bounds
+        anchorRectInView
     }
 
     var window: NSWindow? {
@@ -105,7 +111,7 @@ struct MenuAnchorProbe: NSViewRepresentable {
         view.handle = handle
         view.onMoveToWindow = onMoveToWindow
         if view.window != nil || handle.view?.window == nil {
-            handle.view = view
+            handle.bind(view: view)
         }
         return view
     }
@@ -114,7 +120,7 @@ struct MenuAnchorProbe: NSViewRepresentable {
         nsView.handle = handle
         nsView.onMoveToWindow = onMoveToWindow
         if nsView.window != nil || handle.view?.window == nil {
-            handle.view = nsView
+            handle.bind(view: nsView)
         }
     }
 
@@ -130,10 +136,10 @@ struct MenuAnchorProbe: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
-                handle?.view = self
+                handle?.bind(view: self)
                 onMoveToWindow?()
-            } else if handle?.view === self {
-                handle?.view = nil
+            } else {
+                handle?.unbind(view: self)
             }
         }
     }

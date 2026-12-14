@@ -107,6 +107,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
         if window == nil {
             stopTextDragAutoScroll()
             syncActiveTextDrag(false)
@@ -156,10 +157,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
 
     override func mouseUp(with event: NSEvent) {
         handleDocumentMouseUp(with: event)
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
 
     override func cursorUpdate(with event: NSEvent) {

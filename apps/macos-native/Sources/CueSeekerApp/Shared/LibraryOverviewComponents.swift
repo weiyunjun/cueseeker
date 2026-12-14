@@ -1167,7 +1167,7 @@ final class LibraryGridScrollCoordinator: Equatable {
     var activeTransition: DiscreteSizeTransition? { transition?.spec }
     weak var observerView: LibraryGridViewportObserver.ObserverView?
 
-    private var itemIDs: [AnyHashable] = [], sections: [LibraryGridSection] = [], itemTitles: [String]?
+    private var lastItemsBox: Any?, lastItemIDsBox: Any?, sections: [LibraryGridSection] = [], itemTitles: [String]?
     private var steadyPlan: Grid.SlotPlan?
     private var pendingAnchorSample: (scrollOffset: CGFloat, viewportHeight: CGFloat, topInset: CGFloat)?
     private var transition: (spec: DiscreteSizeTransition, start: Grid.SlotPlan, end: Grid.SlotPlan, progress: CGFloat, width: CGFloat, equal: Bool, startViewportH: CGFloat?)?
@@ -1190,11 +1190,18 @@ final class LibraryGridScrollCoordinator: Equatable {
 
     nonisolated static func == (lhs: LibraryGridScrollCoordinator, rhs: LibraryGridScrollCoordinator) -> Bool { lhs === rhs }
 
-    func syncDataset(itemIDs: [AnyHashable], sections: [LibraryGridSection], itemTitles: [String]? = nil) {
-        let identityChanged = self.itemIDs != itemIDs || self.sections != sections
+    func syncDataset<Item: Identifiable & Equatable>(items: [Item], sections: [LibraryGridSection], itemTitles: [String]? = nil) {
+        if let prevItems = lastItemsBox as? [Item], prevItems == items, self.sections == sections, self.itemTitles == itemTitles { return }
+        syncDataset(itemIDs: items.map(\.id), sections: sections, itemTitles: itemTitles)
+        lastItemsBox = items
+    }
+
+    func syncDataset<ID: Hashable>(itemIDs: [ID], sections: [LibraryGridSection], itemTitles: [String]? = nil) {
+        lastItemsBox = nil
+        let identityChanged = (lastItemIDsBox as? [ID]).map { $0 != itemIDs || self.sections != sections }
+            ?? (!itemIDs.isEmpty || !sections.isEmpty || datasetLayoutToken == 0)
         guard identityChanged || self.itemTitles != itemTitles else { return }
-        self.itemIDs = itemIDs; self.sections = sections; self.itemTitles = itemTitles
-        datasetLayoutToken &+= 1
+        lastItemIDsBox = itemIDs; self.sections = sections; self.itemTitles = itemTitles; datasetLayoutToken &+= 1
         guard identityChanged else { return }
         datasetIdentityToken &+= 1
         anchor = nil; pendingAnchorSample = nil; steadyPlan = nil; transition = nil
@@ -1637,7 +1644,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     }
 
     var body: some View {
-        let _ = scrollCoordinator.syncDataset(itemIDs: items.map { AnyHashable($0.id) }, sections: sections, itemTitles: itemTitles)
+        let _ = scrollCoordinator.syncDataset(items: items, sections: sections, itemTitles: itemTitles)
         let endpoints = activeEndpoints
         let _ = {
             guard let scrollTarget,
@@ -1932,6 +1939,9 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             let currentOffset = scrollView.scrollbarVerticalOffset()
             let offsetMoved = lastObservedScrollOffset.map { abs(currentOffset - $0) > 0.01 } ?? false
             lastObservedScrollOffset = currentOffset
+            if offsetMoved {
+                (window as? CueSeekerWindow)?.invalidateHoverGeometry()
+            }
             let inTransitionOrResize = coordinator?.activeTransition != nil
                 || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true || window?.inLiveResize == true
             #if DEBUG
@@ -2027,31 +2037,6 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                       (self.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
                 else { return }
                 self.acceptedActiveRange = pending.range; self.onActiveRangeChange?(pending.range)
-            }
-        }
-    }
-}
-
-struct LibraryDefaultCoverPlaceholderView: View {
-    @Environment(\.hidesCoverPlaceholderIcon) private var hidesCoverPlaceholderIcon
-    @Environment(\.libraryCoverCornerRadius) private var coverCornerRadius
-    let icon: AppCoverPlaceholderIcon
-    var progressFraction: Double? = nil
-
-    var body: some View {
-        ZStack {
-            if progressFraction != nil {
-                LibraryCoverFillImage(image: nil, progressFraction: progressFraction)
-            } else if coverCornerRadius > 0 {
-                RoundedRectangle(cornerRadius: coverCornerRadius, style: .continuous)
-                    .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
-            } else {
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
-            }
-
-            if !hidesCoverPlaceholderIcon {
-                AppCoverPlaceholderIconView(icon: icon)
             }
         }
     }
@@ -2217,13 +2202,20 @@ struct LibraryCoverFillImage: NSViewRepresentable {
     let image: CGImage?
     var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
     var progressFraction: Double? = nil
+    var showsPlaceholderBackground: Bool = true
 
     func makeNSView(context: Context) -> LibraryNativeCoverNSView {
         #if DEBUG
         DebugGridScrollDiagnostics.recordCoverNativeViewMake()
         #endif
         let view = LibraryNativeCoverNSView()
-        view.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
+        view.apply(
+            image: image,
+            verticalAlignment: verticalAlignment,
+            progressFraction: progressFraction,
+            cornerRadius: context.environment.libraryCoverCornerRadius,
+            showsPlaceholderBackground: showsPlaceholderBackground
+        )
         return view
     }
 
@@ -2231,7 +2223,13 @@ struct LibraryCoverFillImage: NSViewRepresentable {
         #if DEBUG
         DebugGridScrollDiagnostics.recordCoverNativeViewUpdate()
         #endif
-        nsView.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
+        nsView.apply(
+            image: image,
+            verticalAlignment: verticalAlignment,
+            progressFraction: progressFraction,
+            cornerRadius: context.environment.libraryCoverCornerRadius,
+            showsPlaceholderBackground: showsPlaceholderBackground
+        )
     }
 
     #if DEBUG
@@ -2253,6 +2251,7 @@ final class LibraryNativeCoverNSView: NSView {
     private var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
     private var progressFraction: Double?
     private var cornerRadius: CGFloat = 0
+    private var showsPlaceholderBackground = true
     private var appliedContainerAspectRatio: CGFloat = 0
     private var appliedProgressGeometry: (size: CGSize, fraction: Double)?
     private var progressTrackLayer: CALayer?
@@ -2279,10 +2278,18 @@ final class LibraryNativeCoverNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func apply(image: CGImage?, verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment, progressFraction: Double? = nil, cornerRadius: CGFloat) {
+    func apply(
+        image: CGImage?,
+        verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment,
+        progressFraction: Double? = nil,
+        cornerRadius: CGFloat,
+        showsPlaceholderBackground: Bool = true
+    ) {
         let imageChanged = currentImage !== image
         let alignmentChanged = self.verticalAlignment != verticalAlignment
-        let needsPlaceholderSync = (image == nil) != (layer?.backgroundColor != nil)
+        let placeholderFlagChanged = self.showsPlaceholderBackground != showsPlaceholderBackground
+        let expectsPlaceholder = image == nil && showsPlaceholderBackground
+        let needsPlaceholderSync = placeholderFlagChanged || (expectsPlaceholder != (layer?.backgroundColor != nil))
         let progressChanged = self.progressFraction != progressFraction
         let radiusChanged = self.cornerRadius != cornerRadius
         guard imageChanged || alignmentChanged || needsPlaceholderSync || progressChanged || radiusChanged else { return }
@@ -2290,6 +2297,7 @@ final class LibraryNativeCoverNSView: NSView {
         self.verticalAlignment = verticalAlignment
         self.progressFraction = progressFraction
         self.cornerRadius = cornerRadius
+        self.showsPlaceholderBackground = showsPlaceholderBackground
         if imageChanged || alignmentChanged { appliedContainerAspectRatio = 0 }
         if progressChanged { appliedProgressGeometry = nil }
         guard let rootLayer = layer else { return }
@@ -2341,7 +2349,7 @@ final class LibraryNativeCoverNSView: NSView {
     }
 
     private func syncPlaceholderColor(on rootLayer: CALayer) {
-        guard currentImage == nil else {
+        guard currentImage == nil && showsPlaceholderBackground else {
             if rootLayer.backgroundColor != nil { rootLayer.backgroundColor = nil }
             return
         }
@@ -2498,250 +2506,606 @@ struct LibraryOverviewCardContent<Cover: View>: View {
     }
 }
 
+enum WorkbenchCardChromeKind: Equatable {
+    case cover(animatesHover: Bool, isSelected: Bool, isEnabled: Bool, isMoreMenuOpen: Bool, hasMoreButton: Bool)
+    case row(showsCardChrome: Bool, showsChevron: Bool, isCardMenuOpen: Bool, isButtonMenuOpen: Bool)
+
+    var hasMoreButton: Bool { if case .cover(_, _, _, _, let h) = self { return h }; return true }
+    var isMoreMenuOpen: Bool {
+        switch self { case .cover(_, _, _, let o, _), .row(_, _, _, let o): return o }
+    }
+}
+
+struct WorkbenchCardSurfaceSpec {
+    var chromeKind: WorkbenchCardChromeKind = .row(showsCardChrome: true, showsChevron: false, isCardMenuOpen: false, isButtonMenuOpen: false)
+    var highlightModel: CardHighlightModel? = nil
+    var cardID: String? = nil
+    var tracksDragRegion = false
+    var showsHand = false
+    var focusRingCornerRadius: CGFloat = 0
+    var showsFocusRingOverlay = true
+    var accessibilityNodeID: String? = nil
+    var moreAccessibilityNodeID: String? = nil
+    var isAccessibilityEnabled = true
+    var rightClickEnabled = false
+    var onRightClick: (CGPoint) -> Void = { _ in }
+    var onCardTap: (() -> Void)? = nil
+    var onCardAction: (() -> Void)? = nil
+    var moreMenuAnchor: MenuAnchorHandle? = nil
+    var onOpenMoreMenu: (() -> Void)? = nil
+    var onAccessibilityActivate: () -> Bool = { false }
+    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
+}
+
+private let cardDisabledLayerActions: [String: CAAction] = [
+    "bounds": NSNull(), "position": NSNull(), "frame": NSNull(),
+    "cornerRadius": NSNull(), "backgroundColor": NSNull(), "borderWidth": NSNull(),
+    "borderColor": NSNull(), "contents": NSNull(), "contentsScale": NSNull(), "hidden": NSNull(), "opacity": NSNull(),
+]
+
+@MainActor
+final class WorkbenchCardChromeBackgroundView: NSView {
+    private enum FillMode { case clear, coverHover, coverSelected, rowTable, rowHover }
+    private var lastArgs: (kind: WorkbenchCardChromeKind, hovered: Bool, pressed: Bool, focused: Bool)?
+    private var applied: (fill: FillMode, radius: CGFloat, border: Bool)?
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layer?.masksToBounds = false
+        layer?.cornerCurve = .continuous
+        layer?.actions = cardDisabledLayerActions
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let a = lastArgs { applyChrome(kind: a.kind, isHovered: a.hovered, isPressed: a.pressed, isFocused: a.focused, animated: false, forceColors: true) }
+    }
+
+    func applyChrome(kind: WorkbenchCardChromeKind, isHovered: Bool, isPressed: Bool, isFocused: Bool, animated: Bool, forceColors: Bool = false) {
+        lastArgs = (kind, isHovered, isPressed, isFocused)
+        guard let rootLayer = layer else { return }
+        let radius: CGFloat, fill: FillMode, border: Bool, animHover: Bool, isCover: Bool
+        switch kind {
+        case .cover(let anim, let selected, let enabled, _, _):
+            (isCover, animHover, radius, border) = (true, anim, WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius, false)
+            fill = !enabled ? .clear : ((selected || isPressed) ? .coverSelected : (isHovered ? .coverHover : .clear))
+        case .row(let showsChrome, _, let cardMenuOpen, _):
+            (isCover, animHover, radius, border) = (false, false, showsChrome ? WorkbenchControlMetrics.redesignCornerRadius : 0, showsChrome && !isFocused)
+            fill = (isHovered || cardMenuOpen) ? .rowHover : (showsChrome ? .rowTable : .clear)
+        }
+        guard forceColors || applied?.fill != fill || applied?.radius != radius || applied?.border != border else { return }
+        let shouldAnimate = animated && animHover && !forceColors
+            && ((applied?.fill == .clear && fill == .coverHover) || (applied?.fill == .coverHover && fill == .clear))
+        applied = (fill, radius, border)
+        var targetColor: CGColor?, borderColor: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            switch fill {
+            case .clear: targetColor = isCover ? WorkbenchRedesignColors.NS.libraryMediaCardHoverBg.withAlphaComponent(0).cgColor : nil
+            case .coverHover: targetColor = WorkbenchRedesignColors.NS.libraryMediaCardHoverBg.cgColor
+            case .coverSelected: targetColor = WorkbenchRedesignColors.NS.libraryMediaCardSelectedBg.cgColor
+            case .rowTable: targetColor = WorkbenchRedesignColors.NS.tableBg.cgColor
+            case .rowHover: targetColor = WorkbenchRedesignColors.NS.rowHover.cgColor
+            }
+            if border { borderColor = WorkbenchRedesignColors.NS.borderControl.cgColor }
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        rootLayer.cornerRadius = radius
+        rootLayer.borderWidth = border ? WorkbenchControlMetrics.redesignControlBorderWidth : 0
+        rootLayer.borderColor = borderColor
+        if shouldAnimate {
+            let fromColor = rootLayer.presentation()?.backgroundColor ?? rootLayer.backgroundColor ?? targetColor
+            rootLayer.backgroundColor = targetColor
+            let anim = CABasicAnimation(keyPath: "backgroundColor")
+            anim.fromValue = fromColor; anim.toValue = targetColor
+            anim.duration = WorkbenchControlMetrics.redesignLibraryCoverHoverDuration
+            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            rootLayer.add(anim, forKey: "backgroundColor")
+        } else {
+            rootLayer.removeAnimation(forKey: "backgroundColor")
+            rootLayer.backgroundColor = targetColor
+        }
+        CATransaction.commit()
+    }
+}
+
+private struct WorkbenchCardChromeBackground: NSViewRepresentable {
+    let revealBox: AccessibilityRevealContainerBox
+    func makeNSView(context _: Context) -> WorkbenchCardChromeBackgroundView {
+        let view = WorkbenchCardChromeBackgroundView()
+        revealBox.chromeBackgroundView = view
+        (revealBox.view as? WorkbenchCardInteractionProbeView)?.syncVisualLayers(animated: false)
+        return view
+    }
+    func updateNSView(_ nsView: WorkbenchCardChromeBackgroundView, context _: Context) { revealBox.chromeBackgroundView = nsView }
+}
+
 @MainActor
 final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
+    private static let registeredLiveProbes = NSHashTable<WorkbenchCardInteractionProbeView>.weakObjects()
     private static let registeredRightClickProbes = NSHashTable<WorkbenchCardInteractionProbeView>.weakObjects()
     private static let registeredClickableCards = NSHashTable<WorkbenchCardInteractionProbeView>.weakObjects()
+    private static var hasSharedObservers = false
 
-    static func activeClickableCard(
-        atWindowPoint windowPoint: CGPoint,
-        in window: NSWindow
-    ) -> WorkbenchCardInteractionProbeView? {
-        var bestMatch: (view: WorkbenchCardInteractionProbeView, rank: Int)?
-        for view in registeredClickableCards.allObjects {
-            guard view.containsClickableBody(atWindowPoint: windowPoint, in: window) else { continue }
-            let rank = view.layerContext.layer.rawValue
-            if let current = bestMatch, rank <= current.rank { continue }
-            bestMatch = (view, rank)
+    private static func ensureSharedObservers() {
+        guard !hasSharedObservers else { return }
+        hasSharedObservers = true
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { for p in registeredLiveProbes.allObjects { p.syncVisualLayers(animated: false, forceColors: true) } }
         }
-        return bestMatch?.view
+        nc.addObserver(forName: .cueSeekerMousePressEnded, object: nil, queue: .main) { n in
+            let nw = n.object as? NSWindow
+            MainActor.assumeIsolated { for p in registeredLiveProbes.allObjects where nw == nil || p.window === nw { p.endTrackedPressFromNotification() } }
+        }
+    }
+
+    static func activeClickableCard(atWindowPoint windowPoint: CGPoint, in window: NSWindow) -> WorkbenchCardInteractionProbeView? {
+        var best: (view: WorkbenchCardInteractionProbeView, rank: Int)?
+        for view in registeredClickableCards.allObjects where view.containsClickableBody(atWindowPoint: windowPoint, in: window) {
+            let rank = view.layerContext.layer.rawValue
+            if best == nil || rank > best!.rank { best = (view, rank) }
+        }
+        return best?.view
     }
 
     static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
         guard !window.isSizeTransitionFrozen() else { return false }
-        let windowPoint = event.locationInWindow
-        var bestMatch: (view: WorkbenchCardInteractionProbeView, localPoint: CGPoint, rank: Int)?
+        let wp = event.locationInWindow
+        var best: (view: WorkbenchCardInteractionProbeView, local: CGPoint, rank: Int)?
         for view in registeredRightClickProbes.allObjects {
-            guard let localPoint = view.rightClickHitLocalPoint(for: event, in: window, windowPoint: windowPoint) else {
-                continue
-            }
+            guard view.effectiveRightClickEnabled, view.window === window, event.window === window,
+                  let local = view.localPointIfHit(atWindowPoint: wp)
+            else { continue }
             let rank = view.layerContext.layer.rawValue
-            if let current = bestMatch, rank <= current.rank { continue }
-            bestMatch = (view, localPoint, rank)
+            if best == nil || rank > best!.rank { best = (view, local, rank) }
         }
-        guard let bestMatch else { return false }
-        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(
-            for: window.tooltipSurface,
-            recalculate: false
-        )
-        if PointerHoverScrollState.shared.isScrolling {
-            PointerHoverScrollState.shared.settleScroll()
-        }
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: bestMatch.view.layerContext.layer,
-            in: bestMatch.view.interfaceLayers
-        )
-        bestMatch.view.onRightClick?(bestMatch.view.convert(bestMatch.localPoint, to: nil))
+        guard let best else { return false }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(for: window.tooltipSurface, recalculate: false)
+        if PointerHoverScrollState.shared.isScrolling { PointerHoverScrollState.shared.settleScroll() }
+        PointerHoverSession.resyncHoverForMenuRelay(on: best.view.layerContext.layer, in: best.view.interfaceLayers)
+        best.view.spec.onRightClick(best.view.convert(best.local, to: nil))
         return true
     }
 
+    private struct AccessibilityKey: Equatable {
+        let window, coordinator: ObjectIdentifier; let scope: AccessibilityScope
+        let nodeID: String; let section, group: Int; let isEnabled: Bool
+    }
+    private struct AccessibilitySlot {
+        weak var coordinator: WorkbenchAccessibilityCoordinator?
+        var key: AccessibilityKey?
+    }
+
+    var spec = WorkbenchCardSurfaceSpec()
+    var accessibilityNodeID: String? { spec.accessibilityNodeID }
+    var onCardTap: (() -> Void)? { spec.onCardTap }
     weak var hoverSession: PointerHoverSession?
     weak var revealBox: AccessibilityRevealContainerBox?
     weak var accessibilityCoordinator: WorkbenchAccessibilityCoordinator?
     var accessibilityScope: AccessibilityScope?
-    var accessibilityNodeID: String?
-    var accessibilitySection: Int = 1
-    var accessibilityGroup: Int = 0
-    var accessibilityEnabled: Bool = true
-    var onVisualFocusChange: (Bool) -> Void = { _ in }
-    var onAccessibilityActivate: () -> Bool = { false }
-    var rightClickEnabled: Bool = false
-    var onRightClick: ((CGPoint) -> Void)?
-    var onCardTap: (() -> Void)?
-    weak var excludedTapAnchor: MenuAnchorHandle?
+    var accessibilitySection = 1
+    var accessibilityGroup = 0
+    var effectiveRightClickEnabled = false
 
-    private struct RegisteredAccessibilityKey: Equatable {
-        let window, coordinator: ObjectIdentifier; let scope: AccessibilityScope
-        let nodeID: String; let section, group: Int; let isEnabled: Bool
-    }
-    private weak var registeredCoordinator: WorkbenchAccessibilityCoordinator?
-    private var registeredAccessibilityKey: RegisteredAccessibilityKey?
-    private var isRightClickRegistered = false
-    private var isClickableCardRegistered = false
+    private weak var boundMoreAnchor: MenuAnchorHandle?
+    private var cardAccSlot = AccessibilitySlot(), moreAccSlot = AccessibilitySlot()
+    private var highlightSubscription: CardHighlightModel.HoverSubscription?
+    private var isRightClickRegistered = false, isClickableCardRegistered = false
+    private var isCardPointerHovered = false, isCardPressed = false, isCardFocused = false
+    private var isMoreHovered = false, isMorePressed = false, isMoreFocused = false
+    private var isTrackingCardPress = false, isTrackingMoreButtonPress = false
+    private var lastLayerFrozen = false, lastMoreFrozen = false
+    private var cardFocusRingLayer: CALayer?, moreBgLayer: CALayer?, moreIconLayer: CALayer?
+    private var moreFocusRingLayer: CALayer?, moreFocusBackingLayer: CALayer?
 
-    private var desiredAccessibilityKey: RegisteredAccessibilityKey? {
-        guard let window, let coord = accessibilityCoordinator, let scope = accessibilityScope, let id = accessibilityNodeID, !id.isEmpty else { return nil }
-        return RegisteredAccessibilityKey(
-            window: ObjectIdentifier(window), coordinator: ObjectIdentifier(coord),
-            scope: scope, nodeID: id, section: accessibilitySection, group: accessibilityGroup, isEnabled: accessibilityEnabled
-        )
+    var isMoreInteractiveForHandSuppression: Bool { isMoreHovered || isTrackingMoreButtonPress }
+    private var isCoverMode: Bool { if case .cover = spec.chromeKind { return true }; return false }
+    private var isCoverEnabled: Bool { if case .cover(_, _, let e, _, _) = spec.chromeKind { return e }; return true }
+    private var isEffectivelyCovered: Bool { layerContext.isCovered || interfaceLayers?.isCovered(layerContext.layer) == true }
+    private var isEffectivelyLayerFrozen: Bool { layerContext.isFrozen || interfaceLayers?.isFrozen(layerContext.layer) == true }
+    private var isMoreFrozen: Bool { isEffectivelyCovered || (isEffectivelyLayerFrozen && !spec.chromeKind.isMoreMenuOpen) }
+
+    private var showsMoreButton: Bool {
+        guard spec.chromeKind.hasMoreButton else { return false }
+        switch spec.chromeKind {
+        case .cover(_, _, let enabled, let open, _): return enabled && (isCardPointerHovered || open || isMoreFocused || isMorePressed)
+        case .row(_, _, let cardOpen, let btnOpen): return isCardPointerHovered || cardOpen || btnOpen || isMoreFocused || isMorePressed
+        }
     }
-    var needsRightClickRegistrationSync: Bool { (rightClickEnabled && window != nil) != isRightClickRegistered }
-    var needsClickableCardRegistrationSync: Bool { (onCardTap != nil && window != nil) != isClickableCardRegistered }
-    var needsAccessibilityRegistrationSync: Bool { desiredAccessibilityKey != registeredAccessibilityKey }
+
+    var moreButtonRect: CGRect {
+        let s = WorkbenchControlMetrics.redesignIconButtonSize
+        switch spec.chromeKind {
+        case .cover:
+            let pad = WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding, inset = WorkbenchLibraryMetrics.timeBadgeInset
+            let cw = max(0, bounds.width - pad * 2), ch = cw / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
+            return CGRect(x: pad + cw - inset - s, y: pad + ch - inset - s, width: s, height: s)
+        case .row(_, let showsChevron, _, _):
+            let pad = WorkbenchControlMetrics.redesignSpacing4
+            let chevron: CGFloat = showsChevron ? (WorkbenchControlMetrics.redesignSpacing2 + WorkbenchControlMetrics.redesignCardChevronSize) : 0
+            return CGRect(x: bounds.width - pad - chevron - s, y: pad + WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset, width: s, height: s)
+        }
+    }
 
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func containsClickableBody(atWindowPoint windowPoint: CGPoint, in window: NSWindow) -> Bool {
-        guard onCardTap != nil,
-              self.window === window,
-              !isHiddenOrHasHiddenAncestor,
-              alphaValue > 0,
-              !layerContext.isFrozen,
-              !layerContext.isCovered
-        else {
-            return false
-        }
-        if let interfaceLayers {
-            if interfaceLayers.isFrozen(layerContext.layer)
-                || interfaceLayers.isCovered(layerContext.layer)
-                || interfaceLayers.isPointOccluded(windowPoint, on: layerContext.layer, sublayer: layerContext.sublayer)
-            {
-                return false
-            }
-        }
-        if let mainWindow = window as? CueSeekerMainWindow, mainWindow.isBehindDialog(self) {
-            return false
-        }
-        if let excludedRect = excludedTapAnchor?.windowFrame, excludedRect.contains(windowPoint) {
-            return false
-        }
-        let localPoint = convert(windowPoint, from: nil)
-        return bounds.intersection(visibleRect).contains(localPoint)
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        Self.ensureSharedObservers()
+        wantsLayer = true; layerContentsRedrawPolicy = .never
+        layer?.masksToBounds = false; layer?.actions = cardDisabledLayerActions
     }
 
-    private func rightClickHitLocalPoint(for event: NSEvent, in window: CueSeekerWindow, windowPoint: CGPoint) -> CGPoint? {
-        guard rightClickEnabled,
-              self.window === window,
-              event.window === window,
-              !isHiddenOrHasHiddenAncestor
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    private func localPointIfHit(atWindowPoint wp: CGPoint) -> CGPoint? {
+        guard let window, !isHiddenOrHasHiddenAncestor, alphaValue > 0.001, bounds.width > 0, bounds.height > 0,
+              !isEffectivelyCovered,
+              interfaceLayers?.isPointOccluded(wp, on: layerContext.layer, sublayer: layerContext.sublayer) != true,
+              (window as? CueSeekerMainWindow)?.isBehindDialog(self) != true
         else { return nil }
-        if let interfaceLayers {
-            if interfaceLayers.isCovered(layerContext.layer)
-                || interfaceLayers.isPointOccluded(windowPoint, on: layerContext.layer, sublayer: layerContext.sublayer)
-            {
-                return nil
+        let local = convert(wp, from: nil)
+        return bounds.intersection(visibleRect).contains(local) ? local : nil
+    }
+
+    private func isInInteractiveMoreButton(atWindowPoint wp: CGPoint) -> Bool {
+        guard spec.chromeKind.hasMoreButton, !isMoreFrozen, (showsMoreButton || isTrackingMoreButtonPress),
+              let local = localPointIfHit(atWindowPoint: wp)
+        else { return false }
+        return moreButtonRect.contains(local)
+    }
+
+    override func contains(windowPoint: CGPoint) -> Bool {
+        isCoverMode ? super.contains(windowPoint: windowPoint) : isInInteractiveMoreButton(atWindowPoint: windowPoint)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = superview.map { convert(point, from: $0) } ?? point
+        let wp = convert(local, to: nil)
+        guard let hitLocal = localPointIfHit(atWindowPoint: wp) else { return nil }
+        if isCoverMode {
+            guard isCoverEnabled else { return nil }
+            if isEffectivelyLayerFrozen { return (spec.chromeKind.isMoreMenuOpen && spec.chromeKind.hasMoreButton && moreButtonRect.contains(hitLocal)) ? self : nil }
+            return self
+        }
+        return isInInteractiveMoreButton(atWindowPoint: wp) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        if spec.chromeKind.hasMoreButton, (showsMoreButton || spec.chromeKind.isMoreMenuOpen), !isMoreFrozen, moreButtonRect.contains(local) {
+            isTrackingMoreButtonPress = true; isMorePressed = true; setMoreHovered(true)
+            PointerHoverSession.suppressCardHandShapeDuringPress(in: window)
+            if !isCoverMode { hoverSession?.showsHand = false }
+            AppPointerShape.reevaluate(in: window); syncVisualLayers(animated: false)
+            return
+        }
+        if isCoverMode, isCoverEnabled, !isEffectivelyLayerFrozen, bounds.intersection(visibleRect).contains(local) {
+            isTrackingCardPress = true; isCardPressed = true; setMoreHovered(false); syncVisualLayers(animated: false)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingMoreButtonPress || isTrackingCardPress else { super.mouseDragged(with: event); return }
+        let blocked = window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true
+        let wp = event.locationInWindow, local = convert(wp, from: nil)
+        let inside = !blocked && bounds.intersection(visibleRect).contains(local)
+            && interfaceLayers?.isPointOccluded(wp, on: layerContext.layer, sublayer: layerContext.sublayer) != true
+        if isTrackingMoreButtonPress {
+            let inMore = inside && moreButtonRect.contains(local)
+            isMorePressed = inMore; setMoreHovered(inMore)
+        } else {
+            isCardPressed = inside
+        }
+        syncVisualLayers(animated: false)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let blocked = window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true
+        let local = convert(event.locationInWindow, from: nil)
+        let inVisible = bounds.intersection(visibleRect).contains(local)
+        if isTrackingMoreButtonPress {
+            let fire = isMorePressed && !blocked && !isMoreFrozen && inVisible && moreButtonRect.contains(local)
+            isTrackingMoreButtonPress = false; isMorePressed = false
+            if !isCoverMode { hoverSession?.showsHand = (spec.onCardTap != nil) && !isMoreHovered }
+            syncVisualLayers(animated: false)
+            if fire { spec.onOpenMoreMenu?() }
+            return
+        }
+        if isTrackingCardPress {
+            let fire = isCardPressed && !blocked && isCoverEnabled && !isEffectivelyLayerFrozen && inVisible
+            isTrackingCardPress = false; isCardPressed = false; syncVisualLayers(animated: false)
+            if fire { spec.onCardAction?() }
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {}
+
+    private func endTrackedPressFromNotification() {
+        guard isTrackingCardPress || isTrackingMoreButtonPress || isCardPressed || isMorePressed else { return }
+        isTrackingCardPress = false; isTrackingMoreButtonPress = false; isCardPressed = false; isMorePressed = false
+        if !isCoverMode { hoverSession?.showsHand = (spec.onCardTap != nil) && !isMoreHovered }
+        syncVisualLayers(animated: false)
+    }
+
+    func handleCoverSessionHover(_ hovered: Bool) {
+        if let id = spec.cardID { spec.highlightModel?.noteHover(hovered, id: id, showsHand: true) }
+    }
+
+    func handleRowHoverChanged(_ hovered: Bool) {
+        guard isCardPointerHovered != hovered else { return }
+        isCardPointerHovered = hovered
+        if !hovered { isMoreHovered = false; hoverSession?.showsHand = spec.onCardTap != nil }
+        syncVisualLayers(animated: false)
+    }
+
+    func handleHoverWindowPoint(_ windowPoint: CGPoint?) {
+        if isTrackingCardPress { setMoreHovered(false); return }
+        if isTrackingMoreButtonPress { return }
+        let next = windowPoint.map { spec.chromeKind.hasMoreButton && !isMoreFrozen && showsMoreButton && moreButtonRect.contains(convert($0, from: nil)) } ?? false
+        if next != isMoreHovered { setMoreHovered(next); syncVisualLayers(animated: false) }
+    }
+
+    private func setMoreHovered(_ hovered: Bool) {
+        let effective = hovered && !isMoreFrozen
+        guard isMoreHovered != effective else { return }
+        isMoreHovered = effective
+        if isCoverMode {
+            if let id = spec.cardID { spec.highlightModel?.noteActionButtonHover(effective, id: id) }
+        } else {
+            hoverSession?.showsHand = (spec.onCardTap != nil) && !effective && !isTrackingMoreButtonPress
+            AppPointerShape.reevaluate(in: window)
+        }
+    }
+
+    func syncFromApply() {
+        if boundMoreAnchor !== spec.moreMenuAnchor { boundMoreAnchor?.unbind(view: self); boundMoreAnchor = spec.moreMenuAnchor }
+        syncMoreAnchorBinding()
+        if isCoverMode, let model = spec.highlightModel, let id = spec.cardID, !id.isEmpty {
+            if !(highlightSubscription?.matches(model: model, cardID: id) ?? false) {
+                highlightSubscription?.cancel()
+                isCardPointerHovered = model.isPointerHovered(id)
+                highlightSubscription = model.subscribeHover(for: id) { [weak self] hovered in
+                    guard let self else { return }
+                    self.isCardPointerHovered = hovered
+                    if !hovered { self.setMoreHovered(false) }
+                    self.syncVisualLayers(animated: true)
+                }
+            }
+        } else {
+            highlightSubscription?.cancel(); highlightSubscription = nil
+        }
+        let nowLayerFrozen = isEffectivelyLayerFrozen, nowMoreFrozen = isMoreFrozen
+        if nowLayerFrozen && !lastLayerFrozen { isTrackingCardPress = false; isCardPressed = false }
+        if nowMoreFrozen && !lastMoreFrozen { isTrackingMoreButtonPress = false; isMorePressed = false; setMoreHovered(false) }
+        lastLayerFrozen = nowLayerFrozen; lastMoreFrozen = nowMoreFrozen
+        syncRegistrations()
+        syncVisualLayers(animated: false)
+    }
+
+    private func syncMoreAnchorBinding() {
+        guard let anchor = spec.moreMenuAnchor else { return }
+        if window != nil && spec.chromeKind.hasMoreButton {
+            anchor.bind(view: self) { [weak self] in self?.moreButtonRect }
+        } else {
+            anchor.unbind(view: self)
+        }
+    }
+
+    private func ensureLayer(_ storage: inout CALayer?, z: CGFloat, on rootLayer: CALayer) -> CALayer {
+        if let existing = storage { return existing }
+        let l = CALayer()
+        l.actions = cardDisabledLayerActions; l.cornerCurve = .continuous; l.zPosition = z
+        rootLayer.addSublayer(l); storage = l
+        return l
+    }
+
+    func syncVisualLayers(animated: Bool, forceColors: Bool = false) {
+        let chromeHovered: Bool = if case .cover(_, let sel, _, _, _) = spec.chromeKind { isCardPointerHovered && !sel } else { isCardPointerHovered }
+        (revealBox?.chromeBackgroundView as? WorkbenchCardChromeBackgroundView)?.applyChrome(
+            kind: spec.chromeKind, isHovered: chromeHovered, isPressed: isCardPressed,
+            isFocused: isCardFocused, animated: animated, forceColors: forceColors
+        )
+        guard let rootLayer = layer else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if spec.showsFocusRingOverlay && isCardFocused {
+            let ring = ensureLayer(&cardFocusRingLayer, z: 0, on: rootLayer)
+            ring.isHidden = false; ring.frame = bounds; ring.cornerRadius = spec.focusRingCornerRadius
+            ring.borderWidth = WorkbenchControlMetrics.redesignFocusRingWidth
+            effectiveAppearance.performAsCurrentDrawingAppearance { ring.borderColor = WorkbenchRedesignColors.NS.focusRing.cgColor }
+        } else {
+            cardFocusRingLayer?.isHidden = true
+        }
+        syncMoreButtonLayers(on: rootLayer)
+        CATransaction.commit()
+    }
+
+    private func syncMoreButtonLayers(on rootLayer: CALayer) {
+        guard showsMoreButton else {
+            moreBgLayer?.isHidden = true; moreFocusRingLayer?.isHidden = true; moreFocusBackingLayer?.isHidden = true
+            return
+        }
+        let btnRect = moreButtonRect, r = WorkbenchControlMetrics.redesignCornerRadius
+        let bg = ensureLayer(&moreBgLayer, z: 1, on: rootLayer)
+        if moreIconLayer == nil {
+            let icon = CALayer()
+            icon.actions = cardDisabledLayerActions; icon.contentsGravity = .resizeAspect
+            bg.addSublayer(icon); moreIconLayer = icon
+        }
+        bg.isHidden = false; bg.frame = btnRect; bg.cornerRadius = r
+        let iconSize = WorkbenchControlMetrics.redesignControlIconSize, inset = (btnRect.width - iconSize) * 0.5
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        moreIconLayer?.frame = CGRect(x: inset, y: inset, width: iconSize, height: iconSize)
+        moreIconLayer?.contentsScale = scale
+        let iconColor: NSColor, iconWeight: AppIconWeight; var bgColor: CGColor?
+        switch spec.chromeKind {
+        case .cover(_, _, _, let open, _):
+            iconColor = WorkbenchRedesignColors.NS.libraryTimeBadgeText; iconWeight = .fill
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                bgColor = (isMorePressed ? WorkbenchRedesignColors.NS.libraryCoverActionBgPressed : (open || isMoreHovered ? WorkbenchRedesignColors.NS.libraryCoverActionBgHover : WorkbenchRedesignColors.NS.libraryCoverActionBg)).cgColor
+            }
+        case .row(_, _, let cardOpen, let btnOpen):
+            iconColor = WorkbenchRedesignColors.NS.textSecondary; iconWeight = .regular
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                bgColor = isMorePressed ? WorkbenchRedesignColors.NS.rowActionBgPressed.cgColor
+                    : ((btnOpen || (isMoreHovered && !(cardOpen && !btnOpen))) ? WorkbenchRedesignColors.NS.rowSelected.cgColor : nil)
             }
         }
-        if let mainWindow = window as? CueSeekerMainWindow, mainWindow.isBehindDialog(self) {
-            return nil
+        bg.backgroundColor = bgColor
+        moreIconLayer?.contents = AppIconStore.tintedCGImage(.dotsThree, size: iconSize, color: iconColor, weight: iconWeight, appearance: effectiveAppearance, scale: scale)
+
+        guard isMoreFocused else { moreFocusRingLayer?.isHidden = true; moreFocusBackingLayer?.isHidden = true; return }
+        let lw = WorkbenchControlMetrics.redesignFocusRingWidth
+        let ring = ensureLayer(&moreFocusRingLayer, z: 3, on: rootLayer)
+        ring.isHidden = false; ring.borderWidth = lw
+        if isCoverMode {
+            let bw = WorkbenchControlMetrics.redesignControlBorderWidth, outer = lw + bw
+            let backing = ensureLayer(&moreFocusBackingLayer, z: 2, on: rootLayer)
+            backing.isHidden = false; backing.frame = btnRect.insetBy(dx: -outer, dy: -outer); backing.cornerRadius = r + outer; backing.borderWidth = bw
+            ring.frame = btnRect.insetBy(dx: -lw, dy: -lw); ring.cornerRadius = r + lw
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                backing.borderColor = WorkbenchRedesignColors.NS.libraryCoverActionFocusRingBacking.cgColor
+                ring.borderColor = WorkbenchRedesignColors.NS.libraryCoverActionFocusRing.cgColor
+            }
+        } else {
+            moreFocusBackingLayer?.isHidden = true
+            let outer = WorkbenchControlMetrics.redesignFocusRingOffset + lw
+            ring.frame = btnRect.insetBy(dx: -outer, dy: -outer); ring.cornerRadius = r + outer
+            effectiveAppearance.performAsCurrentDrawingAppearance { ring.borderColor = WorkbenchRedesignColors.NS.focusRing.cgColor }
         }
-        let localPoint = convert(windowPoint, from: nil)
-        guard bounds.intersection(visibleRect).contains(localPoint) else { return nil }
-        return localPoint
+    }
+
+    func containsClickableBody(atWindowPoint wp: CGPoint, in window: NSWindow) -> Bool {
+        guard spec.onCardTap != nil, self.window === window, !isEffectivelyLayerFrozen,
+              let local = localPointIfHit(atWindowPoint: wp)
+        else { return false }
+        return !(spec.chromeKind.hasMoreButton && moreButtonRect.contains(local))
+    }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); syncVisualLayers(animated: false, forceColors: true) }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); syncVisualLayers(animated: false, forceColors: true) }
+    override func layout() { super.layout(); syncVisualLayers(animated: false); accessibilityCoordinator?.completePendingUnmountedRevealIfReady() }
+    override func viewDidHide() { super.viewDidHide(); hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded() }
+    override func viewDidUnhide() { super.viewDidUnhide(); hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded() }
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.size != newSize; super.setFrameSize(newSize)
+        if changed { hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded(); syncVisualLayers(animated: false) }
+    }
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let changed = frame.origin != newOrigin; super.setFrameOrigin(newOrigin)
+        if changed { hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded() }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        hoverSession?.invalidateGeometryCache()
         hoverSession?.scheduleSyncIfNeeded(detachedOnly: window == nil)
-        syncRightClickRegistration()
-        syncClickableCardRegistration()
+        if window != nil { Self.registeredLiveProbes.add(self) } else { Self.registeredLiveProbes.remove(self); endTrackedPressFromNotification() }
+        syncMoreAnchorBinding(); syncRegistrations()
         if window != nil {
-            syncAccessibilityRegistration()
+            syncFromApply()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil, let coord = self.accessibilityCoordinator,
-                      let scope = self.accessibilityScope, let id = self.accessibilityNodeID, !id.isEmpty
-                else {
-                    self?.onVisualFocusChange(false)
-                    return
+                guard let self, self.window != nil, let coord = self.accessibilityCoordinator, let scope = self.accessibilityScope else {
+                    self?.setFocused(card: false, more: false); return
                 }
-                let focused = coord.isScopedNodeFocused(id, in: scope)
-                self.onVisualFocusChange(focused)
-                if focused { coord.completePendingUnmountedRevealIfReady() }
+                let c = self.spec.accessibilityNodeID.flatMap { !$0.isEmpty ? coord.isScopedNodeFocused($0, in: scope) : nil } ?? false
+                let m = self.spec.moreAccessibilityNodeID.flatMap { !$0.isEmpty ? coord.isScopedNodeFocused($0, in: scope) : nil } ?? false
+                self.setFocused(card: c, more: m)
+                if c || m { coord.completePendingUnmountedRevealIfReady() }
             }
-        } else {
-            unregisterAccessibility()
         }
     }
 
-    override func layout() {
-        super.layout()
-        accessibilityCoordinator?.completePendingUnmountedRevealIfReady()
+    private func setFocused(card: Bool? = nil, more: Bool? = nil) {
+        var changed = false
+        if let card, isCardFocused != card { isCardFocused = card; changed = true }
+        if let more, isMoreFocused != more { isMoreFocused = more; changed = true }
+        if changed { syncVisualLayers(animated: false) }
     }
 
-    override func viewDidHide() {
-        super.viewDidHide()
-        hoverSession?.scheduleSyncIfNeeded()
+    private func makeAccessibilityKey(nodeID: String?, isEnabled: Bool) -> AccessibilityKey? {
+        guard let window, let coord = accessibilityCoordinator, let scope = accessibilityScope, let id = nodeID, !id.isEmpty else { return nil }
+        return AccessibilityKey(window: ObjectIdentifier(window), coordinator: ObjectIdentifier(coord), scope: scope, nodeID: id, section: accessibilitySection, group: accessibilityGroup, isEnabled: isEnabled)
     }
 
-    override func viewDidUnhide() {
-        super.viewDidUnhide()
-        hoverSession?.scheduleSyncIfNeeded()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let oldSize = frame.size
-        super.setFrameSize(newSize)
-        if oldSize != newSize { hoverSession?.scheduleSyncIfNeeded() }
-    }
-
-    override func setFrameOrigin(_ newOrigin: NSPoint) {
-        let oldOrigin = frame.origin
-        super.setFrameOrigin(newOrigin)
-        if oldOrigin != newOrigin { hoverSession?.scheduleSyncIfNeeded() }
-    }
-
-    func syncRightClickRegistration() {
-        let shouldRegister = rightClickEnabled && window != nil
-        guard shouldRegister != isRightClickRegistered else { return }
-        isRightClickRegistered = shouldRegister
-        if shouldRegister { Self.registeredRightClickProbes.add(self) } else { Self.registeredRightClickProbes.remove(self) }
-    }
-
-    func syncClickableCardRegistration() {
-        let shouldRegister = onCardTap != nil && window != nil
-        guard shouldRegister != isClickableCardRegistered else { return }
-        isClickableCardRegistered = shouldRegister
-        if shouldRegister { Self.registeredClickableCards.add(self) } else { Self.registeredClickableCards.remove(self) }
-    }
-
-    func syncAccessibilityRegistration() {
-        guard let key = desiredAccessibilityKey, let coord = accessibilityCoordinator else { unregisterAccessibility(); return }
-        guard key != registeredAccessibilityKey else { return }
-        if let old = registeredAccessibilityKey, old.coordinator != key.coordinator || old.scope != key.scope || old.nodeID != key.nodeID {
-            unregisterAccessibility()
+    private func syncNode(slot: inout AccessibilitySlot, desired: AccessibilityKey?, subOrder: Int, revealBox: AccessibilityRevealContainerBox?, onFocus: @escaping (Bool) -> Void, onActivate: @escaping () -> Bool) {
+        guard let key = desired, let coord = accessibilityCoordinator else {
+            if let oldCoord = slot.coordinator, let oldKey = slot.key { oldCoord.unregisterMountedNode(oldKey.nodeID, in: oldKey.scope, ownerToken: ObjectIdentifier(self)) }
+            slot = AccessibilitySlot(); onFocus(false); return
         }
-        registeredCoordinator = coord; registeredAccessibilityKey = key
-        coord.registerMountedNode(
-            key.nodeID, in: key.scope,
-            node: .init(
-                ownerToken: ObjectIdentifier(self), view: self, revealBox: nil,
-                section: key.section, group: key.group, subOrder: 0, isEnabled: key.isEnabled, isTextInput: false,
-                onVisualFocusChange: { [weak self] in self?.onVisualFocusChange($0) },
-                onActivate: { [weak self] in self?.onAccessibilityActivate() ?? false }
-            )
+        guard key != slot.key else { return }
+        if let oldCoord = slot.coordinator, let oldKey = slot.key, oldKey.coordinator != key.coordinator || oldKey.scope != key.scope || oldKey.nodeID != key.nodeID {
+            oldCoord.unregisterMountedNode(oldKey.nodeID, in: oldKey.scope, ownerToken: ObjectIdentifier(self))
+        }
+        slot = AccessibilitySlot(coordinator: coord, key: key)
+        coord.registerMountedNode(key.nodeID, in: key.scope, node: .init(
+            ownerToken: ObjectIdentifier(self), view: self, revealBox: revealBox,
+            section: key.section, group: key.group, subOrder: subOrder, isEnabled: key.isEnabled, isTextInput: false,
+            onVisualFocusChange: onFocus, onActivate: onActivate
+        ))
+    }
+
+    private func syncRegistrations() {
+        let wantRC = effectiveRightClickEnabled && window != nil
+        if wantRC != isRightClickRegistered {
+            isRightClickRegistered = wantRC
+            if wantRC { Self.registeredRightClickProbes.add(self) } else { Self.registeredRightClickProbes.remove(self) }
+        }
+        let wantClick = spec.onCardTap != nil && window != nil
+        if wantClick != isClickableCardRegistered {
+            isClickableCardRegistered = wantClick
+            if wantClick { Self.registeredClickableCards.add(self) } else { Self.registeredClickableCards.remove(self) }
+        }
+        syncNode(
+            slot: &cardAccSlot,
+            desired: makeAccessibilityKey(nodeID: spec.accessibilityNodeID, isEnabled: spec.isAccessibilityEnabled),
+            subOrder: 0, revealBox: nil,
+            onFocus: { [weak self] in self?.setFocused(card: $0) },
+            onActivate: { [weak self] in self?.spec.onAccessibilityActivate() ?? false }
+        )
+        syncNode(
+            slot: &moreAccSlot,
+            desired: spec.chromeKind.hasMoreButton ? makeAccessibilityKey(nodeID: spec.moreAccessibilityNodeID, isEnabled: spec.isAccessibilityEnabled && isCoverEnabled && !isMoreFrozen) : nil,
+            subOrder: 1, revealBox: revealBox,
+            onFocus: { [weak self] in self?.setFocused(more: $0) },
+            onActivate: { [weak self] in
+                guard let self, !self.isMoreFrozen else { return false }
+                if let a = self.spec.onAccessibilityActivateMoreMenu { a(); return true }
+                if let o = self.spec.onOpenMoreMenu { o(); return true }
+                return false
+            }
         )
     }
 
-    func unregisterAccessibility() {
-        if let coord = registeredCoordinator, let old = registeredAccessibilityKey {
-            coord.unregisterMountedNode(old.nodeID, in: old.scope, ownerToken: ObjectIdentifier(self))
-        }
-        registeredCoordinator = nil; registeredAccessibilityKey = nil
-    }
-
     func dismantle() {
-        hoverSession?.handleViewDisappeared()
-        hoverSession = nil
-        unregisterFromRegistry()
+        highlightSubscription?.cancel(); highlightSubscription = nil
+        boundMoreAnchor?.unbind(view: self); boundMoreAnchor = nil
+        hoverSession?.onHoverWindowPoint = nil; hoverSession?.handleViewDisappeared(); hoverSession = nil
+        Self.registeredLiveProbes.remove(self); unregisterFromRegistry()
         if isRightClickRegistered { Self.registeredRightClickProbes.remove(self); isRightClickRegistered = false }
         if isClickableCardRegistered { Self.registeredClickableCards.remove(self); isClickableCardRegistered = false }
-        unregisterAccessibility()
+        syncNode(slot: &cardAccSlot, desired: nil, subOrder: 0, revealBox: nil, onFocus: { _ in }, onActivate: { false })
+        syncNode(slot: &moreAccSlot, desired: nil, subOrder: 1, revealBox: nil, onFocus: { _ in }, onActivate: { false })
     }
 }
 
 private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
     let hoverSession: PointerHoverSession
     let revealBox: AccessibilityRevealContainerBox
-    let tracksDragRegion: Bool
-    let accessibilityNodeID: String?
-    let accessibilityEnabled: Bool
-    let onVisualFocusChange: (Bool) -> Void
-    let onAccessibilityActivate: () -> Bool
-    let rightClickEnabled: Bool
-    let onRightClick: (CGPoint) -> Void
-    let onCardTap: (() -> Void)?
-    let excludedTapAnchor: MenuAnchorHandle?
+    let spec: WorkbenchCardSurfaceSpec
 
     func makeNSView(context: Context) -> WorkbenchCardInteractionProbeView {
         #if DEBUG
@@ -2751,275 +3115,98 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
         apply(to: view, env: context.environment)
         return view
     }
-
     func updateNSView(_ nsView: WorkbenchCardInteractionProbeView, context: Context) {
         #if DEBUG
         DebugGridScrollDiagnostics.recordProbeNativeViewUpdate()
         #endif
         apply(to: nsView, env: context.environment)
     }
-
     static func dismantleNSView(_ nsView: WorkbenchCardInteractionProbeView, coordinator _: Void) {
         #if DEBUG
         DebugGridScrollDiagnostics.recordProbeNativeViewDismantle()
         #endif
         nsView.dismantle()
     }
-
     private func apply(to view: WorkbenchCardInteractionProbeView, env: EnvironmentValues) {
-        let layers = env.interfaceLayers
-        let layerContext = env.interfaceLayerContext
-        view.hoverSession = hoverSession
-        hoverSession.probeView = view
-        view.revealBox = revealBox
-        revealBox.view = view
-        view.isActive = tracksDragRegion && env.isPlayerUIVisible && !layerContext.isCovered && !layerContext.isFrozen && layers?.isCovered(layerContext.layer) != true
-        view.interfaceLayers = layers
-        view.layerContext = layerContext
+        let layers = env.interfaceLayers, lc = env.interfaceLayerContext
+        view.hoverSession = hoverSession; hoverSession.probeView = view
+        view.revealBox = revealBox; revealBox.view = view
+        view.spec = spec
+        view.isActive = spec.tracksDragRegion && env.isPlayerUIVisible && !lc.isCovered && !lc.isFrozen && layers?.isCovered(lc.layer) != true
+        view.interfaceLayers = layers; view.layerContext = lc
         view.accessibilityCoordinator = env.workbenchAccessibility
         view.accessibilityScope = env.resolvedWorkbenchAccessibilityScope
-        view.accessibilityNodeID = accessibilityNodeID
         view.accessibilitySection = env.workbenchAccessibilitySection
         view.accessibilityGroup = env.workbenchAccessibilityGroup
-        view.accessibilityEnabled = accessibilityEnabled
-        view.onVisualFocusChange = onVisualFocusChange
-        view.onAccessibilityActivate = onAccessibilityActivate
-        view.rightClickEnabled = rightClickEnabled && !layerContext.isCovered
-        view.onRightClick = onRightClick
-        view.onCardTap = onCardTap
-        view.excludedTapAnchor = excludedTapAnchor
-        if view.needsRightClickRegistrationSync { view.syncRightClickRegistration() }
-        if view.needsClickableCardRegistrationSync { view.syncClickableCardRegistration() }
-        if view.needsAccessibilityRegistrationSync {
-            if view.window != nil { view.syncAccessibilityRegistration() } else { view.unregisterAccessibility() }
+        view.effectiveRightClickEnabled = spec.rightClickEnabled && !lc.isCovered
+        if case .cover = spec.chromeKind {
+            hoverSession.action = { [weak view] in view?.handleCoverSessionHover($0) }
+        } else {
+            hoverSession.action = { [weak view] in view?.handleRowHoverChanged($0) }
+            hoverSession.showsHand = (spec.onCardTap != nil) && !view.isMoreInteractiveForHandSuppression
         }
+        hoverSession.onHoverWindowPoint = { [weak view] in view?.handleHoverWindowPoint($0) }
+        view.syncFromApply()
     }
 }
 
-private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
-    let tracksDragRegion: Bool
-    let showsHand: Bool
-    let focusRingCornerRadius: CGFloat
-    let focusRingStyle: WorkbenchAccessibilityFocusRingStyle
-    let showsFocusRingOverlay: Bool
-    let accessibilityNodeID: String?
-    let isAccessibilityEnabled: Bool
-    let onHoverChange: ((Bool) -> Void)?
-    let onAccessibilityFocusChange: ((Bool) -> Void)?
-    let rightClickEnabled: Bool
-    let onRightClick: (CGPoint) -> Void
-    let onCardTap: (() -> Void)?
-    let excludedTapAnchor: MenuAnchorHandle?
-    let onAccessibilityActivate: () -> Bool
-
+struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
+    let spec: WorkbenchCardSurfaceSpec
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.workbenchAccessibility) private var accessibilityCoordinator
-    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
     @Environment(\.workbenchAccessibilityRevealContainer) private var enclosingRevealContainer
     @StateObject private var hoverSession = PointerHoverSession()
     @State private var revealBox = AccessibilityRevealContainerBox()
-    @State private var isProbeFocused = false
 
     func body(content: Content) -> some View {
-        let isAccActive = accessibilityScope != nil && accessibilityNodeID?.isEmpty == false
-        let _ = {
-            hoverSession.configure(
-                registry: interfaceLayers,
-                layerContext: layerContext,
-                showsHand: showsHand
-            )
-            hoverSession.action = onHoverChange
-        }()
+        let _ = hoverSession.configure(registry: interfaceLayers, layerContext: layerContext, showsHand: spec.showsHand)
         content
             .environment(\.workbenchAccessibilityRevealContainer, enclosingRevealContainer ?? revealBox)
-            .background(
-                WorkbenchCardInteractionProbe(
-                    hoverSession: hoverSession,
-                    revealBox: revealBox,
-                    tracksDragRegion: tracksDragRegion,
-                    accessibilityNodeID: accessibilityNodeID,
-                    accessibilityEnabled: isAccessibilityEnabled,
-                    onVisualFocusChange: { focused in
-                        isProbeFocused = focused
-                        onAccessibilityFocusChange?(focused)
-                    },
-                    onAccessibilityActivate: onAccessibilityActivate,
-                    rightClickEnabled: rightClickEnabled,
-                    onRightClick: onRightClick,
-                    onCardTap: onCardTap,
-                    excludedTapAnchor: excludedTapAnchor
-                )
-            )
-            .overlay {
-                if showsFocusRingOverlay, isAccActive, isProbeFocused {
-                    WorkbenchAccessibilityFocusRingShape(
-                        cornerRadius: focusRingCornerRadius,
-                        style: focusRingStyle
-                    )
-                }
-            }
-            .syncPointerHoverSessionLifecycle(
-                hoverSession,
-                registry: interfaceLayers,
-                layerContext: layerContext,
-                observedFreeze: layerContext.isFrozen
-            )
-            .onChange(of: showsHand) { newShowsHand in
+            .background(WorkbenchCardChromeBackground(revealBox: revealBox))
+            .overlay(WorkbenchCardInteractionProbe(hoverSession: hoverSession, revealBox: revealBox, spec: spec))
+            .syncPointerHoverSessionLifecycle(hoverSession, registry: interfaceLayers, layerContext: layerContext, observedFreeze: layerContext.isFrozen)
+            .onChange(of: spec.showsHand) { newShowsHand in
                 hoverSession.showsHand = newShowsHand
                 AppPointerShape.reevaluate(in: hoverSession.probeView?.window)
             }
-            .onAppear {
-                if let accessibilityCoordinator, let accessibilityScope, let accessibilityNodeID, !accessibilityNodeID.isEmpty {
-                    let focused = accessibilityCoordinator.isScopedNodeFocused(accessibilityNodeID, in: accessibilityScope)
-                    isProbeFocused = focused
-                    onAccessibilityFocusChange?(focused)
-                }
-            }
-            .onChange(of: isAccActive) { active in
-                if !active {
-                    isProbeFocused = false
-                    onAccessibilityFocusChange?(false)
-                }
-            }
-            .onDisappear {
-                isProbeFocused = false
-                onAccessibilityFocusChange?(false)
-            }
-    }
-}
-
-extension View {
-    func workbenchCardInteractionSurface(
-        tracksDragRegion: Bool,
-        showsHand: Bool = false,
-        focusRingCornerRadius: CGFloat,
-        focusRingStyle: WorkbenchAccessibilityFocusRingStyle = .standard,
-        showsFocusRingOverlay: Bool = true,
-        accessibilityNodeID: String?,
-        isAccessibilityEnabled: Bool = true,
-        onHoverChange: ((Bool) -> Void)?,
-        onAccessibilityFocusChange: ((Bool) -> Void)? = nil,
-        rightClickEnabled: Bool,
-        onRightClick: @escaping (CGPoint) -> Void,
-        onCardTap: (() -> Void)? = nil,
-        excludedTapAnchor: MenuAnchorHandle? = nil,
-        onAccessibilityActivate: @escaping () -> Bool
-    ) -> some View {
-        modifier(WorkbenchCardInteractionSurfaceModifier(
-            tracksDragRegion: tracksDragRegion,
-            showsHand: showsHand,
-            focusRingCornerRadius: focusRingCornerRadius,
-            focusRingStyle: focusRingStyle,
-            showsFocusRingOverlay: showsFocusRingOverlay,
-            accessibilityNodeID: accessibilityNodeID,
-            isAccessibilityEnabled: isAccessibilityEnabled,
-            onHoverChange: onHoverChange,
-            onAccessibilityFocusChange: onAccessibilityFocusChange,
-            rightClickEnabled: rightClickEnabled,
-            onRightClick: onRightClick,
-            onCardTap: onCardTap,
-            excludedTapAnchor: excludedTapAnchor,
-            onAccessibilityActivate: onAccessibilityActivate
-        ))
     }
 }
 
 struct LibraryOverviewCardSurface<Content: View>: View {
+    let highlight: CardHighlightModel
+    let cardID: String
     var isSelected = false
-    var isHovered = false
     var isEnabled = true
-    var animatesHover = true
+    var isMoreMenuOpen = false
     var accessibilityNodeID: String? = nil
-    var onHoverChange: ((Bool) -> Void)? = nil
+    var moreAccessibilityNodeID: String? = nil
+    var moreMenuAnchor: MenuAnchorHandle? = nil
     var rightClickEnabled = false
     var onRightClick: ((CGPoint) -> Void)? = nil
+    var onOpenMoreMenu: (() -> Void)? = nil
+    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
     let action: () -> Void
     var onAccessibilityActivate: (() -> Void)? = nil
-    private let content: Content
-
-    @State private var isPressed = false
-
-    init(
-        isSelected: Bool = false,
-        isHovered: Bool = false,
-        isEnabled: Bool = true,
-        animatesHover: Bool = true,
-        accessibilityNodeID: String? = nil,
-        onHoverChange: ((Bool) -> Void)? = nil,
-        rightClickEnabled: Bool = false,
-        onRightClick: ((CGPoint) -> Void)? = nil,
-        action: @escaping () -> Void,
-        onAccessibilityActivate: (() -> Void)? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.isSelected = isSelected
-        self.isHovered = isHovered
-        self.isEnabled = isEnabled
-        self.animatesHover = animatesHover
-        self.accessibilityNodeID = accessibilityNodeID
-        self.onHoverChange = onHoverChange
-        self.rightClickEnabled = rightClickEnabled
-        self.onRightClick = onRightClick
-        self.action = action
-        self.onAccessibilityActivate = onAccessibilityActivate
-        self.content = content()
-    }
-
-    private var backgroundFill: Color {
-        guard isEnabled else { return .clear }
-        if isSelected || isPressed { return WorkbenchRedesignColors.libraryMediaCardSelectedBg }
-        if isHovered { return WorkbenchRedesignColors.libraryMediaCardHoverBg }
-        return .clear
-    }
-
-    private var hoverAnimation: Animation? {
-        animatesHover ? .easeOut(duration: WorkbenchControlMetrics.redesignLibraryCoverHoverDuration) : nil
-    }
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        content
+        let hasMore = moreMenuAnchor != nil && onOpenMoreMenu != nil
+        content()
             .padding(WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background {
-                ZStack {
-                    RoundedRectangle(
-                        cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
-                        style: .continuous
-                    )
-                    .fill(backgroundFill)
-
-                    if isEnabled {
-                        Button(action: action) { Color.clear.contentShape(Rectangle()) }
-                            .buttonStyle(PressableButtonStyle(isPressed: $isPressed))
-                            .focusable(false)
-                    }
-                }
-            }
             .contentShape(Rectangle())
-            .workbenchCardInteractionSurface(
-                tracksDragRegion: true,
+            .modifier(WorkbenchCardInteractionSurfaceModifier(spec: WorkbenchCardSurfaceSpec(
+                chromeKind: .cover(animatesHover: highlight.animatesHoverBackground, isSelected: isSelected, isEnabled: isEnabled, isMoreMenuOpen: isMoreMenuOpen, hasMoreButton: hasMore),
+                highlightModel: highlight, cardID: cardID, tracksDragRegion: true,
                 focusRingCornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
-                focusRingStyle: .inner,
-                accessibilityNodeID: accessibilityNodeID,
-                isAccessibilityEnabled: isEnabled,
-                onHoverChange: onHoverChange,
-                rightClickEnabled: rightClickEnabled,
-                onRightClick: { onRightClick?($0) },
-                onAccessibilityActivate: {
-                    guard isEnabled else { return false }
-                    if let onAccessibilityActivate { onAccessibilityActivate() } else { action() }
-                    return true
-                }
-            )
+                accessibilityNodeID: accessibilityNodeID, moreAccessibilityNodeID: hasMore ? moreAccessibilityNodeID : nil,
+                isAccessibilityEnabled: isEnabled, rightClickEnabled: rightClickEnabled,
+                onRightClick: { onRightClick?($0) }, onCardAction: action,
+                moreMenuAnchor: hasMore ? moreMenuAnchor : nil, onOpenMoreMenu: onOpenMoreMenu,
+                onAccessibilityActivate: { guard isEnabled else { return false }; (onAccessibilityActivate ?? action)(); return true },
+                onAccessibilityActivateMoreMenu: onAccessibilityActivateMoreMenu
+            )))
             .opacity(isEnabled ? 1 : 0.55)
-            .animation(hoverAnimation, value: isHovered)
-            .animation(nil, value: isSelected)
-            .animation(nil, value: isPressed)
-            .onChange(of: isEnabled) { enabled in
-                if !enabled { isPressed = false }
-            }
-            .onDisappear { isPressed = false }
     }
 }
 

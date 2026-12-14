@@ -465,15 +465,12 @@ enum WorkbenchRedesignColors {
     // Focus
     static let borderFocus = Color(nsColor: NS.borderFocus)
     static let focusRing = Color(nsColor: NS.focusRing)
-    static let libraryCoverActionFocusRing = Color(nsColor: NS.libraryCoverActionFocusRing)
-    static let libraryCoverActionFocusRingBacking = Color(nsColor: NS.libraryCoverActionFocusRingBacking)
 
     // Table Row
     static let tableRowHover = Color(nsColor: NS.tableRowHover)
     static let tableRowSelected = Color(nsColor: NS.tableRowSelected)
     static let rowHover = Color(nsColor: NS.rowHover)
     static let rowSelected = Color(nsColor: NS.rowSelected)
-    static let rowActionBgPressed = Color(nsColor: NS.rowActionBgPressed)
     static let fileFolderCardBgPressed = Color(nsColor: NS.fileFolderCardBgPressed)
 
     // Checkbox
@@ -524,9 +521,6 @@ enum WorkbenchRedesignColors {
     static let libraryProgressTrack = Color(nsColor: NS.libraryProgressTrack)
     static let libraryTimeBadgeBg = Color(nsColor: NS.libraryTimeBadgeBg)
     static let libraryTimeBadgeText = Color(nsColor: NS.libraryTimeBadgeText)
-    static let libraryCoverActionBg = Color(nsColor: NS.libraryCoverActionBg)
-    static let libraryCoverActionBgHover = Color(nsColor: NS.libraryCoverActionBgHover)
-    static let libraryCoverActionBgPressed = Color(nsColor: NS.libraryCoverActionBgPressed)
     static let libraryCoverPlaceholderBg = Color(nsColor: NS.libraryCoverPlaceholderBg)
     static let libraryCoverPlaceholderIconBase = Color(nsColor: NS.libraryCoverPlaceholderIconBase)
     static let libraryCoverPlaceholderIconMid = Color(nsColor: NS.libraryCoverPlaceholderIconMid)
@@ -537,7 +531,6 @@ enum WorkbenchRedesignColors {
     static let libraryCoverEditOverlayPressed = Color(nsColor: NS.libraryCoverEditOverlayPressed)
     static let libraryCoverEditOverlayContent = Color(nsColor: NS.libraryCoverEditOverlayContent)
     static let libraryMediaCardHoverBg = Color(nsColor: NS.libraryMediaCardHoverBg)
-    static let libraryMediaCardSelectedBg = Color(nsColor: NS.libraryMediaCardSelectedBg)
 
     // Filter Chip
     // --color-filter-chip-selected-content: macOS accent color

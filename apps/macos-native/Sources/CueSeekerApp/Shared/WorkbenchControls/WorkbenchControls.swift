@@ -572,313 +572,86 @@ struct WorkbenchBadge: View {
 }
 
 struct WorkbenchIconButton: View {
-    enum Surface: Equatable {
-        case workbench
-        case overlaySurface
-        case rowAction
-        case coverOverlay
-        case playerChrome
-
-        var defaultBackground: Color {
-            switch self {
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryCoverActionBg
-            case .workbench, .overlaySurface, .rowAction, .playerChrome:
-                .clear
-            }
-        }
-
-        var hoverBackground: Color {
-            switch self {
-            case .workbench:
-                WorkbenchRedesignColors.bgHover
-            case .overlaySurface:
-                WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg
-            case .rowAction:
-                WorkbenchRedesignColors.rowSelected
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryCoverActionBgHover
-            case .playerChrome:
-                PlaybackTheme.controlHoverBackground
-            }
-        }
-
-        var pressedBackground: Color {
-            switch self {
-            case .workbench:
-                WorkbenchRedesignColors.bgPressed
-            case .overlaySurface:
-                WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg
-            case .rowAction:
-                WorkbenchRedesignColors.rowActionBgPressed
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryCoverActionBgPressed
-            case .playerChrome:
-                PlaybackTheme.controlPressedBackground
-            }
-        }
-
-        var openBackground: Color? {
-            switch self {
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryCoverActionBgHover
-            case .workbench, .overlaySurface, .rowAction, .playerChrome:
-                nil
-            }
-        }
-
-        var iconColor: Color {
-            switch self {
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryTimeBadgeText
-            case .playerChrome:
-                PlaybackTheme.textPrimary
-            case .workbench, .overlaySurface, .rowAction:
-                WorkbenchRedesignColors.textSecondary
-            }
-        }
-
-        var openIconColor: Color? {
-            switch self {
-            case .coverOverlay:
-                WorkbenchRedesignColors.libraryTimeBadgeText
-            case .workbench, .overlaySurface, .rowAction, .playerChrome:
-                nil
-            }
-        }
-    }
-
     let icon: AppIcon
-    var iconWeight: AppIconWeight? = nil
     /// The button stays lit for as long as the menu or panel it hangs off is
-    /// open, and for as long as the mode it switches on is on. Lit looks the
-    /// same as hover, the way a shortcut button does.
+    /// open, and for as long as the mode it switches on is on.
     var isOpen: Bool = false
-    var surface: Surface = .workbench
-    var isPlayerChrome: Bool? = nil
-    /// Default resting background when not hovered, pressed, or open.
-    var defaultBackground: Color? = nil
-    /// Hover is read against the surface the button sits on, so a button drawn
-    /// on another surface passes that surface's own step; the Workbench
-    /// surface's is the default.
-    var hoverBackground: Color? = nil
-    /// Pressed advances one step beyond hover on the surface the button sits on.
-    var pressedBackground: Color? = nil
-    /// Open uses a translucent accent tint background by default, distinguishing
-    /// the active state from hover. Surfaces like the player top bar pass their
-    /// own open background step.
+    var isPlayerChrome: Bool = false
+    var hoverBackground: Color = WorkbenchRedesignColors.bgHover
+    var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
     var openBackground: Color? = nil
-    /// The icon is read against the surface too: on the video page it takes
-    /// the player's text color, because the Workbench's secondary text is dark
-    /// on a dark video in Light appearance.
     var iconColor: Color? = nil
-    /// Open uses the dynamic accent icon color by default, distinguishing
-    /// the active state from hover. Surfaces like the player top bar can pass
-    /// their own open icon color step if needed.
     var openIconColor: Color? = nil
-    /// Blocks hover, press, and activation while an upper interface layer
-    /// freezes this control without switching its visual appearance to disabled.
-    var isFrozen: Bool = false
-    /// When non-nil, the button stays hidden until revealed by hover/focus/open,
-    /// while keeping hit-testing alive across an in-flight drag-out press.
-    var isRevealed: Bool? = nil
-    /// Card-level right-click menus keep the row highlighted while suppressing
-    /// hover fill on the secondary dots button.
-    var suppressesHoverHighlight: Bool = false
-    /// Dialog close buttons carry a smaller glyph than the rest of the icon
-    /// buttons; everything else keeps the shared control icon size.
     var iconSize: CGFloat? = nil
-    /// Dialog close buttons also carry a smaller box, so their hover block stays
-    /// in proportion to the smaller glyph; everything else keeps the shared one.
     var boxSize: CGFloat? = nil
     var cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius
     var section: Int? = nil
     var group: Int? = nil
     var accessibilityNodeID: String? = nil
-    var isAccessibilityEnabled: Bool = true
-    var onAccessibilityFocusChange: ((Bool) -> Void)? = nil
-    var onHoverChange: ((Bool) -> Void)? = nil
-    var onPressChange: ((Bool) -> Void)? = nil
-    var onAccessibilityActivate: (() -> Void)? = nil
     var onAccessibilityActivateResult: (() -> Bool)? = nil
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
     @State private var isPressed = false
-    @State private var isPressLatched = false
-    @State private var isAccessibilityFocused = false
 
     var body: some View {
-        Group {
-            if let action {
-                let pressedBinding = Binding(
-                    get: { isPressed },
-                    set: { isPressed = isFrozen ? false : $0 }
-                )
-                let hoveredBinding = Binding(
-                    get: { isHovered },
-                    set: { isHovered = isFrozen ? false : $0 }
-                )
-                Button(action: {
-                    guard !isFrozen else { return }
-                    action()
-                }) {
-                    label
-                }
-                .buttonStyle(PressableButtonStyle(isPressed: pressedBinding, isHovered: hoveredBinding))
+        if let action {
+            Button(action: action) { label }
+                .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
                 .focusable(false)
-                .onPointerHover { hovered in
-                    let effectiveHovered = isFrozen ? false : hovered
-                    isHovered = effectiveHovered
-                    onHoverChange?(effectiveHovered)
-                }
-                .onChange(of: isFrozen) { frozen in
-                    guard frozen else { return }
-                    let wasLatched = isPressed || isPressLatched
-                    isHovered = false; isPressed = false; isPressLatched = false
-                    onHoverChange?(false)
-                    if wasLatched { onPressChange?(false) }
-                }
-                .onChange(of: isPressed) { pressed in
-                    let nextLatched = pressed || (isPressLatched && PointerHoverSession.hasActivePrimaryButtonPress())
-                    if isPressLatched != nextLatched {
-                        isPressLatched = nextLatched
-                        onPressChange?(nextLatched)
-                    }
-                }
-                .background {
-                    if isPressLatched {
-                        Color.clear
-                            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                                isPressed = false
-                                if isPressLatched { isPressLatched = false; onPressChange?(false) }
-                            }
-                    }
-                }
-                .onDisappear {
-                    isHovered = false; isAccessibilityFocused = false; isPressLatched = false; isPressed = false
-                    onPressChange?(false)
-                }
+                .onPointerHover { isHovered = $0 }
+                .onDisappear { isHovered = false; isPressed = false }
                 .cueSeekerInteractiveControl()
-                .opacity(showsRevealButton ? 1 : 0)
-                .allowsHitTesting(showsRevealButton || isPressed || isPressLatched)
-            } else {
-                label
-            }
+        } else {
+            label
         }
     }
 
-    private var showsRevealButton: Bool {
-        guard let isRevealed else { return true }
-        return isRevealed || isOpen || isAccessibilityFocused || isPressed
-    }
-
     private var label: some View {
-        glyph
+        let boxLength = boxSize ?? WorkbenchControlMetrics.redesignIconButtonSize
+        let isCircular = cornerRadius >= boxLength / 2
+        return AppIconImage(icon, size: iconSize ?? WorkbenchControlMetrics.redesignControlIconSize)
+            .foregroundStyle(redesignIconColor)
             .frame(width: boxLength, height: boxLength)
             .background {
                 if isCircular {
-                    Circle()
-                        .fill(redesignBackgroundColor)
+                    Circle().fill(redesignBackgroundColor)
                 } else {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(redesignBackgroundColor)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(redesignBackgroundColor)
                 }
             }
             .workbenchControlAccessibility(
-            nodeID: accessibilityNodeID,
-            section: section,
-            group: group,
-            isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
-            cornerRadius: cornerRadius,
-            isCircular: isCircular,
-            focusRingStyle: surface == .coverOverlay
-                ? .coverAction
-                : (effectiveIsPlayerChrome ? .playerChrome : .standard),
-            onAccessibilityFocusChange: { focused in
-                isAccessibilityFocused = focused
-                onAccessibilityFocusChange?(focused)
-            },
-            onActivate: {
-                guard !isFrozen else { return false }
-                if let onAccessibilityActivateResult {
-                    return onAccessibilityActivateResult()
-                }
-                if let onAccessibilityActivate {
-                    onAccessibilityActivate()
+                nodeID: accessibilityNodeID,
+                section: section,
+                group: group,
+                isEnabled: isEnabled,
+                cornerRadius: cornerRadius,
+                isCircular: isCircular,
+                focusRingStyle: isPlayerChrome ? .playerChrome : .standard,
+                onActivate: {
+                    if let onAccessibilityActivateResult { return onAccessibilityActivateResult() }
+                    guard let action else { return false }
+                    action()
                     return true
                 }
-                guard let action else { return false }
-                action()
-                return true
-            }
-        )
-        .contentShape(Rectangle())
-    }
-
-    private var glyph: some View {
-        AppIconImage(icon, size: glyphLength, weight: iconWeight)
-            .foregroundStyle(redesignIconColor)
-    }
-
-    private var glyphLength: CGFloat {
-        iconSize ?? WorkbenchControlMetrics.redesignControlIconSize
-    }
-
-    private var boxLength: CGFloat {
-        boxSize ?? WorkbenchControlMetrics.redesignIconButtonSize
-    }
-
-    private var isCircular: Bool {
-        cornerRadius >= boxLength / 2
-    }
-
-    private var effectiveIsPlayerChrome: Bool {
-        isPlayerChrome ?? (surface == .playerChrome)
-    }
-
-    private var effectiveDefaultBackground: Color {
-        defaultBackground ?? surface.defaultBackground
-    }
-
-    private var effectiveHoverBackground: Color {
-        guard !suppressesHoverHighlight else { return .clear }
-        return hoverBackground ?? surface.hoverBackground
-    }
-
-    private var effectivePressedBackground: Color {
-        pressedBackground ?? surface.pressedBackground
-    }
-
-    private var effectiveOpenBackground: Color? {
-        openBackground ?? surface.openBackground
+            )
+            .contentShape(Rectangle())
     }
 
     var redesignIconColor: Color {
         guard isEnabled else {
-            return effectiveIsPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled
+            return isPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled
         }
-        if isOpen {
-            return openIconColor ?? surface.openIconColor ?? iconColor ?? surface.iconColor
-        }
-        return iconColor ?? surface.iconColor
+        let fallback = isPlayerChrome ? PlaybackTheme.textPrimary : WorkbenchRedesignColors.textSecondary
+        return isOpen ? (openIconColor ?? iconColor ?? fallback) : (iconColor ?? fallback)
     }
 
     private var redesignBackgroundColor: Color {
-        guard isEnabled else {
-            return Color.clear
-        }
-        if isPressed {
-            return effectivePressedBackground
-        }
-        if isOpen {
-            return effectiveOpenBackground ?? (hoverBackground ?? surface.hoverBackground)
-        }
-        if isHovered {
-            return effectiveHoverBackground
-        }
-        return effectiveDefaultBackground
+        guard isEnabled else { return .clear }
+        if isPressed { return pressedBackground }
+        if isOpen { return openBackground ?? hoverBackground }
+        return isHovered ? hoverBackground : .clear
     }
 }
 

@@ -215,6 +215,24 @@ enum TableScrollbarAppearanceMode: Equatable {
 }
 
 class TableScrollbarOverlayView: NSView {
+    private struct WeakBox { weak var value: TableScrollbarOverlayView? }
+    @MainActor private static var activeOverlays: [ObjectIdentifier: WeakBox] = [:]
+
+    @MainActor
+    static func containsInteractiveThumb(atWindowPoint windowPoint: CGPoint, in window: NSWindow) -> Bool {
+        guard !activeOverlays.isEmpty else { return false }
+        var hasDead = false
+        for box in activeOverlays.values {
+            guard let o = box.value else { hasDead = true; continue }
+            guard o.window === window, o.isPresented, !o.isHidden, !o.isHiddenOrHasHiddenAncestor,
+                  !o.isInteractionFrozen, !o.isPointOccluded(atWindowPoint: windowPoint)
+            else { continue }
+            if o.axis(at: o.convert(windowPoint, from: nil)) != nil { return true }
+        }
+        if hasDead { activeOverlays = activeOverlays.filter { $0.value.value != nil } }
+        return false
+    }
+
     var presentationProvider: () -> TableScrollbarPresentation? = { nil }
     var onDrag: (TableScrollbarDragEvent) -> Void = { _ in }
     var onDragStateChanged: ((Bool) -> Void)?
@@ -384,9 +402,12 @@ class TableScrollbarOverlayView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         removeFocusObservers()
+        let key = ObjectIdentifier(self)
         if window == nil {
+            Self.activeOverlays.removeValue(forKey: key)
             cancelActiveDrag()
         } else {
+            Self.activeOverlays[key] = WeakBox(value: self)
             installFocusObservers()
         }
     }
@@ -582,6 +603,9 @@ class TableScrollbarOverlayView: NSView {
             return
         }
         PointerHoverScrollState.shared.settleScroll(recalculate: false)
+        if let window {
+            PointerHoverSession.beginScrollbarDrag(in: window)
+        }
         draggingAxis = axis
         hoveredAxis = axis
         dragStartPoint = point
@@ -633,6 +657,7 @@ class TableScrollbarOverlayView: NSView {
             phase: .changed,
             positionFraction: lastDragPositionFraction
         ))
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         scrollbarMetricsDidChange()
     }
 
@@ -705,6 +730,7 @@ class TableScrollbarOverlayView: NSView {
         ))
         self.draggingAxis = nil
         hoveredAxis = nil
+        PointerHoverSession.endScrollbarDragFlagIfNeeded(in: window)
         PointerHoverScrollState.shared.settleScroll(recalculate: false)
     }
 
@@ -917,6 +943,7 @@ extension NSScrollView {
         origin.y = contentView.convert(targetDocumentRect, from: documentView).minY
         contentView.scroll(to: origin)
         reflectScrolledClipView(contentView)
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
     }
 
     @MainActor
@@ -976,6 +1003,7 @@ extension NSScrollView {
             origin.x = contentView.convert(targetDocumentRect, from: documentView).minX
             contentView.scroll(to: origin)
             reflectScrolledClipView(contentView)
+            (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         }
         return true
     }

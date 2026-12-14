@@ -1398,6 +1398,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let clipView = step.scrollView.contentView
         clipView.scroll(to: step.nextClipOrigin)
         step.scrollView.reflectScrolledClipView(clipView)
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         step.tableCoordinator?.didAutoScrollFromFlowCoordinator()
         window.contentView?.layoutSubtreeIfNeeded()
 

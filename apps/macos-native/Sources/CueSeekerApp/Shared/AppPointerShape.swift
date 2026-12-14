@@ -83,7 +83,7 @@ enum AppPointerShape {
     final class WindowController {
         weak var window: CueSeekerWindow?
         var model = PointerShapeModel()
-        private(set) var rectShape: PointerShape = .arrow
+        private var appliedCursorShape: PointerShape?
         private(set) var isPointerOutsideOwnWindow = false
 
         init(window: CueSeekerWindow) {
@@ -92,6 +92,7 @@ enum AppPointerShape {
         }
 
         var rectCursor: NSCursor { model.shape.cursor }
+        func invalidateAppliedCursorShape() { appliedCursorShape = nil }
 
         func isExposedOwner(serverTopWindowNumber: Int) -> Bool {
             window.map { $0.isVisible && serverTopWindowNumber == $0.windowNumber } ?? false
@@ -102,9 +103,7 @@ enum AppPointerShape {
             let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
             let isSuppressed = PointerHoverScrollState.shared.isSuppressed(in: window)
             if !hasDrag {
-                if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling {
-                    return
-                }
+                if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling || PointerHoverSession.hasActiveScrollbarDrag(in: window) { return }
                 if isSuppressed && !window.preservesNativeIBeamDuringHoverSuppression {
                     set(model.reset())
                     return
@@ -151,8 +150,9 @@ enum AppPointerShape {
 
         func releaseToOtherWindow() {
             isPointerOutsideOwnWindow = true
+            appliedCursorShape = nil
             let hadCustomShape = model.shape != .arrow
-            setRectShape(model.reset())
+            _ = model.reset()
             if hadCustomShape && NSApp?.isActive == true {
                 NSCursor.arrow.set()
             }
@@ -161,6 +161,7 @@ enum AppPointerShape {
         func reclaimAfterExternalOwnershipIfNeeded() {
             guard isPointerOutsideOwnWindow else { return }
             isPointerOutsideOwnWindow = false
+            appliedCursorShape = nil
             if let window, !PointerHoverScrollState.shared.isHoverBlocked(in: window) {
                 PointerHoverSession.evaluateWindow(window)
                 SubtitleTableView.Coordinator.evaluatePointerMoved(
@@ -178,19 +179,18 @@ enum AppPointerShape {
                   current === NSCursor.arrow || current === NSCursor.iBeam || current === NSCursor.pointingHand
             else { return }
             cursor.set()
+            appliedCursorShape = model.shape
         }
 
         private func set(_ shape: PointerShape) {
-            if !isPointerOutsideOwnWindow && NSApp?.isActive == true {
-                shape.cursor.set()
+            guard !isPointerOutsideOwnWindow && NSApp?.isActive == true else {
+                appliedCursorShape = nil
+                return
             }
-            setRectShape(shape)
-        }
-
-        private func setRectShape(_ shape: PointerShape) {
-            guard shape != rectShape else { return }
-            rectShape = shape
-            window?.resetCursorRects()
+            if appliedCursorShape != shape || NSCursor.current !== shape.cursor {
+                shape.cursor.set()
+                appliedCursorShape = shape
+            }
         }
     }
 
@@ -231,16 +231,16 @@ enum AppPointerShape {
     }
 
     private static func followPointerOwnership() {
-        defer { PointerHoverSession.invalidateTopmostWindowCache() }
+        guard !PointerHoverScrollState.shared.isScrolling else { return }
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
+        guard let windows = NSApp?.windows else { return }
+        var serverTopWindowNumber: Int?
         let isAppActive = NSApp?.isActive == true
-        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.isWindowChromeDragging && !window.isSizeTransitionFrozen() {
+        for case let window as CueSeekerWindow in windows where !window.isWindowChromeDragging && !window.isSizeTransitionFrozen() && !PointerHoverSession.hasActiveScrollbarDrag(in: window) {
+            let topNumber = serverTopWindowNumber ?? { let r = PointerHoverSession.topmostWindowNumber(); serverTopWindowNumber = r; return r }()
             let controller = window.pointerController
-            let isExposedOwner = controller.isExposedOwner(
-                serverTopWindowNumber: PointerHoverSession.topmostWindowNumber()
-            )
-            if !isExposedOwner {
-                if !PointerHoverSession.hasActivePress(in: window) && !PointerHoverScrollState.shared.isScrolling {
+            if !controller.isExposedOwner(serverTopWindowNumber: topNumber) {
+                if !PointerHoverSession.hasActivePress(in: window) {
                     PointerHoverSession.evaluateWindowIfNeededForExit(window)
                     SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
                 }
@@ -378,49 +378,92 @@ enum AppPointerShape {
         return nil
     }
 
-    private static func resolvedSingleLineField(for view: NSView) -> WorkbenchNativeSingleLineTextField? {
-        if let field = view as? WorkbenchNativeSingleLineTextField { return field }
-        if let overlay = view as? WorkbenchSingleLineContainerOverlayView {
-            return overlay.textField as? WorkbenchNativeSingleLineTextField
+    private final class PointerShapeTargetEntry {
+        weak var view: NSView?
+        var windowID: ObjectIdentifier?
+        var generation: UInt64 = .max
+        var rect: CGRect?
+        init(_ view: NSView) { self.view = view }
+    }
+
+    private static var pointerShapeTargets: [ObjectIdentifier: PointerShapeTargetEntry] = [:]
+
+    static func syncPointerShapeTarget(_ view: NSView) {
+        let key = ObjectIdentifier(view)
+        pointerShapeTargets[key] = view.window != nil ? PointerShapeTargetEntry(view) : nil
+    }
+
+    private static func targetMetadata(for view: NSView) -> (layer: InterfaceLayer, sublayer: InterfaceSublayer, allowsMenuModal: Bool, isEditableInput: Bool, priority: Int) {
+        switch view {
+        case let v as WorkbenchSelectableTextNSView: return (v.interfaceLayerContext.layer, v.interfaceLayerContext.sublayer, v.allowsMenuModalInteraction, false, 2)
+        case let v as WorkbenchNativeSingleLineTextField: return (v.interfaceLayer, .content, v.allowsMenuModalInteraction, true, 2)
+        case let v as WorkbenchNativeSecureTextField: return (v.interfaceLayer, .content, false, true, 2)
+        case let v as WorkbenchSingleLineContainerOverlayView:
+            let f = v.textField as? WorkbenchNativeSingleLineTextField
+            let layer = f?.interfaceLayer ?? (v.textField as? WorkbenchNativeSecureTextField)?.interfaceLayer ?? .workbenchPage
+            return (layer, .content, f?.allowsMenuModalInteraction ?? false, true, 1)
+        case let v as WorkbenchTextAreaNativeTextView: return (v.interfaceLayer, .content, false, true, 2)
+        case let v as SubtitleVirtualTableHeaderView:
+            let ctx = v.coordinator?.interfaceLayerContext ?? InterfaceLayerContext(); return (ctx.layer, ctx.sublayer, false, false, 2)
+        case let v as SubtitleVirtualTableDocumentView:
+            let ctx = v.coordinator?.interfaceLayerContext ?? InterfaceLayerContext(); return (ctx.layer, ctx.sublayer, false, false, 0)
+        case let v as PlaybackSubtitleFocusReelDocumentView:
+            return ((v.enclosingScrollView?.superview as? PlaybackSubtitleFocusReelContainerView)?.menuOwner ?? .playbackOverlay, .content, false, false, 2)
+        default: return (.workbenchPage, .content, false, false, 2)
         }
-        if let textView = view as? NSTextView, textView.isFieldEditor {
-            return sequence(first: textView as NSView, next: \.superview)
-                .compactMap { $0 as? WorkbenchNativeSingleLineTextField }.first
+    }
+
+    private static func computeTargetVisibleWindowRect(for view: NSView, in window: NSWindow) -> CGRect? {
+        if let selectable = view as? WorkbenchSelectableTextNSView { return selectable.visibleWindowClipRect() }
+        guard !view.isHiddenOrHasHiddenAncestor, view.bounds.width > 0, view.bounds.height > 0 else { return nil }
+        let visibleBounds = (view as? SubtitleVirtualTableDocumentView)?.coordinator.map { $0.currentTableBodyVisibleRect.intersection(view.bounds) }
+            ?? view.bounds.intersection(view.visibleRect)
+        guard !visibleBounds.isEmpty else { return nil }
+        var rect = view.convert(visibleBounds, to: nil).standardized
+        if let layers = (window as? CueSeekerWindow)?.interfaceLayers {
+            let meta = targetMetadata(for: view)
+            if !meta.allowsMenuModal {
+                guard let unoccluded = layers.unoccludedWindowRect(rect, on: meta.layer, sublayer: meta.sublayer) else { return nil }
+                rect = unoccluded
+            }
         }
-        return nil
+        return rect.isNull || rect.isEmpty ? nil : rect
     }
 
     private static func isSelectableTextControl(_ view: NSView) -> Bool {
-        (view as? NSTextView)?.isSelectable == true
-            || (view as? NSTextField).map { $0.isEnabled && ($0.isEditable || $0.isSelectable) } == true
+        (view as? NSTextView)?.isSelectable == true || (view as? NSTextField).map { $0.isEnabled && ($0.isEditable || $0.isSelectable) } == true
     }
 
-    static func pointerShapeTarget(
-        in window: NSWindow,
-        atWindowPoint windowPoint: CGPoint,
-        modalMenuOnly: Bool = false
-    ) -> NSView? {
-        guard let contentView = window.contentView else { return nil }
-        let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
-        guard contentFrame.contains(windowPoint) else { return nil }
-        let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
-        var current = contentView.hitTest(hitPoint)
-        while let view = current {
-            let field = resolvedSingleLineField(for: view)
-            let skip = modalMenuOnly
-                ? !((view as? WorkbenchSelectableTextNSView)?.allowsMenuModalInteraction
-                    ?? field?.allowsMenuModalInteraction
-                    ?? false)
-                : (field.map {
-                    !$0.allowsMenuModalInteraction
-                        && (window as? CueSeekerWindow)?.interfaceLayers?.isFrozen($0.interfaceLayer) == true
-                } ?? false)
-            if !skip && (view is PointerShapeProviding || isSelectableTextControl(view)) {
-                return view
+    static func pointerShapeTarget(in window: NSWindow, atWindowPoint windowPoint: CGPoint, modalMenuOnly: Bool = false) -> NSView? {
+        guard let contentView = window.contentView, contentView.convert(contentView.bounds, to: nil).standardized.contains(windowPoint) else { return nil }
+        if !modalMenuOnly, TableScrollbarOverlayView.containsInteractiveThumb(atWindowPoint: windowPoint, in: window) { return nil }
+        let windowID = ObjectIdentifier(window), cueWindow = window as? CueSeekerWindow
+        let mainWindow = window as? CueSeekerMainWindow, layers = cueWindow?.interfaceLayers, generation = cueWindow?.hoverGeometryGeneration ?? .max
+        var bestView: NSView?, bestRank = (-1, -1, -1, -1), hasDead = false
+
+        for entry in pointerShapeTargets.values {
+            guard let view = entry.view else { hasDead = true; continue }
+            guard view.window === window, !view.isHidden else { continue }
+            let rect: CGRect?
+            if generation != .max, entry.windowID == windowID, entry.generation == generation {
+                rect = entry.rect
+            } else {
+                rect = computeTargetVisibleWindowRect(for: view, in: window)
+                if generation != .max { entry.windowID = windowID; entry.generation = generation; entry.rect = rect }
             }
-            current = view.superview
+            guard let rect, rect.contains(windowPoint) else { continue }
+            let meta = targetMetadata(for: view)
+            if modalMenuOnly { guard meta.allowsMenuModal else { continue } }
+            else if meta.isEditableInput, !meta.allowsMenuModal, layers?.isFrozen(meta.layer) == true { continue }
+            if let layers, layers.isCovered(meta.layer) || (!meta.allowsMenuModal && layers.isPointOccluded(windowPoint, on: meta.layer, sublayer: meta.sublayer)) { continue }
+            if let mainWindow, !meta.allowsMenuModal, mainWindow.isBehindDialog(view) { continue }
+            if let overlay = view as? WorkbenchSingleLineContainerOverlayView, overlay.isPointInTrailingExclusion(windowPoint: windowPoint) { continue }
+            guard (view is PointerShapeProviding || isSelectableTextControl(view)), PointerHoverSession.hasVisibleOpacity(view) else { continue }
+            let rank = (meta.allowsMenuModal ? 1 : 0, meta.layer.rawValue, meta.sublayer.rawValue, meta.priority)
+            if bestView == nil || rank > bestRank { bestView = view; bestRank = rank }
         }
-        return nil
+        if hasDead { pointerShapeTargets = pointerShapeTargets.filter { $0.value.view != nil } }
+        return bestView
     }
 
     static func isEditableTextTarget(_ view: NSView?) -> Bool {
@@ -450,8 +493,10 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
             DebugInteractionLatencyProbe.measureHostingLayout(window: label) {
                 super.layout()
             }
+            cueWindow.invalidateHoverGeometry()
         } else {
             super.layout()
+            (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         }
     }
 
@@ -480,7 +525,7 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
 
     override func mouseEntered(with event: NSEvent) {
         if window?.contentView === self, let cueWindow = window as? CueSeekerWindow {
-            cueWindow.handleRootTrackingPointerEvent(event)
+            cueWindow.handleRootTrackingMouseEntered(event)
         } else {
             super.mouseEntered(with: event)
         }
@@ -500,10 +545,6 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
         } else {
             super.mouseExited(with: event)
         }
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
 
     override func cursorUpdate(with event: NSEvent) {

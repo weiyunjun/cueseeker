@@ -1454,6 +1454,7 @@ private struct WorkbenchAccessibilityRevealContainerKey: EnvironmentKey { static
 @MainActor
 final class AccessibilityRevealContainerBox {
     weak var view: NSView?
+    weak var chromeBackgroundView: NSView?
     var visibleWindowRect: (() -> CGRect?)?
     var reveal: ((NSView) -> Void)?
 }
@@ -1655,7 +1656,6 @@ enum WorkbenchAccessibilityFocusRingStyle: Equatable {
     case standard
     case inner
     case playerChrome
-    case coverAction
 }
 
 struct WorkbenchAccessibilityFocusRingShape: View {
@@ -1682,18 +1682,6 @@ struct WorkbenchAccessibilityFocusRingShape: View {
                 if isCircular { Circle().strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
                 else if isCapsule { Capsule(style: .continuous).strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
                 else { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(WorkbenchRedesignColors.focusRing, lineWidth: lw) }
-            }
-            .allowsHitTesting(false)
-        case .coverAction:
-            let backingWidth = WorkbenchControlMetrics.redesignControlBorderWidth
-            let outerOutset = lw + backingWidth
-            ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius + outerOutset, style: .continuous)
-                    .strokeBorder(WorkbenchRedesignColors.libraryCoverActionFocusRingBacking, lineWidth: backingWidth)
-                    .padding(-outerOutset)
-                RoundedRectangle(cornerRadius: cornerRadius + lw, style: .continuous)
-                    .strokeBorder(WorkbenchRedesignColors.libraryCoverActionFocusRing, lineWidth: lw)
-                    .padding(-lw)
             }
             .allowsHitTesting(false)
         }

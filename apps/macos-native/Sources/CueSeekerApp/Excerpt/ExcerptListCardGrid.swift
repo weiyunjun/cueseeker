@@ -2,6 +2,14 @@ import CoreGraphics
 import CueSeekerCore
 import SwiftUI
 
+@MainActor
+private final class ExcerptListCardActionRelay {
+    weak var appState: AppCoordinator?
+    var onOpen: (ExcerptListSummary) -> Void = { _ in }
+    var onPlay: (ExcerptListSummary) -> Void = { _ in }
+    var openContextMenu: ([LibraryCardContextMenuItem], CGPoint, String) -> Void = { _, _, _ in }
+}
+
 /// The one Excerpt list card grid. The Excerpt page, both Recent interfaces and
 /// the Command Panel show the same card with the same menu, so they all come
 /// through here instead of each building their own.
@@ -18,6 +26,7 @@ struct ExcerptListCardGrid: View {
     var groupsByRecentSection: Bool = false
     var onPlay: ((ExcerptListSummary) -> Void)? = nil
     let onOpen: (ExcerptListSummary) -> Void
+    @State private var actionRelay = ExcerptListCardActionRelay()
 
     private var sections: [(section: RecentTimeSection, items: [ExcerptListSummary])] {
         RecentTimeSection.group(summaries, timestamp: \.list.recentPlayedAt)
@@ -39,11 +48,18 @@ struct ExcerptListCardGrid: View {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
+        let _ = {
+            actionRelay.appState = appState
+            actionRelay.onOpen = onOpen
+            actionRelay.onPlay = onPlay ?? onOpen
+            actionRelay.openContextMenu = openContextMenu
+        }()
         let grouped = groupsByRecentSection ? sections : []
         let orderedSummaries = groupsByRecentSection ? grouped.flatMap(\.items) : summaries
         let gridSections: [LibraryGridSection]? = groupsByRecentSection
             ? grouped.map { LibraryGridSection(id: $0.section.rawValue, title: $0.section.localizedTitle, itemCount: $0.items.count) }
             : nil
+        let showsViewInExcerpt = groupsByRecentSection && layerContext.layer == .workbenchPage
 
         return LibraryOverviewGrid(
             items: orderedSummaries,
@@ -52,20 +68,14 @@ struct ExcerptListCardGrid: View {
             itemTitle: \.list.name
         ) { summary in
             let cardID = String(summary.id)
-            let onViewInExcerpt: (() -> Void)? = (groupsByRecentSection && layerContext.layer == .workbenchPage)
-                ? { appState.openRecentExcerptListInExcerpt(id: summary.id) }
-                : nil
             ExcerptListCard(
                 summary: summary,
                 highlight: highlight,
                 isSelected: highlight.isSelected(cardID),
-                onOpen: { onOpen(summary) },
-                onPlay: { (onPlay ?? onOpen)(summary) },
-                onViewInExcerpt: onViewInExcerpt,
-                onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
-                onDelete: { appState.requestExcerptListDeletion(of: summary) },
-                openContextMenu: openContextMenu
+                showsViewInExcerpt: showsViewInExcerpt,
+                actionRelay: actionRelay
             )
+            .equatable()
             .id(cardID)
         }
         .workbenchMediaGridAccessibility(
@@ -128,7 +138,7 @@ struct ExcerptListCardGrid: View {
     }
 }
 
-private struct ExcerptListCard: View {
+private struct ExcerptListCard: View, Equatable {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
@@ -137,14 +147,18 @@ private struct ExcerptListCard: View {
     let summary: ExcerptListSummary
     let highlight: CardHighlightModel
     let isSelected: Bool
-    let onOpen: () -> Void
-    let onPlay: () -> Void
-    let onViewInExcerpt: (() -> Void)?
-    let onEdit: () -> Void
-    let onDelete: () -> Void
-    let openContextMenu: ([LibraryCardContextMenuItem], CGPoint, String) -> Void
+    let showsViewInExcerpt: Bool
+    let actionRelay: ExcerptListCardActionRelay
 
     @State private var moreMenuAnchor = MenuAnchorHandle()
+
+    static func == (lhs: ExcerptListCard, rhs: ExcerptListCard) -> Bool {
+        lhs.summary == rhs.summary
+            && lhs.isSelected == rhs.isSelected
+            && lhs.showsViewInExcerpt == rhs.showsViewInExcerpt
+            && lhs.highlight === rhs.highlight
+            && lhs.actionRelay === rhs.actionRelay
+    }
 
     private var cardID: String {
         String(summary.id)
@@ -159,60 +173,55 @@ private struct ExcerptListCard: View {
     }
 
     var body: some View {
-        CardPointerHoverScope(model: highlight, cardID: cardID) { isPointerHovered in
-            LibraryOverviewCardSurface(
-                isSelected: isSelected,
-                isHovered: isPointerHovered && !isSelected,
-                animatesHover: highlight.animatesHoverBackground,
-                accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-                onHoverChange: { highlight.noteHover($0, id: cardID) },
-                rightClickEnabled: allowsCardMenu,
-                onRightClick: allowsCardMenu ? { point in
-                    highlight.notePress(id: cardID)
-                    openContextMenu(contextMenuItems, point, cardID)
-                } : nil,
-                action: {
-                    PointerHoverSession.resyncHoverForMenuRelay(
-                        on: layerContext.layer,
-                        in: interfaceLayers
-                    )
-                    highlight.notePress(id: cardID)
-                    onOpen()
-                },
-                onAccessibilityActivate: {
-                    onOpen()
-                }
-            ) {
-                LibraryOverviewCardContent(
-                    title: summary.list.name,
-                    description: summary.list.description
-                ) {
-                    cover(isMoreButtonVisible: allowsCardMenu && (isPointerHovered || isMoreMenuOpen))
-                }
-            }
-            .accessibilityLabel(summary.list.name)
-        }
-    }
-
-    private func cover(isMoreButtonVisible: Bool) -> some View {
-        LibraryCoverFrame(clipsToCornerRadius: false) {
-            ExcerptListCoverView(coverPath: summary.list.coverPath) {
-                LibraryCoverBadge(
-                    text: summary.cueCount == 1
-                        ? L("excerpt.cue_count.one")
-                        : L("excerpt.cue_count.other", summary.cueCount)
+        LibraryOverviewCardSurface(
+            highlight: highlight,
+            cardID: cardID,
+            isSelected: isSelected,
+            isMoreMenuOpen: isMoreMenuOpen,
+            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+            moreAccessibilityNodeID: allowsCardMenu ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+            moreMenuAnchor: allowsCardMenu ? moreMenuAnchor : nil,
+            rightClickEnabled: allowsCardMenu,
+            onRightClick: allowsCardMenu ? { point in
+                highlight.notePress(id: cardID)
+                actionRelay.openContextMenu(contextMenuItems, point, cardID)
+            } : nil,
+            onOpenMoreMenu: allowsCardMenu ? {
+                highlight.notePress(id: cardID)
+                toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
+            } : nil,
+            onAccessibilityActivateMoreMenu: allowsCardMenu ? {
+                toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
+            } : nil,
+            action: {
+                PointerHoverSession.resyncHoverForMenuRelay(
+                    on: layerContext.layer,
+                    in: interfaceLayers
                 )
+                highlight.notePress(id: cardID)
+                actionRelay.onOpen(summary)
+            },
+            onAccessibilityActivate: {
+                actionRelay.onOpen(summary)
             }
-            .allowsHitTesting(false)
+        ) {
+            LibraryOverviewCardContent(
+                title: summary.list.name,
+                description: summary.list.description
+            ) {
+                LibraryCoverFrame(clipsToCornerRadius: false) {
+                    ExcerptListCoverView(coverPath: summary.list.coverPath) {
+                        LibraryCoverBadge(
+                            text: summary.cueCount == 1
+                                ? L("excerpt.cue_count.one")
+                                : L("excerpt.cue_count.other", summary.cueCount)
+                        )
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
         }
-        .libraryCoverMoreOverlay(
-            isVisible: isMoreButtonVisible, isOpen: isMoreMenuOpen, isCardSelected: isSelected,
-            accessibilityNodeID: allowsCardMenu ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
-            anchor: allowsCardMenu ? moreMenuAnchor : nil,
-            onHoverChange: { highlight.noteActionButtonHover($0, id: cardID) },
-            onAccessibilityActivate: allowsCardMenu ? { toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) } : nil,
-            action: allowsCardMenu ? { highlight.notePress(id: cardID); toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) } : nil
-        )
+        .accessibilityLabel(summary.list.name)
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
@@ -220,10 +229,12 @@ private struct ExcerptListCard: View {
             for: summary,
             includesPlaybackAction: true,
             includesShortcutActions: false,
-            onPlay: onPlay,
-            onViewInExcerpt: onViewInExcerpt,
-            onEdit: onEdit,
-            onDelete: onDelete
+            onPlay: { actionRelay.onPlay(summary) },
+            onViewInExcerpt: showsViewInExcerpt
+                ? { actionRelay.appState?.openRecentExcerptListInExcerpt(id: summary.id) }
+                : nil,
+            onEdit: { actionRelay.appState?.excerpt.presentEditExcerptListEditor(summary.list) },
+            onDelete: { actionRelay.appState?.requestExcerptListDeletion(of: summary) }
         )
     }
 }

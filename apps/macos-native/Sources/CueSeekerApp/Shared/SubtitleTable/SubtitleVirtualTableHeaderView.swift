@@ -34,10 +34,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         true
     }
 
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
-    }
-
     override func cursorUpdate(with event: NSEvent) {
         AppPointerShape.restate(in: window)
     }
@@ -61,6 +57,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
         if window == nil {
             hideDisplayTitleTooltip()
         }

@@ -131,6 +131,7 @@ final class InterfaceLayerRegistry: ObservableObject {
         let normalized = region.flatMap { !$0.windowRect.isNull && !$0.windowRect.isEmpty ? $0 : nil }
         guard windowOcclusionRegions[key] != normalized else { return }
         if let normalized { windowOcclusionRegions[key] = normalized } else { windowOcclusionRegions.removeValue(forKey: key) }
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         Task { @MainActor [weak self] in
             guard let self else { return }
             PointerHoverSession.evaluateExposedWindows(for: self.tooltipSurface)
@@ -165,6 +166,8 @@ final class InterfaceLayerRegistry: ObservableObject {
         guard openLayers.contains(layer) != isOpen else {
             return
         }
+        PointerHoverSession.invalidateTopmostWindowCache()
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         let isFullWindowSwitch = layer == .playbackPage || layer == .playbackOverlay
         if isOpen {
             openLayers.insert(layer)
@@ -279,6 +282,8 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// can leave a menu registered forever.
     func registerOpenMenu(ownedBy owner: InterfaceLayer) -> OpenMenuToken {
         openMenuCounts[owner, default: 0] += 1
+        PointerHoverSession.invalidateTopmostWindowCache()
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         syncHoverFreezeStates()
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves(for: tooltipSurface)
         return OpenMenuToken(registry: self, owner: owner)
@@ -289,6 +294,8 @@ final class InterfaceLayerRegistry: ObservableObject {
             return
         }
         openMenuCounts[owner] = count <= 1 ? nil : count - 1
+        PointerHoverSession.invalidateTopmostWindowCache()
+        (window as? CueSeekerWindow)?.invalidateHoverGeometry()
         finishOverlayTransition(
             canUnsuppress: isOpen(owner) && !isFrozen(owner)
         )

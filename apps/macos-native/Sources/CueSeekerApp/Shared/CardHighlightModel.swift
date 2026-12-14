@@ -348,65 +348,6 @@ final class CardHighlightModel: ObservableObject {
     }
 }
 
-/// Subscribes a single cover card to pointer-hover transitions for `cardID`
-/// without invalidating its owning page, grid, or sibling cards.
-struct CardPointerHoverScope<Content: View>: View {
-    private final class SubscriptionBox {
-        var subscription: CardHighlightModel.HoverSubscription?
-    }
-
-    let model: CardHighlightModel
-    let cardID: String
-    @ViewBuilder let content: (_ isPointerHovered: Bool) -> Content
-
-    @State private var isPointerHovered: Bool
-    @State private var subscriptionBox = SubscriptionBox()
-
-    init(
-        model: CardHighlightModel,
-        cardID: String,
-        @ViewBuilder content: @escaping (_ isPointerHovered: Bool) -> Content
-    ) {
-        self.model = model
-        self.cardID = cardID
-        self.content = content
-        _isPointerHovered = State(initialValue: model.isPointerHovered(cardID))
-    }
-
-    private var effectiveIsPointerHovered: Bool {
-        // Read `@State` unconditionally so SwiftUI always registers the body
-        // dependency even before `.onAppear` establishes the subscription.
-        let stateHovered = isPointerHovered
-        if let subscription = subscriptionBox.subscription,
-           subscription.matches(model: model, cardID: cardID)
-        {
-            return stateHovered
-        }
-        return model.isPointerHovered(cardID)
-    }
-
-    var body: some View {
-        content(effectiveIsPointerHovered)
-            .onAppear { rebind() }
-            .onChange(of: cardID) { _ in rebind() }
-            .onChange(of: ObjectIdentifier(model)) { _ in rebind() }
-            .onDisappear {
-                subscriptionBox.subscription?.cancel()
-                subscriptionBox.subscription = nil
-            }
-    }
-
-    private func rebind() {
-        subscriptionBox.subscription?.cancel()
-        let current = model.isPointerHovered(cardID)
-        if isPointerHovered != current { isPointerHovered = current }
-        let hoveredBinding = $isPointerHovered
-        subscriptionBox.subscription = model.subscribeHover(for: cardID) { hovered in
-            if hoveredBinding.wrappedValue != hovered { hoveredBinding.wrappedValue = hovered }
-        }
-    }
-}
-
 /// Hosts an isolated `CardHighlightModel` bound to the owning view subtree's
 /// lifetime so switching sub-interfaces never races `reset()` against mounted
 /// cards' hover sessions.

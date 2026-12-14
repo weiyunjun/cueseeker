@@ -542,16 +542,24 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
 }
 
 private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table: View>: View {
+    private final class ChromeGenerationBox { var value: UInt64 = 0 }
+
     @ObservedObject var scrollState: DetailChromeScrollState
     let pageScrollbar: WorkbenchPageScrollbar
     let summary: Summary
     let toolbar: Toolbar
     let table: Table
+    @State private var chromeGenerationBox = ChromeGenerationBox()
 
     var body: some View {
+        let generation: UInt64 = {
+            chromeGenerationBox.value &+= 1
+            return chromeGenerationBox.value
+        }()
         SchemaWorkbenchDetailMotionHost(
             motionState: scrollState.motion,
-            pageScrollbar: pageScrollbar
+            pageScrollbar: pageScrollbar,
+            chromeGeneration: generation
         ) {
             table
             summary
@@ -567,22 +575,26 @@ private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table
 private struct SchemaWorkbenchDetailMotionHost<Content: View>: View {
     @ObservedObject var motionState: DetailChromeScrollMotionState
     let pageScrollbar: WorkbenchPageScrollbar
+    let chromeGeneration: UInt64
     let content: Content
 
     init(
         motionState: DetailChromeScrollMotionState,
         pageScrollbar: WorkbenchPageScrollbar,
+        chromeGeneration: UInt64,
         @ViewBuilder content: () -> Content
     ) {
         self.motionState = motionState
         self.pageScrollbar = pageScrollbar
+        self.chromeGeneration = chromeGeneration
         self.content = content()
     }
 
     var body: some View {
         SchemaWorkbenchDetailPageLayout(
             pageScrollbar: pageScrollbar,
-            fallbackScrollShiftY: motionState.visualSummaryShiftY
+            fallbackScrollShiftY: motionState.visualSummaryShiftY,
+            chromeGeneration: chromeGeneration
         ) {
             content
         }
@@ -590,13 +602,19 @@ private struct SchemaWorkbenchDetailMotionHost<Content: View>: View {
 }
 
 private struct SchemaWorkbenchDetailPageLayout: Layout {
+    struct Cache { var chromeGeneration: UInt64 = .max; var contentWidth: CGFloat = -1; var summarySize: CGSize = .zero; var toolbarSize: CGSize = .zero }
+
     let pageScrollbar: WorkbenchPageScrollbar
     let fallbackScrollShiftY: CGFloat
+    let chromeGeneration: UInt64
+
+    func makeCache(subviews _: Subviews) -> Cache { Cache() }
+    func updateCache(_ cache: inout Cache, subviews _: Subviews) {}
 
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews _: Subviews,
-        cache _: inout ()
+        cache _: inout Cache
     ) -> CGSize {
         CGSize(
             width: max(0, proposal.width ?? 0),
@@ -609,7 +627,7 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
         in _: CGRect,
         proposal _: ProposedViewSize,
         subviews _: Subviews,
-        cache _: inout ()
+        cache _: inout Cache
     ) -> CGFloat? {
         nil
     }
@@ -619,7 +637,7 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
         in _: CGRect,
         proposal _: ProposedViewSize,
         subviews _: Subviews,
-        cache _: inout ()
+        cache _: inout Cache
     ) -> CGFloat? {
         nil
     }
@@ -628,7 +646,7 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
         in bounds: CGRect,
         proposal _: ProposedViewSize,
         subviews: Subviews,
-        cache _: inout ()
+        cache: inout Cache
     ) {
         guard subviews.count >= 3, bounds.width > 1, bounds.height > 1 else { return }
         let leadingInset = WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
@@ -637,19 +655,17 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
         let contentWidth = max(0, bounds.width - leadingInset - trailingInset)
         let contentX = bounds.minX + leadingInset
 
-        let summarySize = subviews[1].sizeThatFits(
-            ProposedViewSize(width: contentWidth, height: nil)
-        )
-        let toolbarSize = subviews[2].sizeThatFits(
-            ProposedViewSize(width: contentWidth, height: nil)
-        )
-        pageScrollbar.recordMeasuredExternalChromeMetrics(
-            SubtitleTableExternalChromeMetrics(
-                scrollableHeaderHeight: summarySize.height,
-                pinnedHeaderHeight: toolbarSize.height,
-                bottomInset: 0
+        let summarySize: CGSize, toolbarSize: CGSize
+        if cache.chromeGeneration == chromeGeneration, abs(cache.contentWidth - contentWidth) < 0.01 {
+            (summarySize, toolbarSize) = (cache.summarySize, cache.toolbarSize)
+        } else {
+            summarySize = subviews[1].sizeThatFits(ProposedViewSize(width: contentWidth, height: nil))
+            toolbarSize = subviews[2].sizeThatFits(ProposedViewSize(width: contentWidth, height: nil))
+            cache = Cache(chromeGeneration: chromeGeneration, contentWidth: contentWidth, summarySize: summarySize, toolbarSize: toolbarSize)
+            pageScrollbar.recordMeasuredExternalChromeMetrics(
+                SubtitleTableExternalChromeMetrics(scrollableHeaderHeight: summarySize.height, pinnedHeaderHeight: toolbarSize.height, bottomInset: 0)
             )
-        )
+        }
 
         let tableHeight = max(0, bounds.height - bottomPadding)
         subviews[0].place(

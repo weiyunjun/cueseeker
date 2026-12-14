@@ -94,6 +94,17 @@ class CueSeekerWindow: NSWindow {
     private var didStartWindowChromeDragDuringSendEvent = false
     private(set) var isPerformingWindowDrag = false
     private(set) var isLiveResizing = false
+    private(set) var hoverGeometryGeneration: UInt64 = 0
+    private(set) var isMouseInsideTrackingArea = false
+
+    @MainActor
+    func invalidateHoverGeometry() {
+        hoverGeometryGeneration &+= 1
+    }
+
+    override func enableCursorRects() {}
+    override func resetCursorRects() {}
+    override func invalidateCursorRects(for view: NSView) {}
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
     /// Returns true when pre-dispatch intercepted an active modal/recording session.
     var onPreDispatchMouseDown: ((NSEvent) -> Bool)?
@@ -152,10 +163,12 @@ class CueSeekerWindow: NSWindow {
               MainActor.assumeIsolated({ onBeginAnimatedFrameTransition(frame.size, frameRect.size) })
         else {
             super.setFrame(frameRect, display: flag, animate: animateFlag)
+            MainActor.assumeIsolated { invalidateHoverGeometry() }
             return
         }
         super.setFrame(frameRect, display: flag, animate: true)
         MainActor.assumeIsolated {
+            invalidateHoverGeometry()
             onEndAnimatedFrameTransition(frame.size)
         }
     }
@@ -183,6 +196,7 @@ class CueSeekerWindow: NSWindow {
         )
         isReleasedWhenClosed = false
         super.acceptsMouseMovedEvents = true
+        disableCursorRects()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleApplicationWillResignActive(_:)),
@@ -277,6 +291,8 @@ class CueSeekerWindow: NSWindow {
             isPerformingWindowDrag = true
         }
         TooltipCenter.shared.hideImmediately(for: tooltipSurface)
+        invalidateHoverGeometry()
+        pointerController.invalidateAppliedCursorShape()
         WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
         onWindowChromeDragChanged?(true, isResize)
     }
@@ -288,6 +304,8 @@ class CueSeekerWindow: NSWindow {
         } else {
             isPerformingWindowDrag = false
         }
+        invalidateHoverGeometry()
+        pointerController.invalidateAppliedCursorShape()
         WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
         PointerHoverSession.invalidateTopmostWindowCache()
         let remainingButtonsMask = Int(NSEvent.pressedMouseButtons)
@@ -307,6 +325,8 @@ class CueSeekerWindow: NSWindow {
 
     @objc private func handleApplicationWillResignActive(_ notification: Notification) {
         MainActor.assumeIsolated {
+            isMouseInsideTrackingArea = false
+            pointerController.invalidateAppliedCursorShape()
             if isKeyWindow {
                 captureFocusStateBeforeResign()
             }
@@ -350,6 +370,8 @@ class CueSeekerWindow: NSWindow {
 
     override func resignKey() {
         MainActor.assumeIsolated {
+            isMouseInsideTrackingArea = false
+            pointerController.invalidateAppliedCursorShape()
             captureFocusStateBeforeResign()
             keyboardActivationState.reset()
             onResignKey?()
@@ -709,7 +731,15 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
+    func handleRootTrackingMouseEntered(_ event: NSEvent) {
+        isMouseInsideTrackingArea = true
+        PointerHoverSession.invalidateTopmostWindowCache()
+        handleRootTrackingPointerEvent(event)
+    }
+
+    @MainActor
     func handleRootTrackingPointerEvent(_ event: NSEvent, respectDispatchGuard: Bool = false) {
+        isMouseInsideTrackingArea = true
         guard !respectDispatchGuard || !isDispatchingSendEventMouseMove, !isWindowChromeDragging else { return }
         _ = PointerHoverScrollState.shared.notePointerMoved(
             atScreenLocation: NSEvent.mouseLocation,
@@ -721,6 +751,7 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func handleRootTrackingMouseExited(_ event: NSEvent) {
+        isMouseInsideTrackingArea = false
         guard !PointerHoverSession.hasActivePress(in: self), !isWindowChromeDragging else { return }
         PointerHoverSession.invalidateTopmostWindowCache()
         if PointerHoverSession.isTopmostWindowOwner(self) {
@@ -759,6 +790,7 @@ class CueSeekerWindow: NSWindow {
                 super.sendEvent(event)
                 isDispatchingSendEventMouseMove = false
                 MainActor.assumeIsolated {
+                    isMouseInsideTrackingArea = true
                     handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
                 }
             } else if event.type == .keyDown {
@@ -795,6 +827,7 @@ class CueSeekerWindow: NSWindow {
         }
         var didInterceptInPreDispatch = false
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            PointerHoverSession.invalidateTopmostWindowCache()
             MenuHighlightModel.clearArmedNonPointerMenuOpen()
             if !isSizeTransitionFrozen() {
                 didInterceptInPreDispatch = onPreDispatchMouseDown?(event) ?? false
@@ -1011,6 +1044,11 @@ class CueSeekerWindow: NSWindow {
     @MainActor
     private func handleMouseDraggedSync(for event: NSEvent) {
         let mask = Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit
+        if PointerHoverSession.hasActiveScrollbarDrag(in: self) {
+            PointerHoverSession.updateScrollbarDragMaskIfNeeded(in: self, buttonMask: mask)
+            onPointerDragged?()
+            return
+        }
         PointerHoverSession.handleWindowMouseDragged(in: self, at: event.locationInWindow, buttonMask: mask)
         if PointerHoverSession.pressState(in: self)?.isContinuousTextDragLiveHoverActive == true {
             CardHighlightModel.syncAllForPointerStateChange()

@@ -26,115 +26,11 @@ struct LibraryCoverBadge: View {
     }
 }
 
-struct LibraryCoverMoreButton: View {
-    @Environment(\.interfaceLayerContext) private var layerContext
-    let isVisible: Bool
-    let isOpen: Bool
-    var accessibilityNodeID: String? = nil
-    let anchor: MenuAnchorHandle
-    var onHoverChange: (Bool) -> Void = { _ in }
-    var onPressChange: (Bool) -> Void = { _ in }
-    var onAccessibilityActivate: (() -> Void)? = nil
-    let action: () -> Void
-
-    @State private var isButtonHovered = false
-
-    var body: some View {
-        WorkbenchIconButton(
-            icon: .dotsThree,
-            iconWeight: .fill,
-            isOpen: isOpen,
-            surface: .coverOverlay,
-            isFrozen: layerContext.isFrozen && !isOpen,
-            isRevealed: isVisible,
-            accessibilityNodeID: accessibilityNodeID,
-            onHoverChange: { hovered in
-                isButtonHovered = hovered
-                onHoverChange(hovered && isVisible)
-            },
-            onPressChange: onPressChange,
-            onAccessibilityActivate: onAccessibilityActivate,
-            action: action
-        )
-        .background(MenuAnchorProbe(handle: anchor))
-        .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
-        .padding(.bottom, WorkbenchLibraryMetrics.timeBadgeInset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .onChange(of: isVisible) { visible in
-            onHoverChange(isButtonHovered && visible)
-        }
-        .onDisappear { isButtonHovered = false }
-    }
-}
-
-private struct LazyLibraryCoverMoreOverlayModifier: ViewModifier {
-    let isVisible: Bool
-    let isOpen: Bool
-    let isCardSelected: Bool
-    let accessibilityNodeID: String?
-    let anchor: MenuAnchorHandle?
-    let onHoverChange: (Bool) -> Void
-    let onAccessibilityActivate: (() -> Void)?
-    let action: (() -> Void)?
-
-    @State private var isPressActive = false
-
-    func body(content: Content) -> some View {
-        let shouldMount = anchor != nil && action != nil && (isVisible || isOpen || isCardSelected || isPressActive)
-        content.overlay(alignment: .bottomTrailing) {
-            if shouldMount, let anchor, let action {
-                LibraryCoverMoreButton(
-                    isVisible: isVisible,
-                    isOpen: isOpen,
-                    accessibilityNodeID: accessibilityNodeID,
-                    anchor: anchor,
-                    onHoverChange: onHoverChange,
-                    onPressChange: { isPressActive = $0 },
-                    onAccessibilityActivate: onAccessibilityActivate,
-                    action: action
-                )
-            }
-        }
-    }
-}
-
-extension View {
-    func libraryCoverMoreOverlay(
-        isVisible: Bool,
-        isOpen: Bool,
-        isCardSelected: Bool = false,
-        accessibilityNodeID: String? = nil,
-        anchor: MenuAnchorHandle?,
-        onHoverChange: @escaping (Bool) -> Void = { _ in },
-        onAccessibilityActivate: (() -> Void)? = nil,
-        action: (() -> Void)?
-    ) -> some View {
-        modifier(LazyLibraryCoverMoreOverlayModifier(
-            isVisible: isVisible,
-            isOpen: isOpen,
-            isCardSelected: isCardSelected,
-            accessibilityNodeID: accessibilityNodeID,
-            anchor: anchor,
-            onHoverChange: onHoverChange,
-            onAccessibilityActivate: onAccessibilityActivate,
-            action: action
-        ))
-    }
-}
-
 struct LibraryCoverWithProgress: View {
     let coverPath: String?
     let coverRevision: String?
     let positionMilliseconds: Int
     let duration: Double?
-    var showsMoreButton: Bool = false
-    var isMoreMenuOpen: Bool = false
-    var isCardSelected: Bool = false
-    var moreButtonNodeID: String? = nil
-    var moreMenuAnchor: MenuAnchorHandle? = nil
-    var onMoreHoverChange: (Bool) -> Void = { _ in }
-    var onToggleMoreMenu: (() -> Void)? = nil
-    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     private var presentation: LibraryCoverProgressPresentation {
         LibraryCoverProgressPresentation(positionMilliseconds: positionMilliseconds, duration: duration)
@@ -152,11 +48,6 @@ struct LibraryCoverWithProgress: View {
             }
             .allowsHitTesting(false)
         }
-        .libraryCoverMoreOverlay(
-            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, isCardSelected: isCardSelected, accessibilityNodeID: moreButtonNodeID,
-            anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
-            onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
-        )
     }
 }
 
@@ -215,14 +106,6 @@ struct LibraryCoverWithBadge: View {
     let coverPath: String?
     let coverRevision: String?
     let badgeText: String
-    var showsMoreButton: Bool = false
-    var isMoreMenuOpen: Bool = false
-    var isCardSelected: Bool = false
-    var moreButtonNodeID: String? = nil
-    var moreMenuAnchor: MenuAnchorHandle? = nil
-    var onMoreHoverChange: (Bool) -> Void = { _ in }
-    var onToggleMoreMenu: (() -> Void)? = nil
-    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     var body: some View {
         LibraryCoverFrame(clipsToCornerRadius: false) {
@@ -231,16 +114,12 @@ struct LibraryCoverWithBadge: View {
             }
             .allowsHitTesting(false)
         }
-        .libraryCoverMoreOverlay(
-            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, isCardSelected: isCardSelected, accessibilityNodeID: moreButtonNodeID,
-            anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
-            onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
-        )
     }
 }
 
 struct LibraryCachedCoverImage<Overlay: View>: View {
     @Environment(\.isLibraryCoverDecodeActive) private var isCoverDecodeActive
+    @Environment(\.hidesCoverPlaceholderIcon) private var hidesCoverPlaceholderIcon
     let coverPath: String?
     let coverRevision: String?
     var imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
@@ -318,32 +197,42 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     }
 
     var body: some View {
+        let resolvedKey = key
+        let resolvedImage = currentImage
+        let isLoading = resolvedImage == nil && resolvedKey != nil && !isDecodeFailed
         ZStack(alignment: .bottomLeading) {
-            if let currentImage {
-                LibraryCoverFillImage(
-                    image: currentImage,
-                    verticalAlignment: imageVerticalAlignment,
-                    progressFraction: progressFraction
-                )
-                overlay
-            } else if key != nil && !isDecodeFailed {
-                Color.clear
-            } else {
-                defaultCover
-                overlay
+            LibraryCoverFillImage(
+                image: resolvedImage,
+                verticalAlignment: imageVerticalAlignment,
+                progressFraction: isLoading ? nil : progressFraction,
+                showsPlaceholderBackground: !isLoading
+            )
+            if resolvedImage == nil && !isLoading && !hidesCoverPlaceholderIcon {
+                AppCoverPlaceholderIconView(icon: placeholderIcon)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            overlay
+                .opacity(isLoading ? 0 : 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: LoadTaskTrigger(key: key, isActive: isCoverDecodeActive)) {
-            await loadImage(for: key, isDecodeActive: isCoverDecodeActive)
+        .background {
+            if isLoading {
+                Color.clear
+                    .task(id: LoadTaskTrigger(key: resolvedKey, isActive: isCoverDecodeActive)) {
+                        await loadImage(for: resolvedKey, isDecodeActive: isCoverDecodeActive)
+                    }
+            }
+        }
+        .onChange(of: resolvedKey) { nextKey in
+            if nextKey == nil || loadedImage?.key != nextKey {
+                activeRequestID = nil
+                if loadedImage?.key != nextKey { loadedImage = nil }
+                if loadFailed { loadFailed = false }
+            }
         }
         .onDisappear {
             activeRequestID = nil
         }
-    }
-
-    private var defaultCover: some View {
-        LibraryDefaultCoverPlaceholderView(icon: placeholderIcon, progressFraction: progressFraction)
     }
 
     @MainActor

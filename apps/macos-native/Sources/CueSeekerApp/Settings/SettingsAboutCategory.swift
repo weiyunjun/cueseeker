@@ -305,8 +305,9 @@ private final class SettingsPointerCursorAreaNSView: NSView, PointerShapeProvidi
         true
     }
 
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        AppPointerShape.syncPointerShapeTarget(self)
     }
 
     override func cursorUpdate(with event: NSEvent) {
