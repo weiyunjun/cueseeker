@@ -680,6 +680,7 @@ public struct CompleteLibraryFolderSummaryPresentation: Equatable, Sendable, Ide
     public let coverPath: String?
     public let coverRevision: String?
     public let episodeCount: Int
+    public let subtitleCount: Int
     public let indexedAt: String?
 
     public var id: String {
@@ -692,6 +693,7 @@ public struct CompleteLibraryFolderSummaryPresentation: Equatable, Sendable, Ide
         coverPath: String?,
         coverRevision: String?,
         episodeCount: Int,
+        subtitleCount: Int = 0,
         indexedAt: String? = nil
     ) {
         self.folderPath = folderPath
@@ -699,6 +701,7 @@ public struct CompleteLibraryFolderSummaryPresentation: Equatable, Sendable, Ide
         self.coverPath = coverPath
         self.coverRevision = coverRevision
         self.episodeCount = episodeCount
+        self.subtitleCount = subtitleCount
         self.indexedAt = indexedAt
     }
 
@@ -709,6 +712,7 @@ public struct CompleteLibraryFolderSummaryPresentation: Equatable, Sendable, Ide
             coverPath: path,
             coverRevision: revision,
             episodeCount: episodeCount,
+            subtitleCount: subtitleCount,
             indexedAt: indexedAt
         )
     }
@@ -730,6 +734,8 @@ public enum LibrarySortOrder: String, CaseIterable, Identifiable, Sendable {
     case oldestAdded = "oldest_added"
     case fewestVideos = "fewest_videos"
     case mostVideos = "most_videos"
+    case fewestSubtitles = "fewest_subtitles"
+    case mostSubtitles = "most_subtitles"
 
     public var id: String { rawValue }
 }
@@ -1022,13 +1028,14 @@ extension Array where Element == CompleteLibraryFolderSummaryPresentation {
             .map(\.folder)
         case .latestAdded:
             return Array(sorted(by: .oldestAdded, selectedRoots: selectedRoots).reversed())
-        case .fewestVideos, .mostVideos:
-            let prefersMost = order == .mostVideos
+        case .fewestVideos, .mostVideos, .fewestSubtitles, .mostSubtitles:
+            let usesSubtitles = order == .fewestSubtitles || order == .mostSubtitles
+            let prefersMost = order == .mostVideos || order == .mostSubtitles
             return sorted { lhs, rhs in
-                if lhs.episodeCount != rhs.episodeCount {
-                    return prefersMost
-                        ? lhs.episodeCount > rhs.episodeCount
-                        : lhs.episodeCount < rhs.episodeCount
+                let lhsCount = usesSubtitles ? lhs.subtitleCount : lhs.episodeCount
+                let rhsCount = usesSubtitles ? rhs.subtitleCount : rhs.episodeCount
+                if lhsCount != rhsCount {
+                    return prefersMost ? lhsCount > rhsCount : lhsCount < rhsCount
                 }
                 return MediaSorting.compareFolders(
                     lhsPath: lhs.folderPath,

@@ -413,6 +413,8 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     let searchOptions = SearchSortOrder.workbenchSortOptions
     #expect(searchOptions.map(\.id) == [
         SearchSortOrder.default.rawValue,
+        SearchSortOrder.shortestDuration.rawValue,
+        SearchSortOrder.longestDuration.rawValue,
         SearchSortOrder.fewestCharacters.rawValue,
         SearchSortOrder.mostCharacters.rawValue,
     ])
@@ -430,6 +432,8 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     #expect(excerptOptions.map(\.id) == [
         ExcerptSortOrder.earliestDateAdded.rawValue,
         ExcerptSortOrder.latestDateAdded.rawValue,
+        ExcerptSortOrder.shortestDuration.rawValue,
+        ExcerptSortOrder.longestDuration.rawValue,
         ExcerptSortOrder.fewestCharacters.rawValue,
         ExcerptSortOrder.mostCharacters.rawValue,
     ])
@@ -442,6 +446,22 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
         excerptOptions.resolvedSortTitle(for: "unknown-sort-id")
             == ExcerptSortOrder.earliestDateAdded.title
     )
+
+    let libraryOptions = LibrarySortOrder.workbenchSortOptions
+    #expect(libraryOptions.map(\.id) == [
+        LibrarySortOrder.default.rawValue,
+        LibrarySortOrder.latestAdded.rawValue,
+        LibrarySortOrder.oldestAdded.rawValue,
+        LibrarySortOrder.fewestVideos.rawValue,
+        LibrarySortOrder.mostVideos.rawValue,
+        LibrarySortOrder.fewestSubtitles.rawValue,
+        LibrarySortOrder.mostSubtitles.rawValue,
+    ])
+    for order in LibrarySortOrder.allCases {
+        #expect(
+            libraryOptions.resolvedSortTitle(for: order.rawValue) == order.title
+        )
+    }
 
     let emptyOptions: [SchemaWorkbenchSortOption] = []
     #expect(

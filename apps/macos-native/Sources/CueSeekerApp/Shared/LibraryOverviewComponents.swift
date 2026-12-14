@@ -223,7 +223,10 @@ struct WorkbenchOverviewActionBarLayout: Layout {
                 statusSubview.place(
                     at: CGPoint(x: bounds.minX, y: statusY),
                     anchor: .topLeading,
-                    proposal: ProposedViewSize(statusSize)
+                    proposal: ProposedViewSize(
+                        width: min(statusSize.width, max(0, bounds.width)),
+                        height: statusSize.height
+                    )
                 )
             } else {
                 let statusY = bounds.minY
@@ -2757,6 +2760,8 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     private var isEffectivelyLayerFrozen: Bool { layerContext.isFrozen || interfaceLayers?.isFrozen(layerContext.layer) == true }
     private var isMoreFrozen: Bool { isEffectivelyCovered || (isEffectivelyLayerFrozen && !spec.chromeKind.isMoreMenuOpen) }
 
+    var showsMoreButtonForBadgeMask: Bool { isCoverMode && showsMoreButton }
+
     private var showsMoreButton: Bool {
         guard spec.chromeKind.hasMoreButton else { return false }
         switch spec.chromeKind {
@@ -2966,7 +2971,10 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         )
         guard let rootLayer = layer else { return }
         let needsFocusRing = spec.showsFocusRingOverlay && isCardFocused, needsMore = showsMoreButton
-        guard needsFocusRing || needsMore || cardFocusRingLayer?.isHidden == false || moreBgLayer?.isHidden == false else { return }
+        guard needsFocusRing || needsMore || cardFocusRingLayer?.isHidden == false || moreBgLayer?.isHidden == false else {
+            syncCoverBadgeMask()
+            return
+        }
         let palette = (needsFocusRing || needsMore) ? WorkbenchCardVisualPalette.resolve(for: self, cached: &cachedPalette, force: forceColors) : nil
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if needsFocusRing, let palette {
@@ -2978,6 +2986,21 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         }
         syncMoreButtonLayers(on: rootLayer, palette: palette)
         CATransaction.commit()
+        syncCoverBadgeMask()
+    }
+
+    func syncCoverBadgeMask() {
+        guard let badgeView = revealBox?.coverBadgeView as? LibraryCoverBadgeNSView else { return }
+        guard isCoverMode, showsMoreButton, window != nil, badgeView.window === window else {
+            if badgeView.hasActiveOcclusionMask {
+                badgeView.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
+            }
+            return
+        }
+        badgeView.applyMoreButtonOcclusion(
+            rectInBadgeView: badgeView.convert(moreButtonRect, from: self),
+            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+        )
     }
 
     private func syncMoreButtonLayers(on rootLayer: CALayer, palette: WorkbenchCardVisualPalette?) {
@@ -3125,6 +3148,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     }
 
     func dismantle() {
+        (revealBox?.coverBadgeView as? LibraryCoverBadgeNSView)?.applyMoreButtonOcclusion(rectInBadgeView: nil, cornerRadius: 0)
         highlightSubscription?.cancel(); highlightSubscription = nil
         boundMoreAnchor?.unbind(view: self); boundMoreAnchor = nil
         hoverSession?.onHoverWindowPoint = nil; hoverSession?.handleViewDisappeared(); hoverSession = nil

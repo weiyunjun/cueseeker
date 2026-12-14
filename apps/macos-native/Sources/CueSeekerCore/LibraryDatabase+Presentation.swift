@@ -284,95 +284,134 @@ extension LibraryDatabase {
             return []
         }
 
-        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
-            column: "lvr.subtitle_path",
+        return try database.withReadTransaction {
+            let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+                column: "lvr.subtitle_path",
+                count: pathPrefixes.count
+            )
+            let subtitleCountsByFolderPath = try pairedSubtitleCountsByFolderPath(
+                pathPrefixes: pathPrefixes,
+                lvrScopeCondition: scopeCondition
+            )
+            let statement = try database.prepare(
+                """
+                SELECT lvr.folder_path, lvr.folder_title, COUNT(*) AS episode_count,
+                       COALESCE(ufc.display_cover_path, fvc.display_cover_path),
+                       (
+                           SELECT vc.display_cover_path
+                           FROM library_video_rows first_lvr
+                           JOIN subtitle_files first_sf ON first_sf.id = first_lvr.subtitle_file_id
+                           JOIN video_files first_vf ON first_vf.id = first_lvr.video_file_id
+                           LEFT JOIN video_covers vc ON vc.video_file_id = first_vf.id
+                               AND vc.status = ? AND vc.display_profile_version = ?
+                           WHERE first_lvr.folder_path = lvr.folder_path
+                           ORDER BY first_lvr.video_order ASC, first_lvr.video_path ASC
+                           LIMIT 1
+                       ) AS first_video_cover_path,
+                       COALESCE(ufc.updated_at, fvc.generated_at),
+                       (
+                           SELECT vc.generated_at
+                           FROM library_video_rows first_lvr
+                           JOIN subtitle_files first_sf ON first_sf.id = first_lvr.subtitle_file_id
+                           JOIN video_files first_vf ON first_vf.id = first_lvr.video_file_id
+                           LEFT JOIN video_covers vc ON vc.video_file_id = first_vf.id
+                               AND vc.status = 'generated'
+                               AND vc.display_profile_version = \(LibraryCoverDisplayProfileVersion.current)
+                           WHERE first_lvr.folder_path = lvr.folder_path
+                           ORDER BY first_lvr.video_order ASC, first_lvr.video_path ASC
+                           LIMIT 1
+                       ) AS first_video_cover_revision,
+                       COALESCE(MIN(NULLIF(lf.created_at, '')), MIN(sf.indexed_at)) AS first_indexed_at
+                FROM library_video_rows lvr
+                JOIN subtitle_files sf ON sf.id = lvr.subtitle_file_id
+                JOIN video_files vf ON vf.id = lvr.video_file_id
+                LEFT JOIN library_folders lf ON lf.id = COALESCE(vf.folder_id, sf.folder_id)
+                LEFT JOIN folder_covers fc ON fc.folder_path = lvr.folder_path
+                LEFT JOIN video_covers fvc ON fvc.video_file_id = fc.source_video_file_id
+                    AND fvc.status = ? AND fvc.display_profile_version = ?
+                LEFT JOIN user_folder_covers ufc ON ufc.folder_path = lvr.folder_path
+                WHERE (\(scopeCondition))
+                GROUP BY lvr.folder_path, lvr.folder_title,
+                         ufc.display_cover_path, ufc.updated_at,
+                         fvc.display_cover_path, fvc.generated_at;
+                """
+            )
+
+            try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+            try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
+            try statement.bind(LibraryCoverStatus.generated.rawValue, at: 3)
+            try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 4)
+            try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 5)
+
+            var summaries: [CompleteLibraryFolderSummaryPresentation] = []
+            while try statement.step() {
+                try Task.checkCancellation()
+                let folderPath = statement.stringColumn(0)
+                let folderTitle = MediaSorting.resolvedFolderTitle(
+                    forPath: folderPath,
+                    storedTitle: statement.stringColumn(1)
+                )
+                let folderCoverPath = statement.nullableStringColumn(3)
+                let fallbackCoverPath = statement.nullableStringColumn(4)
+                let coverPath: String?
+                let coverRevision: String?
+                if let folderCoverPath {
+                    coverPath = folderCoverPath
+                    coverRevision = statement.nullableStringColumn(5)
+                } else if let fallbackCoverPath {
+                    coverPath = fallbackCoverPath
+                    coverRevision = statement.nullableStringColumn(6)
+                } else {
+                    coverPath = nil
+                    coverRevision = nil
+                }
+                let firstIndexedAt = statement.nullableStringColumn(7)
+                summaries.append(
+                    CompleteLibraryFolderSummaryPresentation(
+                        folderPath: folderPath,
+                        folderTitle: folderTitle,
+                        coverPath: coverPath,
+                        coverRevision: coverRevision,
+                        episodeCount: max(0, statement.intColumn(2)),
+                        subtitleCount: subtitleCountsByFolderPath[folderPath] ?? 0,
+                        indexedAt: firstIndexedAt
+                    )
+                )
+            }
+            return summaries.sorted(by: .default, selectedRoots: folders)
+        }
+    }
+
+    private func pairedSubtitleCountsByFolderPath(
+        pathPrefixes: [String],
+        lvrScopeCondition: String
+    ) throws -> [String: Int] {
+        let sfScopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
             count: pathPrefixes.count
         )
         let statement = try database.prepare(
             """
-            SELECT lvr.folder_path, lvr.folder_title, COUNT(*) AS episode_count,
-                   COALESCE(ufc.display_cover_path, fvc.display_cover_path),
-                   (
-                       SELECT vc.display_cover_path
-                       FROM library_video_rows first_lvr
-                       JOIN subtitle_files first_sf ON first_sf.id = first_lvr.subtitle_file_id
-                       JOIN video_files first_vf ON first_vf.id = first_lvr.video_file_id
-                       LEFT JOIN video_covers vc ON vc.video_file_id = first_vf.id
-                           AND vc.status = ? AND vc.display_profile_version = ?
-                       WHERE first_lvr.folder_path = lvr.folder_path
-                       ORDER BY first_lvr.video_order ASC, first_lvr.video_path ASC
-                       LIMIT 1
-                   ) AS first_video_cover_path,
-                   COALESCE(ufc.updated_at, fvc.generated_at),
-                   (
-                       SELECT vc.generated_at
-                       FROM library_video_rows first_lvr
-                       JOIN subtitle_files first_sf ON first_sf.id = first_lvr.subtitle_file_id
-                       JOIN video_files first_vf ON first_vf.id = first_lvr.video_file_id
-                       LEFT JOIN video_covers vc ON vc.video_file_id = first_vf.id
-                           AND vc.status = 'generated'
-                           AND vc.display_profile_version = \(LibraryCoverDisplayProfileVersion.current)
-                       WHERE first_lvr.folder_path = lvr.folder_path
-                       ORDER BY first_lvr.video_order ASC, first_lvr.video_path ASC
-                       LIMIT 1
-                   ) AS first_video_cover_revision,
-                   COALESCE(MIN(NULLIF(lf.created_at, '')), MIN(sf.indexed_at)) AS first_indexed_at
-            FROM library_video_rows lvr
-            JOIN subtitle_files sf ON sf.id = lvr.subtitle_file_id
+            SELECT lvr.folder_path, COUNT(DISTINCT sf.id)
+            FROM subtitle_files sf INDEXED BY idx_subtitle_files_subtitle_path
+            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            JOIN library_video_rows lvr ON lvr.video_file_id = m.video_file_id
+            JOIN subtitle_files primary_sf ON primary_sf.id = lvr.subtitle_file_id
             JOIN video_files vf ON vf.id = lvr.video_file_id
-            LEFT JOIN library_folders lf ON lf.id = COALESCE(vf.folder_id, sf.folder_id)
-            LEFT JOIN folder_covers fc ON fc.folder_path = lvr.folder_path
-            LEFT JOIN video_covers fvc ON fvc.video_file_id = fc.source_video_file_id
-                AND fvc.status = ? AND fvc.display_profile_version = ?
-            LEFT JOIN user_folder_covers ufc ON ufc.folder_path = lvr.folder_path
-            WHERE (\(scopeCondition))
-            GROUP BY lvr.folder_path, lvr.folder_title,
-                     ufc.display_cover_path, ufc.updated_at,
-                     fvc.display_cover_path, fvc.generated_at;
+            WHERE (\(sfScopeCondition))
+              AND (\(lvrScopeCondition))
+            GROUP BY lvr.folder_path;
             """
         )
+        let nextIndex = try statement.bindPathPrefixRanges(pathPrefixes)
+        try statement.bindPathPrefixRanges(pathPrefixes, startingAt: nextIndex)
 
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
-        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 3)
-        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 4)
-        try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 5)
-
-        var summaries: [CompleteLibraryFolderSummaryPresentation] = []
+        var countsByFolderPath: [String: Int] = [:]
         while try statement.step() {
             try Task.checkCancellation()
-            let folderPath = statement.stringColumn(0)
-            let folderTitle = MediaSorting.resolvedFolderTitle(
-                forPath: folderPath,
-                storedTitle: statement.stringColumn(1)
-            )
-            let folderCoverPath = statement.nullableStringColumn(3)
-            let fallbackCoverPath = statement.nullableStringColumn(4)
-            let coverPath: String?
-            let coverRevision: String?
-            if let folderCoverPath {
-                coverPath = folderCoverPath
-                coverRevision = statement.nullableStringColumn(5)
-            } else if let fallbackCoverPath {
-                coverPath = fallbackCoverPath
-                coverRevision = statement.nullableStringColumn(6)
-            } else {
-                coverPath = nil
-                coverRevision = nil
-            }
-            let firstIndexedAt = statement.nullableStringColumn(7)
-            summaries.append(
-                CompleteLibraryFolderSummaryPresentation(
-                    folderPath: folderPath,
-                    folderTitle: folderTitle,
-                    coverPath: coverPath,
-                    coverRevision: coverRevision,
-                    episodeCount: max(0, statement.intColumn(2)),
-                    indexedAt: firstIndexedAt
-                )
-            )
+            countsByFolderPath[statement.stringColumn(0)] = max(0, statement.intColumn(1))
         }
-        return summaries.sorted(by: .default, selectedRoots: folders)
+        return countsByFolderPath
     }
 
     public func completeLibraryFolderDetail(

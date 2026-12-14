@@ -449,3 +449,70 @@ func librarySortOrderFewestAndMostVideosBreakTiesByDefaultOrderAscending() {
         "/Root1/Single",
     ])
 }
+
+@Test
+func librarySortOrderFewestAndMostSubtitlesBreakTiesByDefaultOrderAscending() {
+    let root1 = URL(fileURLWithPath: "/Root1")
+    let root2 = URL(fileURLWithPath: "/Root2")
+    let selectedRoots = [root1, root2]
+    let folders = [
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Zeta",
+            folderTitle: "Zeta",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 5,
+            subtitleCount: 4
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root2/Ave Mujica",
+            folderTitle: "Ave Mujica",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 1,
+            subtitleCount: 4
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Ave Mujica",
+            folderTitle: "Ave Mujica",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 3,
+            subtitleCount: 4
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Single",
+            folderTitle: "Single",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2,
+            subtitleCount: 1
+        ),
+        CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Root1/Multilingual",
+            folderTitle: "Multilingual",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2,
+            subtitleCount: 18
+        ),
+    ]
+
+    let fewest = folders.sorted(by: .fewestSubtitles, selectedRoots: selectedRoots)
+    let most = folders.sorted(by: .mostSubtitles, selectedRoots: selectedRoots)
+
+    #expect(fewest.map(\.folderPath) == [
+        "/Root1/Single",
+        "/Root1/Ave Mujica",
+        "/Root2/Ave Mujica",
+        "/Root1/Zeta",
+        "/Root1/Multilingual",
+    ])
+    #expect(most.map(\.folderPath) == [
+        "/Root1/Multilingual",
+        "/Root1/Ave Mujica",
+        "/Root2/Ave Mujica",
+        "/Root1/Zeta",
+        "/Root1/Single",
+    ])
+}

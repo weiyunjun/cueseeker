@@ -1455,6 +1455,7 @@ private struct WorkbenchAccessibilityRevealContainerKey: EnvironmentKey { static
 final class AccessibilityRevealContainerBox {
     weak var view: NSView?
     weak var chromeBackgroundView: NSView?
+    weak var coverBadgeView: NSView?
     var visibleWindowRect: (() -> CGRect?)?
     var reveal: ((NSView) -> Void)?
 }

@@ -260,6 +260,8 @@ public struct ExcerptRelation: Equatable, Sendable, Identifiable {
 public struct ExcerptResidentSnapshot: Equatable, Sendable {
     public let relations: [ExcerptRelation]
     public let latestDateAddedRelations: [ExcerptRelation]
+    public let shortestDurationRelations: [ExcerptRelation]
+    public let longestDurationRelations: [ExcerptRelation]
     public let mostCharactersRelations: [ExcerptRelation]
     public let fewestCharactersRelations: [ExcerptRelation]
     public let resolvedExcerpts: [Excerpt]
@@ -269,6 +271,8 @@ public struct ExcerptResidentSnapshot: Equatable, Sendable {
     public init(
         relations: [ExcerptRelation],
         latestDateAddedRelations: [ExcerptRelation]? = nil,
+        shortestDurationRelations: [ExcerptRelation]? = nil,
+        longestDurationRelations: [ExcerptRelation]? = nil,
         mostCharactersRelations: [ExcerptRelation]? = nil,
         fewestCharactersRelations: [ExcerptRelation]? = nil,
         resolvedExcerpts: [Excerpt] = [],
@@ -277,22 +281,43 @@ public struct ExcerptResidentSnapshot: Equatable, Sendable {
     ) {
         self.relations = relations
         self.latestDateAddedRelations = latestDateAddedRelations ?? Array(relations.reversed())
+        if let shortestDurationRelations, let longestDurationRelations {
+            self.shortestDurationRelations = shortestDurationRelations
+            self.longestDurationRelations = longestDurationRelations
+        } else {
+            let durations = Self.resolvedMetricValues(
+                relations: relations,
+                resolvedExcerpts: resolvedExcerpts,
+                cueContents: cueContents,
+                facetValues: facetSnapshot.durationMilliseconds,
+                cueContentValue: \.durationMilliseconds,
+                excerptValue: \.durationMilliseconds
+            )
+            let precomputed = Self.precomputedMetricSortOrders(
+                relations: relations,
+                values: durations
+            )
+            self.shortestDurationRelations = shortestDurationRelations ?? precomputed.ascending
+            self.longestDurationRelations = longestDurationRelations ?? precomputed.descending
+        }
         if let mostCharactersRelations, let fewestCharactersRelations {
             self.mostCharactersRelations = mostCharactersRelations
             self.fewestCharactersRelations = fewestCharactersRelations
         } else {
-            let widths = Self.resolvedCharacterWidths(
+            let widths = Self.resolvedMetricValues(
                 relations: relations,
                 resolvedExcerpts: resolvedExcerpts,
                 cueContents: cueContents,
-                facetSnapshot: facetSnapshot
+                facetValues: facetSnapshot.characterWidths,
+                cueContentValue: \.characterWidth,
+                excerptValue: \.characterWidth
             )
-            let precomputed = Self.precomputedCharacterSortOrders(
+            let precomputed = Self.precomputedMetricSortOrders(
                 relations: relations,
-                characterWidths: widths
+                values: widths
             )
-            self.mostCharactersRelations = mostCharactersRelations ?? precomputed.mostCharacters
-            self.fewestCharactersRelations = fewestCharactersRelations ?? precomputed.fewestCharacters
+            self.mostCharactersRelations = mostCharactersRelations ?? precomputed.descending
+            self.fewestCharactersRelations = fewestCharactersRelations ?? precomputed.ascending
         }
         self.resolvedExcerpts = resolvedExcerpts
         self.cueContents = cueContents
@@ -305,6 +330,10 @@ public struct ExcerptResidentSnapshot: Equatable, Sendable {
             relations
         case .latestDateAdded:
             latestDateAddedRelations
+        case .shortestDuration:
+            shortestDurationRelations
+        case .longestDuration:
+            longestDurationRelations
         case .mostCharacters:
             mostCharactersRelations
         case .fewestCharacters:
@@ -312,60 +341,62 @@ public struct ExcerptResidentSnapshot: Equatable, Sendable {
         }
     }
 
-    /// Precomputes both character-width orders from one integer index sort while
-    /// preserving `earliestDateAdded` (`relations` index) order on equal widths.
-    public static func precomputedCharacterSortOrders(
+    /// Precomputes ascending and descending metric orders from one integer index sort while
+    /// preserving `earliestDateAdded` (`relations` index) order on equal values.
+    public static func precomputedMetricSortOrders(
         relations: [ExcerptRelation],
-        characterWidths: [Int]
-    ) -> (mostCharacters: [ExcerptRelation], fewestCharacters: [ExcerptRelation]) {
-        guard relations.count > 1, characterWidths.count == relations.count else {
+        values: [Int]
+    ) -> (ascending: [ExcerptRelation], descending: [ExcerptRelation]) {
+        guard relations.count > 1, values.count == relations.count else {
             return (relations, relations)
         }
-        let fewestIndices = relations.indices.sorted { lhs, rhs in
-            let lhsWidth = characterWidths[lhs]
-            let rhsWidth = characterWidths[rhs]
-            if lhsWidth != rhsWidth {
-                return lhsWidth < rhsWidth
+        let ascendingIndices = relations.indices.sorted { lhs, rhs in
+            let lhsValue = values[lhs]
+            let rhsValue = values[rhs]
+            if lhsValue != rhsValue {
+                return lhsValue < rhsValue
             }
             return lhs < rhs
         }
-        var mostIndices: [Int] = []
-        mostIndices.reserveCapacity(fewestIndices.count)
-        var groupEnd = fewestIndices.count
+        var descendingIndices: [Int] = []
+        descendingIndices.reserveCapacity(ascendingIndices.count)
+        var groupEnd = ascendingIndices.count
         while groupEnd > 0 {
-            let width = characterWidths[fewestIndices[groupEnd - 1]]
+            let value = values[ascendingIndices[groupEnd - 1]]
             var groupStart = groupEnd - 1
-            while groupStart > 0, characterWidths[fewestIndices[groupStart - 1]] == width {
+            while groupStart > 0, values[ascendingIndices[groupStart - 1]] == value {
                 groupStart -= 1
             }
-            mostIndices.append(contentsOf: fewestIndices[groupStart..<groupEnd])
+            descendingIndices.append(contentsOf: ascendingIndices[groupStart..<groupEnd])
             groupEnd = groupStart
         }
         return (
-            mostCharacters: mostIndices.map { relations[$0] },
-            fewestCharacters: fewestIndices.map { relations[$0] }
+            ascending: ascendingIndices.map { relations[$0] },
+            descending: descendingIndices.map { relations[$0] }
         )
     }
 
-    private static func resolvedCharacterWidths(
+    private static func resolvedMetricValues(
         relations: [ExcerptRelation],
         resolvedExcerpts: [Excerpt],
         cueContents: [CueContent],
-        facetSnapshot: CueFacetSnapshot
+        facetValues: [Int],
+        cueContentValue: (CueContent) -> Int,
+        excerptValue: (Excerpt) -> Int
     ) -> [Int] {
         guard !relations.isEmpty else { return [] }
-        let widthByCueID = cueContents.isEmpty
+        let valueByCueID = cueContents.isEmpty
             ? [:]
-            : Dictionary(uniqueKeysWithValues: cueContents.map { ($0.cueID, $0.characterWidth) })
-        let widthByExcerptID = resolvedExcerpts.isEmpty
+            : Dictionary(uniqueKeysWithValues: cueContents.map { ($0.cueID, cueContentValue($0)) })
+        let valueByExcerptID = resolvedExcerpts.isEmpty
             ? [:]
-            : Dictionary(uniqueKeysWithValues: resolvedExcerpts.map { ($0.id, $0.characterWidth) })
-        let hasMatchingFacetWidths = facetSnapshot.characterWidths.count == relations.count
+            : Dictionary(uniqueKeysWithValues: resolvedExcerpts.map { ($0.id, excerptValue($0)) })
+        let hasMatchingFacetValues = facetValues.count == relations.count
         return relations.indices.map { index in
             let relation = relations[index]
-            return widthByCueID[relation.cueID]
-                ?? widthByExcerptID[relation.id]
-                ?? (hasMatchingFacetWidths ? facetSnapshot.characterWidths[index] : 0)
+            return valueByCueID[relation.cueID]
+                ?? valueByExcerptID[relation.id]
+                ?? (hasMatchingFacetValues ? facetValues[index] : 0)
         }
     }
 }
@@ -595,6 +626,8 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
 public enum ExcerptSortOrder: String, CaseIterable, Identifiable, Codable, Equatable, Sendable {
     case earliestDateAdded = "earliest_date_added"
     case latestDateAdded = "latest_date_added"
+    case shortestDuration = "shortest_duration"
+    case longestDuration = "longest_duration"
     case fewestCharacters = "fewest_characters"
     case mostCharacters = "most_characters"
 

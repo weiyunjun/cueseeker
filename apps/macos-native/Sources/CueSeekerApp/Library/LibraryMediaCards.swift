@@ -536,7 +536,10 @@ struct LibraryFolderCard: View, Equatable {
                 LibraryCoverWithBadge(
                     coverPath: folder.coverPath,
                     coverRevision: folder.coverRevision,
-                    badgeText: episodeCountText
+                    badgeText: libraryVideoAndSubtitleCountText(
+                        videoCount: folder.episodeCount,
+                        subtitleCount: folder.subtitleCount
+                    )
                 )
             }
         }
@@ -612,12 +615,6 @@ struct LibraryFolderCard: View, Equatable {
             }
         ])
         return items
-    }
-
-    private var episodeCountText: String {
-        folder.episodeCount == 1
-            ? L("library.video_count.one")
-            : L("library.video_count.other", folder.episodeCount)
     }
 }
 

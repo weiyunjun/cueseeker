@@ -97,10 +97,14 @@
 "table.toolbar.copy_table" = "拷貝表格";
 "table.toolbar.exit" = "退出";
 "search.sort.default" = "預設排序";
+"search.sort.shortest_duration" = "時長：從短到長";
+"search.sort.longest_duration" = "時長：從長到短";
 "search.sort.fewest_characters" = "字元數量：從少到多";
 "search.sort.most_characters" = "字元數量：從多到少";
 "excerpt.sort.earliest_date_added" = "加入時間：從早到晚";
 "excerpt.sort.latest_date_added" = "加入時間：從晚到早";
+"excerpt.sort.shortest_duration" = "時長：從短到長";
+"excerpt.sort.longest_duration" = "時長：從長到短";
 "excerpt.sort.fewest_characters" = "字元數量：從少到多";
 "excerpt.sort.most_characters" = "字元數量：從多到少";
 
@@ -160,8 +164,6 @@
 "library.mark_all_watching" = "全部標示為觀看中";
 "library.video_count.one" = "1 部影片";
 "library.video_count.other" = "%d 部影片";
-"library.folder_summary" = "%1$d 個資料夾  %2$d 部影片  ";
-"library.subtitle_count" = "%d 個字幕";
 "library.subtitle_count.one" = "1 個字幕";
 "library.subtitle_count.other" = "%d 個字幕";
 "library.view_in_file" = "在檔案中檢視";
@@ -179,9 +181,11 @@
 "library.sort.oldest_added" = "入庫時間：從早到晚";
 "library.sort.fewest_videos" = "影片數量：從少到多";
 "library.sort.most_videos" = "影片數量：從多到少";
+"library.sort.fewest_subtitles" = "字幕數量：從少到多";
+"library.sort.most_subtitles" = "字幕數量：從多到少";
 "library.folder_count.one" = "1 個資料夾";
 "library.folder_count.other" = "%d 個資料夾";
-"library.overview.search_placeholder" = "搜尋資料夾";
+"library.overview.search_placeholder" = "搜尋資料夾名稱";
 "library.overview.search_no_results" = "找不到相符的資料夾。";
 
 /* Library cover editing */

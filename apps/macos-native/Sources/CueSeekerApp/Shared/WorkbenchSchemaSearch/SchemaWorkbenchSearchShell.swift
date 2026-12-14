@@ -19,10 +19,14 @@ extension SearchSortOrder {
         switch self {
         case .default:
             return L("search.sort.default")
-        case .mostCharacters:
-            return L("search.sort.most_characters")
+        case .shortestDuration:
+            return L("search.sort.shortest_duration")
+        case .longestDuration:
+            return L("search.sort.longest_duration")
         case .fewestCharacters:
             return L("search.sort.fewest_characters")
+        case .mostCharacters:
+            return L("search.sort.most_characters")
         }
     }
 
@@ -38,10 +42,14 @@ extension ExcerptSortOrder {
             return L("excerpt.sort.earliest_date_added")
         case .latestDateAdded:
             return L("excerpt.sort.latest_date_added")
-        case .mostCharacters:
-            return L("excerpt.sort.most_characters")
+        case .shortestDuration:
+            return L("excerpt.sort.shortest_duration")
+        case .longestDuration:
+            return L("excerpt.sort.longest_duration")
         case .fewestCharacters:
             return L("excerpt.sort.fewest_characters")
+        case .mostCharacters:
+            return L("excerpt.sort.most_characters")
         }
     }
 

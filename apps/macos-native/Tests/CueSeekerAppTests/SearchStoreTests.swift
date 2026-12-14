@@ -1551,15 +1551,15 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
     try FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
     try """
     1
-    00:00:01,000 --> 00:00:02,000
+    00:00:01,000 --> 00:00:02,500
     sort keyword medium
 
     2
-    00:00:03,000 --> 00:00:04,000
+    00:00:03,000 --> 00:00:07,000
     sort keyword s
 
     3
-    00:00:05,000 --> 00:00:06,000
+    00:00:08,000 --> 00:00:08,600
     sort keyword longest line here
 
     """.write(
@@ -1585,6 +1585,23 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
     #expect(app.search.searchResults.map(\.content) == [
         "sort keyword medium",
         "sort keyword s",
+        "sort keyword longest line here",
+    ])
+
+    app.updateSearchSortOrder(.shortestDuration)
+    #expect(app.settings.searchSortOrder == .shortestDuration)
+    #expect(app.search.searchSortOrder == .shortestDuration)
+    #expect(app.search.searchResults.map(\.content) == [
+        "sort keyword longest line here",
+        "sort keyword medium",
+        "sort keyword s",
+    ])
+
+    app.updateSearchSortOrder(.longestDuration)
+    #expect(app.settings.searchSortOrder == .longestDuration)
+    #expect(app.search.searchResults.map(\.content) == [
+        "sort keyword s",
+        "sort keyword medium",
         "sort keyword longest line here",
     ])
 

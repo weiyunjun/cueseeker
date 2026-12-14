@@ -97,10 +97,14 @@
 "table.toolbar.copy_table" = "Copy Table";
 "table.toolbar.exit" = "Exit";
 "search.sort.default" = "Default Order";
+"search.sort.shortest_duration" = "Duration: Shortest to Longest";
+"search.sort.longest_duration" = "Duration: Longest to Shortest";
 "search.sort.fewest_characters" = "Character Count: Fewest to Most";
 "search.sort.most_characters" = "Character Count: Most to Fewest";
 "excerpt.sort.earliest_date_added" = "Date Added: Oldest to Newest";
 "excerpt.sort.latest_date_added" = "Date Added: Newest to Oldest";
+"excerpt.sort.shortest_duration" = "Duration: Shortest to Longest";
+"excerpt.sort.longest_duration" = "Duration: Longest to Shortest";
 "excerpt.sort.fewest_characters" = "Character Count: Fewest to Most";
 "excerpt.sort.most_characters" = "Character Count: Most to Fewest";
 
@@ -160,8 +164,6 @@
 "library.mark_all_watching" = "Mark All as Watching";
 "library.video_count.one" = "1 video";
 "library.video_count.other" = "%d videos";
-"library.folder_summary" = "%1$d Folders  %2$d Videos  ";
-"library.subtitle_count" = "%d Subtitles";
 "library.subtitle_count.one" = "1 subtitle";
 "library.subtitle_count.other" = "%d subtitles";
 "library.view_in_file" = "View in File";
@@ -179,9 +181,11 @@
 "library.sort.oldest_added" = "Date Added: Oldest to Newest";
 "library.sort.fewest_videos" = "Video Count: Fewest to Most";
 "library.sort.most_videos" = "Video Count: Most to Fewest";
+"library.sort.fewest_subtitles" = "Subtitle Count: Fewest to Most";
+"library.sort.most_subtitles" = "Subtitle Count: Most to Fewest";
 "library.folder_count.one" = "1 folder";
 "library.folder_count.other" = "%d folders";
-"library.overview.search_placeholder" = "Search folders";
+"library.overview.search_placeholder" = "Search folder names";
 "library.overview.search_no_results" = "No matching folders found.";
 
 /* Library cover editing */

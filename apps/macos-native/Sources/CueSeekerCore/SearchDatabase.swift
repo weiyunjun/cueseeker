@@ -488,7 +488,7 @@ public final class SearchDatabase: @unchecked Sendable {
                     progress: progress
                 )
 
-                try scanState.applyCharacterCountSortIfNeeded(
+                try scanState.applyNonDefaultSortIfNeeded(
                     sortOrder: sortOrder,
                     mode: mode,
                     offset: scope.offset,
@@ -544,6 +544,7 @@ public final class SearchDatabase: @unchecked Sendable {
         // and only the matches inside the selection become results.
         var acceptedCueIDs: [Int64] = []
         var acceptedDurationFacets: [CueDurationFacet] = []
+        var acceptedDurationMilliseconds: [Int] = []
         var acceptedCharacterFacets: [CueCharacterFacet] = []
         var acceptedCharacterWidths: [Int] = []
         var acceptedLanguageFacets: [Set<SubtitleLanguageCode>] = []
@@ -554,7 +555,7 @@ public final class SearchDatabase: @unchecked Sendable {
         var acceptedFileRanks: [Int] = []
         var acceptedFirstRunCount = 0
         var resultCueIDs: [Int64] = []
-        var resultCharacterWidths: [Int] = []
+        var resultSortValues: [Int] = []
         var allExactResults: [OrderedSearchResult] = []
         var exactPageResults: [OrderedSearchResult] = []
         var pendingProgressResults: [OrderedSearchResult] = []
@@ -576,6 +577,7 @@ public final class SearchDatabase: @unchecked Sendable {
         ) {
             acceptedCueIDs.reserveCapacity(hitCapacity)
             acceptedDurationFacets.reserveCapacity(hitCapacity)
+            acceptedDurationMilliseconds.reserveCapacity(hitCapacity)
             acceptedCharacterFacets.reserveCapacity(hitCapacity)
             acceptedCharacterWidths.reserveCapacity(hitCapacity)
             acceptedLanguageFacets.reserveCapacity(hitCapacity)
@@ -583,7 +585,7 @@ public final class SearchDatabase: @unchecked Sendable {
             acceptedFolderFacets.reserveCapacity(hitCapacity)
             resultCueIDs.reserveCapacity(hitCapacity)
             if sortOrder != .default {
-                resultCharacterWidths.reserveCapacity(hitCapacity)
+                resultSortValues.reserveCapacity(hitCapacity)
                 allExactResults.reserveCapacity(hitCapacity)
             }
             if hasFirstFileIDs {
@@ -607,6 +609,7 @@ public final class SearchDatabase: @unchecked Sendable {
                 return CueFacetSnapshot(
                     cueIDs: acceptedCueIDs,
                     durationFacets: acceptedDurationFacets,
+                    durationMilliseconds: acceptedDurationMilliseconds,
                     characterFacets: acceptedCharacterFacets,
                     characterWidths: acceptedCharacterWidths,
                     languageFacets: acceptedLanguageFacets,
@@ -621,6 +624,7 @@ public final class SearchDatabase: @unchecked Sendable {
             return CueFacetSnapshot(
                 cueIDs: order.map { acceptedCueIDs[$0] },
                 durationFacets: order.map { acceptedDurationFacets[$0] },
+                durationMilliseconds: order.map { acceptedDurationMilliseconds[$0] },
                 characterFacets: order.map { acceptedCharacterFacets[$0] },
                 characterWidths: order.map { acceptedCharacterWidths[$0] },
                 languageFacets: order.map { acceptedLanguageFacets[$0] },
@@ -641,8 +645,9 @@ public final class SearchDatabase: @unchecked Sendable {
             limit: Int,
             tracksProgress: Bool
         ) {
+            let durationMilliseconds = result.result.durationMilliseconds
             let durationFacet = CueDurationFacet(
-                durationMilliseconds: result.result.durationMilliseconds
+                durationMilliseconds: durationMilliseconds
             )
             let characterWidth = result.result.characterWidth
             let characterFacet = CueCharacterFacet(
@@ -651,6 +656,7 @@ public final class SearchDatabase: @unchecked Sendable {
             let folderPath = fileMetadata.folderPath
             acceptedCueIDs.append(result.result.entryID)
             acceptedDurationFacets.append(durationFacet)
+            acceptedDurationMilliseconds.append(durationMilliseconds)
             acceptedCharacterFacets.append(characterFacet)
             acceptedCharacterWidths.append(characterWidth)
             acceptedLanguageFacets.append(result.result.languages)
@@ -694,7 +700,11 @@ public final class SearchDatabase: @unchecked Sendable {
                     }
                 }
             } else {
-                resultCharacterWidths.append(characterWidth)
+                resultSortValues.append(
+                    (sortOrder == .shortestDuration || sortOrder == .longestDuration)
+                        ? durationMilliseconds
+                        : characterWidth
+                )
                 allExactResults.append(result)
                 if mode == .exact {
                     progressFileSummaries.add(result)
@@ -737,7 +747,7 @@ public final class SearchDatabase: @unchecked Sendable {
             pendingProgressResults.removeAll(keepingCapacity: true)
         }
 
-        mutating func applyCharacterCountSortIfNeeded(
+        mutating func applyNonDefaultSortIfNeeded(
             sortOrder: SearchSortOrder,
             mode: SubtitleSearchPageMode,
             offset: Int,
@@ -748,14 +758,15 @@ public final class SearchDatabase: @unchecked Sendable {
                 return
             }
             try Task.checkCancellation()
+            let isDescending = sortOrder == .longestDuration || sortOrder == .mostCharacters
             var sortedIndices = Array(0..<resultCueIDs.count)
             sortedIndices.sort { lhs, rhs in
-                let lhsWidth = resultCharacterWidths[lhs]
-                let rhsWidth = resultCharacterWidths[rhs]
-                if lhsWidth != rhsWidth {
-                    return sortOrder == .mostCharacters
-                        ? lhsWidth > rhsWidth
-                        : lhsWidth < rhsWidth
+                let lhsValue = resultSortValues[lhs]
+                let rhsValue = resultSortValues[rhs]
+                if lhsValue != rhsValue {
+                    return isDescending
+                        ? lhsValue > rhsValue
+                        : lhsValue < rhsValue
                 }
                 return lhs < rhs
             }

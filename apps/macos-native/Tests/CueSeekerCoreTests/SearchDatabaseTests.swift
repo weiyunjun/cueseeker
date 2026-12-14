@@ -2563,6 +2563,115 @@ func searchSortOrderOrdersByCharacterWidthWithDefaultOrderTieBreaker() throws {
 }
 
 @Test
+func searchSortOrderShortestAndLongestDurationBreakTiesByDefaultOrderAscending() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    let database = try IndexingDatabase(path: databaseURL)
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    try database.replaceEntries(
+        subtitleFile: URL(fileURLWithPath: "/Media/Alpha.srt"),
+        videoFile: URL(fileURLWithPath: "/Media/Alpha.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,250",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_250, // 1250ms (tie #1)
+                text: "dur alpha tie 1"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:03,000",
+                endTimecode: "00:00:03,450",
+                startMilliseconds: 3_000,
+                endMilliseconds: 3_450, // 450ms (shortest)
+                text: "dur alpha shortest"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 3,
+                startTimecode: "00:00:05,000",
+                endTimecode: "00:00:06,250",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_250, // 1250ms (tie #2)
+                text: "dur alpha tie 2"
+            ),
+        ]
+    )
+    try database.replaceEntries(
+        subtitleFile: URL(fileURLWithPath: "/Media/Beta.srt"),
+        videoFile: URL(fileURLWithPath: "/Media/Beta.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:05,800",
+                startMilliseconds: 1_000,
+                endMilliseconds: 5_800, // 4800ms (longest)
+                text: "dur beta longest"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:06,000",
+                endTimecode: "00:00:07,200",
+                startMilliseconds: 6_000,
+                endMilliseconds: 7_200, // 1200ms (distinct ms below 1250ms)
+                text: "dur beta mid 1200"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 3,
+                startTimecode: "00:00:08,000",
+                endTimecode: "00:00:09,250",
+                startMilliseconds: 8_000,
+                endMilliseconds: 9_250, // 1250ms (tie #3)
+                text: "dur beta tie 3"
+            ),
+        ]
+    )
+
+    let search = try SearchDatabase(path: databaseURL)
+    let defaultPage = try search.searchPage("dur", limit: 10, sortOrder: .default)
+    let shortestPage = try search.searchPage("dur", limit: 10, sortOrder: .shortestDuration)
+    let longestPage = try search.searchPage("dur", limit: 10, sortOrder: .longestDuration)
+
+    #expect(shortestPage.results.map(\.content) == [
+        "dur alpha shortest",
+        "dur beta mid 1200",
+        "dur alpha tie 1",
+        "dur alpha tie 2",
+        "dur beta tie 3",
+        "dur beta longest",
+    ])
+    #expect(shortestPage.results.map(\.searchRank) == [0, 1, 2, 3, 4, 5])
+
+    #expect(longestPage.results.map(\.content) == [
+        "dur beta longest",
+        "dur alpha tie 1",
+        "dur alpha tie 2",
+        "dur beta tie 3",
+        "dur beta mid 1200",
+        "dur alpha shortest",
+    ])
+    #expect(longestPage.results.map(\.searchRank) == [0, 1, 2, 3, 4, 5])
+
+    let snapshot = try #require(defaultPage.facetSnapshot)
+    #expect(snapshot.filteredCueIDs(
+        using: CueFacetFilter(),
+        sortOrder: .shortestDuration,
+        limit: 10
+    ).cueIDs == shortestPage.cueIDs)
+    #expect(snapshot.filteredCueIDs(
+        using: CueFacetFilter(),
+        sortOrder: .longestDuration,
+        limit: 10
+    ).cueIDs == longestPage.cueIDs)
+}
+
+@Test
 func searchDefaultOrderAlignsWithLibraryFolderNaturalOrderVideoOrderAndSubtitlePriority() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {

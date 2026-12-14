@@ -97,10 +97,14 @@
 "table.toolbar.copy_table" = "复制表格";
 "table.toolbar.exit" = "退出";
 "search.sort.default" = "默认排序";
+"search.sort.shortest_duration" = "时长：从短到长";
+"search.sort.longest_duration" = "时长：从长到短";
 "search.sort.fewest_characters" = "字符数量：从少到多";
 "search.sort.most_characters" = "字符数量：从多到少";
 "excerpt.sort.earliest_date_added" = "添加时间：从早到晚";
 "excerpt.sort.latest_date_added" = "添加时间：从晚到早";
+"excerpt.sort.shortest_duration" = "时长：从短到长";
+"excerpt.sort.longest_duration" = "时长：从长到短";
 "excerpt.sort.fewest_characters" = "字符数量：从少到多";
 "excerpt.sort.most_characters" = "字符数量：从多到少";
 
@@ -160,8 +164,6 @@
 "library.mark_all_watching" = "全部标记为观看中";
 "library.video_count.one" = "1 个视频";
 "library.video_count.other" = "%d 个视频";
-"library.folder_summary" = "%1$d 个文件夹  %2$d 个视频  ";
-"library.subtitle_count" = "%d 个字幕";
 "library.subtitle_count.one" = "1 个字幕";
 "library.subtitle_count.other" = "%d 个字幕";
 "library.view_in_file" = "在文件中查看";
@@ -179,9 +181,11 @@
 "library.sort.oldest_added" = "入库时间：从早到晚";
 "library.sort.fewest_videos" = "视频数量：从少到多";
 "library.sort.most_videos" = "视频数量：从多到少";
+"library.sort.fewest_subtitles" = "字幕数量：从少到多";
+"library.sort.most_subtitles" = "字幕数量：从多到少";
 "library.folder_count.one" = "1 个文件夹";
 "library.folder_count.other" = "%d 个文件夹";
-"library.overview.search_placeholder" = "搜索文件夹";
+"library.overview.search_placeholder" = "搜索文件夹名称";
 "library.overview.search_no_results" = "未找到匹配的文件夹。";
 
 /* Library cover editing */

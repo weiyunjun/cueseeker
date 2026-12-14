@@ -399,6 +399,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
     public static let empty = CueFacetSnapshot(
         cueIDs: [],
         durationFacets: [],
+        durationMilliseconds: [],
         characterFacets: [],
         characterWidths: [],
         languageFacets: [],
@@ -408,6 +409,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
 
     public let cueIDs: [Int64]
     public let durationFacets: [CueDurationFacet]
+    public let durationMilliseconds: [Int]
     public let characterFacets: [CueCharacterFacet]
     public let characterWidths: [Int]
     public let languageFacets: [Set<SubtitleLanguageCode>]
@@ -418,16 +420,20 @@ public struct CueFacetSnapshot: Equatable, Sendable {
     init(
         cueIDs: [Int64],
         durationFacets: [CueDurationFacet],
+        durationMilliseconds: [Int]? = nil,
         characterFacets: [CueCharacterFacet],
         characterWidths: [Int]? = nil,
         languageFacets: [Set<SubtitleLanguageCode>],
         watchStateFacets: [LibraryWatchState],
         folderFacets: [String]
     ) {
+        let resolvedDurationMilliseconds = durationMilliseconds
+            ?? Array(repeating: 0, count: cueIDs.count)
         let resolvedCharacterWidths = characterWidths
             ?? Array(repeating: 0, count: cueIDs.count)
         precondition(
             durationFacets.count == cueIDs.count
+                && resolvedDurationMilliseconds.count == cueIDs.count
                 && characterFacets.count == cueIDs.count
                 && resolvedCharacterWidths.count == cueIDs.count
                 && languageFacets.count == cueIDs.count
@@ -461,6 +467,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
 
         self.cueIDs = cueIDs
         self.durationFacets = durationFacets
+        self.durationMilliseconds = resolvedDurationMilliseconds
         self.characterFacets = characterFacets
         self.characterWidths = resolvedCharacterWidths
         self.languageFacets = resolvedLanguageFacets
@@ -482,6 +489,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
         }
         var nextCueIDs: [Int64] = []
         var nextDurations: [CueDurationFacet] = []
+        var nextDurationMilliseconds: [Int] = []
         var nextCharacters: [CueCharacterFacet] = []
         var nextCharacterWidths: [Int] = []
         var nextLanguages: [Set<SubtitleLanguageCode>] = []
@@ -493,6 +501,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
             guard keptIDs.contains(id) else { continue }
             nextCueIDs.append(id)
             nextDurations.append(durationFacets[index])
+            nextDurationMilliseconds.append(durationMilliseconds[index])
             nextCharacters.append(characterFacets[index])
             nextCharacterWidths.append(characterWidths[index])
             nextLanguages.append(languageFacets[index])
@@ -503,6 +512,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
         return CueFacetSnapshot(
             cueIDs: nextCueIDs,
             durationFacets: nextDurations,
+            durationMilliseconds: nextDurationMilliseconds,
             characterFacets: nextCharacters,
             characterWidths: nextCharacterWidths,
             languageFacets: nextLanguages,
@@ -582,14 +592,15 @@ public struct CueFacetSnapshot: Equatable, Sendable {
                 }
             }
 
-            let widths = characterWidths
+            let sortValues = (sortOrder == .shortestDuration || sortOrder == .longestDuration)
+                ? durationMilliseconds
+                : characterWidths
+            let isDescending = sortOrder == .longestDuration || sortOrder == .mostCharacters
             matchedIndices.sort { lhs, rhs in
-                let lhsWidth = widths[lhs]
-                let rhsWidth = widths[rhs]
-                if lhsWidth != rhsWidth {
-                    return sortOrder == .mostCharacters
-                        ? lhsWidth > rhsWidth
-                        : lhsWidth < rhsWidth
+                let lhsValue = sortValues[lhs]
+                let rhsValue = sortValues[rhs]
+                if lhsValue != rhsValue {
+                    return isDescending ? lhsValue > rhsValue : lhsValue < rhsValue
                 }
                 return lhs < rhs
             }
@@ -688,6 +699,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
         return CueFacetSnapshot(
             cueIDs: retainedIndices.map { cueIDs[$0] },
             durationFacets: retainedIndices.map { durationFacets[$0] },
+            durationMilliseconds: retainedIndices.map { durationMilliseconds[$0] },
             characterFacets: retainedIndices.map { characterFacets[$0] },
             characterWidths: retainedIndices.map { characterWidths[$0] },
             languageFacets: retainedIndices.map { languageFacets[$0] },
@@ -707,6 +719,7 @@ public struct CueFacetSnapshot: Equatable, Sendable {
         return CueFacetSnapshot(
             cueIDs: cueIDs,
             durationFacets: durationFacets,
+            durationMilliseconds: durationMilliseconds,
             characterFacets: characterFacets,
             characterWidths: characterWidths,
             languageFacets: languageFacets,

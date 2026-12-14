@@ -561,29 +561,58 @@ struct AppLocalizationTests {
         let zhHans = localizableEntries(for: .simplifiedChinese)
         let zhHant = localizableEntries(for: .traditionalChinese)
 
-        #expect(LibrarySortOrder.allCases == [.default, .latestAdded, .oldestAdded, .fewestVideos, .mostVideos])
+        #expect(LibrarySortOrder.allCases == [
+            .default,
+            .latestAdded,
+            .oldestAdded,
+            .fewestVideos,
+            .mostVideos,
+            .fewestSubtitles,
+            .mostSubtitles,
+        ])
         #expect(ExcerptOverviewSortOrder.allCases == [.latestEdited, .oldestEdited, .latestCreated, .oldestCreated])
-        #expect(SearchSortOrder.allCases == [.default, .fewestCharacters, .mostCharacters])
-        #expect(ExcerptSortOrder.allCases == [.earliestDateAdded, .latestDateAdded, .fewestCharacters, .mostCharacters])
+        #expect(SearchSortOrder.allCases == [
+            .default,
+            .shortestDuration,
+            .longestDuration,
+            .fewestCharacters,
+            .mostCharacters,
+        ])
+        #expect(ExcerptSortOrder.allCases == [
+            .earliestDateAdded,
+            .latestDateAdded,
+            .shortestDuration,
+            .longestDuration,
+            .fewestCharacters,
+            .mostCharacters,
+        ])
 
         let expectedSortEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            ("library.overview.search_placeholder", "Search folder names", "搜索文件夹名称", "搜尋資料夾名稱"),
             ("library.sort.default", "Default Order", "默认排序", "預設排序"),
             ("library.sort.latest_added", "Date Added: Newest to Oldest", "入库时间：从晚到早", "入庫時間：從晚到早"),
             ("library.sort.oldest_added", "Date Added: Oldest to Newest", "入库时间：从早到晚", "入庫時間：從早到晚"),
             ("library.sort.fewest_videos", "Video Count: Fewest to Most", "视频数量：从少到多", "影片數量：從少到多"),
             ("library.sort.most_videos", "Video Count: Most to Fewest", "视频数量：从多到少", "影片數量：從多到少"),
+            ("library.sort.fewest_subtitles", "Subtitle Count: Fewest to Most", "字幕数量：从少到多", "字幕數量：從少到多"),
+            ("library.sort.most_subtitles", "Subtitle Count: Most to Fewest", "字幕数量：从多到少", "字幕數量：從多到少"),
             ("excerpt.overview.sort.latest_edited", "Date Edited: Newest to Oldest", "编辑时间：从晚到早", "編輯時間：從晚到早"),
             ("excerpt.overview.sort.oldest_edited", "Date Edited: Oldest to Newest", "编辑时间：从早到晚", "編輯時間：從早到晚"),
             ("excerpt.overview.sort.latest_created", "Date Created: Newest to Oldest", "创建时间：从晚到早", "建立時間：從晚到早"),
             ("excerpt.overview.sort.oldest_created", "Date Created: Oldest to Newest", "创建时间：从早到晚", "建立時間：從早到晚"),
             ("search.sort.default", "Default Order", "默认排序", "預設排序"),
+            ("search.sort.shortest_duration", "Duration: Shortest to Longest", "时长：从短到长", "時長：從短到長"),
+            ("search.sort.longest_duration", "Duration: Longest to Shortest", "时长：从长到短", "時長：從長到短"),
             ("search.sort.fewest_characters", "Character Count: Fewest to Most", "字符数量：从少到多", "字元數量：從少到多"),
             ("search.sort.most_characters", "Character Count: Most to Fewest", "字符数量：从多到少", "字元數量：從多到少"),
             ("excerpt.sort.earliest_date_added", "Date Added: Oldest to Newest", "添加时间：从早到晚", "加入時間：從早到晚"),
             ("excerpt.sort.latest_date_added", "Date Added: Newest to Oldest", "添加时间：从晚到早", "加入時間：從晚到早"),
+            ("excerpt.sort.shortest_duration", "Duration: Shortest to Longest", "时长：从短到长", "時長：從短到長"),
+            ("excerpt.sort.longest_duration", "Duration: Longest to Shortest", "时长：从长到短", "時長：從長到短"),
             ("excerpt.sort.fewest_characters", "Character Count: Fewest to Most", "字符数量：从少到多", "字元數量：從少到多"),
             ("excerpt.sort.most_characters", "Character Count: Most to Fewest", "字符数量：从多到少", "字元數量：從多到少"),
             // Unchanged non-regression boundaries
+            ("excerpt.overview.search_placeholder", "Search excerpt lists", "搜索摘录集", "搜尋摘錄集"),
             ("table.column.date_added", "Date Added", "添加日期", "加入日期"),
             ("facet.character", "Characters", "字符数", "字元數"),
         ]
@@ -592,6 +621,34 @@ struct AppLocalizationTests {
             #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
             #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
         }
+
+        // Retired unused keys must stay deleted across all three bundles.
+        for deadKey in ["library.folder_summary", "library.subtitle_count"] {
+            #expect(en[deadKey] == nil, "dead key \(deadKey) should be removed from en")
+            #expect(zhHans[deadKey] == nil, "dead key \(deadKey) should be removed from zh-Hans")
+            #expect(zhHant[deadKey] == nil, "dead key \(deadKey) should be removed from zh-Hant")
+        }
+    }
+
+    @MainActor
+    @Test
+    func libraryOverviewAndBadgeCountFormattingFollowsTrilingualSingularPluralAndDoubleSpaces() {
+        defer { AppLocalization.apply(.english) }
+
+        AppLocalization.apply(.english)
+        #expect(libraryVideoAndSubtitleCountText(videoCount: 1, subtitleCount: 1) == "1 video  1 subtitle")
+        #expect(libraryVideoAndSubtitleCountText(videoCount: 13, subtitleCount: 26) == "13 videos  26 subtitles")
+        #expect(libraryOverviewSummaryText(folderCount: 1, videoCount: 1, subtitleCount: 1) == "1 folder  1 video  1 subtitle")
+        #expect(libraryOverviewSummaryText(folderCount: 0, videoCount: 0, subtitleCount: 0) == "0 folders  0 videos  0 subtitles")
+        #expect(libraryOverviewSummaryText(folderCount: 5, videoCount: 13, subtitleCount: 26) == "5 folders  13 videos  26 subtitles")
+
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(libraryVideoAndSubtitleCountText(videoCount: 13, subtitleCount: 26) == "13 个视频  26 个字幕")
+        #expect(libraryOverviewSummaryText(folderCount: 5, videoCount: 13, subtitleCount: 26) == "5 个文件夹  13 个视频  26 个字幕")
+
+        AppLocalization.apply(.traditionalChinese)
+        #expect(libraryVideoAndSubtitleCountText(videoCount: 13, subtitleCount: 26) == "13 部影片  26 個字幕")
+        #expect(libraryOverviewSummaryText(folderCount: 5, videoCount: 13, subtitleCount: 26) == "5 個資料夾  13 部影片  26 個字幕")
     }
 
     /// Reads the keys a language actually ships, so a translation that is added to

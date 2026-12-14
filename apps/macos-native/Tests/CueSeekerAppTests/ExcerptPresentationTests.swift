@@ -659,13 +659,14 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
         default:
             text = "needle \(String(repeating: "z", count: 15))"
         }
-        let start = (index + 1) * 1_000
+        let start = (index + 1) * 3_000
+        let durationMs = 500 + ((index * 7) % 5) * 400
         return SubtitleEntry(
             sequenceNumber: index + 1,
             startTimecode: "00:00:01,000",
             endTimecode: "00:00:02,000",
             startMilliseconds: start,
-            endMilliseconds: start + 800,
+            endMilliseconds: start + durationMs,
             text: text
         )
     }
@@ -704,9 +705,26 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
     let earliestIDs = earliestRelations.map(\.id)
     let latestIDs = Array(earliestIDs.reversed())
     let widthByID = app.excerpt.residentExcerptsByID.mapValues(\.characterWidth)
+    let durationByID = app.excerpt.residentExcerptsByID.mapValues(\.durationMilliseconds)
     let earliestOrdinalByID = Dictionary(
         uniqueKeysWithValues: earliestIDs.enumerated().map { ($1, $0) }
     )
+    let shortestDurationIDs = earliestIDs.sorted { lhs, rhs in
+        let lhsDuration = durationByID[lhs] ?? 0
+        let rhsDuration = durationByID[rhs] ?? 0
+        if lhsDuration != rhsDuration {
+            return lhsDuration < rhsDuration
+        }
+        return (earliestOrdinalByID[lhs] ?? 0) < (earliestOrdinalByID[rhs] ?? 0)
+    }
+    let longestDurationIDs = earliestIDs.sorted { lhs, rhs in
+        let lhsDuration = durationByID[lhs] ?? 0
+        let rhsDuration = durationByID[rhs] ?? 0
+        if lhsDuration != rhsDuration {
+            return lhsDuration > rhsDuration
+        }
+        return (earliestOrdinalByID[lhs] ?? 0) < (earliestOrdinalByID[rhs] ?? 0)
+    }
     let mostIDs = earliestIDs.sorted { lhs, rhs in
         let lhsWidth = widthByID[lhs] ?? 0
         let rhsWidth = widthByID[rhs] ?? 0
@@ -727,6 +745,8 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
     let expectedByOrder: [(ExcerptSortOrder, [Int64])] = [
         (.earliestDateAdded, earliestIDs),
         (.latestDateAdded, latestIDs),
+        (.shortestDuration, shortestDurationIDs),
+        (.longestDuration, longestDurationIDs),
         (.mostCharacters, mostIDs),
         (.fewestCharacters, fewestIDs),
     ]
@@ -734,6 +754,17 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
         app.excerpt.updateSortOrder(order)
         #expect(app.excerpt.tableResultExcerptIDs == expectedIDs)
         #expect(app.excerpt.tableRowStore.snapshot.orderedEntryIDs.map(Int64.init) == expectedIDs)
+    }
+
+    // Playback queue resolution follows the persisted duration sort order.
+    app.excerpt.updateSortOrder(.shortestDuration)
+    if case .resolved(_, _, let queueCueIDs, _, _) = app.excerpt.resolveListPlayback(listID: list.id) {
+        let cueIDByExcerptID = Dictionary(
+            uniqueKeysWithValues: earliestRelations.map { ($0.id, $0.cueID) }
+        )
+        #expect(queueCueIDs == shortestDurationIDs.compactMap { cueIDByExcerptID[$0] })
+    } else {
+        Issue.record("Expected resolved playback queue for shortestDuration sort order")
     }
 
     // Combined search + facet filter preserves each precomputed sort order.

@@ -383,6 +383,8 @@ public enum SubtitleSearchPageMode: String, Equatable, Sendable, Codable {
 
 public enum SearchSortOrder: String, CaseIterable, Identifiable, Codable, Equatable, Sendable {
     case `default` = "default"
+    case shortestDuration = "shortest_duration"
+    case longestDuration = "longest_duration"
     case fewestCharacters = "fewest_characters"
     case mostCharacters = "most_characters"
 

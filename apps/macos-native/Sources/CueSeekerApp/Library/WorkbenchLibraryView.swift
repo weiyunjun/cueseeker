@@ -76,10 +76,11 @@ struct WorkbenchLibraryView: View {
     private var completeLibraryOverview: some View {
         if !library.completeLibraryFolderSummaries.isEmpty {
             let displayedFolders = library.displayedCompleteLibraryFolderSummaries
-            let folderCount = displayedFolders.count
-            let countText = folderCount == 1
-                ? L("library.folder_count.one")
-                : L("library.folder_count.other", folderCount)
+            let countText = libraryOverviewSummaryText(
+                folderCount: displayedFolders.count,
+                videoCount: displayedFolders.reduce(0) { $0 + max(0, $1.episodeCount) },
+                subtitleCount: displayedFolders.reduce(0) { $0 + max(0, $1.subtitleCount) }
+            )
 
             LibraryOverviewLayout(
                 searchPlaceholder: L("library.overview.search_placeholder"),
@@ -368,6 +369,33 @@ enum WorkbenchLibraryMetrics {
     static let timeBadgeSize = WorkbenchControlMetrics.redesignFontSizeLibraryTimeBadge
 }
 
+func libraryVideoAndSubtitleCountText(
+    videoCount: Int,
+    subtitleCount: Int
+) -> String {
+    let safeVideoCount = max(0, videoCount)
+    let safeSubtitleCount = max(0, subtitleCount)
+    let videoText = safeVideoCount == 1
+        ? L("library.video_count.one")
+        : L("library.video_count.other", safeVideoCount)
+    let subtitleText = safeSubtitleCount == 1
+        ? L("library.subtitle_count.one")
+        : L("library.subtitle_count.other", safeSubtitleCount)
+    return "\(videoText)  \(subtitleText)"
+}
+
+func libraryOverviewSummaryText(
+    folderCount: Int,
+    videoCount: Int,
+    subtitleCount: Int
+) -> String {
+    let safeFolderCount = max(0, folderCount)
+    let folderText = safeFolderCount == 1
+        ? L("library.folder_count.one")
+        : L("library.folder_count.other", safeFolderCount)
+    return "\(folderText)  \(libraryVideoAndSubtitleCountText(videoCount: videoCount, subtitleCount: subtitleCount))"
+}
+
 func libraryFolderCoverSummarySupportingContent(
     videoCount: Int,
     subtitleCount: Int,
@@ -377,16 +405,11 @@ func libraryFolderCoverSummarySupportingContent(
     let interaction: CoverSummarySecondaryMetadataInteraction = folderPath.isRemoteMediaPath
         ? .staticPath
         : .clickablePath(id: folderPath, action: onOpenPath)
-    let safeVideoCount = max(0, videoCount)
-    let safeSubtitleCount = max(0, subtitleCount)
-    let videoText = safeVideoCount == 1
-        ? L("library.video_count.one")
-        : L("library.video_count.other", safeVideoCount)
-    let subtitleText = safeSubtitleCount == 1
-        ? L("library.subtitle_count.one")
-        : L("library.subtitle_count.other", safeSubtitleCount)
     return .metadata(
-        primary: "\(videoText)  \(subtitleText)",
+        primary: libraryVideoAndSubtitleCountText(
+            videoCount: videoCount,
+            subtitleCount: subtitleCount
+        ),
         secondary: folderPath,
         secondaryInteraction: interaction
     )

@@ -725,6 +725,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             var cueContents: [CueContent] = []
             var cueIDs: [Int64] = []
             var durationFacets: [CueDurationFacet] = []
+            var durationMilliseconds: [Int] = []
             var characterFacets: [CueCharacterFacet] = []
             var characterWidths: [Int] = []
             var languageFacets: [Set<SubtitleLanguageCode>] = []
@@ -736,6 +737,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             cueContents.reserveCapacity(rows.count)
             cueIDs.reserveCapacity(rows.count)
             durationFacets.reserveCapacity(rows.count)
+            durationMilliseconds.reserveCapacity(rows.count)
             characterFacets.reserveCapacity(rows.count)
             characterWidths.reserveCapacity(rows.count)
             languageFacets.reserveCapacity(rows.count)
@@ -794,6 +796,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
 
                 cueIDs.append(row.cueID)
                 durationFacets.append(CueDurationFacet(durationMilliseconds: resolved.excerpt.durationMilliseconds))
+                durationMilliseconds.append(resolved.excerpt.durationMilliseconds)
                 characterFacets.append(CueCharacterFacet(characterCount: resolved.excerpt.characterWidth))
                 characterWidths.append(resolved.excerpt.characterWidth)
                 languageFacets.append(languages)
@@ -807,20 +810,27 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 }
             }
 
-            let characterSortOrders = ExcerptResidentSnapshot.precomputedCharacterSortOrders(
+            let durationSortOrders = ExcerptResidentSnapshot.precomputedMetricSortOrders(
                 relations: relations,
-                characterWidths: characterWidths
+                values: durationMilliseconds
+            )
+            let characterSortOrders = ExcerptResidentSnapshot.precomputedMetricSortOrders(
+                relations: relations,
+                values: characterWidths
             )
             return ExcerptResidentSnapshot(
                 relations: relations,
                 latestDateAddedRelations: Array(relations.reversed()),
-                mostCharactersRelations: characterSortOrders.mostCharacters,
-                fewestCharactersRelations: characterSortOrders.fewestCharacters,
+                shortestDurationRelations: durationSortOrders.ascending,
+                longestDurationRelations: durationSortOrders.descending,
+                mostCharactersRelations: characterSortOrders.descending,
+                fewestCharactersRelations: characterSortOrders.ascending,
                 resolvedExcerpts: resolvedExcerpts,
                 cueContents: cueContents,
                 facetSnapshot: CueFacetSnapshot(
                     cueIDs: cueIDs,
                     durationFacets: durationFacets,
+                    durationMilliseconds: durationMilliseconds,
                     characterFacets: characterFacets,
                     characterWidths: characterWidths,
                     languageFacets: languageFacets,
@@ -834,6 +844,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
     private static let emptyResidentSnapshot = ExcerptResidentSnapshot(
         relations: [],
         latestDateAddedRelations: [],
+        shortestDurationRelations: [],
+        longestDurationRelations: [],
         mostCharactersRelations: [],
         fewestCharactersRelations: [],
         resolvedExcerpts: [],

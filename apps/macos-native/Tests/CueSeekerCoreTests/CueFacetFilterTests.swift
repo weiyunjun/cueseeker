@@ -459,3 +459,49 @@ func cueFacetFilterSelectedOptionCountShortCircuitsAndCountsDistinctFolders() {
         snapshot: snapshot
     ) == 1)
 }
+
+@Test
+func cueFacetSnapshotDurationSortAndTransformsPreserveDurationMilliseconds() {
+    let snapshot = CueFacetSnapshot(
+        cueIDs: [10, 20, 30, 40],
+        durationFacets: [
+            .oneToUnderThreeSeconds,
+            .oneToUnderThreeSeconds,
+            .underOneSecond,
+            .oneToUnderThreeSeconds,
+        ],
+        durationMilliseconds: [2_000, 1_500, 900, 1_500],
+        characterFacets: [.oneToTen, .oneToTen, .oneToTen, .oneToTen],
+        characterWidths: [4, 4, 4, 4],
+        languageFacets: [[.japanese], [.japanese], [.english], [.japanese]],
+        watchStateFacets: [.unwatched, .unwatched, .unwatched, .unwatched],
+        folderFacets: ["/Media/A", "/Media/A", "/Media/A", "/Media/B"]
+    )
+
+    #expect(snapshot.filteredCueIDs(
+        using: CueFacetFilter(),
+        sortOrder: .shortestDuration,
+        limit: 10
+    ).cueIDs == [30, 20, 40, 10])
+    #expect(snapshot.filteredCueIDs(
+        using: CueFacetFilter(),
+        sortOrder: .longestDuration,
+        limit: 10
+    ).cueIDs == [10, 20, 40, 30])
+
+    let kept = snapshot.keeping(cueIDs: [10, 20, 40])
+    #expect(kept.durationMilliseconds == [2_000, 1_500, 1_500])
+    #expect(kept.filteredCueIDs(
+        using: CueFacetFilter(),
+        sortOrder: .shortestDuration,
+        limit: 10
+    ).cueIDs == [20, 40, 10])
+
+    let removed = snapshot.removingCueIDs([30])
+    #expect(removed.durationMilliseconds == [2_000, 1_500, 1_500])
+
+    let renamed = snapshot.rewritingFolderPaths([
+        LibraryRenameStep(oldPath: "/Media/A", newPath: "/Media/RenamedA"),
+    ])
+    #expect(renamed.durationMilliseconds == [2_000, 1_500, 900, 1_500])
+}

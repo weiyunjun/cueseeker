@@ -92,6 +92,8 @@ final class ExcerptStore: ObservableObject {
     private var cachedValidResultOrdinalByExcerptID: [Int64: Int] = [:]
     private(set) var residentRelations: [ExcerptRelation] = []
     private var residentLatestDateAddedRelations: [ExcerptRelation] = []
+    private var residentShortestDurationRelations: [ExcerptRelation] = []
+    private var residentLongestDurationRelations: [ExcerptRelation] = []
     private var residentMostCharactersRelations: [ExcerptRelation] = []
     private var residentFewestCharactersRelations: [ExcerptRelation] = []
     private(set) var residentExcerptsByID: [Int64: Excerpt] = [:]
@@ -532,6 +534,10 @@ final class ExcerptStore: ObservableObject {
             residentRelations
         case .latestDateAdded:
             residentLatestDateAddedRelations
+        case .shortestDuration:
+            residentShortestDurationRelations
+        case .longestDuration:
+            residentLongestDurationRelations
         case .mostCharacters:
             residentMostCharactersRelations
         case .fewestCharacters:
@@ -546,6 +552,8 @@ final class ExcerptStore: ObservableObject {
     ) {
         residentRelations = snapshot.relations
         residentLatestDateAddedRelations = snapshot.latestDateAddedRelations
+        residentShortestDurationRelations = snapshot.shortestDurationRelations
+        residentLongestDurationRelations = snapshot.longestDurationRelations
         residentMostCharactersRelations = snapshot.mostCharactersRelations
         residentFewestCharactersRelations = snapshot.fewestCharactersRelations
         residentExcerptsByID = Dictionary(
@@ -731,6 +739,8 @@ final class ExcerptStore: ObservableObject {
     func clearResidentSnapshot() {
         residentRelations = []
         residentLatestDateAddedRelations = []
+        residentShortestDurationRelations = []
+        residentLongestDurationRelations = []
         residentMostCharactersRelations = []
         residentFewestCharactersRelations = []
         residentExcerptsByID = [:]
@@ -759,6 +769,8 @@ final class ExcerptStore: ObservableObject {
         )
         residentRelations.removeAll { ids.contains($0.id) }
         residentLatestDateAddedRelations.removeAll { ids.contains($0.id) }
+        residentShortestDurationRelations.removeAll { ids.contains($0.id) }
+        residentLongestDurationRelations.removeAll { ids.contains($0.id) }
         residentMostCharactersRelations.removeAll { ids.contains($0.id) }
         residentFewestCharactersRelations.removeAll { ids.contains($0.id) }
         for id in ids {
@@ -771,6 +783,8 @@ final class ExcerptStore: ObservableObject {
         if let listID = activeListID, let cached = residentSnapshotsByListID[listID] {
             let updatedRelations = cached.relations.filter { !ids.contains($0.id) }
             let updatedLatest = cached.latestDateAddedRelations.filter { !ids.contains($0.id) }
+            let updatedShortest = cached.shortestDurationRelations.filter { !ids.contains($0.id) }
+            let updatedLongest = cached.longestDurationRelations.filter { !ids.contains($0.id) }
             let updatedMost = cached.mostCharactersRelations.filter { !ids.contains($0.id) }
             let updatedFewest = cached.fewestCharactersRelations.filter { !ids.contains($0.id) }
             let updatedResolved = cached.resolvedExcerpts.filter { !ids.contains($0.id) }
@@ -778,6 +792,8 @@ final class ExcerptStore: ObservableObject {
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
                 relations: updatedRelations,
                 latestDateAddedRelations: updatedLatest,
+                shortestDurationRelations: updatedShortest,
+                longestDurationRelations: updatedLongest,
                 mostCharactersRelations: updatedMost,
                 fewestCharactersRelations: updatedFewest,
                 resolvedExcerpts: updatedResolved,
@@ -869,6 +885,8 @@ final class ExcerptStore: ObservableObject {
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
                 relations: cached.relations,
                 latestDateAddedRelations: cached.latestDateAddedRelations,
+                shortestDurationRelations: cached.shortestDurationRelations,
+                longestDurationRelations: cached.longestDurationRelations,
                 mostCharactersRelations: cached.mostCharactersRelations,
                 fewestCharactersRelations: cached.fewestCharactersRelations,
                 resolvedExcerpts: updatedResolved,

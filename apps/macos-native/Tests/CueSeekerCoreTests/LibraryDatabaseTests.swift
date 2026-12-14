@@ -1715,6 +1715,17 @@ func completeLibraryFolderDetailCountsSingleLayerPairedSubtitlesOnly() throws {
     let nestedDetail = try #require(try libraryDB.completeLibraryFolderDetail(folderPath: nested.mediaPath))
     #expect(nestedDetail.videos.count == 1)
     #expect(nestedDetail.subtitleCount == 1)
+
+    // Overview folder summaries match single-layer detail counts without inflating episodeCount.
+    let summaries = try libraryDB.completeLibraryFolderSummaries(under: [root])
+    let summaryByPath = Dictionary(uniqueKeysWithValues: summaries.map { ($0.folderPath, $0) })
+    let rootSummary = try #require(summaryByPath[root.mediaPath])
+    let nestedSummary = try #require(summaryByPath[nested.mediaPath])
+    #expect(rootSummary.episodeCount == rootDetail.videos.count)
+    #expect(rootSummary.subtitleCount == rootDetail.subtitleCount)
+    #expect(nestedSummary.episodeCount == nestedDetail.videos.count)
+    #expect(nestedSummary.subtitleCount == nestedDetail.subtitleCount)
+    #expect(rootSummary.replacingCover(path: "/tmp/c.jpg", revision: "r1").subtitleCount == 2)
 }
 
 

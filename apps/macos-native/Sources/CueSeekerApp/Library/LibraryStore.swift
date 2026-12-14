@@ -514,6 +514,10 @@ extension LibrarySortOrder {
             return L("library.sort.fewest_videos")
         case .mostVideos:
             return L("library.sort.most_videos")
+        case .fewestSubtitles:
+            return L("library.sort.fewest_subtitles")
+        case .mostSubtitles:
+            return L("library.sort.most_subtitles")
         }
     }
 
