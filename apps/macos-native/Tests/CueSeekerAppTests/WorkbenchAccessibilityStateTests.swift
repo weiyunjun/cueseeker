@@ -1296,4 +1296,21 @@ struct WorkbenchAccessibilityStateTests {
                 == "settings.subtitle.colorPopover.swatch.11"
         )
     }
+
+    @Test
+    func softwareUpdateDialogBelongsToSettingsWindowDomainAndReportsDialogActive() {
+        let scope = AccessibilityScope.dialog(.softwareUpdate)
+        #expect(scope.windowDomain == .settings)
+        #expect(scope.tooltipSurface == .settings)
+        #expect(!scope.isPlayback)
+
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        coordinator.setScopedFocus(AccessibilityNodeID.dialogClose, in: scope)
+        #expect(coordinator.isSettingsDialogActive)
+        #expect(!coordinator.isSettingsActive)
+        #expect(!coordinator.isDialogActive)
+        #expect(coordinator.isScopedNodeFocused(AccessibilityNodeID.dialogClose, in: scope))
+        #expect(coordinator.clearSettingsFocus(keepTextInputFocus: false))
+        #expect(!coordinator.isSettingsDialogActive)
+    }
 }

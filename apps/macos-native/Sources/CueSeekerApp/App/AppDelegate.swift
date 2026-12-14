@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
+        appState.settings.handleAppWillTerminate()
         appState.saveCurrentLibraryPlaybackHistorySynchronously()
         appState.playback.playbackFullscreenManager.exitFullscreen()
         AppLogger.shared.info(.app, "App terminating")
@@ -252,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Task.detached(priority: .utility) {
                 await LibraryCoverImagePipeline.shared.waitForActivePrewarm(domain: "workbench")
                 AppLogger.shared.performStartupMaintenance()
+                GitHubReleaseUpdateChecker.clearUpdatesCacheDirectory()
                 AppCoordinator.adoptPreRenameExcerptCoversIfNeeded(coverDirectory: coverDir, databaseURL: dbURL, isDatabaseBootstrapped: bootstrapped)
                 PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
                 await MainActor.run {
@@ -654,7 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsInterfaceLayers.window = settingsWindow
         appState.workbenchAccessibility.settingsWindow = settingsWindow
         settingsWindow.isWindowCloseAllowed = { [appState] in
-            MainActor.assumeIsolated { appState.settings.confirmation.session == nil }
+            MainActor.assumeIsolated { !appState.settings.isSettingsWindowCloseBlocked }
         }
         settingsWindow.onPreDispatchMouseDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
@@ -720,6 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
+        appState.settings.handleSettingsWindowWillClose()
         appState.settings.shortcutRecorder.stop()
         _ = appState.workbenchAccessibility.clearSettingsFocus(
             keepTextInputFocus: false
@@ -907,7 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if phase != .willEnter, phase != .willExit {
             let isCloseEnabled = targetWindow === settingsWindow
-                ? appState.settings.confirmation.session == nil
+                ? !appState.settings.isSettingsWindowCloseBlocked
                 : appState.confirmation.session == nil
             AppWindowControls.setCloseEnabled(isCloseEnabled, for: targetWindow)
         }
@@ -965,7 +968,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === window { return !appState.isBlockingConfirmationPresented }
-        if sender === settingsWindow { return appState.settings.confirmation.session == nil }
+        if sender === settingsWindow { return !appState.settings.isSettingsWindowCloseBlocked }
         return true
     }
 
@@ -980,6 +983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if pendingForegroundWindow === closingWindow { pendingForegroundWindow = nil }
         AppLogger.shared.info(.app, "Main window closing")
         appState.playback.playbackFullscreenManager.windowWillClose(notification)
+        appState.settings.handleAppWillTerminate()
         appState.saveCurrentLibraryPlaybackHistorySynchronously()
         try? appState.playback.player?.stop()
         appState.playback.playbackFullscreenManager.exitFullscreen()

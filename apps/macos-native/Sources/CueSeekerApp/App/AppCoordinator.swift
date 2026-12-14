@@ -24,7 +24,9 @@ final class AppCoordinator: ObservableObject {
     let toast = ToastCenter()
     let confirmation = ConfirmationCenter()
     var isBlockingConfirmationPresented: Bool {
-        confirmation.session != nil || settings.confirmation.session != nil
+        confirmation.session != nil
+            || settings.confirmation.session != nil
+            || settings.isBlockingAppQuitForSoftwareUpdate
     }
     let filterDialog = CueFacetFilterDialogCenter()
     let tasks: TaskQueueStore

@@ -74,20 +74,22 @@ fi
 
 APP_PATH="$OUTPUT_DIR/CueSeeker.app"
 DMG_PATH="$OUTPUT_DIR/CueSeeker.dmg"
+MANIFEST_PATH="$OUTPUT_DIR/latest.json"
+RELEASE_NOTES_PATH="$OUTPUT_DIR/RELEASE_NOTES.md"
 DMG_STAGING_DIR="$OUTPUT_DIR/dmg-staging"
 
 mkdir -p "$OUTPUT_DIR"
 
-echo "=== Step 1/6: Building and signing CueSeeker.app ==="
+echo "=== Step 1/7: Building and signing CueSeeker.app ==="
 "$SCRIPT_DIR/package_macos_app.sh" --output "$APP_PATH" --sign "$SIGNING_IDENTITY"
 
-echo "=== Step 2/6: Assembling DMG staging directory ==="
+echo "=== Step 2/7: Assembling DMG staging directory ==="
 rm -rf "$DMG_STAGING_DIR" "$DMG_PATH"
 mkdir -p "$DMG_STAGING_DIR"
 cp -R "$APP_PATH" "$DMG_STAGING_DIR/"
 ln -s /Applications "$DMG_STAGING_DIR/Applications"
 
-echo "=== Step 3/6: Creating DMG disk image ==="
+echo "=== Step 3/7: Creating DMG disk image ==="
 hdiutil create \
     -volname "CueSeeker" \
     -srcfolder "$DMG_STAGING_DIR" \
@@ -96,19 +98,68 @@ hdiutil create \
     "$DMG_PATH"
 rm -rf "$DMG_STAGING_DIR"
 
-echo "=== Step 4/6: Signing DMG disk image ==="
+echo "=== Step 4/7: Signing DMG disk image ==="
 codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG_PATH"
 
-echo "=== Step 5/6: Submitting DMG to Apple Notary Service ==="
+echo "=== Step 5/7: Submitting DMG to Apple Notary Service ==="
 xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
 
-echo "=== Step 6/6: Stapling and verifying notarization on DMG ==="
+echo "=== Step 6/7: Stapling and verifying notarization on DMG ==="
 xcrun stapler staple "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
 spctl --assess --type open -vv "$DMG_PATH"
 
+echo "=== Step 7/7: Generating latest.json and RELEASE_NOTES.md ==="
+APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist" | tr -d '[:space:]')"
+[ -n "$APP_VERSION" ] || { echo "error: empty CFBundleShortVersionString in $APP_PATH/Contents/Info.plist" >&2; exit 1; }
+
+python3 - "$REPO_ROOT" "$DMG_PATH" "$OUTPUT_DIR" "$APP_VERSION" "${CUESEEKER_UPDATE_DOWNLOAD_URL:-}" << 'PY'
+import hashlib, json, os, re, sys
+
+repo_root, dmg_path, output_dir, raw_version, override_url = sys.argv[1:6]
+version = raw_version.lstrip("vV")
+if not version: sys.exit("error: invalid app version")
+
+def extract_section(filename):
+    path = os.path.join(repo_root, filename)
+    if not os.path.isfile(path): sys.exit(f"error: missing changelog file: {path}")
+    heading = re.compile(rf"^##\s+[vV]?{re.escape(version)}(?:\s+.*)?$")
+    collecting, lines = False, []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            s = line.rstrip("\r\n")
+            if not collecting:
+                if heading.match(s): collecting = True
+            elif re.match(r"^#{1,2}\s+", s): break
+            else: lines.append(s)
+    body = "\n".join(lines).strip()
+    if not body: sys.exit(f"error: empty or missing '## {version}' section in {filename}")
+    return body
+
+notes = {k: extract_section(f) for k, f in [("en", "CHANGELOG.md"), ("zh-Hans", "CHANGELOG.zh-Hans.md"), ("zh-Hant", "CHANGELOG.zh-Hant.md")]}
+digest = hashlib.sha256()
+with open(dmg_path, "rb") as fh:
+    for chunk in iter(lambda: fh.read(1024 * 1024), b""): digest.update(chunk)
+size = os.path.getsize(dmg_path)
+if size <= 0: sys.exit(f"error: invalid DMG size for {dmg_path}")
+
+download_url = override_url.strip() or f"https://github.com/weiyunjun/cueseeker/releases/download/v{version}/CueSeeker.dmg"
+with open(os.path.join(output_dir, "latest.json"), "w", encoding="utf-8") as fh:
+    json.dump({"version": version, "url": download_url, "size": size, "sha256": digest.hexdigest(), "notes": notes}, fh, ensure_ascii=False, indent=2)
+    fh.write("\n")
+
+with open(os.path.join(output_dir, "RELEASE_NOTES.md"), "w", encoding="utf-8") as fh:
+    fh.write(
+        f"{notes['en']}\n\n"
+        f"<details>\n<summary>简体中文</summary>\n\n{notes['zh-Hans']}\n\n</details>\n\n"
+        f"<details>\n<summary>繁體中文</summary>\n\n{notes['zh-Hant']}\n\n</details>\n"
+    )
+PY
+
 echo ""
 echo "============================================================"
 echo "Release DMG successfully created, notarized, and stapled!"
-echo "  DMG: $DMG_PATH"
+echo "  DMG:      $DMG_PATH"
+echo "  Manifest: $MANIFEST_PATH"
+echo "  Notes:    $RELEASE_NOTES_PATH"
 echo "============================================================"

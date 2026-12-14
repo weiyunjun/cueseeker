@@ -56,7 +56,9 @@ extension AppCoordinator {
                 playback.chromeVisibility.setAccessibilityFocused(false)
             }
         }
-        if workbenchAccessibility.settingsFocus != nil || settings.confirmation.session != nil
+        if workbenchAccessibility.settingsFocus != nil
+            || settings.confirmation.session != nil
+            || settings.softwareUpdateDialogSession != nil
             || settings.hasBlockingOpenMenu || settings.isShortcutRecording
             || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
             || settings.activeSubtitleColorPopover != nil
@@ -311,6 +313,8 @@ extension AppCoordinator {
         case .settingsConfirmation:
             guard settings.confirmation.session != nil else { return false }
             settings.confirmation.session = nil
+        case .softwareUpdate:
+            return settings.closeSoftwareUpdateDialogIfAllowed()
         case .taskDetail:
             guard tasks.detailTaskID != nil else { return false }
             tasks.closeTaskDetail()

@@ -49,6 +49,10 @@ enum AppLocalization {
         Locale(identifier: activeLocalization)
     }
 
+    static var activeLocalizationIdentifier: String {
+        activeLocalization
+    }
+
     static func apply(_ language: AppLanguage) {
         activeLocalization = resolvedLocalization(for: language)
         activeBundle = bundle(for: language)

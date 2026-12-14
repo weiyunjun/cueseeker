@@ -212,15 +212,28 @@ final class SettingsStore: ObservableObject {
     }
 
     enum ReleaseUpdateState: Equatable {
-        case idle
-        case checking
-        case upToDate
-        case available(version: String, releaseURL: URL)
-        case failed
+        case idle, checking, upToDate, failed
+        case available(GitHubReleaseUpdateChecker.ReleaseUpdateManifest)
+    }
+
+    struct SoftwareUpdateDialogSession: Identifiable, Equatable {
+        enum Phase: Equatable {
+            case readOnlyLocation, readyToDownload, installing, installFailed
+            case downloading(receivedBytes: Int64, totalBytes: Int64)
+            case downloadFailed(receivedBytes: Int64, totalBytes: Int64)
+            case downloaded(fileURL: URL)
+        }
+        let id = UUID()
+        let manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest
+        var phase: Phase
     }
 
     /// Release check state lives only in memory for the current app run.
     @Published private(set) var releaseUpdateState: ReleaseUpdateState = .idle
+    @Published private(set) var softwareUpdateDialogSession: SoftwareUpdateDialogSession?
+    var isSoftwareUpdateInstalling: Bool { softwareUpdateDialogSession?.phase == .installing }
+    var isBlockingAppQuitForSoftwareUpdate: Bool { isSoftwareUpdateInstalling && !isTerminatingForSoftwareUpdate }
+    var isSettingsWindowCloseBlocked: Bool { confirmation.session != nil || isSoftwareUpdateInstalling }
     @Published var selectedSettingsCategory: SettingsCategory = .general {
         didSet {
             guard !isMutatingSettingsCategoryFromHistoryNavigation,
@@ -247,6 +260,11 @@ final class SettingsStore: ObservableObject {
     var onCategorySwitchCleanup: () -> Void = {}
     private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?
+    private var softwareUpdateDownloadDriver: SoftwareUpdateDownloadDriver?
+    private var activeSoftwareUpdateDownloadID: UUID?
+    private var cachedDownloadedUpdate: (manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest, fileURL: URL)?
+    private var softwareUpdateInstallTask: Task<Void, Never>?
+    private var isTerminatingForSoftwareUpdate = false
     private var cachedAboutAppIconImage: NSImage?
 
     var canGoBackInSettings: Bool {
@@ -779,40 +797,248 @@ final class SettingsStore: ObservableObject {
     }
 
     func checkForUpdates() {
-        guard releaseUpdateState != .checking else {
-            return
-        }
+        guard releaseUpdateState != .checking else { return }
         releaseUpdateTask?.cancel()
         releaseUpdateState = .checking
         let currentVersion = appShortVersion
         releaseUpdateTask = Task { [weak self] in
-            let result = await GitHubReleaseUpdateChecker.checkLatestRelease(
-                currentVersion: currentVersion
-            )
-            guard let self, !Task.isCancelled else {
-                return
-            }
+            let result = await GitHubReleaseUpdateChecker.checkLatestRelease(currentVersion: currentVersion)
+            guard let self, !Task.isCancelled else { return }
             switch result {
-            case .upToDate:
-                self.releaseUpdateState = .upToDate
-            case .updateAvailable(let version, let releaseURL):
-                self.releaseUpdateState = .available(version: version, releaseURL: releaseURL)
-            case .failed:
-                self.releaseUpdateState = .failed
+            case .upToDate: self.releaseUpdateState = .upToDate
+            case .failed: self.releaseUpdateState = .failed
+            case .updateAvailable(let manifest):
+                if let cached = self.cachedDownloadedUpdate, cached.manifest != manifest {
+                    try? FileManager.default.removeItem(at: cached.fileURL)
+                    self.cachedDownloadedUpdate = nil
+                }
+                self.releaseUpdateState = .available(manifest)
+                if self.interfaceLayers.window?.isVisible != false { self.openSoftwareUpdateDialog() }
             }
             self.releaseUpdateTask = nil
         }
     }
 
-    func performAboutUpdateAction() {
-        switch releaseUpdateState {
-        case .available(_, let releaseURL):
-            NSWorkspace.shared.open(releaseURL)
-        case .idle, .upToDate, .failed:
-            checkForUpdates()
-        case .checking:
-            break
+    func openSoftwareUpdateDialog() {
+        guard case .available(let manifest) = releaseUpdateState else { return }
+        shortcutRecorder.stop()
+        activeSubtitleColorPopover = nil
+        interfaceLayers.menuGate.dismissAllOpenMenus()
+        _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        accessibility?.unfocusAllTextInputs(in: .settings, inWindow: interfaceLayers.window)
+        let phase: SoftwareUpdateDialogSession.Phase
+        if !GitHubReleaseUpdateChecker.canReplaceBundleInPlace(bundleURL: Bundle.main.bundleURL) {
+            phase = .readOnlyLocation
+        } else if let cached = cachedDownloadedUpdate, cached.manifest == manifest,
+                  FileManager.default.fileExists(atPath: cached.fileURL.path) {
+            phase = .downloaded(fileURL: cached.fileURL)
+        } else {
+            cachedDownloadedUpdate = nil
+            phase = .readyToDownload
         }
+        softwareUpdateDialogSession = SoftwareUpdateDialogSession(manifest: manifest, phase: phase)
+    }
+
+    @discardableResult
+    func closeSoftwareUpdateDialogIfAllowed() -> Bool {
+        guard softwareUpdateDialogSession != nil, !isSoftwareUpdateInstalling else { return false }
+        cancelIncompleteSoftwareUpdateDownload()
+        softwareUpdateDialogSession = nil
+        return true
+    }
+
+    func handleSettingsWindowWillClose() { _ = closeSoftwareUpdateDialogIfAllowed() }
+
+    func handleAppWillTerminate() {
+        releaseUpdateTask?.cancel(); releaseUpdateTask = nil
+        cancelIncompleteSoftwareUpdateDownload()
+        softwareUpdateInstallTask?.cancel(); softwareUpdateInstallTask = nil
+        cachedDownloadedUpdate = nil
+        GitHubReleaseUpdateChecker.clearUpdatesCacheDirectory()
+    }
+
+    func performSoftwareUpdatePrimaryAction() {
+        guard let session = softwareUpdateDialogSession else { return }
+        switch session.phase {
+        case .readyToDownload, .downloadFailed, .installFailed: startSoftwareUpdateDownload(for: session.manifest)
+        case .downloaded(let fileURL): beginSoftwareUpdateInstallation(manifest: session.manifest, downloadedDMGURL: fileURL)
+        case .readOnlyLocation, .downloading, .installing: break
+        }
+    }
+
+    private func cancelIncompleteSoftwareUpdateDownload() {
+        activeSoftwareUpdateDownloadID = nil
+        softwareUpdateDownloadDriver?.cancel()
+        softwareUpdateDownloadDriver = nil
+    }
+
+    private func startSoftwareUpdateDownload(for manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest) {
+        cancelIncompleteSoftwareUpdateDownload()
+        if let cached = cachedDownloadedUpdate {
+            try? FileManager.default.removeItem(at: cached.fileURL)
+            cachedDownloadedUpdate = nil
+        }
+        let cacheDir = GitHubReleaseUpdateChecker.updatesCacheDirectoryURL()
+        guard (try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)) != nil else {
+            softwareUpdateDialogSession?.phase = .downloadFailed(receivedBytes: 0, totalBytes: manifest.byteSize)
+            return
+        }
+        let downloadID = UUID()
+        let destURL = cacheDir.appendingPathComponent("CueSeeker-\(manifest.version.displayString)-\(downloadID.uuidString).dmg")
+        activeSoftwareUpdateDownloadID = downloadID
+        softwareUpdateDialogSession?.phase = .downloading(receivedBytes: 0, totalBytes: manifest.byteSize)
+        _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+
+        let driver = SoftwareUpdateDownloadDriver(
+            url: manifest.downloadURL, destinationURL: destURL, expectedTotalBytes: manifest.byteSize,
+            onProgress: { [weak self] received in
+                guard let self, self.activeSoftwareUpdateDownloadID == downloadID,
+                      var session = self.softwareUpdateDialogSession, case .downloading = session.phase else { return }
+                session.phase = .downloading(receivedBytes: min(received, manifest.byteSize), totalBytes: manifest.byteSize)
+                self.softwareUpdateDialogSession = session
+            },
+            onCompletion: { [weak self] succeeded, received in
+                guard let self, self.activeSoftwareUpdateDownloadID == downloadID else {
+                    try? FileManager.default.removeItem(at: destURL)
+                    return
+                }
+                self.activeSoftwareUpdateDownloadID = nil
+                self.softwareUpdateDownloadDriver = nil
+                if succeeded {
+                    self.cachedDownloadedUpdate = (manifest: manifest, fileURL: destURL)
+                    if var s = self.softwareUpdateDialogSession, s.manifest == manifest {
+                        s.phase = .downloaded(fileURL: destURL); self.softwareUpdateDialogSession = s
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: destURL)
+                    if var s = self.softwareUpdateDialogSession, s.manifest == manifest {
+                        s.phase = .downloadFailed(receivedBytes: min(received, manifest.byteSize), totalBytes: manifest.byteSize)
+                        self.softwareUpdateDialogSession = s
+                    }
+                }
+            }
+        )
+        softwareUpdateDownloadDriver = driver
+        driver.start()
+    }
+
+    private func beginSoftwareUpdateInstallation(
+        manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest, downloadedDMGURL: URL
+    ) {
+        let currentAppURL = Bundle.main.bundleURL.standardizedFileURL
+        guard GitHubReleaseUpdateChecker.canReplaceBundleInPlace(bundleURL: currentAppURL) else {
+            softwareUpdateDialogSession?.phase = .readOnlyLocation
+            return
+        }
+        softwareUpdateDialogSession?.phase = .installing
+        _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        let cacheDir = GitHubReleaseUpdateChecker.updatesCacheDirectoryURL()
+        let pid = ProcessInfo.processInfo.processIdentifier
+
+        softwareUpdateInstallTask?.cancel()
+        softwareUpdateInstallTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let ok = Self.verifyStageAndLaunchReplacement(
+                downloadedDMGURL: downloadedDMGURL, manifest: manifest,
+                currentAppURL: currentAppURL, cacheDirectoryURL: cacheDir, currentPID: pid
+            )
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.softwareUpdateInstallTask = nil
+                self.cachedDownloadedUpdate = nil
+                if ok {
+                    self.isTerminatingForSoftwareUpdate = true
+                    NSApp.terminate(nil)
+                } else if var s = self.softwareUpdateDialogSession, s.manifest == manifest {
+                    s.phase = .installFailed; self.softwareUpdateDialogSession = s
+                }
+            }
+        }
+    }
+
+    private nonisolated static func verifyStageAndLaunchReplacement(
+        downloadedDMGURL: URL, manifest: GitHubReleaseUpdateChecker.ReleaseUpdateManifest,
+        currentAppURL: URL, cacheDirectoryURL: URL, currentPID: Int32
+    ) -> Bool {
+        let fm = FileManager.default
+        guard GitHubReleaseUpdateChecker.verifyDownloadedPackage(
+            at: downloadedDMGURL, expectedByteSize: manifest.byteSize, expectedSHA256: manifest.sha256, fileManager: fm
+        ) else {
+            try? fm.removeItem(at: downloadedDMGURL)
+            return false
+        }
+        let mountPoint = cacheDirectoryURL.appendingPathComponent("mount-\(UUID().uuidString)", isDirectory: true)
+        let stagedApp = currentAppURL.deletingLastPathComponent()
+            .appendingPathComponent(".CueSeeker-update-\(UUID().uuidString).app", isDirectory: true)
+        var didMount = false, stagedReady = false
+        func detachMount() {
+            if didMount {
+                if runUtility("/usr/bin/hdiutil", ["detach", mountPoint.path]).0 != 0 {
+                    _ = runUtility("/usr/bin/hdiutil", ["detach", "-force", mountPoint.path])
+                }
+                didMount = false
+            }
+            try? fm.removeItem(at: mountPoint)
+        }
+        defer {
+            detachMount()
+            if !stagedReady {
+                try? fm.removeItem(at: stagedApp)
+                try? fm.removeItem(at: downloadedDMGURL)
+            }
+        }
+        guard (try? fm.createDirectory(at: mountPoint, withIntermediateDirectories: true)) != nil,
+              runUtility("/usr/bin/hdiutil", ["attach", downloadedDMGURL.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mountPoint.path]).0 == 0
+        else { return false }
+        didMount = true
+
+        let mountedApps = ((try? fm.contentsOfDirectory(at: mountPoint, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "app" && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        let mountedApp = mountedApps.count == 1 ? mountedApps[0] : mountedApps.first { $0.lastPathComponent == "CueSeeker.app" }
+        guard let mountedApp,
+              runUtility("/usr/bin/codesign", ["--verify", "--deep", "--strict", mountedApp.path]).0 == 0,
+              let curID = GitHubReleaseUpdateChecker.parseCodeSignatureIdentity(from: runUtility("/usr/bin/codesign", ["-dv", currentAppURL.path]).1),
+              let newID = GitHubReleaseUpdateChecker.parseCodeSignatureIdentity(from: runUtility("/usr/bin/codesign", ["-dv", mountedApp.path]).1),
+              newID == curID, Bundle(url: mountedApp)?.bundleIdentifier == newID.bundleIdentifier,
+              runUtility("/usr/bin/ditto", [mountedApp.path, stagedApp.path]).0 == 0
+        else { return false }
+
+        detachMount()
+        try? fm.removeItem(at: downloadedDMGURL)
+
+        let backupApp = currentAppURL.deletingLastPathComponent()
+            .appendingPathComponent(".CueSeeker-backup-\(UUID().uuidString).app", isDirectory: true)
+        let script = """
+        trap '' HUP
+        pid="$1"; target="$2"; staged="$3"; backup="$4"; i=0
+        while kill -0 "$pid" 2>/dev/null; do i=$((i + 1)); [ "$i" -ge 300 ] && { /bin/rm -rf "$staged"; exit 1; }; /bin/sleep 0.1; done
+        /bin/rm -rf "$backup"
+        /bin/mv "$target" "$backup" || { /bin/rm -rf "$staged"; exit 1; }
+        if ! /bin/mv "$staged" "$target"; then /bin/mv "$backup" "$target" 2>/dev/null || true; /bin/rm -rf "$staged"; exit 1; fi
+        /bin/rm -rf "$backup"
+        /usr/bin/open "$target"
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "--", String(currentPID), currentAppURL.path, stagedApp.path, backupApp.path]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        stagedReady = true
+        return true
+    }
+
+    private nonisolated static func runUtility(_ path: String, _ arguments: [String]) -> (Int32, String) {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = pipe
+        guard (try? process.run()) != nil else { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
     private func recordSettingsCategoryInHistory(_ category: SettingsCategory) {
@@ -964,17 +1190,23 @@ final class SettingsStore: ObservableObject {
         interfaceLayers.hasUncoveredOpenMenu && !interfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
     }
 
-    var activeAccessibilityScope: AccessibilityScope? {
+    private var activeSettingsDialogScope: AccessibilityScope? {
         if confirmation.session != nil { return .dialog(.settingsConfirmation) }
+        if softwareUpdateDialogSession != nil { return .dialog(.softwareUpdate) }
+        return nil
+    }
+
+    var activeAccessibilityScope: AccessibilityScope? {
+        if let dialogScope = activeSettingsDialogScope { return dialogScope }
         if hasBlockingOpenMenu || isShortcutRecording { return nil }
         return activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
     }
 
     func reconcileAccessibilityFocus() {
-        if confirmation.session != nil {
+        if let dialogScope = activeSettingsDialogScope {
             if activeSubtitleColorPopover != nil { activeSubtitleColorPopover = nil }
             _ = accessibility?.reconcileScopedFocus(
-                for: hasBlockingOpenMenu ? nil : .dialog(.settingsConfirmation),
+                for: hasBlockingOpenMenu ? nil : dialogScope,
                 in: .settings
             )
             return
@@ -1021,7 +1253,7 @@ final class SettingsStore: ObservableObject {
             && !hasBlockingOpenMenu
             && !interfaceLayers.hasUncoveredOpenMenu
             && activeSubtitleColorPopover == nil
-            && confirmation.session == nil
+            && activeSettingsDialogScope == nil
     }
 
     @discardableResult
@@ -1076,6 +1308,14 @@ final class SettingsStore: ObservableObject {
         )
     }
 
+    private func dismissSettingsDialog(_ scope: AccessibilityScope) -> Bool {
+        if scope == .dialog(.settingsConfirmation) {
+            confirmation.session = nil
+            return true
+        }
+        return closeSoftwareUpdateDialogIfAllowed()
+    }
+
     func handleWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
         let targetWindow = event.window ?? interfaceLayers.window
         if isWindowSizeTransitionInProgress {
@@ -1098,24 +1338,15 @@ final class SettingsStore: ObservableObject {
                 || (targetWindow as? CueSeekerWindow)?.allowsKeyboardActivation(for: event, flags: flags) ?? true
         else { return .unhandled }
 
-        if confirmation.session != nil {
+        if let dialogScope = activeSettingsDialogScope {
             guard !interfaceLayers.hasUncoveredOpenMenu, let accessibility else { return .unhandled }
             let result = accessibility.handleScopedKeyDown(
-                event,
-                scope: .dialog(.settingsConfirmation),
-                in: targetWindow,
-                hasMarkedText: false,
-                swallowsUnfocusedReturn: true,
-                onSecondaryExit: { [weak self] in
-                    self?.confirmation.session = nil
-                    return true
-                }
+                event, scope: dialogScope, in: targetWindow, hasMarkedText: false, swallowsUnfocusedReturn: true,
+                onSecondaryExit: { [weak self] in self?.dismissSettingsDialog(dialogScope) ?? false }
             )
             return AccessibilityKeyDownTooltipDecision.outcome(
-                for: event,
-                handled: result.handled ?? false,
-                wasAccessibilityActive: result.wasActive,
-                isAccessibilityActiveNow: accessibility.isSettingsDialogActive
+                for: event, handled: result.handled ?? false,
+                wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: accessibility.isSettingsDialogActive
             )
         }
 
@@ -1166,17 +1397,11 @@ final class SettingsStore: ObservableObject {
         else {
             return false
         }
-        if confirmation.session != nil {
+        if let dialogScope = activeSettingsDialogScope {
             guard !interfaceLayers.hasUncoveredOpenMenu else { return false }
             return accessibility.handleScopedControllerButton(
-                button,
-                isRepeat: isRepeat,
-                scope: .dialog(.settingsConfirmation),
-                window: interfaceLayers.window,
-                onSecondaryExit: { [weak self] in
-                    self?.confirmation.session = nil
-                    return true
-                }
+                button, isRepeat: isRepeat, scope: dialogScope, window: interfaceLayers.window,
+                onSecondaryExit: { [weak self] in self?.dismissSettingsDialog(dialogScope) ?? false }
             )
         }
         guard !isShortcutRecording else { return false }
@@ -1190,5 +1415,80 @@ final class SettingsStore: ObservableObject {
                 self?.dismissInputStateOnSecondaryExit(in: self?.interfaceLayers.window) ?? false
             }
         )
+    }
+}
+
+@MainActor
+private final class SoftwareUpdateDownloadDriver: NSObject, URLSessionDownloadDelegate {
+    private let url, destinationURL: URL
+    private let expectedTotalBytes: Int64
+    private let onProgress: (Int64) -> Void
+    private let onCompletion: (Bool, Int64) -> Void
+    private var session: URLSession?
+    private var lastReceivedBytes: Int64 = 0
+    private var lastReportedTimestamp: TimeInterval = 0
+    private var isFinished = false
+
+    init(
+        url: URL, destinationURL: URL, expectedTotalBytes: Int64,
+        onProgress: @escaping (Int64) -> Void, onCompletion: @escaping (Bool, Int64) -> Void
+    ) {
+        self.url = url; self.destinationURL = destinationURL; self.expectedTotalBytes = expectedTotalBytes
+        self.onProgress = onProgress; self.onCompletion = onCompletion
+    }
+
+    func start() {
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let created = URLSession(configuration: config, delegate: self, delegateQueue: .main)
+        session = created
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        created.downloadTask(with: request).resume()
+    }
+
+    func cancel() {
+        isFinished = true
+        session?.invalidateAndCancel()
+        session = nil
+        try? FileManager.default.removeItem(at: destinationURL)
+    }
+
+    private func finish(succeeded: Bool) {
+        guard !isFinished else { return }
+        isFinished = true
+        session?.finishTasksAndInvalidate()
+        session = nil
+        onCompletion(succeeded, lastReceivedBytes)
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession, downloadTask: URLSessionDownloadTask,
+        didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite _: Int64
+    ) {
+        MainActor.assumeIsolated {
+            guard !isFinished else { return }
+            lastReceivedBytes = max(0, totalBytesWritten)
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastReportedTimestamp >= 0.05 || lastReceivedBytes >= expectedTotalBytes {
+                lastReportedTimestamp = now
+                onProgress(lastReceivedBytes)
+            }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        var moved = false
+        if status == 200 {
+            try? FileManager.default.removeItem(at: destinationURL)
+            moved = (try? FileManager.default.moveItem(at: location, to: destinationURL)) != nil
+        }
+        MainActor.assumeIsolated { finish(succeeded: moved) }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard error != nil else { return }
+        MainActor.assumeIsolated { finish(succeeded: false) }
     }
 }

@@ -105,7 +105,10 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            SettingsDialogLayerHost(confirmation: settingsStore.confirmation)
+            SettingsDialogLayerHost(
+                settingsStore: settingsStore,
+                confirmation: settingsStore.confirmation
+            )
                 .zIndex(AppShellLayout.dialogLayerZIndex)
 
             TooltipOverlayView(surface: .settings)
@@ -346,12 +349,25 @@ struct SettingsView: View {
 }
 
 private struct SettingsDialogLayerHost: View {
+    @ObservedObject var settingsStore: SettingsStore
     @ObservedObject var confirmation: ConfirmationCenter
 
     var body: some View {
         WorkbenchDialogLayer(
+            baseDialogIDs: settingsStore.softwareUpdateDialogSession.map {
+                ["settings_software_update:\($0.id)"]
+            } ?? [],
             stackedDialogIDs: confirmation.session.map { ["settings_confirmation:\($0.id)"] } ?? []
         ) {
+            if let updateSession = settingsStore.softwareUpdateDialogSession {
+                SettingsSoftwareUpdateDialog(
+                    session: updateSession,
+                    settingsStore: settingsStore
+                )
+                .environment(\.workbenchDialogID, .softwareUpdate)
+                .environment(\.workbenchAccessibilityScope, .dialog(.softwareUpdate))
+                .workbenchDialog(level: 1)
+            }
             if let session = confirmation.session {
                 WorkbenchConfirmationDialog(
                     session: session,
@@ -364,7 +380,7 @@ private struct SettingsDialogLayerHost: View {
         }
         .background(
             SettingsWindowCloseButtonSyncView(
-                isCloseEnabled: confirmation.session == nil
+                isCloseEnabled: !settingsStore.isSettingsWindowCloseBlocked
             )
             .frame(width: 0, height: 0)
         )

@@ -175,9 +175,9 @@ struct SettingsAboutCategory: View {
                 textColor: WorkbenchRedesignColors.textSecondary,
                 iconColor: WorkbenchRedesignColors.textSecondary
             )
-        case .available(let version, _):
+        case .available(let manifest):
             WorkbenchStatusIndicator(
-                L("settings.about.update.available", version),
+                L("settings.about.update.available", manifest.version.normalizedTagString),
                 icon: nil,
                 textColor: WorkbenchRedesignColors.textActive
             )
@@ -214,13 +214,13 @@ struct SettingsAboutCategory: View {
             isPrimary = false
             isDisabled = true
             action = {}
-        case .available(let version, let releaseURL):
-            title = L("settings.about.update.download", version)
-            icon = .linkSimple
+        case .available:
+            title = L("settings.about.update.view")
+            icon = nil
             showsSpinner = false
             isPrimary = true
             isDisabled = false
-            action = { NSWorkspace.shared.open(releaseURL) }
+            action = { settingsStore.openSoftwareUpdateDialog() }
         }
 
         return WorkbenchButton(

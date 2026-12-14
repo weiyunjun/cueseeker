@@ -26,6 +26,7 @@ enum WorkbenchDialogAccessibilityID: String, Equatable, Hashable {
     case filter = "filter"
     case confirmation = "confirmation"
     case settingsConfirmation = "settingsConfirmation"
+    case softwareUpdate = "softwareUpdate"
     case fileDetail = "fileDetail"
     case taskPanel = "taskPanel"
     case taskDetail = "taskDetail"
@@ -44,7 +45,7 @@ enum AccessibilityScope: Hashable {
 
     var windowDomain: AccessibilityWindowDomain {
         switch self {
-        case .settingsPage, .settingsColorPopover, .dialog(.settingsConfirmation): .settings
+        case .settingsPage, .settingsColorPopover, .dialog(.settingsConfirmation), .dialog(.softwareUpdate): .settings
         case .workbench, .playerStage, .playbackOverlay, .commandPanel, .dialog: .mainDialog
         }
     }
@@ -73,6 +74,8 @@ typealias SettingsAccessibilityFocusState = ScopedAccessibilityFocus
 enum AccessibilityNodeID {
     static let dialogClose = "dialog.close"
     static let settingsAboutUpdateAction = "settings.about.updateAction"
+    static let softwareUpdateCancel = "settings.softwareUpdate.cancel"
+    static let softwareUpdatePrimary = "settings.softwareUpdate.primary"
     static let remoteAddress = "remote.address"
     static let remotePort = "remote.port"
     static let remoteUsername = "remote.username"
@@ -490,6 +493,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     var isSettingsDialogActive: Bool {
         settingsFocus?.scope == .dialog(.settingsConfirmation)
+            || settingsFocus?.scope == .dialog(.softwareUpdate)
     }
 
     var isPlaybackActive: Bool {
