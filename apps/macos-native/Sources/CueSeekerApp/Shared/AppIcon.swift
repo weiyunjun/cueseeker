@@ -231,6 +231,8 @@ enum AppIconStore {
         return tinted
     }
 
+    private struct TintedCGImageKey: Hashable { let icon: AppIcon; let weight: AppIconWeight; let sizeTenths, scale: Int; let rgba: UInt32 }
+
     static func tintedCGImage(
         _ icon: AppIcon, size: CGFloat, color: NSColor, weight: AppIconWeight = .regular, appearance: NSAppearance, scale: CGFloat
     ) -> CGImage? {
@@ -240,7 +242,9 @@ enum AppIconStore {
         appearance.performAsCurrentDrawingAppearance { c = color.usingColorSpace(.sRGB) ?? color }
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
-        let key = "\(assetName(icon, weight: weight))-\(size)-\(Int(s))-\(Int((r * 255).rounded()))_\(Int((g * 255).rounded()))_\(Int((b * 255).rounded()))_\(Int((a * 255).rounded()))"
+        let rgba = (UInt32(min(255, max(0, (r * 255).rounded()))) << 24) | (UInt32(min(255, max(0, (g * 255).rounded()))) << 16)
+            | (UInt32(min(255, max(0, (b * 255).rounded()))) << 8) | UInt32(min(255, max(0, (a * 255).rounded())))
+        let key = TintedCGImageKey(icon: icon, weight: weight, sizeTenths: Int((size * 10).rounded()), scale: Int(s), rgba: rgba)
         if let cached = tintedCGImageCache[key] { return cached }
         guard let base = image(icon, size: size, weight: weight) else { return nil }
         let px = max(1, Int((size * s).rounded()))
@@ -257,7 +261,7 @@ enum AppIconStore {
     }
 
     private static var tintedCache: [String: NSImage] = [:]
-    private static var tintedCGImageCache: [String: CGImage] = [:]
+    private static var tintedCGImageCache: [TintedCGImageKey: CGImage] = [:]
     private static var isObservingSystemColors = false
 
     private static func ensureSystemColorObserver() {

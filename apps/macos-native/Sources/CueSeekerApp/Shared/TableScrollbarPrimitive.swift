@@ -219,6 +219,19 @@ class TableScrollbarOverlayView: NSView {
     @MainActor private static var activeOverlays: [ObjectIdentifier: WeakBox] = [:]
 
     @MainActor
+    static func syncPointerMoved(in window: NSWindow, atWindowPoint windowPoint: CGPoint?) {
+        guard !activeOverlays.isEmpty else { return }
+        var hasDead = false
+        for box in activeOverlays.values {
+            guard let o = box.value else { hasDead = true; continue }
+            if o.window === window {
+                o.recomputeHoveredAxis(atWindowPoint: windowPoint, checkingWindowPressSession: true, clearsWhenSuppressed: false, isExit: windowPoint == nil)
+            }
+        }
+        if hasDead { activeOverlays = activeOverlays.filter { $0.value.value != nil } }
+    }
+
+    @MainActor
     static func containsInteractiveThumb(atWindowPoint windowPoint: CGPoint, in window: NSWindow) -> Bool {
         guard !activeOverlays.isEmpty else { return false }
         var hasDead = false
@@ -385,11 +398,10 @@ class TableScrollbarOverlayView: NSView {
         if let trackingArea {
             removeTrackingArea(trackingArea)
         }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self
-        )
+        let options: NSTrackingArea.Options = (window is CueSeekerWindow)
+            ? [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+            : [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect]
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self)
         addTrackingArea(area)
         trackingArea = area
     }
@@ -439,13 +451,6 @@ class TableScrollbarOverlayView: NSView {
         focusObserverTokens.removeAll()
     }
 
-    private var hasExternalActivePress: Bool {
-        guard draggingAxis == nil, let window else {
-            return false
-        }
-        return PointerHoverSession.hasActiveExternalPress(in: window)
-    }
-
     private func handleFocusNotification(_ notification: Notification) {
         if notification.name == .cueSeekerHoverSuppressed {
             if let surface = notification.userInfo?["surface"] as? TooltipSurface,
@@ -479,35 +484,24 @@ class TableScrollbarOverlayView: NSView {
 
     private func recomputeHoveredAxis(
         atWindowPoint explicitWindowPoint: CGPoint? = nil,
-        checkingWindowPressSession: Bool
+        checkingWindowPressSession: Bool,
+        clearsWhenSuppressed: Bool = true,
+        isExit: Bool = false
     ) {
-        guard draggingAxis == nil, !isInteractionFrozen else {
+        guard draggingAxis == nil, !isInteractionFrozen else { return }
+        guard let window else { hoveredAxis = nil; return }
+        guard !window.isWindowChromeDragging else { return }
+        if PointerHoverScrollState.shared.isHoverSuppressed(in: window) {
+            if clearsWhenSuppressed { hoveredAxis = nil }
             return
         }
-        guard let window else {
-            hoveredAxis = nil
-            return
-        }
-        guard !window.isWindowChromeDragging else {
-            return
-        }
-        guard !checkingWindowPressSession
-            || !PointerHoverSession.hasActiveExternalPress(in: window)
-        else {
-            hoveredAxis = nil
-            return
-        }
-        let isPointerOverWindow = PointerHoverSession.isTopmostWindowOwner(window)
+        guard !isExit, isPresented, !isHidden, !isHiddenOrHasHiddenAncestor,
+              !AppCursorVisibility.isCursorHidden,
+              (!checkingWindowPressSession || !PointerHoverSession.hasActiveExternalPress(in: window)),
+              PointerHoverSession.isTopmostWindowOwner(window)
+        else { hoveredAxis = nil; return }
         let windowPoint = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
-        guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
-              isPointerOverWindow,
-              !isPointOccluded(atWindowPoint: windowPoint)
-        else {
-            hoveredAxis = nil
-            return
-        }
-        hoveredAxis = axis(at: convert(windowPoint, from: nil))
+        hoveredAxis = isPointOccluded(atWindowPoint: windowPoint) ? nil : axis(at: convert(windowPoint, from: nil))
     }
 
     private func isPointOccluded(atWindowPoint windowPoint: CGPoint) -> Bool {
@@ -517,16 +511,12 @@ class TableScrollbarOverlayView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isPresented, !isHidden, !isInteractionFrozen,
+              frame.insetBy(dx: -TableScrollbarPrimitiveMetrics.hitSlop, dy: -TableScrollbarPrimitiveMetrics.hitSlop).contains(point)
+        else { return nil }
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         let windowPoint = superview?.convert(point, to: nil) ?? convert(localPoint, to: nil)
-        guard isPresented,
-              !isHidden,
-              !isInteractionFrozen,
-              !isPointOccluded(atWindowPoint: windowPoint),
-              axis(at: localPoint) != nil
-        else {
-            return nil
-        }
+        guard !isPointOccluded(atWindowPoint: windowPoint), axis(at: localPoint) != nil else { return nil }
         return self
     }
 
@@ -557,33 +547,12 @@ class TableScrollbarOverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard window != nil,
-              draggingAxis == nil,
-              !isInteractionFrozen,
-              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
-        else {
-            return
-        }
-        guard !hasExternalActivePress else {
-            hoveredAxis = nil
-            return
-        }
-        if isPointOccluded(atWindowPoint: event.locationInWindow) {
-            hoveredAxis = nil
-            return
-        }
-        hoveredAxis = axis(at: convert(event.locationInWindow, from: nil))
+        recomputeHoveredAxis(atWindowPoint: event.locationInWindow, checkingWindowPressSession: true, clearsWhenSuppressed: false)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        guard draggingAxis == nil,
-              !isInteractionFrozen,
-              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
-        else {
-            return
-        }
-        hoveredAxis = nil
+        recomputeHoveredAxis(checkingWindowPressSession: false, clearsWhenSuppressed: false, isExit: true)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -745,17 +714,13 @@ class TableScrollbarOverlayView: NSView {
     }
 
     private func axis(at point: CGPoint) -> TableScrollbarAxis? {
-        guard let geometry = geometry() else {
-            return nil
-        }
-        if let verticalThumb = geometry.interactiveThumbRect(for: .vertical, in: geometryBounds),
-           verticalThumb.contains(point) {
-            return .vertical
-        }
-        if let horizontalThumb = geometry.interactiveThumbRect(for: .horizontal, in: geometryBounds),
-           horizontalThumb.contains(point) {
-            return .horizontal
-        }
+        let gb = geometryBounds
+        let margin = edgeInset + TableScrollbarPrimitiveMetrics.size + TableScrollbarPrimitiveMetrics.hitSlop
+        let nearV = visibleAxes.contains(.vertical) && point.x >= gb.maxX - margin && point.x <= gb.maxX + TableScrollbarPrimitiveMetrics.hitSlop && point.y >= gb.minY - 2 && point.y <= gb.maxY + 2
+        let nearH = visibleAxes.contains(.horizontal) && point.y >= gb.maxY - margin && point.y <= gb.maxY + TableScrollbarPrimitiveMetrics.hitSlop && point.x >= gb.minX - 2 && point.x <= gb.maxX + 2
+        guard nearV || nearH, let geometry = geometry() else { return nil }
+        if nearV, let verticalThumb = geometry.interactiveThumbRect(for: .vertical, in: gb), verticalThumb.contains(point) { return .vertical }
+        if nearH, let horizontalThumb = geometry.interactiveThumbRect(for: .horizontal, in: gb), horizontalThumb.contains(point) { return .horizontal }
         return nil
     }
 

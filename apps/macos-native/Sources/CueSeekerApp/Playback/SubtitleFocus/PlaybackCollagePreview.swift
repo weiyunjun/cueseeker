@@ -76,6 +76,18 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
 }
 
 final class PlaybackCollagePreviewScrollContainerView: NSView {
+    @MainActor private static weak var activeView: PlaybackCollagePreviewScrollContainerView?
+
+    @MainActor
+    static func syncPointerMoved(in window: NSWindow, atWindowPoint windowPoint: CGPoint?) {
+        guard let v = activeView, v.window === window, !window.isWindowChromeDragging else { return }
+        if let windowPoint {
+            if !PointerHoverScrollState.shared.isHoverSuppressed(in: window) { v.pointerMoved(toWindowPoint: windowPoint) }
+        } else {
+            v.clearHoverIfInteractive()
+        }
+    }
+
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
     private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing5
@@ -258,11 +270,10 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         if let trackingArea {
             removeTrackingArea(trackingArea)
         }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self
-        )
+        let options: NSTrackingArea.Options = (window is CueSeekerWindow)
+            ? [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+            : [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect]
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self)
         addTrackingArea(area)
         trackingArea = area
     }
@@ -285,10 +296,10 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
-            scrollAnimator.cancel()
-            pressedSegmentIndex = nil
-            clearHoverIfInteractive()
+            if Self.activeView === self { Self.activeView = nil }
+            scrollAnimator.cancel(); pressedSegmentIndex = nil; clearHoverIfInteractive()
         } else {
+            Self.activeView = self
             syncInteractionState(recomputeHoverIfEnabled: false)
         }
     }
@@ -313,18 +324,11 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, isInteractionEnabled, frame.contains(point) else { return nil }
         let local = superview.map { convert(point, from: $0) } ?? point
         let windowPoint = superview?.convert(point, to: nil) ?? convert(local, to: nil)
-        guard bounds.contains(local),
-              !isHidden,
-              isInteractionEnabled,
-              !isPointOccluded(windowPoint)
-        else {
-            return nil
-        }
-        if let scrollbarHit = scrollbarView.hitTest(local) {
-            return scrollbarHit
-        }
+        guard bounds.contains(local), !isPointOccluded(windowPoint) else { return nil }
+        if let scrollbarHit = scrollbarView.hitTest(local) { return scrollbarHit }
         return self
     }
 
@@ -341,12 +345,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard window?.isWindowChromeDragging != true,
-              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
-        else {
-            return
-        }
-        pointerMoved(toWindowPoint: event.locationInWindow)
+        if let window { Self.syncPointerMoved(in: window, atWindowPoint: event.locationInWindow) }
     }
 
     override func mouseDown(with event: NSEvent) {

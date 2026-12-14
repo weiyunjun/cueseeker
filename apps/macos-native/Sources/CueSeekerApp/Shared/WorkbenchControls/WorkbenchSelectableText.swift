@@ -952,6 +952,7 @@ final class WorkbenchSelectableTextNSView:
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0.001, frame.contains(point) else { return nil }
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         guard layoutBounds.contains(localPoint) else { return nil }
         if window != nil {

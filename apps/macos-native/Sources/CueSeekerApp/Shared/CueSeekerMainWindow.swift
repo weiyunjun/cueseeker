@@ -1,6 +1,18 @@
 import AppKit
 import Carbon.HIToolbox
 import CueSeekerCore
+import QuartzCore
+
+private final class PointerMoveFrameProxy: NSObject {
+    weak var window: CueSeekerWindow?
+    init(_ window: CueSeekerWindow) { self.window = window }
+    @objc func tick(_ sender: AnyObject) {
+        MainActor.assumeIsolated {
+            if let window { window.flushPendingPointerMoved() }
+            else if #available(macOS 14.0, *), let link = sender as? CADisplayLink { link.invalidate() }
+        }
+    }
+}
 
 struct WindowKeyDownOutcome: Equatable, Sendable {
     let handled: Bool
@@ -223,9 +235,15 @@ class CueSeekerWindow: NSWindow {
         }
     }
 
+    private var pendingPointerMoveWindowPoint: CGPoint?
+    nonisolated(unsafe) private var pointerMoveDisplayLink: AnyObject?
+    nonisolated(unsafe) private var pointerMoveFallbackTimer: Timer?
+
     deinit {
         NotificationCenter.default.removeObserver(self)
         if let keyboardStateMonitor { NSEvent.removeMonitor(keyboardStateMonitor) }
+        if #available(macOS 14.0, *), let link = pointerMoveDisplayLink as? CADisplayLink { link.invalidate() }
+        pointerMoveFallbackTimer?.invalidate()
     }
 
     @MainActor
@@ -284,6 +302,7 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func beginWindowChromeDrag(isResize: Bool) {
+        cancelPendingPointerMove()
         didStartWindowChromeDragDuringSendEvent = true
         if isResize {
             isLiveResizing = true
@@ -587,6 +606,7 @@ class CueSeekerWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+        MainActor.assumeIsolated { flushPendingPointerMoved() }
         let flags = PlaybackShortcutKey.normalizedModifiers(event.modifierFlags)
         if let onPerformKeyEquivalent, MainActor.assumeIsolated({ onPerformKeyEquivalent(event) }) {
             MainActor.assumeIsolated { TooltipCenter.shared.hideImmediately(for: tooltipSurface) }
@@ -716,6 +736,7 @@ class CueSeekerWindow: NSWindow {
 
     private func handleNestedTrackedEventIfNeeded(_ event: NSEvent) {
         MainActor.assumeIsolated {
+            if event.isPressDragEvent || event.isPressUpEvent { flushPendingPointerMoved() }
             guard PointerHoverSession.hasActivePress(in: self) else { return }
             if event.isPressDragEvent {
                 _ = PointerHoverScrollState.shared.notePointerMoved(
@@ -746,15 +767,20 @@ class CueSeekerWindow: NSWindow {
             for: tooltipSurface,
             deferWindowEvaluation: true
         )
-        handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+        scheduleCoalescedPointerMoved(atWindowPoint: event.locationInWindow)
     }
 
     @MainActor
     func handleRootTrackingMouseExited(_ event: NSEvent) {
+        flushPendingPointerMoved()
         isMouseInsideTrackingArea = false
         guard !PointerHoverSession.hasActivePress(in: self), !isWindowChromeDragging else { return }
         PointerHoverSession.invalidateTopmostWindowCache()
-        if PointerHoverSession.isTopmostWindowOwner(self) {
+        let isOwner = PointerHoverSession.isTopmostWindowOwner(self)
+        let pt: CGPoint? = isOwner ? event.locationInWindow : nil
+        TableScrollbarOverlayView.syncPointerMoved(in: self, atWindowPoint: pt)
+        PlaybackCollagePreviewScrollContainerView.syncPointerMoved(in: self, atWindowPoint: pt)
+        if isOwner {
             PointerHoverSession.evaluateWindow(self, atWindowPoint: event.locationInWindow)
             SubtitleTableView.Coordinator.evaluatePointerMoved(in: self, atWindowPoint: event.locationInWindow)
             AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
@@ -771,10 +797,45 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
+    private func scheduleCoalescedPointerMoved(atWindowPoint windowPoint: CGPoint) {
+        guard !isWindowChromeDragging else { cancelPendingPointerMove(); return }
+        pendingPointerMoveWindowPoint = windowPoint
+        if #available(macOS 14.0, *) {
+            if let link = pointerMoveDisplayLink as? CADisplayLink { if link.isPaused { link.isPaused = false }; return }
+            if isVisible {
+                let link = displayLink(target: PointerMoveFrameProxy(self), selector: #selector(PointerMoveFrameProxy.tick(_:)))
+                link.add(to: .main, forMode: .common); link.isPaused = false; pointerMoveDisplayLink = link; return
+            }
+        }
+        guard pointerMoveFallbackTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / Double(max(60, screen?.maximumFramesPerSecond ?? 60)), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushPendingPointerMoved() }
+        }
+        timer.tolerance = 0; RunLoop.main.add(timer, forMode: .common); pointerMoveFallbackTimer = timer
+    }
+
+    @MainActor
+    fileprivate func flushPendingPointerMoved() {
+        let point = pendingPointerMoveWindowPoint
+        cancelPendingPointerMove()
+        if let point { handleUnifiedPointerMoved(atWindowPoint: point) }
+    }
+
+    @MainActor
+    private func cancelPendingPointerMove() {
+        pendingPointerMoveWindowPoint = nil
+        if #available(macOS 14.0, *), let link = pointerMoveDisplayLink as? CADisplayLink, !link.isPaused { link.isPaused = true }
+        pointerMoveFallbackTimer?.invalidate(); pointerMoveFallbackTimer = nil
+    }
+
+    @MainActor
     private func handleUnifiedPointerMoved(atWindowPoint windowPoint: CGPoint) {
         guard !isWindowChromeDragging else { return }
         PointerHoverSession.evaluateWindow(self, atWindowPoint: windowPoint)
         SubtitleTableView.Coordinator.evaluatePointerMoved(in: self, atWindowPoint: windowPoint)
+        TableScrollbarOverlayView.syncPointerMoved(in: self, atWindowPoint: windowPoint)
+        PlaybackChromeTrackingNSView.syncPointerMoved(in: self, atWindowPoint: windowPoint)
+        PlaybackCollagePreviewScrollContainerView.syncPointerMoved(in: self, atWindowPoint: windowPoint)
         AppPointerShape.pointerMoved(in: self, at: windowPoint)
         onPointerMoved?()
         if !PointerHoverScrollState.shared.isHoverSuppressed(in: self) {
@@ -786,13 +847,8 @@ class CueSeekerWindow: NSWindow {
         let shouldDispatch = MainActor.assumeIsolated { handleSendEventPreDispatch(event) }
         if shouldDispatch {
             if event.type == .mouseMoved {
-                isDispatchingSendEventMouseMove = true
-                super.sendEvent(event)
-                isDispatchingSendEventMouseMove = false
-                MainActor.assumeIsolated {
-                    isMouseInsideTrackingArea = true
-                    handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
-                }
+                if attachedSheet != nil { isDispatchingSendEventMouseMove = true; super.sendEvent(event); isDispatchingSendEventMouseMove = false }
+                MainActor.assumeIsolated { isMouseInsideTrackingArea = true; scheduleCoalescedPointerMoved(atWindowPoint: event.locationInWindow) }
             } else if event.type == .keyDown {
                 isDispatchingMarkedTextKeyDown = MainActor.assumeIsolated { hasUncoveredMarkedText() }
                 defer { isDispatchingMarkedTextKeyDown = false }
@@ -800,15 +856,19 @@ class CueSeekerWindow: NSWindow {
             } else {
                 super.sendEvent(event)
             }
-            if event.isPressDragEvent {
-                MainActor.assumeIsolated { handleMouseDraggedSync(for: event) }
-            }
+            if event.isPressDragEvent { MainActor.assumeIsolated { handleMouseDraggedSync(for: event) } }
+        } else if event.type == .mouseMoved {
+            MainActor.assumeIsolated { cancelPendingPointerMove(); TableScrollbarOverlayView.syncPointerMoved(in: self, atWindowPoint: event.locationInWindow) }
         }
         MainActor.assumeIsolated { handleSendEventPostDispatch(event) }
     }
 
     @MainActor
     private func handleSendEventPreDispatch(_ event: NSEvent) -> Bool {
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp,
+            .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .keyDown, .mouseExited].contains(event.type) {
+            flushPendingPointerMoved()
+        }
         if event.type == .flagsChanged {
             onFlagsChanged?(event)
             return true
@@ -847,9 +907,10 @@ class CueSeekerWindow: NSWindow {
         default:
             true
         }
-        let pressedButtonsMask = event.isPressUpEvent
-            ? Int(NSEvent.pressedMouseButtons)
-            : (Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit)
+        let pressedButtonsMask = event.type == .mouseMoved ? 0
+            : (event.isPressUpEvent
+                ? Int(NSEvent.pressedMouseButtons)
+                : (Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit))
         let menuOutcome = interfaceLayers?.menuGate.routeWindowEvent(
             event,
             in: self,

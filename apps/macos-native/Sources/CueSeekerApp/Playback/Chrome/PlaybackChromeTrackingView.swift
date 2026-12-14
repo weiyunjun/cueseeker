@@ -45,6 +45,16 @@ struct PlaybackChromeTrackingView: NSViewRepresentable {
 }
 
 final class PlaybackChromeTrackingNSView: NSView {
+    @MainActor private static weak var activeView: PlaybackChromeTrackingNSView?
+
+    @MainActor
+    static func syncPointerMoved(in window: NSWindow, atWindowPoint windowPoint: CGPoint) {
+        guard let v = activeView, v.window === window, !v.isHiddenOrHasHiddenAncestor,
+              v.bounds.intersection(v.visibleRect).contains(v.convert(windowPoint, from: nil))
+        else { return }
+        v.onMoved(v)
+    }
+
     var onViewChanged: (NSView) -> Void = { _ in }
     var onEntered: (NSView) -> Void = { _ in }
     var onMoved: (NSView) -> Void = { _ in }
@@ -66,20 +76,17 @@ final class PlaybackChromeTrackingNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window != nil { Self.activeView = self } else if Self.activeView === self { Self.activeView = nil }
         notifyViewChanged()
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            )
-        )
+        let options: NSTrackingArea.Options = (window is CueSeekerWindow)
+            ? [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+            : [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect]
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil))
         notifyViewChanged()
     }
 

@@ -2544,10 +2544,53 @@ private let cardDisabledLayerActions: [String: CAAction] = [
 ]
 
 @MainActor
+private struct WorkbenchCardVisualPalette {
+    private struct Key: Hashable { let appearance: NSAppearance.Name; let scale: Int }
+    private static var cache: [Key: WorkbenchCardVisualPalette] = [:]
+    static var generation: UInt64 = 0
+    static func invalidateAll() { generation &+= 1; cache.removeAll(keepingCapacity: true) }
+
+    static func resolve(for view: NSView, cached: inout WorkbenchCardVisualPalette?, force: Bool) -> WorkbenchCardVisualPalette {
+        if !force, let cached, cached.generation == generation { return cached }
+        let appearance = view.effectiveAppearance
+        let s = max(1, Int((view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0).rounded()))
+        let key = Key(appearance: appearance.name, scale: s)
+        if let hit = cache[key] { cached = hit; return hit }
+        var p: WorkbenchCardVisualPalette!
+        let iconSize = WorkbenchControlMetrics.redesignControlIconSize
+        appearance.performAsCurrentDrawingAppearance {
+            let n = WorkbenchRedesignColors.NS.self
+            p = WorkbenchCardVisualPalette(
+                generation: generation, scale: CGFloat(s),
+                coverHoverBg: n.libraryMediaCardHoverBg.cgColor, coverSelectedBg: n.libraryMediaCardSelectedBg.cgColor,
+                rowTableBg: n.tableBg.cgColor, rowHoverBg: n.rowHover.cgColor,
+                borderControl: n.borderControl.cgColor, focusRing: n.focusRing.cgColor,
+                coverActionBg: n.libraryCoverActionBg.cgColor, coverActionBgHover: n.libraryCoverActionBgHover.cgColor,
+                coverActionBgPressed: n.libraryCoverActionBgPressed.cgColor, rowActionBgHover: n.rowSelected.cgColor,
+                rowActionBgPressed: n.rowActionBgPressed.cgColor, coverActionFocusRing: n.libraryCoverActionFocusRing.cgColor,
+                coverActionFocusRingBacking: n.libraryCoverActionFocusRingBacking.cgColor,
+                coverMoreIcon: AppIconStore.tintedCGImage(.dotsThree, size: iconSize, color: n.libraryTimeBadgeText, weight: .fill, appearance: appearance, scale: CGFloat(s)),
+                rowMoreIcon: AppIconStore.tintedCGImage(.dotsThree, size: iconSize, color: n.textSecondary, weight: .regular, appearance: appearance, scale: CGFloat(s))
+            )
+        }
+        cache[key] = p; cached = p; return p
+    }
+
+    let generation: UInt64; let scale: CGFloat
+    let coverHoverBg, coverSelectedBg, rowTableBg, rowHoverBg, borderControl, focusRing: CGColor
+    let coverActionBg, coverActionBgHover, coverActionBgPressed, rowActionBgHover, rowActionBgPressed: CGColor
+    let coverActionFocusRing, coverActionFocusRingBacking: CGColor
+    let coverMoreIcon, rowMoreIcon: CGImage?
+}
+
+@MainActor
 final class WorkbenchCardChromeBackgroundView: NSView {
+    private static let hoverTimingFunction = CAMediaTimingFunction(name: .easeOut)
     private enum FillMode { case clear, coverHover, coverSelected, rowTable, rowHover }
     private var lastArgs: (kind: WorkbenchCardChromeKind, hovered: Bool, pressed: Bool, focused: Bool)?
     private var applied: (fill: FillMode, radius: CGFloat, border: Bool)?
+    private var cachedPalette: WorkbenchCardVisualPalette?
+    private var hoverAnim: (start: CFTimeInterval, from: Float, to: Float, duration: CFTimeInterval) = (0, 0, 0, 0)
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -2555,19 +2598,14 @@ final class WorkbenchCardChromeBackgroundView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .never
-        layer?.masksToBounds = false
-        layer?.cornerCurve = .continuous
-        layer?.actions = cardDisabledLayerActions
+        wantsLayer = true; layerContentsRedrawPolicy = .never
+        layer?.masksToBounds = false; layer?.cornerCurve = .continuous; layer?.actions = cardDisabledLayerActions
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        if let a = lastArgs { applyChrome(kind: a.kind, isHovered: a.hovered, isPressed: a.pressed, isFocused: a.focused, animated: false, forceColors: true) }
-    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); cachedPalette = nil; if window != nil, let a = lastArgs { applyChrome(kind: a.kind, isHovered: a.hovered, isPressed: a.pressed, isFocused: a.focused, animated: false, forceColors: true) } }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); cachedPalette = nil; if let a = lastArgs { applyChrome(kind: a.kind, isHovered: a.hovered, isPressed: a.pressed, isFocused: a.focused, animated: false, forceColors: true) } }
 
     func applyChrome(kind: WorkbenchCardChromeKind, isHovered: Bool, isPressed: Bool, isFocused: Bool, animated: Bool, forceColors: Bool = false) {
         lastArgs = (kind, isHovered, isPressed, isFocused)
@@ -2581,36 +2619,38 @@ final class WorkbenchCardChromeBackgroundView: NSView {
             (isCover, animHover, radius, border) = (false, false, showsChrome ? WorkbenchControlMetrics.redesignCornerRadius : 0, showsChrome && !isFocused)
             fill = (isHovered || cardMenuOpen) ? .rowHover : (showsChrome ? .rowTable : .clear)
         }
-        guard forceColors || applied?.fill != fill || applied?.radius != radius || applied?.border != border else { return }
-        let shouldAnimate = animated && animHover && !forceColors
+        let needsColors = forceColors || cachedPalette?.generation != WorkbenchCardVisualPalette.generation
+        guard needsColors || applied?.fill != fill || applied?.radius != radius || applied?.border != border else { return }
+        let shouldAnimate = animated && animHover && !needsColors
             && ((applied?.fill == .clear && fill == .coverHover) || (applied?.fill == .coverHover && fill == .clear))
         applied = (fill, radius, border)
-        var targetColor: CGColor?, borderColor: CGColor?
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            switch fill {
-            case .clear: targetColor = isCover ? WorkbenchRedesignColors.NS.libraryMediaCardHoverBg.withAlphaComponent(0).cgColor : nil
-            case .coverHover: targetColor = WorkbenchRedesignColors.NS.libraryMediaCardHoverBg.cgColor
-            case .coverSelected: targetColor = WorkbenchRedesignColors.NS.libraryMediaCardSelectedBg.cgColor
-            case .rowTable: targetColor = WorkbenchRedesignColors.NS.tableBg.cgColor
-            case .rowHover: targetColor = WorkbenchRedesignColors.NS.rowHover.cgColor
-            }
-            if border { borderColor = WorkbenchRedesignColors.NS.borderControl.cgColor }
-        }
+        let palette = WorkbenchCardVisualPalette.resolve(for: self, cached: &cachedPalette, force: needsColors)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         rootLayer.cornerRadius = radius
         rootLayer.borderWidth = border ? WorkbenchControlMetrics.redesignControlBorderWidth : 0
-        rootLayer.borderColor = borderColor
+        rootLayer.borderColor = border ? palette.borderControl : nil
         if shouldAnimate {
-            let fromColor = rootLayer.presentation()?.backgroundColor ?? rootLayer.backgroundColor ?? targetColor
-            rootLayer.backgroundColor = targetColor
-            let anim = CABasicAnimation(keyPath: "backgroundColor")
-            anim.fromValue = fromColor; anim.toValue = targetColor
-            anim.duration = WorkbenchControlMetrics.redesignLibraryCoverHoverDuration
-            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            rootLayer.add(anim, forKey: "backgroundColor")
+            let now = CACurrentMediaTime(), duration = WorkbenchControlMetrics.redesignLibraryCoverHoverDuration
+            let t = hoverAnim.duration > 0 ? min(1, max(0, (now - hoverAnim.start) / hoverAnim.duration)) : 1
+            let fromOpacity = hoverAnim.duration > 0 ? (hoverAnim.from + (hoverAnim.to - hoverAnim.from) * Float(1 - (1 - t) * (1 - t))) : hoverAnim.to
+            let toOpacity: Float = fill == .coverHover ? 1 : 0
+            rootLayer.backgroundColor = palette.coverHoverBg; rootLayer.opacity = toOpacity
+            let anim = CABasicAnimation(keyPath: "opacity")
+            anim.fromValue = fromOpacity; anim.toValue = toOpacity; anim.duration = duration; anim.timingFunction = Self.hoverTimingFunction
+            rootLayer.add(anim, forKey: "opacity")
+            hoverAnim = (now, fromOpacity, toOpacity, duration)
         } else {
-            rootLayer.removeAnimation(forKey: "backgroundColor")
-            rootLayer.backgroundColor = targetColor
+            rootLayer.removeAnimation(forKey: "opacity")
+            let targetOpacity: Float = (isCover && fill == .clear) ? 0 : 1
+            rootLayer.opacity = targetOpacity
+            rootLayer.backgroundColor = switch fill {
+            case .clear: isCover ? palette.coverHoverBg : nil
+            case .coverHover: palette.coverHoverBg
+            case .coverSelected: palette.coverSelectedBg
+            case .rowTable: palette.rowTableBg
+            case .rowHover: palette.rowHoverBg
+            }
+            hoverAnim = (0, targetOpacity, targetOpacity, 0)
         }
         CATransaction.commit()
     }
@@ -2639,7 +2679,10 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         hasSharedObservers = true
         let nc = NotificationCenter.default
         nc.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { for p in registeredLiveProbes.allObjects { p.syncVisualLayers(animated: false, forceColors: true) } }
+            MainActor.assumeIsolated {
+                WorkbenchCardVisualPalette.invalidateAll()
+                for p in registeredLiveProbes.allObjects { p.syncVisualLayers(animated: false, forceColors: true) }
+            }
         }
         nc.addObserver(forName: .cueSeekerMousePressEnded, object: nil, queue: .main) { n in
             let nw = n.object as? NSWindow
@@ -2705,6 +2748,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
     private var lastLayerFrozen = false, lastMoreFrozen = false
     private var cardFocusRingLayer: CALayer?, moreBgLayer: CALayer?, moreIconLayer: CALayer?
     private var moreFocusRingLayer: CALayer?, moreFocusBackingLayer: CALayer?
+    private var cachedPalette: WorkbenchCardVisualPalette?
 
     var isMoreInteractiveForHandSuppression: Bool { isMoreHovered || isTrackingMoreButtonPress }
     private var isCoverMode: Bool { if case .cover = spec.chromeKind { return true }; return false }
@@ -2757,27 +2801,28 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         return bounds.intersection(visibleRect).contains(local) ? local : nil
     }
 
-    private func isInInteractiveMoreButton(atWindowPoint wp: CGPoint) -> Bool {
+    override func contains(windowPoint: CGPoint) -> Bool {
+        if isCoverMode { return super.contains(windowPoint: windowPoint) }
         guard spec.chromeKind.hasMoreButton, !isMoreFrozen, (showsMoreButton || isTrackingMoreButtonPress),
-              let local = localPointIfHit(atWindowPoint: wp)
+              let local = localPointIfHit(atWindowPoint: windowPoint)
         else { return false }
         return moreButtonRect.contains(local)
     }
 
-    override func contains(windowPoint: CGPoint) -> Bool {
-        isCoverMode ? super.contains(windowPoint: windowPoint) : isInInteractiveMoreButton(atWindowPoint: windowPoint)
-    }
-
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = superview.map { convert(point, from: $0) } ?? point
-        let wp = convert(local, to: nil)
-        guard let hitLocal = localPointIfHit(atWindowPoint: wp) else { return nil }
-        if isCoverMode {
-            guard isCoverEnabled else { return nil }
-            if isEffectivelyLayerFrozen { return (spec.chromeKind.isMoreMenuOpen && spec.chromeKind.hasMoreButton && moreButtonRect.contains(hitLocal)) ? self : nil }
-            return self
+        guard !isHidden, alphaValue > 0.001, frame.contains(point) else { return nil }
+        if !isCoverMode {
+            guard spec.chromeKind.hasMoreButton, !isMoreFrozen, (showsMoreButton || isTrackingMoreButtonPress) else { return nil }
+            let local = superview.map { convert(point, from: $0) } ?? point
+            guard moreButtonRect.contains(local) else { return nil }
+            return localPointIfHit(atWindowPoint: convert(local, to: nil)) != nil ? self : nil
         }
-        return isInInteractiveMoreButton(atWindowPoint: wp) ? self : nil
+        guard isCoverEnabled else { return nil }
+        let local = superview.map { convert(point, from: $0) } ?? point
+        if isEffectivelyLayerFrozen {
+            guard spec.chromeKind.isMoreMenuOpen, spec.chromeKind.hasMoreButton, moreButtonRect.contains(local) else { return nil }
+        }
+        return localPointIfHit(atWindowPoint: convert(local, to: nil)) != nil ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -2920,52 +2965,42 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
             isFocused: isCardFocused, animated: animated, forceColors: forceColors
         )
         guard let rootLayer = layer else { return }
+        let needsFocusRing = spec.showsFocusRingOverlay && isCardFocused, needsMore = showsMoreButton
+        guard needsFocusRing || needsMore || cardFocusRingLayer?.isHidden == false || moreBgLayer?.isHidden == false else { return }
+        let palette = (needsFocusRing || needsMore) ? WorkbenchCardVisualPalette.resolve(for: self, cached: &cachedPalette, force: forceColors) : nil
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        if spec.showsFocusRingOverlay && isCardFocused {
+        if needsFocusRing, let palette {
             let ring = ensureLayer(&cardFocusRingLayer, z: 0, on: rootLayer)
             ring.isHidden = false; ring.frame = bounds; ring.cornerRadius = spec.focusRingCornerRadius
-            ring.borderWidth = WorkbenchControlMetrics.redesignFocusRingWidth
-            effectiveAppearance.performAsCurrentDrawingAppearance { ring.borderColor = WorkbenchRedesignColors.NS.focusRing.cgColor }
+            ring.borderWidth = WorkbenchControlMetrics.redesignFocusRingWidth; ring.borderColor = palette.focusRing
         } else {
             cardFocusRingLayer?.isHidden = true
         }
-        syncMoreButtonLayers(on: rootLayer)
+        syncMoreButtonLayers(on: rootLayer, palette: palette)
         CATransaction.commit()
     }
 
-    private func syncMoreButtonLayers(on rootLayer: CALayer) {
-        guard showsMoreButton else {
+    private func syncMoreButtonLayers(on rootLayer: CALayer, palette: WorkbenchCardVisualPalette?) {
+        guard showsMoreButton, let palette else {
             moreBgLayer?.isHidden = true; moreFocusRingLayer?.isHidden = true; moreFocusBackingLayer?.isHidden = true
             return
         }
         let btnRect = moreButtonRect, r = WorkbenchControlMetrics.redesignCornerRadius
         let bg = ensureLayer(&moreBgLayer, z: 1, on: rootLayer)
-        if moreIconLayer == nil {
-            let icon = CALayer()
-            icon.actions = cardDisabledLayerActions; icon.contentsGravity = .resizeAspect
-            bg.addSublayer(icon); moreIconLayer = icon
-        }
+        let iconLayer = ensureLayer(&moreIconLayer, z: 0, on: bg)
+        iconLayer.contentsGravity = .resizeAspect
         bg.isHidden = false; bg.frame = btnRect; bg.cornerRadius = r
         let iconSize = WorkbenchControlMetrics.redesignControlIconSize, inset = (btnRect.width - iconSize) * 0.5
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        moreIconLayer?.frame = CGRect(x: inset, y: inset, width: iconSize, height: iconSize)
-        moreIconLayer?.contentsScale = scale
-        let iconColor: NSColor, iconWeight: AppIconWeight; var bgColor: CGColor?
+        iconLayer.frame = CGRect(x: inset, y: inset, width: iconSize, height: iconSize)
+        iconLayer.contentsScale = palette.scale
         switch spec.chromeKind {
         case .cover(_, _, _, let open, _):
-            iconColor = WorkbenchRedesignColors.NS.libraryTimeBadgeText; iconWeight = .fill
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                bgColor = (isMorePressed ? WorkbenchRedesignColors.NS.libraryCoverActionBgPressed : (open || isMoreHovered ? WorkbenchRedesignColors.NS.libraryCoverActionBgHover : WorkbenchRedesignColors.NS.libraryCoverActionBg)).cgColor
-            }
+            bg.backgroundColor = isMorePressed ? palette.coverActionBgPressed : ((open || isMoreHovered) ? palette.coverActionBgHover : palette.coverActionBg)
         case .row(_, _, let cardOpen, let btnOpen):
-            iconColor = WorkbenchRedesignColors.NS.textSecondary; iconWeight = .regular
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                bgColor = isMorePressed ? WorkbenchRedesignColors.NS.rowActionBgPressed.cgColor
-                    : ((btnOpen || (isMoreHovered && !(cardOpen && !btnOpen))) ? WorkbenchRedesignColors.NS.rowSelected.cgColor : nil)
-            }
+            bg.backgroundColor = isMorePressed ? palette.rowActionBgPressed : ((btnOpen || (isMoreHovered && !(cardOpen && !btnOpen))) ? palette.rowActionBgHover : nil)
         }
-        bg.backgroundColor = bgColor
-        moreIconLayer?.contents = AppIconStore.tintedCGImage(.dotsThree, size: iconSize, color: iconColor, weight: iconWeight, appearance: effectiveAppearance, scale: scale)
+        let iconImage = isCoverMode ? palette.coverMoreIcon : palette.rowMoreIcon
+        if iconLayer.contents as AnyObject? !== iconImage { iconLayer.contents = iconImage }
 
         guard isMoreFocused else { moreFocusRingLayer?.isHidden = true; moreFocusBackingLayer?.isHidden = true; return }
         let lw = WorkbenchControlMetrics.redesignFocusRingWidth
@@ -2976,15 +3011,13 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
             let backing = ensureLayer(&moreFocusBackingLayer, z: 2, on: rootLayer)
             backing.isHidden = false; backing.frame = btnRect.insetBy(dx: -outer, dy: -outer); backing.cornerRadius = r + outer; backing.borderWidth = bw
             ring.frame = btnRect.insetBy(dx: -lw, dy: -lw); ring.cornerRadius = r + lw
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                backing.borderColor = WorkbenchRedesignColors.NS.libraryCoverActionFocusRingBacking.cgColor
-                ring.borderColor = WorkbenchRedesignColors.NS.libraryCoverActionFocusRing.cgColor
-            }
+            backing.borderColor = palette.coverActionFocusRingBacking
+            ring.borderColor = palette.coverActionFocusRing
         } else {
             moreFocusBackingLayer?.isHidden = true
             let outer = WorkbenchControlMetrics.redesignFocusRingOffset + lw
             ring.frame = btnRect.insetBy(dx: -outer, dy: -outer); ring.cornerRadius = r + outer
-            effectiveAppearance.performAsCurrentDrawingAppearance { ring.borderColor = WorkbenchRedesignColors.NS.focusRing.cgColor }
+            ring.borderColor = palette.focusRing
         }
     }
 
@@ -2995,8 +3028,8 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
         return !(spec.chromeKind.hasMoreButton && moreButtonRect.contains(local))
     }
 
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); syncVisualLayers(animated: false, forceColors: true) }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); syncVisualLayers(animated: false, forceColors: true) }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); cachedPalette = nil; syncVisualLayers(animated: false, forceColors: true) }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); cachedPalette = nil; syncVisualLayers(animated: false, forceColors: true) }
     override func layout() { super.layout(); syncVisualLayers(animated: false); accessibilityCoordinator?.completePendingUnmountedRevealIfReady() }
     override func viewDidHide() { super.viewDidHide(); hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded() }
     override func viewDidUnhide() { super.viewDidUnhide(); hoverSession?.invalidateGeometryCache(); hoverSession?.scheduleSyncIfNeeded() }
@@ -3011,6 +3044,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        cachedPalette = nil
         hoverSession?.invalidateGeometryCache()
         hoverSession?.scheduleSyncIfNeeded(detachedOnly: window == nil)
         if window != nil { Self.registeredLiveProbes.add(self) } else { Self.registeredLiveProbes.remove(self); endTrackedPressFromNotification() }

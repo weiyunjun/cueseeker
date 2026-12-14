@@ -220,7 +220,7 @@ enum AppPointerShape {
         guard runLoopObserver == nil else { return }
         let observer = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault,
-            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+            CFRunLoopActivity.beforeWaiting.rawValue,
             true,
             CFIndex.max
         ) { _, _ in
@@ -442,13 +442,18 @@ enum AppPointerShape {
         var bestView: NSView?, bestRank = (-1, -1, -1, -1), hasDead = false
 
         for entry in pointerShapeTargets.values {
+            if generation != .max, let cachedWid = entry.windowID {
+                if cachedWid != windowID { continue }
+                if entry.generation == generation, entry.rect?.contains(windowPoint) != true { continue }
+            }
             guard let view = entry.view else { hasDead = true; continue }
-            guard view.window === window, !view.isHidden else { continue }
+            guard view.window === window else { continue }
             let rect: CGRect?
             if generation != .max, entry.windowID == windowID, entry.generation == generation {
+                guard !view.isHidden else { continue }
                 rect = entry.rect
             } else {
-                rect = computeTargetVisibleWindowRect(for: view, in: window)
+                rect = view.isHidden ? nil : computeTargetVisibleWindowRect(for: view, in: window)
                 if generation != .max { entry.windowID = windowID; entry.generation = generation; entry.rect = rect }
             }
             guard let rect, rect.contains(windowPoint) else { continue }
