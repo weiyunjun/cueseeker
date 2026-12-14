@@ -374,12 +374,7 @@ extension AppCoordinator {
                 action,
                 surface: .commandPanel,
                 shortcutSurface: .commandPanelSearch,
-                cueText: result.content,
-                cueGroupCopyText: item.cueGroupCopyText,
-                cueGroupDeepLinkInputs: item.additionalCueDeepLinkInputs,
-                subtitlePath: result.subtitlePath,
-                cueID: result.entryID,
-                actionContext: item.actionContext,
+                target: .playlist(item),
                 isTargetInLibrary: { [weak self] in
                     self?.isCueInLibrary(result.entryID) ?? false
                 }

@@ -111,14 +111,11 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
     let actionContext: PlaybackSubtitleFocusActionContext?
 
     var cueGroupCopyText: String? {
-        additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
+        CueClipboard.cueGroupCopyText(from: additionalCueTexts)
     }
 
     var additionalCueDeepLinkInputs: [(cueText: String, cueID: Int64)] {
-        guard additionalCueIDs.count == additionalCueTexts.count else {
-            return []
-        }
-        return zip(additionalCueTexts, additionalCueIDs).map { (cueText: $0, cueID: $1) }
+        CueClipboard.cueGroupDeepLinkInputs(texts: additionalCueTexts, cueIDs: additionalCueIDs)
     }
 
     var subtitlePath: String {
@@ -172,16 +169,13 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         primaryCueIdentity = .cue(searchResult.entryID)
         self.ordinal = resolvedOrdinal
         primaryCueText = searchResult.content
-        additionalCueTexts = Self.additionalValues(
-            from: searchResult.cueGroupLines,
-            primaryGroupIndex: searchResult.primaryGroupIndex
+        let additional = CueClipboard.additionalCueGroup(
+            texts: searchResult.cueGroupLines,
+            cueIDs: searchResult.cueGroupCueIDs,
+            excluding: searchResult.primaryGroupIndex
         )
-        additionalCueIDs = searchResult.cueGroupCueIDs.count == searchResult.cueGroupLines.count
-            ? Self.additionalValues(
-                from: searchResult.cueGroupCueIDs,
-                primaryGroupIndex: searchResult.primaryGroupIndex
-            )
-            : []
+        additionalCueTexts = additional.texts
+        additionalCueIDs = additional.cueIDs
         target = .search(searchResult)
         actionContext = PlaybackSubtitleFocusActionContext(
             source: SubtitleFocusSourceIdentity(
@@ -223,18 +217,13 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
         } ?? .legacyExcerpt(excerpt.id)
         self.ordinal = resolvedOrdinal
         primaryCueText = excerpt.content
-        let cueGroupTexts = cuePresentation?.cueGroupTexts ?? []
-        let cueGroupCueIDs = cuePresentation?.cueGroupCueIDs ?? []
-        additionalCueTexts = Self.additionalValues(
-            from: cueGroupTexts,
-            primaryGroupIndex: cuePresentation?.primaryGroupIndex
+        let additional = CueClipboard.additionalCueGroup(
+            texts: cuePresentation?.cueGroupTexts ?? [],
+            cueIDs: cuePresentation?.cueGroupCueIDs ?? [],
+            excluding: cuePresentation?.primaryGroupIndex
         )
-        additionalCueIDs = cueGroupCueIDs.count == cueGroupTexts.count
-            ? Self.additionalValues(
-                from: cueGroupCueIDs,
-                primaryGroupIndex: cuePresentation?.primaryGroupIndex
-            )
-            : []
+        additionalCueTexts = additional.texts
+        additionalCueIDs = additional.cueIDs
         target = .excerpt(excerpt)
 
         if let cueID = cuePresentation?.cueID,
@@ -323,21 +312,6 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
                 timeRange: timeRange
             )
         )
-    }
-
-    private static func additionalValues<Element>(
-        from values: [Element],
-        primaryGroupIndex: Int?
-    ) -> [Element] {
-        guard let primaryGroupIndex,
-              values.indices.contains(primaryGroupIndex)
-        else {
-            return []
-        }
-
-        var result = values
-        result.remove(at: primaryGroupIndex)
-        return result
     }
 }
 

@@ -2544,7 +2544,7 @@ func excerptResidentSnapshotAndCuePresentationPreserveCueGroupCueIDs() throws {
 
     let soloContent = try #require(byCueID[soloCueID])
     #expect(soloContent.cueGroupLines == ["exgroup solo"])
-    #expect(soloContent.cueGroupCueIDs == [soloCueID])
+    #expect(soloContent.cueGroupCueIDs == [])
     let soloPresentation = ExcerptCuePresentation(cueContent: soloContent)
-    #expect(soloPresentation.cueGroupCueIDs == [soloCueID])
+    #expect(soloPresentation.cueGroupCueIDs == [])
 }

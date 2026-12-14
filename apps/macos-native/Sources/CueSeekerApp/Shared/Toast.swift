@@ -303,22 +303,6 @@ enum PlaybackToastRequest {
         alert("playback.hud.no_available_cues", L("playback.hud.no_available_cues"))
     }
 
-    static func subtitleCopy(copied: Bool) -> ToastRequest {
-        copied ? cueTextCopied : noSubtitle
-    }
-
-    static func subtitleGroupCopy(copied: Bool) -> ToastRequest {
-        copied ? cueGroupTextCopied : noSubtitle
-    }
-
-    static func subtitleMarkdownLinkCopy(copied: Bool) -> ToastRequest {
-        copied ? deepLinkCopied : noSubtitle
-    }
-
-    static func subtitleGroupDeepLinkCopy(copied: Bool) -> ToastRequest {
-        copied ? cueGroupDeepLinkCopied : noSubtitle
-    }
-
     static func selectedTextCopy(copied: Bool) -> ToastRequest {
         copied ? selectedTextCopied : copyFailed
     }

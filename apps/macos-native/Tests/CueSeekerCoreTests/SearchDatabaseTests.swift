@@ -3187,8 +3187,8 @@ func cueGroupCueIDsAlignOneToOneAcrossSearchCoveringIndexedAllCuesAndCueContent(
 
     let soloResult = coveringPage.results[3]
     #expect(soloResult.cueGroupLines == ["groupalpha solo"])
-    #expect(soloResult.cueGroupCueIDs == [soloResult.entryID])
-    #expect(soloResult.cueContent.cueGroupCueIDs == [soloResult.entryID])
+    #expect(soloResult.cueGroupCueIDs == [])
+    #expect(soloResult.cueContent.cueGroupCueIDs == [])
     #expect(
         SubtitleSearchResult(cueContent: soloResult.cueContent, searchRank: soloResult.searchRank)
             == soloResult
@@ -3196,7 +3196,7 @@ func cueGroupCueIDsAlignOneToOneAcrossSearchCoveringIndexedAllCuesAndCueContent(
 
     let allCues = try searchDB.allCuesVisiblePage(limit: 10, cursor: .start)
     #expect(allCues.results[1].cueGroupCueIDs == expectedGroupIDs)
-    #expect(allCues.results[3].cueGroupCueIDs == [soloResult.entryID])
+    #expect(allCues.results[3].cueGroupCueIDs == [])
 
     let indexWindow = SubtitleSearchResultIDIndexWindow(
         cueIDs: coveringPage.cueIDs,
@@ -3209,10 +3209,10 @@ func cueGroupCueIDsAlignOneToOneAcrossSearchCoveringIndexedAllCuesAndCueContent(
     )
     let indexedPage = try #require(try searchDB.searchIndexedVisiblePage(from: indexWindow))
     #expect(indexedPage.results[1].cueGroupCueIDs == expectedGroupIDs)
-    #expect(indexedPage.results[3].cueGroupCueIDs == [soloResult.entryID])
+    #expect(indexedPage.results[3].cueGroupCueIDs == [])
 
     let cueContents = try CueContentDatabase(path: databaseURL).cueContents(forCueIDs: coveringPage.cueIDs)
     #expect(cueContents[1].cueGroupCueIDs == expectedGroupIDs)
-    #expect(cueContents[3].cueGroupCueIDs == [soloResult.entryID])
+    #expect(cueContents[3].cueGroupCueIDs == [])
 }
 

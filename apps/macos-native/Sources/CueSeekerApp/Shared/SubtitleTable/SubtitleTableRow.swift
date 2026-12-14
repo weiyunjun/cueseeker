@@ -97,16 +97,13 @@ struct SubtitleTableRow: Identifiable, Equatable {
     /// Clipboard payload for additional Cue Group lines in stable source order,
     /// or `nil` when the row has no additional Cue Group lines.
     var cueGroupCopyText: String? {
-        additionalCueTexts.isEmpty ? nil : additionalCueTexts.joined(separator: "\n")
+        CueClipboard.cueGroupCopyText(from: additionalCueTexts)
     }
 
     /// Deep link inputs for additional Cue Group lines in stable source display order,
     /// excluding the primary Cue.
     var additionalCueDeepLinkInputs: [(cueText: String, cueID: Int64)] {
-        guard additionalCueIDs.count == additionalCueTexts.count else {
-            return []
-        }
-        return zip(additionalCueTexts, additionalCueIDs).map { (cueText: $0, cueID: $1) }
+        CueClipboard.cueGroupDeepLinkInputs(texts: additionalCueTexts, cueIDs: additionalCueIDs)
     }
 
     /// Decoded human-readable subtitle path for the Display Title cell Tooltip.
@@ -148,21 +145,13 @@ struct SubtitleTableRow: Identifiable, Equatable {
         self.displayTitle = displayTitle
         self.timeRange = timeRange
         self.primaryCueText = primaryCueText
-        if let primaryGroupIndex, cueGroupTexts.indices.contains(primaryGroupIndex) {
-            var remaining = cueGroupTexts
-            remaining.remove(at: primaryGroupIndex)
-            self.additionalCueTexts = remaining
-            if cueGroupCueIDs.count == cueGroupTexts.count {
-                var remainingIDs = cueGroupCueIDs
-                remainingIDs.remove(at: primaryGroupIndex)
-                self.additionalCueIDs = remainingIDs
-            } else {
-                self.additionalCueIDs = []
-            }
-        } else {
-            self.additionalCueTexts = []
-            self.additionalCueIDs = []
-        }
+        let additional = CueClipboard.additionalCueGroup(
+            texts: cueGroupTexts,
+            cueIDs: cueGroupCueIDs,
+            excluding: primaryGroupIndex
+        )
+        self.additionalCueTexts = additional.texts
+        self.additionalCueIDs = additional.cueIDs
         self.tags = tags
         self.cueState = cueState
         self.displayIndex = displayIndex

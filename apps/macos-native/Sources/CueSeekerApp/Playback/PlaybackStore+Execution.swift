@@ -1241,12 +1241,7 @@ extension PlaybackStore {
         _ action: PlaybackSubtitleFocusAction,
         surface: PlaybackCueFooterSurface,
         shortcutSurface: PlaybackShortcutSurface,
-        cueText: String,
-        cueGroupCopyText: String?,
-        cueGroupDeepLinkInputs: [(cueText: String, cueID: Int64)] = [],
-        subtitlePath: String,
-        cueID: Int64?,
-        actionContext: PlaybackSubtitleFocusActionContext?,
+        target: PlaybackSubtitleFocusActionTarget,
         isTargetInLibrary: @escaping () -> Bool
     ) -> Bool {
         switch action {
@@ -1255,7 +1250,7 @@ extension PlaybackStore {
             // choosing a destination is that it can go to another list too.
             // A cue the library no longer holds cannot be saved.
             if excerptDestinationMenu?.surface != surface,
-               cueID != nil,
+               target.cueID != nil,
                !isTargetInLibrary() {
                 MenuHighlightModel.clearArmedNonPointerMenuOpen()
                 if footerMoreMenu?.surface == surface {
@@ -1265,7 +1260,7 @@ extension PlaybackStore {
             } else {
                 togglePlaybackExcerptDestinationMenu(
                     surface: surface,
-                    context: actionContext
+                    context: target.actionContext
                 )
             }
             return true
@@ -1283,11 +1278,7 @@ extension PlaybackStore {
                 ) { [weak self] in
                     self?.cueFooterMoreMenuItems(
                         shortcutSurface: shortcutSurface,
-                        cueText: cueText,
-                        cueGroupCopyText: cueGroupCopyText,
-                        cueGroupDeepLinkInputs: cueGroupDeepLinkInputs,
-                        subtitlePath: subtitlePath,
-                        cueID: cueID,
+                        target: target,
                         isTargetInLibrary: isTargetInLibrary
                     ) ?? []
                 }
@@ -1297,11 +1288,7 @@ extension PlaybackStore {
             guard let shortcut = action.shortcutAction,
                   let item = cueFooterMoreMenuItems(
                       shortcutSurface: shortcutSurface,
-                      cueText: cueText,
-                      cueGroupCopyText: cueGroupCopyText,
-                      cueGroupDeepLinkInputs: cueGroupDeepLinkInputs,
-                      subtitlePath: subtitlePath,
-                      cueID: cueID,
+                      target: target,
                       isTargetInLibrary: isTargetInLibrary
                   ).first(where: { $0.isSelectable && $0.shortcutAction == shortcut })
             else {
@@ -1314,63 +1301,12 @@ extension PlaybackStore {
         }
     }
 
-    private func copySharedPlaybackCueText(_ cueText: String) {
-        let copied = CueClipboard.copy(cueText, to: .general)
-        toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-    }
-
-    private func copySharedPlaybackCueGroupText(_ cueGroupCopyText: String) {
-        let copied = CueClipboard.copy(cueGroupCopyText, to: .general)
-        toast.show(PlaybackToastRequest.subtitleGroupCopy(copied: copied))
-    }
-
-    private func copySharedPlaybackCueDeepLink(
-        cueText: String,
-        cueID: Int64?,
-        isTargetInLibrary: () -> Bool
-    ) {
-        if cueID != nil, !isTargetInLibrary() {
-            // A link to a cue the library no longer holds leads nowhere.
-            toast.show(PlaybackToastRequest.cueNotInLibrary)
-            return
-        }
-        let copied = cueID.map {
-            CueClipboard.copyDeepLink(
-                cueText: cueText,
-                cueID: $0,
-                to: .general
-            )
-        } ?? false
-        toast.show(
-            PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
-        )
-    }
-
-    private func copySharedPlaybackCueGroupDeepLinks(
-        cues: [(cueText: String, cueID: Int64)],
-        cueID: Int64?,
-        isTargetInLibrary: () -> Bool
-    ) {
-        if cueID != nil, !isTargetInLibrary() {
-            toast.show(PlaybackToastRequest.cueNotInLibrary)
-            return
-        }
-        let copied = CueClipboard.copyDeepLinks(cues, to: .general)
-        toast.show(
-            PlaybackToastRequest.subtitleGroupDeepLinkCopy(copied: copied)
-        )
-    }
-
     private func cueFooterMoreMenuItems(
         shortcutSurface: PlaybackShortcutSurface,
-        cueText: String,
-        cueGroupCopyText: String?,
-        cueGroupDeepLinkInputs: [(cueText: String, cueID: Int64)],
-        subtitlePath: String,
-        cueID: Int64?,
+        target: PlaybackSubtitleFocusActionTarget,
         isTargetInLibrary: @escaping () -> Bool
     ) -> [WorkbenchCardMenuItem] {
-        let trimmedSubtitlePath = subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSubtitlePath = target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
         let showsCueGroup = shortcutSurface != .playbackOverlayCurrent
             && settings?.cueGroupPresentation.isEnabled == true
         var items: [WorkbenchCardMenuItem] = []
@@ -1389,15 +1325,17 @@ extension PlaybackStore {
             icon: .copy,
             shortcutAction: .copyCueText
         ) { [weak self] in
-            self?.copySharedPlaybackCueText(cueText)
+            let copied = CueClipboard.copy(target.primaryCueText, to: .general)
+            self?.toast.show(copied ? PlaybackToastRequest.cueTextCopied : PlaybackToastRequest.noSubtitle)
         })
-        if showsCueGroup, let cueGroupCopyText {
+        if showsCueGroup, let cueGroupCopyText = target.cueGroupCopyText {
             items.append(WorkbenchCardMenuItem(
                 title: L("row_menu.copy_cue_group_text"),
                 icon: .copy,
                 shortcutAction: .copyCueGroupText
             ) { [weak self] in
-                self?.copySharedPlaybackCueGroupText(cueGroupCopyText)
+                let copied = CueClipboard.copy(cueGroupCopyText, to: .general)
+                self?.toast.show(copied ? PlaybackToastRequest.cueGroupTextCopied : PlaybackToastRequest.noSubtitle)
             })
         }
         items.append(WorkbenchCardMenuItem(
@@ -1405,23 +1343,27 @@ extension PlaybackStore {
             icon: .linkSimple,
             shortcutAction: .copyDeepLink
         ) { [weak self] in
-            self?.copySharedPlaybackCueDeepLink(
-                cueText: cueText,
-                cueID: cueID,
-                isTargetInLibrary: isTargetInLibrary
-            )
+            if target.cueID != nil, !isTargetInLibrary() {
+                self?.toast.show(PlaybackToastRequest.cueNotInLibrary)
+                return
+            }
+            let copied = target.cueID.map {
+                CueClipboard.copyDeepLink(cueText: target.primaryCueText, cueID: $0, to: .general)
+            } ?? false
+            self?.toast.show(copied ? PlaybackToastRequest.deepLinkCopied : PlaybackToastRequest.noSubtitle)
         })
-        if showsCueGroup, cueGroupCopyText != nil {
+        if showsCueGroup, target.cueGroupCopyText != nil {
             items.append(WorkbenchCardMenuItem(
                 title: L("row_menu.copy_cue_group_deep_link"),
                 icon: .linkSimple,
                 shortcutAction: .copyCueGroupDeepLink
             ) { [weak self] in
-                self?.copySharedPlaybackCueGroupDeepLinks(
-                    cues: cueGroupDeepLinkInputs,
-                    cueID: cueID,
-                    isTargetInLibrary: isTargetInLibrary
-                )
+                if target.cueID != nil, !isTargetInLibrary() {
+                    self?.toast.show(PlaybackToastRequest.cueNotInLibrary)
+                    return
+                }
+                let copied = CueClipboard.copyDeepLinks(target.cueGroupDeepLinkInputs, to: .general)
+                self?.toast.show(copied ? PlaybackToastRequest.cueGroupDeepLinkCopied : PlaybackToastRequest.noSubtitle)
             })
         }
         return items
@@ -1502,11 +1444,7 @@ extension PlaybackStore {
             return (shortcutSurface, { [weak self] in
                 self?.cueFooterMoreMenuItems(
                     shortcutSurface: shortcutSurface,
-                    cueText: target.primaryCueText,
-                    cueGroupCopyText: target.cueGroupCopyText,
-                    cueGroupDeepLinkInputs: target.cueGroupDeepLinkInputs,
-                    subtitlePath: target.subtitlePath,
-                    cueID: target.cueID,
+                    target: target,
                     isTargetInLibrary: { [weak self] in
                         !(self?.coordinator?.overlayTargetLeftLibrary(target) ?? true)
                     }
@@ -1528,11 +1466,7 @@ extension PlaybackStore {
                 return (.commandPanelSearch, { [weak self] in
                     self?.cueFooterMoreMenuItems(
                         shortcutSurface: .commandPanelSearch,
-                        cueText: result.content,
-                        cueGroupCopyText: item.cueGroupCopyText,
-                        cueGroupDeepLinkInputs: item.additionalCueDeepLinkInputs,
-                        subtitlePath: result.subtitlePath,
-                        cueID: result.entryID,
+                        target: .playlist(item),
                         isTargetInLibrary: { [weak self] in
                             self?.coordinator?.isCueInLibrary(result.entryID) ?? false
                         }
