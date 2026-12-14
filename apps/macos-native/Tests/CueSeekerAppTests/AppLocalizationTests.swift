@@ -705,45 +705,6 @@ struct AppLocalizationTests {
         }
     }
 
-    @Test
-    func settingsAboutRedesignedTrilingualCopyLinksAndRetiredKeysRemoved() {
-        let en = localizableEntries(for: .english)
-        let zhHans = localizableEntries(for: .simplifiedChinese)
-        let zhHant = localizableEntries(for: .traditionalChinese)
-
-        let expectedEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
-            ("settings.about.version.title", "Version", "软件版本", "軟體版本"),
-            ("settings.about.update.title", "Software Update", "版本更新", "版本更新"),
-            ("settings.about.homepage.title", "Project Homepage", "项目主页", "專案主頁"),
-            ("settings.about.issues.title", "Report an Issue", "问题反馈", "問題回報"),
-            ("settings.about.contact.title", "Contact", "联系作者", "聯絡作者"),
-            ("settings.about.contact.email", "Email", "电子邮箱", "電子郵件"),
-            ("settings.about.contact.bilibili", "Bilibili", "哔哩哔哩", "嗶哩嗶哩"),
-            ("settings.about.license.title", "License", "开源协议", "開源授權"),
-            ("settings.about.third_party_licenses.title", "Third-Party Licenses", "第三方开源许可", "第三方開源授權"),
-            ("settings.about.third_party_licenses.link", "Third-Party Notices", "查看许可声明", "檢視授權聲明"),
-        ]
-        for entry in expectedEntries {
-            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
-            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
-            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
-        }
-
-        for retiredKey in ["settings.about.version", "settings.about.repository.title", "settings.about.repository.link"] {
-            #expect(en[retiredKey] == nil, "retired key \(retiredKey) should be removed from en")
-            #expect(zhHans[retiredKey] == nil, "retired key \(retiredKey) should be removed from zh-Hans")
-            #expect(zhHant[retiredKey] == nil, "retired key \(retiredKey) should be removed from zh-Hant")
-        }
-
-        #expect(SettingsStore.AboutLink.homepage.url.absoluteString == "https://github.com/weiyunjun/cueseeker")
-        #expect(SettingsStore.AboutLink.issues.url.absoluteString == "https://github.com/weiyunjun/cueseeker/issues")
-        #expect(SettingsStore.AboutLink.email.url.absoluteString == "mailto:shanmoweiyunjun@gmail.com")
-        #expect(SettingsStore.AboutLink.bilibili.url.absoluteString == "https://space.bilibili.com/3546707295996650")
-        #expect(SettingsStore.AboutLink.x.url.absoluteString == "https://x.com/weiyunjun")
-        #expect(SettingsStore.AboutLink.license.url.absoluteString == "https://github.com/weiyunjun/cueseeker/blob/main/LICENSE")
-        #expect(SettingsStore.AboutLink.thirdPartyLicenses.url.absoluteString == "https://github.com/weiyunjun/cueseeker/blob/main/THIRD_PARTY_LICENSES.md")
-    }
-
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

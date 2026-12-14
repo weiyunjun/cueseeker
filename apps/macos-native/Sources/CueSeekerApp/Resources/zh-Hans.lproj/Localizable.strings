@@ -372,8 +372,7 @@
 "settings.about.contact.email" = "电子邮箱";
 "settings.about.contact.bilibili" = "哔哩哔哩";
 "settings.about.license.title" = "开源协议";
-"settings.about.third_party_licenses.title" = "第三方开源许可";
-"settings.about.third_party_licenses.link" = "查看许可声明";
+"settings.about.third_party_licenses.link" = "第三方许可";
 
 /* File page */
 "file.status.indexed" = "已索引：%@";

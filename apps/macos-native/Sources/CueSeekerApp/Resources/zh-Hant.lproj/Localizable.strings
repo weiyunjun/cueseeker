@@ -372,8 +372,7 @@
 "settings.about.contact.email" = "電子郵件";
 "settings.about.contact.bilibili" = "嗶哩嗶哩";
 "settings.about.license.title" = "開源授權";
-"settings.about.third_party_licenses.title" = "第三方開源授權";
-"settings.about.third_party_licenses.link" = "檢視授權聲明";
+"settings.about.third_party_licenses.link" = "第三方授權";
 
 /* File page */
 "file.status.indexed" = "已索引：%@";

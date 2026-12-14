@@ -3,6 +3,14 @@ import SwiftUI
 
 /// Settings / About page: project overview, version, update check, contact links, and licenses.
 struct SettingsAboutCategory: View {
+    private static let homepageURL = URL(string: "https://github.com/weiyunjun/cueseeker")!
+    private static let issuesURL = URL(string: "https://github.com/weiyunjun/cueseeker/issues")!
+    private static let emailURL = URL(string: "mailto:shanmoweiyunjun@gmail.com")!
+    private static let bilibiliURL = URL(string: "https://space.bilibili.com/3546707295996650")!
+    private static let xURL = URL(string: "https://x.com/weiyunjun")!
+    private static let licenseURL = URL(string: "https://github.com/weiyunjun/cueseeker/blob/main/LICENSE")!
+    private static let thirdPartyLicensesURL = URL(string: "https://github.com/weiyunjun/cueseeker/blob/main/THIRD_PARTY_LICENSES.md")!
+
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
 
@@ -41,7 +49,7 @@ struct SettingsAboutCategory: View {
                         title: "GitHub",
                         icon: .githubLogo,
                         accessibilityNodeID: "settings.about.homepage",
-                        action: { settingsStore.openAboutLink(.homepage) }
+                        action: { NSWorkspace.shared.open(Self.homepageURL) }
                     )
                 }
 
@@ -51,7 +59,7 @@ struct SettingsAboutCategory: View {
                     WorkbenchButton(
                         title: "GitHub Issues",
                         accessibilityNodeID: "settings.about.issues",
-                        action: { settingsStore.openAboutLink(.issues) }
+                        action: { NSWorkspace.shared.open(Self.issuesURL) }
                     )
                 }
 
@@ -63,19 +71,19 @@ struct SettingsAboutCategory: View {
                             icon: .envelopeSimple,
                             label: L("settings.about.contact.email"),
                             id: "settings.about.contact.email",
-                            link: .email
+                            url: Self.emailURL
                         )
                         contactIconButton(
                             icon: .bilibiliLogo,
                             label: L("settings.about.contact.bilibili"),
                             id: "settings.about.contact.bilibili",
-                            link: .bilibili
+                            url: Self.bilibiliURL
                         )
                         contactIconButton(
                             icon: .xLogo,
                             label: "X",
                             id: "settings.about.contact.x",
-                            link: .x
+                            url: Self.xURL
                         )
                     }
                 }
@@ -83,21 +91,18 @@ struct SettingsAboutCategory: View {
                 SettingsRowDivider()
 
                 SettingsRow(L("settings.about.license.title")) {
-                    SettingsAboutExternalLink(
-                        title: "MIT License",
-                        accessibilityNodeID: "settings.about.licenseLink",
-                        action: { settingsStore.openAboutLink(.license) }
-                    )
-                }
-
-                SettingsRowDivider()
-
-                SettingsRow(L("settings.about.third_party_licenses.title")) {
-                    SettingsAboutExternalLink(
-                        title: L("settings.about.third_party_licenses.link"),
-                        accessibilityNodeID: "settings.about.thirdPartyLicensesLink",
-                        action: { settingsStore.openAboutLink(.thirdPartyLicenses) }
-                    )
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                        SettingsAboutExternalLink(
+                            title: "MIT License",
+                            accessibilityNodeID: "settings.about.licenseLink",
+                            url: Self.licenseURL
+                        )
+                        SettingsAboutExternalLink(
+                            title: L("settings.about.third_party_licenses.link"),
+                            accessibilityNodeID: "settings.about.thirdPartyLicensesLink",
+                            url: Self.thirdPartyLicensesURL
+                        )
+                    }
                 }
             }
         }
@@ -107,12 +112,12 @@ struct SettingsAboutCategory: View {
         icon: AppIcon,
         label: String,
         id: String,
-        link: SettingsStore.AboutLink
+        url: URL
     ) -> some View {
         WorkbenchIconButton(
             icon: icon,
             accessibilityNodeID: id,
-            action: { settingsStore.openAboutLink(link) }
+            action: { NSWorkspace.shared.open(url) }
         )
         .workbenchTooltip(scenarioID: id, label: label, shortcut: .none)
         .accessibilityLabel(label)
@@ -233,12 +238,21 @@ struct SettingsAboutCategory: View {
 private struct SettingsAboutExternalLink: View {
     let title: String
     let accessibilityNodeID: String
-    let action: () -> Void
+    let url: URL
 
     @State private var isHovered = false
-    @StateObject private var hotspot = SettingsLinkHotspotBox()
+    @State private var hoverSession: PointerHoverSession?
+
+    private func openURL() {
+        NSWorkspace.shared.open(url)
+    }
 
     var body: some View {
+        let hotspotContainsWindowPoint: ((CGPoint) -> Bool)? = hoverSession.map { session in
+            { windowPoint in
+                session.currentVisibleWindowRect(useCache: false)?.contains(windowPoint) ?? false
+            }
+        }
         HStack(spacing: 0) {
             WorkbenchSelectableText(
                 title,
@@ -248,10 +262,8 @@ private struct SettingsAboutExternalLink: View {
                 lineLimit: 1,
                 preferredPointerShape: .grab,
                 showsUnderline: isHovered,
-                onTap: action,
-                tapContainsWindowPoint: { windowPoint in
-                    hotspot.containsWindowPoint(windowPoint)
-                }
+                onTap: openURL,
+                tapContainsWindowPoint: hotspotContainsWindowPoint
             )
             .fixedSize(horizontal: true, vertical: true)
 
@@ -271,19 +283,18 @@ private struct SettingsAboutExternalLink: View {
             }
             .contentShape(Rectangle())
             .overlay(
-                SettingsPointerCursorArea(
-                    pointerShape: isHovered ? .grab : .arrow,
-                    hotspotContainsWindowPoint: { windowPoint in
-                        hotspot.containsWindowPoint(windowPoint)
-                    },
-                    onTap: action
+                SettingsLinkIconTapArea(
+                    hotspotContainsWindowPoint: hotspotContainsWindowPoint,
+                    onTap: openURL
                 )
             )
             .cueSeekerInteractiveControl()
         }
-        .background(SettingsLinkHotspotAnchor(box: hotspot))
         .contentShape(Rectangle())
-        .onPointerHover(showsHand: true) { isHovered = $0 }
+        .onPointerHoverSession(showsHand: true) { session, hovered in
+            hoverSession = session
+            isHovered = hovered
+        }
         .onDisappear { isHovered = false }
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isLink)
@@ -291,120 +302,50 @@ private struct SettingsAboutExternalLink: View {
             id: accessibilityNodeID,
             cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
             onActivate: {
-                action()
+                openURL()
                 return true
             }
         )
     }
 }
 
-@MainActor
-private final class SettingsLinkHotspotBox: ObservableObject {
-    weak var anchorView: NSView?
-
-    func containsWindowPoint(_ windowPoint: CGPoint) -> Bool {
-        guard let anchorView,
-              anchorView.window != nil,
-              !anchorView.isHiddenOrHasHiddenAncestor
-        else {
-            return false
-        }
-        let visibleBounds = anchorView.bounds.intersection(anchorView.visibleRect)
-        guard !visibleBounds.isEmpty else {
-            return false
-        }
-        return anchorView.convert(visibleBounds, to: nil).standardized.contains(windowPoint)
-    }
-}
-
-private struct SettingsLinkHotspotAnchor: NSViewRepresentable {
-    let box: SettingsLinkHotspotBox
-
-    func makeNSView(context: Context) -> SettingsLinkHotspotProbeView {
-        let view = SettingsLinkHotspotProbeView()
-        box.anchorView = view
-        return view
-    }
-
-    func updateNSView(_ nsView: SettingsLinkHotspotProbeView, context: Context) {
-        box.anchorView = nsView
-    }
-}
-
-private final class SettingsLinkHotspotProbeView: NSView {
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-/// Cursor-rect and non-drag click surface for the non-text segment of the link hotspot inside the Settings window.
-private struct SettingsPointerCursorArea: NSViewRepresentable {
-    let pointerShape: PointerShape
+/// Non-drag click surface for the non-text icon segment of an external link hotspot.
+private struct SettingsLinkIconTapArea: NSViewRepresentable {
     let hotspotContainsWindowPoint: ((CGPoint) -> Bool)?
     let onTap: () -> Void
 
-    func makeNSView(context: Context) -> SettingsPointerCursorAreaNSView {
-        let view = SettingsPointerCursorAreaNSView()
-        view.pointerShape = pointerShape
+    func makeNSView(context: Context) -> SettingsLinkIconTapNSView {
+        let view = SettingsLinkIconTapNSView()
         view.hotspotContainsWindowPoint = hotspotContainsWindowPoint
         view.onTap = onTap
         return view
     }
 
-    func updateNSView(_ nsView: SettingsPointerCursorAreaNSView, context: Context) {
-        nsView.pointerShape = pointerShape
+    func updateNSView(_ nsView: SettingsLinkIconTapNSView, context: Context) {
         nsView.hotspotContainsWindowPoint = hotspotContainsWindowPoint
         nsView.onTap = onTap
     }
 }
 
 @MainActor
-private final class SettingsPointerCursorAreaNSView: NSView, PointerShapeProviding {
-    var pointerShape: PointerShape = .arrow
+private final class SettingsLinkIconTapNSView: NSView {
     var hotspotContainsWindowPoint: ((CGPoint) -> Bool)?
     var onTap: (() -> Void)?
     private var isTrackingPress = false
 
     override var isFlipped: Bool { true }
-
-    func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {
-        let localPoint = convert(point, from: nil)
-        let isInside = hotspotContainsWindowPoint?(point) ?? bounds.contains(localPoint)
-        return isInside ? pointerShape : .arrow
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        AppPointerShape.syncPointerShapeTarget(self)
-    }
-
-    override func cursorUpdate(with event: NSEvent) {
-        AppPointerShape.restate(in: window)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        isTrackingPress = true
-    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { isTrackingPress = true }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isTrackingPress else {
-            super.mouseDragged(with: event)
-            return
-        }
+        if !isTrackingPress { super.mouseDragged(with: event) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard isTrackingPress else {
-            super.mouseUp(with: event)
-            return
-        }
+        guard isTrackingPress else { super.mouseUp(with: event); return }
         isTrackingPress = false
         let windowPoint = event.locationInWindow
-        let localPoint = convert(windowPoint, from: nil)
-        if hotspotContainsWindowPoint?(windowPoint) ?? bounds.contains(localPoint) {
+        if hotspotContainsWindowPoint?(windowPoint) ?? bounds.contains(convert(windowPoint, from: nil)) {
             onTap?()
         }
     }

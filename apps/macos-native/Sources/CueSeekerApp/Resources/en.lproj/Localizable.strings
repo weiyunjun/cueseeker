@@ -371,8 +371,7 @@
 "settings.about.contact.title" = "Contact";
 "settings.about.contact.email" = "Email";
 "settings.about.contact.bilibili" = "Bilibili";
-"settings.about.license.title" = "License";
-"settings.about.third_party_licenses.title" = "Third-Party Licenses";
+"settings.about.license.title" = "Licenses";
 "settings.about.third_party_licenses.link" = "Third-Party Notices";
 
 /* File page */

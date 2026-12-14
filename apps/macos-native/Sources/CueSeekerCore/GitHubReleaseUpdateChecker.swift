@@ -2,7 +2,6 @@ import Foundation
 
 /// Compares semantic version strings and evaluates GitHub Latest Release API responses.
 public enum GitHubReleaseUpdateChecker {
-    public static let repositoryURL = URL(string: "https://github.com/weiyunjun/cueseeker")!
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/weiyunjun/cueseeker/releases/latest")!
 
     public enum CheckResult: Equatable, Sendable {
