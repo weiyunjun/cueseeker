@@ -1553,4 +1553,27 @@ struct PointerHoverPressStateTests {
         #expect(scrollState.pointerMoveGeneration != generationBefore)
         #expect(tooltipCenter.suppressedTargetID(for: .main) == nil)
     }
+
+    @Test
+    func nativeChromeHotzoneCoversOuterAndInnerResizeEdgesAndVisibleTrafficLightsOnly() {
+        let contentRect = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let trafficLights = CGRect(x: 24, y: 668, width: 54, height: 16)
+
+        // Outer and inner resize edges/corners match only when resizable and non-fullscreen.
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: -5, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 1008, y: -6), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 4, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 988, y: 12), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: -15, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 50, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: -5, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: false, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 4, y: 350), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: true))
+
+        // Visible traffic lights (including margin) match even on non-resizable windows, but never when hidden or fullscreen.
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 50, y: 676), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: false, isFullScreen: false))
+        #expect(CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 18, y: 676), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 100, y: 676), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 50, y: 676), contentRect: contentRect, trafficLightBounds: nil, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isNativeChromeHotzone(at: CGPoint(x: 50, y: 676), contentRect: contentRect, trafficLightBounds: trafficLights, isResizable: true, isFullScreen: true))
+    }
 }
