@@ -73,7 +73,6 @@ if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>
 fi
 
 APP_PATH="$OUTPUT_DIR/CueSeeker.app"
-DMG_PATH="$OUTPUT_DIR/CueSeeker.dmg"
 MANIFEST_PATH="$OUTPUT_DIR/latest.json"
 RELEASE_NOTES_PATH="$OUTPUT_DIR/RELEASE_NOTES.md"
 DMG_STAGING_DIR="$OUTPUT_DIR/dmg-staging"
@@ -89,8 +88,19 @@ mkdir -p "$OUTPUT_DIR"
 echo "=== Step 1/7: Building and signing CueSeeker.app ==="
 "$SCRIPT_DIR/package_macos_app.sh" --output "$APP_PATH" --sign "$SIGNING_IDENTITY"
 
+RAW_APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist" | tr -d '[:space:]')"
+APP_VERSION="${RAW_APP_VERSION#[vV]}"
+if ! [[ "$APP_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+    echo "error: invalid CFBundleShortVersionString '$RAW_APP_VERSION' in $APP_PATH/Contents/Info.plist" >&2
+    exit 1
+fi
+RELEASE_TAG="v${APP_VERSION}"
+RELEASE_TITLE="CueSeeker ${RELEASE_TAG}"
+DMG_PATH="$OUTPUT_DIR/CueSeeker-${APP_VERSION}-arm64.dmg"
+
 echo "=== Step 2/7: Assembling DMG staging directory ==="
-rm -rf "$DMG_STAGING_DIR" "$DMG_TEMP_PATH" "$DMG_PATH"
+cleanup_dmg_temp
+find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'CueSeeker*.dmg' -delete
 mkdir -p "$DMG_STAGING_DIR"
 cp -R "$APP_PATH" "$DMG_STAGING_DIR/"
 ln -s /Applications "$DMG_STAGING_DIR/Applications"
@@ -122,9 +132,6 @@ xcrun stapler validate "$DMG_PATH"
 spctl --assess --type open --context context:primary-signature -vv "$DMG_PATH"
 
 echo "=== Step 7/7: Generating latest.json and RELEASE_NOTES.md ==="
-APP_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist" | tr -d '[:space:]')"
-[ -n "$APP_VERSION" ] || { echo "error: empty CFBundleShortVersionString in $APP_PATH/Contents/Info.plist" >&2; exit 1; }
-
 python3 - "$REPO_ROOT" "$DMG_PATH" "$OUTPUT_DIR" "$APP_VERSION" "${CUESEEKER_UPDATE_DOWNLOAD_URL:-}" << 'PY'
 import hashlib, json, os, re, sys
 
@@ -187,7 +194,7 @@ with open(dmg_path, "rb") as fh:
 size = os.path.getsize(dmg_path)
 if size <= 0: sys.exit(f"error: invalid DMG size for {dmg_path}")
 
-download_url = override_url.strip() or f"https://github.com/weiyunjun/cueseeker/releases/download/v{version}/CueSeeker.dmg"
+download_url = override_url.strip() or f"https://github.com/weiyunjun/cueseeker/releases/download/v{version}/{os.path.basename(dmg_path)}"
 with open(os.path.join(output_dir, "latest.json"), "w", encoding="utf-8") as fh:
     json.dump({"version": version, "url": download_url, "size": size, "sha256": digest.hexdigest(), "releases": releases}, fh, ensure_ascii=False, indent=2)
     fh.write("\n")
@@ -204,6 +211,8 @@ PY
 echo ""
 echo "============================================================"
 echo "Release DMG successfully created, notarized, and stapled!"
+echo "  Tag:      $RELEASE_TAG"
+echo "  Title:    $RELEASE_TITLE"
 echo "  DMG:      $DMG_PATH"
 echo "  Manifest: $MANIFEST_PATH"
 echo "  Notes:    $RELEASE_NOTES_PATH"

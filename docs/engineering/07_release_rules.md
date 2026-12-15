@@ -11,6 +11,11 @@ This document defines versioning, signing, notarization, sandboxing, database up
 - **Bundle identifier**: `com.cueseeker.app` (URL scheme `cueseeker`, verified during packaging).
 - **Build-environment storage isolation**: Preferences suites (`com.cueseeker.{release,debug}`), `Application Support`, `Caches`, `logs`, and single-instance locks (`CueSeeker.instance.lock`) remain strictly isolated between Release and Debug builds independent of `CFBundleIdentifier`.
 - **Versioning**: Every formal release carries an explicit marketing version, build identifier, and Git tag mapped to a clean committed source revision; never mix version bumps with unrelated feature edits.
+- **Release naming & distribution artifacts**:
+  - Git tag: `vX.Y.Z` (matching `CFBundleShortVersionString` `X.Y.Z`).
+  - GitHub Release title: `CueSeeker vX.Y.Z`.
+  - Distributable DMG asset: `CueSeeker-X.Y.Z-arm64.dmg` (mounted volume name stays `CueSeeker` and bundled app stays `CueSeeker.app`; `scripts/release_macos_app.sh` clears stale `CueSeeker*.dmg` files in the output directory before creating the new image).
+  - Update manifest asset: fixed `latest.json` whose default `url` targets `https://github.com/weiyunjun/cueseeker/releases/download/vX.Y.Z/CueSeeker-X.Y.Z-arm64.dmg` (overridable via `CUESEEKER_UPDATE_DOWNLOAD_URL` for local testing), paired with `RELEASE_NOTES.md`.
 
 ## 3. Signing, Notarization & Sandboxing
 
