@@ -23,6 +23,17 @@
 
 CueSeeker is a fully offline productivity tool centered around subtitle search and queue playback. Deeply optimized for complex subtitle formats (ASS/SSA), it offers streamlined interactive workflows and deep links, making it well-suited for language learning, knowledge management, and similar workflows.
 
+## Table of Contents
+
+- [System Requirements](#system-requirements)
+- [Core Features & Interactions](#core-features--interactions)
+- [Supported Features](#supported-features)
+- [Quick Start](#quick-start)
+- [Build from Source](#build-from-source)
+- [Acknowledgments](#acknowledgments)
+- [Third-Party Dependencies](#third-party-dependencies)
+- [License](#license)
+
 ## System Requirements
 
 macOS 13+, Apple Silicon only.
@@ -33,23 +44,23 @@ macOS 13+, Apple Silicon only.
 
 **Queue Playback**: Clicking a cue in Search results or an Excerpt List automatically starts queue playback for the entire list. With Auto Pause and Auto Switch options, you can play through all cues hands-free or freely view the context before and after any line.
 
-![Queue Playback](assets/screenshots/queue-playback.png)
+<img src="assets/screenshots/queue-playback.png" alt="Queue Playback" width="460">
 
 **Batch Table Actions**: Batch export cues as Anki cards, copy formatted table contents, or copy cue deep links.
 
-![Batch Table Actions](assets/screenshots/batch-actions.png)
+<img src="assets/screenshots/batch-actions.png" alt="Batch Table Actions" width="720">
 
 **Playback Overlay**: View and interact with current or queued cues while watching a video.
 
-![Playback Overlay](assets/screenshots/playback-overlay.png)
+<img src="assets/screenshots/playback-overlay.png" alt="Playback Overlay" width="720">
 
 **Collage**: WYSIWYG subtitle collage inside the player—quickly stitch frames with subtitles into a long image.
 
-![Collage](assets/screenshots/collage.png)
+<img src="assets/screenshots/collage.png" alt="Collage" width="720">
 
 **Command Panel**: Easily search your library or return to Recent Videos and Recent Excerpt Lists while watching a video.
 
-![Command Panel](assets/screenshots/command-panel.png)
+<img src="assets/screenshots/command-panel.png" alt="Command Panel" width="480">
 
 **Excerpt Lists**: Save cues into lists for easy review.
 
@@ -59,9 +70,9 @@ macOS 13+, Apple Silicon only.
 
 **Task Management**: Dedicated Tasks panel to monitor indexing progress, Anki export progress, and historical logs.
 
-![Task Management 1](assets/screenshots/task-panel-1.png)
-
-![Task Management 2](assets/screenshots/task-panel-2.png)
+<p>
+  <img src="assets/screenshots/task-panel-1.png" alt="Task Management 1" width="400">&nbsp;&nbsp;<img src="assets/screenshots/task-panel-2.png" alt="Task Management 2" width="400">
+</p>
 
 ## Supported Features
 
