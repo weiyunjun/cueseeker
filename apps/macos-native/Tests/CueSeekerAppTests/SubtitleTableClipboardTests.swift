@@ -227,30 +227,23 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
         ].joined(separator: "\n")
     )
     #expect(searchOff.html?.hasPrefix(expectedHTMLPrefix) == true)
-    #expect(searchOff.html?.contains("<th") == false)
+    #expect(searchOff.html?.contains("</th>") == false)
+    #expect(searchOff.html?.contains("font-weight") == false)
     #expect(searchOff.html?.contains("vertical-align") == false)
     #expect(searchOff.html?.contains("text-align") == false)
     #expect(searchOff.html?.contains("align=") == false)
     #expect(searchOff.html?.contains("valign=") == false)
     #expect(searchOff.html?.contains("x:num") == false)
+    let expectedSearchHeaderRow = "<tr>\(expectedTextTD("#"))\(expectedTextTD("Cues"))\(expectedTextTD("Display Title"))\(expectedTextTD("Time Range"))</tr>"
+    let expectedSearchPrimaryRow = "<tr>\(expectedNumericTD("1"))\(expectedTextTD("primary line 1\(expectedSameCellBreak)primary line 2"))\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))</tr>"
+    let expectedSearchSingleRow = "<tr>\(expectedNumericTD("2"))\(expectedTextTD("single cue"))\(expectedTextTD("Episode 02"))\(expectedTextTD("00:03.000 - 00:04.000"))</tr>"
     #expect(
-        searchOff.html?.contains(
-            "<tr>\(expectedTextTD("#"))\(expectedTextTD("Cues"))\(expectedTextTD("Display Title"))\(expectedTextTD("Time Range"))</tr>"
-        ) == true
-    )
-    #expect(
-        searchOff.html?.contains(
-            "<tr>\(expectedNumericTD("1"))\(expectedTextTD("primary line 1\(expectedSameCellBreak)primary line 2"))\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))</tr>"
-        ) == true
-    )
-    #expect(
-        searchOff.html?.contains(
-            "<tr>\(expectedNumericTD("2"))\(expectedTextTD("single cue"))\(expectedTextTD("Episode 02"))\(expectedTextTD("00:03.000 - 00:04.000"))</tr>"
-        ) == true
+        searchOff.html
+            == "\(expectedHTMLPrefix)<table><thead>\(expectedSearchHeaderRow)</thead><tbody>\(expectedSearchPrimaryRow)\(expectedSearchSingleRow)</tbody></table></body></html>"
     )
     #expect((searchOff.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 3)
 
-    // Search On (4 columns): primary row + 2 expanded rows with bare empty cells.
+    // Search On (4 columns): primary row + 2 expanded rows with bare empty cells inside tbody.
     let searchOn = SubtitleTableClipboard.representations(
         rows: [groupRow, singleRow],
         columns: searchColumns,
@@ -265,19 +258,15 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
             "2\tsingle cue\tEpisode 02\t00:03.000 - 00:04.000",
         ].joined(separator: "\n")
     )
+    let expectedSearchExtraUpperRow = "<tr>\(expectedEmptyTD)\(expectedTextTD("extra upper"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
+    let expectedSearchExtraLowerRow = "<tr>\(expectedEmptyTD)\(expectedTextTD("extra lower 1\(expectedSameCellBreak)extra lower 2"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
     #expect(
-        searchOn.html?.contains(
-            "<tr>\(expectedEmptyTD)\(expectedTextTD("extra upper"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
-        ) == true
-    )
-    #expect(
-        searchOn.html?.contains(
-            "<tr>\(expectedEmptyTD)\(expectedTextTD("extra lower 1\(expectedSameCellBreak)extra lower 2"))\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
-        ) == true
+        searchOn.html
+            == "\(expectedHTMLPrefix)<table><thead>\(expectedSearchHeaderRow)</thead><tbody>\(expectedSearchPrimaryRow)\(expectedSearchExtraUpperRow)\(expectedSearchExtraLowerRow)\(expectedSearchSingleRow)</tbody></table></body></html>"
     )
     #expect((searchOn.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 5)
 
-    // Excerpt On (5 columns): expanded rows have empty # and 3 empty trailing cells.
+    // Excerpt On (5 columns): header in thead; expanded rows have empty # and 3 empty trailing cells in tbody.
     let excerptOn = SubtitleTableClipboard.representations(
         rows: [groupRow, singleRow],
         columns: excerptColumns,
@@ -294,6 +283,11 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
     )
     #expect(
         excerptOn.html?.contains(
+            "<table><thead><tr>\(expectedTextTD("#"))\(expectedTextTD("Cues"))\(expectedTextTD("Display Title"))\(expectedTextTD("Time Range"))\(expectedTextTD("Date Added"))</tr></thead><tbody>"
+        ) == true
+    )
+    #expect(
+        excerptOn.html?.contains(
             "<tr>\(expectedNumericTD("1"))\(expectedTextTD("primary line 1\(expectedSameCellBreak)primary line 2"))\(expectedTextTD("Episode 01"))\(expectedTextTD("00:01.000 - 00:02.000"))\(expectedTextTD("2026-12-13"))</tr>"
         ) == true
     )
@@ -302,6 +296,7 @@ func subtitleTableClipboardExpandsCueGroupRowsWhenShowCueGroupEnabled() {
             "<tr>\(expectedEmptyTD)\(expectedTextTD("extra upper"))\(expectedEmptyTD)\(expectedEmptyTD)\(expectedEmptyTD)</tr>"
         ) == true
     )
+    #expect(excerptOn.html?.hasSuffix("</tbody></table></body></html>") == true)
 
     // Columns without Cues never emit empty expansion rows even when showsCueGroup is true.
     let nonCueColumns = SubtitleTableClipboard.columns(from: [
@@ -343,7 +338,9 @@ func subtitleTableClipboardRepresentationsPreserveGridAndEscapeContent() {
     )
     #expect(representations.plainText == representations.tabularText)
     #expect(representations.html?.hasPrefix(expectedHTMLPrefix) == true)
-    #expect(representations.html?.contains("<th") == false)
+    #expect(representations.html?.contains("</th>") == false)
+    #expect(representations.html?.contains("<thead") == false)
+    #expect(representations.html?.contains("<tbody") == false)
     #expect(representations.html?.contains(expectedTextTD("Cues")) == true)
     #expect(
         representations.html?.contains(
@@ -540,6 +537,27 @@ func subtitleTableTextCopyOutputsCleanPlainTextForSingleCellAndHeaderAndTrimsSam
     #expect(combinedSingleCell.tabularText == nil)
     #expect(combinedSingleCell.html == nil)
 
+    // Multi-column header-only selection: wraps header in thead without empty tbody.
+    var multiHeaderSelection = SubtitleTableTextSelectionState()
+    multiHeaderSelection.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 0))
+    multiHeaderSelection.updateFocus(to: SubtitleTableTextPosition(row: .header, columnIndex: 2, utf16Offset: 10))
+    let multiHeaderBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: multiHeaderSelection,
+            columns: columns,
+            rowCount: 1,
+            showsCueGroup: false
+        )
+    )
+    #expect(multiHeaderBuilder.representations.plainText == "Display Title\tTime Range")
+    #expect(multiHeaderBuilder.representations.tabularText == "Display Title\tTime Range")
+    #expect(multiHeaderBuilder.representations.html?.contains("</th>") == false)
+    #expect(multiHeaderBuilder.representations.html?.contains("<tbody") == false)
+    #expect(
+        multiHeaderBuilder.representations.html
+            == "\(expectedHTMLPrefix)<table><thead><tr>\(expectedTextTD("Display Title"))\(expectedTextTD("Time Range"))</tr></thead></table></body></html>"
+    )
+
     // Same row spanning trailing two columns: no leading tab for unselected Cues column.
     var twoColSelection = SubtitleTableTextSelectionState()
     twoColSelection.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 0))
@@ -588,6 +606,27 @@ func subtitleTableTextCopySkipsBoundaryEmptyRowsAndRejectsZeroCharBoundarySelect
     #expect(headerEndBuilder.representations.plainText == "first")
     #expect(headerEndBuilder.representations.tabularText == nil)
     #expect(headerEndBuilder.representations.html == nil)
+
+    // Start at end of header last column -> multiple body cells: trims empty header and omits thead/tbody.
+    var headerEndToMultiBody = SubtitleTableTextSelectionState()
+    headerEndToMultiBody.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 13))
+    headerEndToMultiBody.updateFocus(to: SubtitleTableTextPosition(row: .body(1), columnIndex: 0, utf16Offset: 6))
+    let headerEndToMultiBodyRequest = SubtitleTableTextCopyRequest(
+        selection: headerEndToMultiBody,
+        columns: columns,
+        rowCount: rows.count,
+        showsCueGroup: false
+    )
+    #expect(headerEndToMultiBodyRequest.includesHeader)
+    var headerEndToMultiBodyBuilder = SubtitleTableTextCopyBuilder(request: headerEndToMultiBodyRequest)
+    headerEndToMultiBodyBuilder.append(rows: rows, startingAt: 0)
+    #expect(headerEndToMultiBodyBuilder.representations.tabularText == "first\tEpisode 01\nsecond")
+    #expect(headerEndToMultiBodyBuilder.representations.html?.contains("<thead") == false)
+    #expect(headerEndToMultiBodyBuilder.representations.html?.contains("<tbody") == false)
+    #expect(
+        headerEndToMultiBodyBuilder.representations.html
+            == "\(expectedHTMLPrefix)<table><tr>\(expectedTextTD("first"))\(expectedTextTD("Episode 01"))</tr><tr>\(expectedTextTD("second"))</tr></table></body></html>"
+    )
 
     // Start at end of row 0 last column -> row 1 col 0: skips empty row 0, yields clean single cell.
     var row0EndToRow1 = SubtitleTableTextSelectionState()
@@ -704,11 +743,10 @@ func subtitleTableTextCopySelectAllIncludesHeaderAndSplitsDisplayedCueGroup() {
         builder.representations.tabularText
             == "Display Title\tCues\nEpisode\t\"primary\nline\"\n\textra"
     )
-    #expect(builder.representations.html?.contains("<th") == false)
+    #expect(builder.representations.html?.contains("</th>") == false)
     #expect(
-        builder.representations.html?.contains(
-            "primary<br style=\"mso-data-placement:same-cell;\">line"
-        ) == true
+        builder.representations.html
+            == "\(expectedHTMLPrefix)<table><thead><tr>\(expectedTextTD("Display Title"))\(expectedTextTD("Cues"))</tr></thead><tbody><tr>\(expectedTextTD("Episode"))\(expectedTextTD("primary\(expectedSameCellBreak)line"))</tr><tr>\(expectedEmptyTD)\(expectedTextTD("extra"))</tr></tbody></table></body></html>"
     )
     #expect((builder.representations.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 3)
 }
@@ -854,8 +892,11 @@ func subtitleTableTextCopyHeaderRangeAndEmojiStayStructurallySafe() {
     builder.append(rows: [row], startingAt: 0)
 
     #expect(builder.representations.tabularText == "Title\tCues\n😀")
-    #expect(builder.representations.html?.contains("<th") == false)
-    #expect(builder.representations.html?.contains(expectedTextTD("Title")) == true)
+    #expect(builder.representations.html?.contains("</th>") == false)
+    #expect(
+        builder.representations.html
+            == "\(expectedHTMLPrefix)<table><thead><tr>\(expectedTextTD("Title"))\(expectedTextTD("Cues"))</tr></thead><tbody><tr>\(expectedTextTD("😀"))</tr></tbody></table></body></html>"
+    )
 }
 
 @Test
@@ -887,7 +928,7 @@ func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
     #expect(combined.tabularText == nil)
     #expect(
         combined.html
-            == "\(expectedHTMLPrefix)Summary &lt;1&gt; &amp; more<br>5 cues\n<table><tr>\(expectedTextTD("Name"))\(expectedTextTD("Cues"))</tr><tr>\(expectedTextTD("Ep 1"))\(expectedTextTD("Hello &amp; &lt;world&gt;"))</tr></table></body></html>"
+            == "\(expectedHTMLPrefix)Summary &lt;1&gt; &amp; more<br>5 cues\n<table><thead><tr>\(expectedTextTD("Name"))\(expectedTextTD("Cues"))</tr></thead><tbody><tr>\(expectedTextTD("Ep 1"))\(expectedTextTD("Hello &amp; &lt;world&gt;"))</tr></tbody></table></body></html>"
     )
 
     let tableOnly = SubtitleTableClipboard.combine(

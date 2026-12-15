@@ -200,7 +200,7 @@ struct SubtitleTableTextCopyBuilder {
         self.request = request
         if request.includesHeader {
             for cells in request.trimmedSelectedRows(for: .header, bodyRow: nil) {
-                appendTrimmedRow(cells: cells)
+                appendTrimmedRow(cells: cells, isHeader: true)
             }
         }
     }
@@ -216,7 +216,7 @@ struct SubtitleTableTextCopyBuilder {
         }
     }
 
-    private mutating func appendTrimmedRow(cells: [String]) {
+    private mutating func appendTrimmedRow(cells: [String], isHeader: Bool = false) {
         guard !cells.isEmpty else { return }
         appendedRowCount += 1
         if appendedRowCount == 1, cells.count == 1 {
@@ -224,7 +224,7 @@ struct SubtitleTableTextCopyBuilder {
         } else {
             singleCellPlainText = nil
         }
-        representationBuilder.append(cells: cells)
+        representationBuilder.append(cells: cells, isHeader: isHeader)
     }
 
     var representations: SubtitleTableClipboard.Representations {
@@ -252,10 +252,11 @@ enum SubtitleTableClipboard {
 
     struct RepresentationBuilder {
         private var tabularText = ""
-        private var htmlRows = ""
+        private var htmlHeaderRows = ""
+        private var htmlBodyRows = ""
         private var hasRows = false
 
-        mutating func append(cells: [String], numericColumnIndex: Int? = nil) {
+        mutating func append(cells: [String], numericColumnIndex: Int? = nil, isHeader: Bool = false) {
             guard !cells.isEmpty else { return }
             let normalizedCells = cells.map(SubtitleTableClipboard.normalizedCell)
             if hasRows {
@@ -275,7 +276,12 @@ enum SubtitleTableClipboard {
                 }
                 return "<td style=\"mso-number-format:'\\@';white-space:pre-wrap\">\(escaped)</td>"
             }
-            htmlRows.append("<tr>\(htmlCells.joined())</tr>")
+            let rowHTML = "<tr>\(htmlCells.joined())</tr>"
+            if isHeader {
+                htmlHeaderRows.append(rowHTML)
+            } else {
+                htmlBodyRows.append(rowHTML)
+            }
             hasRows = true
         }
 
@@ -283,7 +289,15 @@ enum SubtitleTableClipboard {
             guard !tabularText.isEmpty else {
                 return Representations(plainText: "", tabularText: nil, html: nil)
             }
-            let html = "<html><head><meta charset=\"utf-8\"></head><body><table>\(htmlRows)</table></body></html>"
+            let tableContent: String
+            if htmlHeaderRows.isEmpty {
+                tableContent = htmlBodyRows
+            } else if htmlBodyRows.isEmpty {
+                tableContent = "<thead>\(htmlHeaderRows)</thead>"
+            } else {
+                tableContent = "<thead>\(htmlHeaderRows)</thead><tbody>\(htmlBodyRows)</tbody>"
+            }
+            let html = "<html><head><meta charset=\"utf-8\"></head><body><table>\(tableContent)</table></body></html>"
             return Representations(
                 plainText: tabularText,
                 tabularText: tabularText,
@@ -307,7 +321,7 @@ enum SubtitleTableClipboard {
         let rowNumberColumnIndex = columns.firstIndex { $0.id == "rowNumber" }
         let cueColumnIndex = showsCueGroup ? columns.firstIndex { $0.id == "cues" } : nil
         var builder = RepresentationBuilder()
-        builder.append(cells: columns.map(\.title))
+        builder.append(cells: columns.map(\.title), isHeader: true)
         for (offset, row) in rows.enumerated() {
             let rowNumber = offset + 1
             builder.append(cells: columns.map { $0.value(row, rowNumber) }, numericColumnIndex: rowNumberColumnIndex)
