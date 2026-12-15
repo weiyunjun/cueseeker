@@ -451,6 +451,90 @@ func librarySortOrderFewestAndMostVideosBreakTiesByDefaultOrderAscending() {
 }
 
 @Test
+func naturalCompareLocksInvariantEnglishOrderAcrossDigitsLatinCJKPunctuationAndWidth() {
+    let sortNaturally: ([String]) -> [String] = { values in
+        values.sorted { MediaSorting.compareNamesNaturally($0, $1) == .orderedAscending }
+    }
+
+    // Numeric ordering and case-insensitive Latin ordering.
+    #expect(sortNaturally(["Season 10", "Season 2", "Season 1"]) == ["Season 1", "Season 2", "Season 10"])
+    #expect(sortNaturally(["zeta", "Alpha", "beta"]) == ["Alpha", "beta", "zeta"])
+
+    // All Latin A-Z names strictly precede all Simplified/Traditional CJK names (never pinyin-interleaved).
+    let latinNames = ["Alpha", "beta", "zeta"]
+    let cjkNames = ["阿", "波", "一", "万", "萬"]
+    let mixedSorted = sortNaturally(cjkNames + latinNames.reversed())
+    #expect(Array(mixedSorted.prefix(latinNames.count)) == latinNames)
+    for latin in latinNames {
+        for cjk in cjkNames {
+            #expect(MediaSorting.compareNamesNaturally(latin, cjk) == .orderedAscending)
+            #expect(MediaSorting.compareNamesNaturally(cjk, latin) == .orderedDescending)
+        }
+    }
+
+    // Folder comparison follows the same invariant Latin-before-CJK order.
+    let sortedFolders = ["/Media/阿", "/Media/zeta", "/Media/波", "/Media/Alpha", "/Media/万"].sorted {
+        MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
+    }
+    #expect(Array(sortedFolders.prefix(2)) == ["/Media/Alpha", "/Media/zeta"])
+
+    // Extension-stripped filenames with spaces and punctuation keep natural order.
+    #expect(
+        sortNaturally(["ep01.scjp copy 10", "ep01.scjp copy 2", "ep01.scjp copy", "ep01.scjp"])
+            == ["ep01.scjp", "ep01.scjp copy", "ep01.scjp copy 2", "ep01.scjp copy 10"]
+    )
+
+    // Full-width and half-width characters align width-insensitively with deterministic forced ordering.
+    #expect(MediaSorting.compareNamesNaturally("Ｓｅａｓｏｎ ２", "Season 10") == .orderedAscending)
+    #expect(MediaSorting.compareNamesNaturally("Ａｌｐｈａ", "beta") == .orderedAscending)
+    let widthTie = MediaSorting.compareNamesNaturally("Alpha", "Ａｌｐｈａ")
+    #expect(widthTie != .orderedSame)
+    #expect(MediaSorting.compareNamesNaturally("Ａｌｐｈａ", "Alpha") == (widthTie == .orderedAscending ? .orderedDescending : .orderedAscending))
+}
+
+@Test
+func naturalCompareMatchesEnUSStandardComparatorAcrossMixedSamples() {
+    let enUSLocale = Locale(identifier: "en_US")
+    let standardOptions = String.Comparator(.localizedStandard).options
+    #expect(standardOptions == [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering])
+    let enUSComparator = String.Comparator(options: standardOptions, locale: enUSLocale)
+    let samples = [
+        "1",
+        "2",
+        "10",
+        "Season 2",
+        "Season 10",
+        "Ｓｅａｓｏｎ ２",
+        "Alpha",
+        "alpha",
+        "Ａｌｐｈａ",
+        "beta",
+        "zeta",
+        "ep01.scjp",
+        "ep01.scjp copy",
+        "ep01.scjp copy 2",
+        "ep01.scjp copy 10",
+        "阿",
+        "波",
+        "一",
+        "万",
+        "萬",
+        "あいう",
+        "カタカナ",
+    ]
+
+    for lhs in samples {
+        for rhs in samples {
+            #expect(MediaSorting.compareNamesNaturally(lhs, rhs) == enUSComparator.compare(lhs, rhs))
+        }
+    }
+
+    let sortedByMediaSorting = samples.sorted { MediaSorting.compareNamesNaturally($0, $1) == .orderedAscending }
+    let sortedByEnUS = samples.sorted(using: enUSComparator)
+    #expect(sortedByMediaSorting == sortedByEnUS)
+}
+
+@Test
 func librarySortOrderFewestAndMostSubtitlesBreakTiesByDefaultOrderAscending() {
     let root1 = URL(fileURLWithPath: "/Root1")
     let root2 = URL(fileURLWithPath: "/Root2")

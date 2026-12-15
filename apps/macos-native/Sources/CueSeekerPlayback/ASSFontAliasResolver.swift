@@ -792,7 +792,7 @@ final class ASSFontAliasResolver: @unchecked Sendable {
             excluding: descriptorURLs
         )
         .sorted { lhs, rhs in
-            lhs.canonicalName.localizedStandardCompare(rhs.canonicalName) == .orderedAscending
+            MediaSorting.compareNamesNaturally(lhs.canonicalName, rhs.canonicalName) == .orderedAscending
         }
 
         return ASSFontAliasTable(records: records)
@@ -947,7 +947,7 @@ final class ASSFontAliasResolver: @unchecked Sendable {
 
         return ASSInstalledFontEnvironmentSnapshot(
             entries: entries.sorted { lhs, rhs in
-                lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
+                lhs.path < rhs.path
             }
         )
     }

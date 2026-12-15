@@ -25,8 +25,4 @@ public enum SubtitleDisplayTitleResolver {
         )
         """
     }
-
-    public static func compareDisplayTitles(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        lhs.localizedStandardCompare(rhs)
-    }
 }

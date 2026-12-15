@@ -1123,7 +1123,7 @@ final class SettingsStore: ObservableObject {
         }
         let families = NSFontManager.shared.availableFontFamilies
             .filter { !$0.hasPrefix(".") }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .sorted { MediaSorting.compareNamesNaturally($0, $1) == .orderedAscending }
         let options = families.map { family in
             SettingsSubtitleFontOption(
                 id: family,

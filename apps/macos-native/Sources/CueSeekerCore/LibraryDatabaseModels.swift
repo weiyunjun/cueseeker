@@ -257,7 +257,7 @@ public struct VideoSubtitles: Equatable, Sendable {
         if lhsBase.caseInsensitiveCompare(rhsBase) == .orderedSame, lhsFormat != rhsFormat {
             return lhsFormat.sortPriority < rhsFormat.sortPriority
         }
-        let baseComparison = lhsBase.localizedStandardCompare(rhsBase)
+        let baseComparison = MediaSorting.compareNamesNaturally(lhsBase, rhsBase)
         if baseComparison != .orderedSame {
             return baseComparison == .orderedAscending
         }
@@ -741,6 +741,13 @@ public enum LibrarySortOrder: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum MediaSorting {
+    private static let naturalSortLocale = Locale(identifier: "en_US")
+    private static let naturalSortOptions = String.Comparator(.localizedStandard).options
+
+    public static func compareNamesNaturally(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        lhs.compare(rhs, options: naturalSortOptions, locale: naturalSortLocale)
+    }
+
     public static func folderDisplayName(forPath folderPath: String) -> String {
         RemoteMediaRouter.shared.displayName(for: URL.fromMediaPath(folderPath))
     }
@@ -773,7 +780,7 @@ public enum MediaSorting {
         rhsTitle: String,
         selectedRoots: [URL] = []
     ) -> ComparisonResult {
-        let titleCompare = lhsTitle.localizedStandardCompare(rhsTitle)
+        let titleCompare = compareNamesNaturally(lhsTitle, rhsTitle)
         if titleCompare != .orderedSame {
             return titleCompare
         }
@@ -791,8 +798,7 @@ public enum MediaSorting {
         }
         if lhsLocation.segments.count >= 2 {
             for index in stride(from: lhsLocation.segments.count - 2, through: 0, by: -1) {
-                let parentCompare = lhsLocation.segments[index]
-                    .localizedStandardCompare(rhsLocation.segments[index])
+                let parentCompare = compareNamesNaturally(lhsLocation.segments[index], rhsLocation.segments[index])
                 if parentCompare != .orderedSame {
                     return parentCompare
                 }
@@ -815,11 +821,11 @@ public enum MediaSorting {
         }
         let lhsBase = fileNameWithoutLastExtension(lhsName)
         let rhsBase = fileNameWithoutLastExtension(rhsName)
-        let baseCompare = lhsBase.localizedStandardCompare(rhsBase)
+        let baseCompare = compareNamesNaturally(lhsBase, rhsBase)
         if baseCompare != .orderedSame {
             return baseCompare
         }
-        let nameCompare = lhsName.localizedStandardCompare(rhsName)
+        let nameCompare = compareNamesNaturally(lhsName, rhsName)
         if nameCompare != .orderedSame {
             return nameCompare
         }
