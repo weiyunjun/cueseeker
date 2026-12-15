@@ -77,6 +77,12 @@ DMG_PATH="$OUTPUT_DIR/CueSeeker.dmg"
 MANIFEST_PATH="$OUTPUT_DIR/latest.json"
 RELEASE_NOTES_PATH="$OUTPUT_DIR/RELEASE_NOTES.md"
 DMG_STAGING_DIR="$OUTPUT_DIR/dmg-staging"
+DMG_TEMP_PATH="$OUTPUT_DIR/CueSeeker-temp.dmg"
+
+cleanup_dmg_temp() {
+    rm -rf "$DMG_STAGING_DIR" "$DMG_TEMP_PATH"
+}
+trap cleanup_dmg_temp EXIT
 
 mkdir -p "$OUTPUT_DIR"
 
@@ -84,7 +90,7 @@ echo "=== Step 1/7: Building and signing CueSeeker.app ==="
 "$SCRIPT_DIR/package_macos_app.sh" --output "$APP_PATH" --sign "$SIGNING_IDENTITY"
 
 echo "=== Step 2/7: Assembling DMG staging directory ==="
-rm -rf "$DMG_STAGING_DIR" "$DMG_PATH"
+rm -rf "$DMG_STAGING_DIR" "$DMG_TEMP_PATH" "$DMG_PATH"
 mkdir -p "$DMG_STAGING_DIR"
 cp -R "$APP_PATH" "$DMG_STAGING_DIR/"
 ln -s /Applications "$DMG_STAGING_DIR/Applications"
@@ -94,9 +100,15 @@ hdiutil create \
     -volname "CueSeeker" \
     -srcfolder "$DMG_STAGING_DIR" \
     -ov \
+    -format UDRO \
+    "$DMG_TEMP_PATH"
+hdiutil convert \
+    "$DMG_TEMP_PATH" \
     -format UDZO \
-    "$DMG_PATH"
-rm -rf "$DMG_STAGING_DIR"
+    -imagekey zlib-level=9 \
+    -ov \
+    -o "$DMG_PATH"
+cleanup_dmg_temp
 
 echo "=== Step 4/7: Signing DMG disk image ==="
 codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG_PATH"
