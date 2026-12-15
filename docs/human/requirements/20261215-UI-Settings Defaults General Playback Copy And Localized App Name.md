@@ -6,8 +6,10 @@ main
 
 - docs/human/design/workbench/Settings and Localization.md
 - docs/human/design/workbench/Search and Filter.md
+- docs/human/design/workbench/Library and File.md
 - docs/human/design/playback/Playback Core.md
 - docs/human/design/ui/UI Components - Controls.md
+- docs/human/design/ui/UI Layouts - Workbench.md
 
 # 需求描述
 
@@ -33,11 +35,21 @@ main
 | 应用内已设为 **`English`** 后启动应用（无论系统语言为何） | 原生加粗 **`CueSeeker`** | 英文 | 跟随当前 macOS 系统语言 |
 | **运行中途**在 `Settings -> General -> Language` 切换语言（未重启应用） | 保持本次启动时的原生加粗名称不变（不降级为非粗体细字），**下次重启应用后**切换为新语言的原生加粗名称；运行中途切回 `跟随系统` 时，应用内界面与自建菜单当场按当前真实系统语言实时刷新 | **当场实时刷新**为新语言 | 跟随当前 macOS 系统语言 |
 
-## 3. 防退步与不改动边界
+## 3. 全应用名称自然排序固定采用英文环境规则（跨语言恒定）
 
-1. `Settings -> Subtitles` 全部文案（含 `Position -> Horizontal` 的三语分段标签）与默认值（含默认字号 `70 px` 及 `Restore Defaults` 行为）保持不变。
-2. `Cue Queue Playback` 中 `Auto Pause`（默认开启）、`Auto Switch`（默认关闭）的默认状态、禁用联动提示，以及播放页台词队列控制栏与设置页的实时双向同步和 `gap` / `非 gap` 状态即时生效规则保持不变。
-3. 正式打包应用在磁盘上的物理包文件名保持不变，确保应用内 `Software Update` 原地替换与自动重启流程不受影响。
+同步系统语言偏好后，严禁应用内语言切换或操作系统的语言差异改变任何列表排序。全应用所有基于名称的自然排序**统一固定采用 macOS 英文环境下的自然排序规则**（数字按 `1 < 2 < 10` 自然数值在前、英文字母 `A–Z` 不区分大小写居中、中文汉字与日文假名等排在全部英文字母之后），在任何应用界面语言与任何 macOS 系统语言下始终保持 100% 稳定一致，统一覆盖：
+
+1. **扁平化文件夹排序**：`Library` 一级（默认排序，及按入库时间、视频数量、字幕数量排序的同值兜底）、`Search` 一级与播放页 `Command Panel -> Search Results`、`Filter` 筛选弹窗 `Folder` 列表、工作台与 `Command Panel` 的 `Recent -> Videos` 从未播放分组（及同时间兜底）、`File` 二级子文件夹列表、添加远程目录弹窗第二步文件夹列表。
+2. **同目录视频排序与单集编号**：入库生成的单集 `Display Title` 序号、`Library` 二级剧集网格与默认首集封面、播放页上下集连播与 `Playback Overlay -> Playlist` 视频网格、`File` 二/三级单集卡片、`Search` 同目录视频顺序、添加远程目录弹窗第二步文件列表。
+3. **同视频配对字幕排序**：播放页底部字幕菜单与未指定时的默认首条字幕、`File` 单集卡片内的字幕行、`File Info` 详情弹窗顶部配对文件切换菜单、`Search` 同视频下多条配对字幕顺序。
+4. **系统字体列表与后台字体排序**：`Settings -> Subtitles -> Text -> Font` 系统字体下拉列表及后台字体名称排序。
+
+## 4. 防退步与不改动边界
+
+1. 不涉及数据库结构升/降级；`File` 一级按添加先后、`Excerpt` 一/二级与摘录集菜单、`Task` 面板、`Filter` 其余 4 组选项、卡片语言标签及播放页物理音轨与毫秒时间轴排序规则保持不变。
+2. `Settings -> Subtitles` 全部文案（含 `Position -> Horizontal` 的三语分段标签）与默认值（含默认字号 `70 px` 及 `Restore Defaults` 行为）保持不变。
+3. `Cue Queue Playback` 中 `Auto Pause`（默认开启）、`Auto Switch`（默认关闭）的默认状态、禁用联动提示，以及播放页台词队列控制栏与设置页的实时双向同步和 `gap` / `非 gap` 状态即时生效规则保持不变。
+4. 正式打包应用在磁盘上的物理包文件名保持不变，确保应用内 `Software Update` 原地替换与自动重启流程不受影响。
 
 # 验收标准
 
@@ -49,3 +61,5 @@ main
 3. **打包应用在菜单栏、访达与程序坞的应用名验证**：
    - 生成正式应用包后，在中文 macOS 系统下查看访达与程序坞显示名均为 `字幕求索`；以 `跟随系统` 启动应用，确认顶部菜单栏最左侧紧挨 `` 处显示原生加粗的 `字幕求索`。
    - 在 `Settings -> General -> Language` 将语言切换为 `English`：确认菜单栏右侧 `Edit / View / Window` 及应用菜单下拉内 `About CueSeeker / Hide CueSeeker / Quit CueSeeker` 当场实时变为英文，最左侧加粗标题在重启应用后变为原生加粗的 `CueSeeker`；随后在运行中途再切回 `跟随系统`，确认界面与下拉菜单当场实时恢复为当前系统语言，重启应用后最左侧加粗标题恢复为 `字幕求索`。
+4. **跨语言切换排序 100% 恒定验证**：
+   - 在媒体库包含数字、英文字母与中文混合命名的文件夹、同目录视频及多条配对字幕时，在 `Settings -> General -> Language` 依次切换为 `简体中文`、`繁體中文`、`English` 与 `跟随系统` 并分别重启应用：确认 `Library` 一/二级、`Search`、`Filter` 文件夹列表、`Recent -> Videos` 从未播放分组、`File` 二/三级以及 `Settings -> Subtitles -> Text -> Font` 下拉列表的排列顺序始终完全一致，英文字母名称始终排在中文汉字名称之前，绝不随语言切换发生任何顺序变化。
