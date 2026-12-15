@@ -40,6 +40,8 @@ macOS 13+，仅支持 Apple Silicon。
 
 **高速搜索**：全库搜索字幕内容。实测返回 78000 条结果约 650 ms（完全加载搜索结果时间，测试环境：`M4 MacBook Air + macOS 15.5`）。
 
+<img src="assets/screenshots/search.png" alt="高速搜索" width="720">
+
 **队列播放**：点击搜索结果或摘录集中的台词，自动进入包含完整列表的队列播放。提供自动暂停与自动切换的选项，可全自动播放台词内容，也可以查看台词前后内容。
 
 <img src="assets/screenshots/queue-playback.png" alt="队列播放" width="460">

@@ -42,6 +42,8 @@ macOS 13+, Apple Silicon only.
 
 **Fast Search**: Search subtitles across your entire library. Returns 78000 results in ~650 ms (full result loading time; tested on `M4 MacBook Air + macOS 15.5`).
 
+<img src="assets/screenshots/search.png" alt="Fast Search" width="720">
+
 **Queue Playback**: Clicking a cue in Search results or an Excerpt List automatically starts queue playback for the entire list. With Auto Pause and Auto Switch options, you can play through all cues hands-free or freely view the context before and after any line.
 
 <img src="assets/screenshots/queue-playback.png" alt="Queue Playback" width="460">
