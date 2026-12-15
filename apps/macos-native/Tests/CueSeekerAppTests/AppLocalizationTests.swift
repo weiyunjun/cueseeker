@@ -854,6 +854,62 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test
+    func fileEmptyStateOnboardingRulesTrilingualCopyEmphasisAndRetiredKeyRemoved() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        let expectedEntries: [(key: String, en: String, zhHans: String, zhHant: String)] = [
+            (
+                "file.empty.rule.1",
+                "1. Added folders must contain videos (20 common formats) and external subtitles (ass / ssa / srt / vtt); embedded subtitles are not supported yet.",
+                "1. 添加的文件夹需要包含视频（支持 20 种主流格式）和外挂字幕（ass / ssa / srt / vtt），暂不支持内封字幕。",
+                "1. 加入的資料夾需要包含影片（支援 20 種主流格式）與外掛字幕（ass / ssa / srt / vtt），暫不支援內封字幕。"
+            ),
+            (
+                "file.empty.rule.1.emphasis",
+                "embedded subtitles are not supported yet",
+                "暂不支持内封字幕",
+                "暫不支援內封字幕"
+            ),
+            (
+                "file.empty.rule.2",
+                "2. Videos and subtitles in the same directory (excluding subfolders) must share the same name to pair (exact match after removing up to 2 extensions).",
+                "2. 同一目录下（不包含子文件夹）的视频和字幕需要同名才可以配对（去掉最多 2 级后缀后名称完全相同即可配对）。",
+                "2. 同一目錄下（不包含子資料夾）的影片與字幕需要同名才可以配對（去掉最多 2 級副檔名後名稱完全相同即可配對）。"
+            ),
+            (
+                "file.empty.rule.3",
+                "3. For example, in the same directory, It's MyGO!!!!![01].mp4 matches It's MyGO!!!!![01].scjp.ass or It's MyGO!!!!![01].srt.",
+                "3. 例如同一目录下，It's MyGO!!!!![01].mp4 可匹配 It's MyGO!!!!![01].scjp.ass 或 It's MyGO!!!!![01].srt。",
+                "3. 例如同一目錄下，It's MyGO!!!!![01].mp4 可匹配 It's MyGO!!!!![01].scjp.ass 或 It's MyGO!!!!![01].srt。"
+            ),
+            (
+                "file.empty.rule.4",
+                "4. Once paired, files are automatically grouped and sorted by filename (numbers and letters in ascending order).",
+                "4. 配对成功后，根据文件名自动进行分组排序（按数字和字母从小到大排序）。",
+                "4. 配對成功後，根據檔案名稱自動進行分組排序（按數字與字母從小到大排序）。"
+            ),
+            ("onboarding.no_folder.message", "Add a folder to get started.", "添加文件夹以开始使用。", "加入資料夾以開始使用。"),
+        ]
+
+        for entry in expectedEntries {
+            #expect(en[entry.key] == entry.en, "en mismatch for \(entry.key)")
+            #expect(zhHans[entry.key] == entry.zhHans, "zh-Hans mismatch for \(entry.key)")
+            #expect(zhHant[entry.key] == entry.zhHant, "zh-Hant mismatch for \(entry.key)")
+        }
+
+        for (entries, punctuation) in [(en, "."), (zhHans, "。"), (zhHant, "。")] {
+            let rule1 = entries["file.empty.rule.1"] ?? ""
+            let emphasis = entries["file.empty.rule.1.emphasis"] ?? ""
+            #expect(!emphasis.isEmpty)
+            #expect(rule1.hasSuffix(emphasis + punctuation))
+            #expect(!emphasis.hasSuffix(punctuation))
+            #expect(entries["file.empty.message"] == nil)
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

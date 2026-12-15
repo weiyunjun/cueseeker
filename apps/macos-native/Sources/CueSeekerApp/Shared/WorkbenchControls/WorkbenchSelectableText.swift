@@ -40,6 +40,7 @@ struct WorkbenchSelectableText: View {
     var color: Color = WorkbenchRedesignColors.textPrimary
     var lineLimit: Int? = nil
     var lineHeight: CGFloat? = nil
+    var richStyle = WorkbenchSelectableTextNSView.RichStyle()
     var truncationMode: Text.TruncationMode = .tail
     var alignment: TextAlignment = .leading
     var isSelectable: Bool = true
@@ -67,6 +68,7 @@ struct WorkbenchSelectableText: View {
         color: Color = WorkbenchRedesignColors.textPrimary,
         lineLimit: Int? = nil,
         lineHeight: CGFloat? = nil,
+        richStyle: WorkbenchSelectableTextNSView.RichStyle = .init(),
         truncationMode: Text.TruncationMode = .tail,
         alignment: TextAlignment = .leading,
         isSelectable: Bool = true,
@@ -88,6 +90,7 @@ struct WorkbenchSelectableText: View {
         self.color = color
         self.lineLimit = lineLimit
         self.lineHeight = lineHeight
+        self.richStyle = richStyle
         self.truncationMode = truncationMode
         self.alignment = alignment
         self.isSelectable = isSelectable
@@ -140,6 +143,7 @@ struct WorkbenchSelectableText: View {
             text: text, font: nsFont, lineLimit: lineLimit, lineHeight: resolvedLineHeight,
             verticalBleed: usesNativeTextView ? verticalBleed : 0,
             truncationMode: truncationMode, truncatesTail: truncationMode == .tail,
+            richStyle: richStyle,
             usesNativeTextView: usesNativeTextView, usesNativeMultilineHeight: usesNativeMultilineHeight
         ) {
             if usesNativeTextView {
@@ -147,6 +151,7 @@ struct WorkbenchSelectableText: View {
                     text: text, fullCopyText: fullCopyText, font: nsFont, textColor: NSColor(color),
                     alignment: nsAlignment, lineLimit: lineLimit, lineHeight: resolvedLineHeight,
                     verticalBleed: verticalBleed, truncatesTail: truncationMode == .tail, truncationMode: truncationMode,
+                    richStyle: richStyle,
                     isSelectable: isSelectable, allowsMultiClickSelection: !isInsideClickableRowCard && onTap == nil,
                     preferredPointerShape: (isInsideClickableRowCard && onTap == nil) ? .grab : preferredPointerShape,
                     showsUnderline: showsUnderline, allowsMenuModalInteraction: allowsMenuModalInteraction,
@@ -216,6 +221,7 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let verticalBleed: CGFloat
     let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
+    let richStyle: WorkbenchSelectableTextNSView.RichStyle
     let usesNativeTextView: Bool
     let usesNativeMultilineHeight: Bool
 
@@ -228,9 +234,9 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
                 return CGSize(width: w, height: h)
             }
             if usesNativeMultilineHeight, lineLimit == nil, let w = proposal.width, w.isFinite, w > 0 {
-                return CGSize(width: w, height: WorkbenchSelectableTextNSView.measuredMultilineHeight(for: text, font: font, lineHeight: lineHeight, lineLimit: nil, truncatesTail: truncatesTail, width: w))
+                return CGSize(width: w, height: WorkbenchSelectableTextNSView.measuredMultilineHeight(for: text, font: font, lineHeight: lineHeight, lineLimit: nil, truncatesTail: truncatesTail, richStyle: richStyle, width: w))
             }
-            return WorkbenchSelectableTextNSView.measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, proposedWidth: proposal.width)
+            return WorkbenchSelectableTextNSView.measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, richStyle: richStyle, proposedWidth: proposal.width)
         }
         let baseSize = subview.sizeThatFits(proposal)
         guard let lineHeight, lineHeight > 0 else { return baseSize }
@@ -273,6 +279,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let verticalBleed: CGFloat
     let truncatesTail: Bool
     let truncationMode: Text.TruncationMode?
+    let richStyle: WorkbenchSelectableTextNSView.RichStyle
     let isSelectable: Bool
     let allowsMultiClickSelection: Bool
     let preferredPointerShape: PointerShape
@@ -316,6 +323,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             verticalBleed: verticalBleed,
             truncatesTail: truncatesTail,
             truncationMode: truncationMode,
+            richStyle: richStyle,
             isSelectable: isSelectable,
             allowsMultiClickSelection: allowsMultiClickSelection,
             preferredPointerShape: preferredPointerShape,
@@ -352,9 +360,18 @@ final class WorkbenchSelectableTextNSView:
         let deltaY: CGFloat
     }
 
+    struct RichStyle: Equatable {
+        struct Highlight: Equatable { let substring: String; let font: NSFont; let color: NSColor }
+        var paragraphSpacing: CGFloat = 0
+        var hangingListPrefixFont: NSFont? = nil
+        var highlights: [Highlight] = []
+        var isActive: Bool { paragraphSpacing > 0 || hangingListPrefixFont != nil || !highlights.isEmpty }
+    }
+
     private struct AppliedTextStorageState: Equatable {
         let text: String; let font: NSFont; let textColor: NSColor
         let alignment: NSTextAlignment; let lineBreakMode: NSLineBreakMode; let lineHeight: CGFloat?
+        let richStyle: RichStyle
     }
 
     private final class SingleLineMeasurementCache: @unchecked Sendable {
@@ -586,6 +603,7 @@ final class WorkbenchSelectableTextNSView:
     private(set) var verticalBleed: CGFloat = 0
     private(set) var truncatesTail: Bool = true
     private(set) var truncationMode: Text.TruncationMode? = nil
+    private(set) var richStyle = RichStyle()
     private(set) var isSelectable: Bool = true
     private(set) var allowsMultiClickSelection: Bool = true
     private(set) var preferredPointerShape: PointerShape = .iBeam
@@ -753,6 +771,7 @@ final class WorkbenchSelectableTextNSView:
         verticalBleed: CGFloat = 0,
         truncatesTail: Bool,
         truncationMode: Text.TruncationMode? = nil,
+        richStyle: RichStyle = .init(),
         isSelectable: Bool,
         allowsMultiClickSelection: Bool = true,
         preferredPointerShape: PointerShape,
@@ -781,6 +800,7 @@ final class WorkbenchSelectableTextNSView:
             || self.verticalBleed != resolvedBleed
             || self.truncatesTail != truncatesTail
             || self.truncationMode != truncationMode
+            || self.richStyle != richStyle
             || self.isSelectable != isSelectable
             || self.allowsMultiClickSelection != allowsMultiClickSelection
             || self.preferredPointerShape != preferredPointerShape
@@ -807,6 +827,7 @@ final class WorkbenchSelectableTextNSView:
         self.verticalBleed = resolvedBleed
         self.truncatesTail = truncatesTail
         self.truncationMode = truncationMode
+        self.richStyle = richStyle
         self.isSelectable = isSelectable
         self.allowsMultiClickSelection = allowsMultiClickSelection
         self.preferredPointerShape = preferredPointerShape
@@ -1192,10 +1213,10 @@ final class WorkbenchSelectableTextNSView:
             paragraphLineBreak = .byWordWrapping
             resolvedMaxLines = maxLines
             resolvedContainerBreakMode = (maxLines > 0 && truncatesTail) ? .byTruncatingTail : .byWordWrapping
-            resolvedContainerWidth = max(0, availableWidth + 1.5)
+            resolvedContainerWidth = richStyle.isActive ? availableWidth : max(0, availableWidth + 1.5)
         }
 
-        let nextStorageState = AppliedTextStorageState(text: text, font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight)
+        let nextStorageState = AppliedTextStorageState(text: text, font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight, richStyle: richStyle)
         let storageChanged = appliedTextStorageState != nextStorageState
         let maxLinesChanged = appliedContainerMaxLines != resolvedMaxLines
         let breakModeChanged = appliedContainerBreakMode != resolvedContainerBreakMode
@@ -1209,8 +1230,7 @@ final class WorkbenchSelectableTextNSView:
             layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: textStorage.length), actualCharacterRange: nil)
         }
         if storageChanged {
-            let attrs = Self.makeTextAttributes(font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight)
-            textStorage.setAttributedString(NSAttributedString(string: text, attributes: attrs))
+            textStorage.setAttributedString(Self.makeAttributedString(text: text, font: font, textColor: textColor, alignment: effectiveAlignment, lineBreakMode: paragraphLineBreak, lineHeight: lineHeight, richStyle: richStyle))
             appliedTextStorageState = nextStorageState
         }
         if storageChanged || containerChanged {
@@ -1254,6 +1274,55 @@ final class WorkbenchSelectableTextNSView:
             attributes[.foregroundColor] = textColor
         }
         return attributes
+    }
+
+    nonisolated static func makeAttributedString(
+        text: String, font: NSFont, textColor: NSColor? = nil,
+        alignment: NSTextAlignment, lineBreakMode: NSLineBreakMode, lineHeight: CGFloat?,
+        richStyle: RichStyle = .init()
+    ) -> NSAttributedString {
+        let baseAttrs = makeTextAttributes(font: font, textColor: textColor, alignment: alignment, lineBreakMode: lineBreakMode, lineHeight: lineHeight)
+        guard richStyle.isActive, !text.isEmpty else { return NSAttributedString(string: text, attributes: baseAttrs) }
+        let result = NSMutableAttributedString(string: text, attributes: baseAttrs)
+        let nsText = text as NSString
+        var paragraphRanges: [NSRange] = []
+        var cursor = 0
+        while cursor < nsText.length {
+            let range = nsText.paragraphRange(for: NSRange(location: cursor, length: 0))
+            paragraphRanges.append(range)
+            guard NSMaxRange(range) > cursor else { break }
+            cursor = NSMaxRange(range)
+        }
+        var maxPrefixWidth: CGFloat = 0
+        if let prefixFont = richStyle.hangingListPrefixFont {
+            for range in paragraphRanges {
+                var i = range.location
+                let end = NSMaxRange(range)
+                while i < end, (0x30...0x39).contains(nsText.character(at: i)) { i += 1 }
+                guard i > range.location, i + 1 < end, nsText.character(at: i) == 0x2E, nsText.character(at: i + 1) == 0x20 else { continue }
+                let prefixRange = NSRange(location: range.location, length: i + 2 - range.location)
+                result.addAttribute(.font, value: prefixFont, range: prefixRange)
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: nsText.substring(with: prefixRange), attributes: [.font: prefixFont]))
+                maxPrefixWidth = max(maxPrefixWidth, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+            }
+        }
+        let resolvedLineHeight = (lineHeight ?? 0) > 0 ? lineHeight : nil
+        for (index, range) in paragraphRanges.enumerated() {
+            let spacingAfter = index < paragraphRanges.count - 1 ? max(0, richStyle.paragraphSpacing) : 0
+            guard spacingAfter > 0 || maxPrefixWidth > 0 else { continue }
+            let style = NSMutableParagraphStyle()
+            style.alignment = alignment; style.lineBreakMode = lineBreakMode; style.tighteningFactorForTruncation = 0
+            if let resolvedLineHeight { style.minimumLineHeight = resolvedLineHeight; style.maximumLineHeight = resolvedLineHeight }
+            style.firstLineHeadIndent = 0; style.headIndent = maxPrefixWidth; style.paragraphSpacing = spacingAfter
+            result.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        for highlight in richStyle.highlights where !highlight.substring.isEmpty {
+            let range = nsText.range(of: highlight.substring)
+            guard range.location != NSNotFound, range.length > 0 else { continue }
+            result.addAttribute(.font, value: highlight.font, range: range)
+            if textColor != nil { result.addAttribute(.foregroundColor, value: highlight.color, range: range) }
+        }
+        return result
     }
 
     nonisolated static func defaultLineHeight(for font: NSFont) -> CGFloat { singleLineMeasurementCache.fontMetrics(for: font).lineHeight }
@@ -1335,17 +1404,42 @@ final class WorkbenchSelectableTextNSView:
     }
 
     nonisolated static func measuredMultilineHeight(
-        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, width: CGFloat
+        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, richStyle: RichStyle = .init(), width: CGFloat
     ) -> CGFloat {
-        measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, proposedWidth: width).height
+        measuredMultilineSize(for: text, font: font, lineHeight: lineHeight, lineLimit: lineLimit, truncatesTail: truncatesTail, richStyle: richStyle, proposedWidth: width).height
     }
 
     nonisolated static func measuredMultilineSize(
-        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, proposedWidth: CGFloat?
+        for text: String, font: NSFont, lineHeight: CGFloat? = nil, lineLimit: Int? = nil, truncatesTail: Bool = true, richStyle: RichStyle = .init(), proposedWidth: CGFloat?
     ) -> CGSize {
         let resolvedLineHeight = (lineHeight ?? 0) > 0 ? lineHeight : nil
         let defaultHeight = resolvedLineHeight ?? defaultLineHeight(for: font)
         guard !text.isEmpty, !(proposedWidth.map { $0.isFinite && $0 <= 0 } ?? false) else { return CGSize(width: 0, height: defaultHeight) }
+        if richStyle.isActive {
+            let targetWidth = (proposedWidth?.isFinite == true) ? proposedWidth! : .infinity
+            let maxLines = max(0, lineLimit ?? 0)
+            let storage = NSTextStorage(attributedString: makeAttributedString(
+                text: text, font: font, textColor: nil, alignment: .left,
+                lineBreakMode: .byWordWrapping, lineHeight: resolvedLineHeight, richStyle: richStyle
+            ))
+            let lm = NSLayoutManager()
+            lm.usesFontLeading = true
+            let tc = NSTextContainer(size: CGSize(width: targetWidth.isFinite ? max(0, targetWidth) : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+            tc.lineFragmentPadding = 0; tc.maximumNumberOfLines = maxLines
+            tc.lineBreakMode = (maxLines > 0 && truncatesTail) ? .byTruncatingTail : .byWordWrapping
+            lm.addTextContainer(tc); storage.addLayoutManager(lm); lm.ensureLayout(for: tc)
+            let valid = lm.glyphRange(for: tc)
+            var maxX: CGFloat = 0, maxY: CGFloat = 0, gi = valid.location
+            while gi < NSMaxRange(valid) {
+                var lr = NSRange(location: 0, length: 0)
+                maxY = max(maxY, lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &lr).maxY)
+                maxX = max(maxX, lm.lineFragmentUsedRect(forGlyphAt: gi, effectiveRange: nil).maxX)
+                guard lr.length > 0 else { break }
+                gi = NSMaxRange(lr)
+            }
+            let shrunkW = maxX > 0 ? ceil(maxX) + 1 : 0
+            return CGSize(width: targetWidth.isFinite ? min(targetWidth, shrunkW) : shrunkW, height: max(defaultHeight, ceil(maxY)))
+        }
         if !text.contains("\n") {
             let naturalWidth = measuredSingleLineNaturalWidth(for: text, font: font)
             if let proposedWidth, proposedWidth.isFinite {
@@ -1625,10 +1719,13 @@ final class WorkbenchSelectableTextNSView:
                 let deltaY = fixedLineHeight.map {
                     ($0 / 2) - (originalBaselineY - centerOffset)
                 } ?? 0
+                let tightUsedRect = richStyle.paragraphSpacing > 0
+                    ? CGRect(x: usedRect.minX, y: usedRect.minY, width: usedRect.width, height: min(usedRect.height, fixedLineHeight ?? Self.defaultLineHeight(for: font)))
+                    : usedRect
                 fragments.append(
                     LineFragmentLayout(
                         lineFragmentRect: lineFragmentRect,
-                        usedRect: usedRect.offsetBy(dx: resolvedOrigin.x, dy: resolvedOrigin.y),
+                        usedRect: tightUsedRect.offsetBy(dx: resolvedOrigin.x, dy: resolvedOrigin.y),
                         glyphRange: visibleLineGlyphs,
                         charRange: charRange,
                         truncatedGlyphRange: truncatedRange,

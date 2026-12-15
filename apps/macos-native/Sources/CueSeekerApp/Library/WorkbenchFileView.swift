@@ -202,44 +202,55 @@ struct WorkbenchFileView: View {
     }
 
     private var fileZeroFolderEmptyStateView: some View {
-        let statusSlotHeight = WorkbenchControlMetrics.redesignSpacing3 + WorkbenchControlMetrics.redesignHeight
+        let onboardingRules = [
+            L("file.empty.rule.1"),
+            L("file.empty.rule.2"),
+            L("file.empty.rule.3"),
+            L("file.empty.rule.4"),
+        ].joined(separator: "\n")
+        let bodySize = WorkbenchControlMetrics.redesignFontSizeBody
+        let rulesStyle = WorkbenchSelectableTextNSView.RichStyle(
+            paragraphSpacing: WorkbenchControlMetrics.redesignSpacing4,
+            hangingListPrefixFont: .monospacedDigitSystemFont(ofSize: bodySize, weight: .medium),
+            highlights: [
+                .init(
+                    substring: L("file.empty.rule.1.emphasis"),
+                    font: .systemFont(ofSize: bodySize, weight: .semibold),
+                    color: WorkbenchRedesignColors.NS.textPrimary
+                )
+            ]
+        )
 
-        return VStack(spacing: 0) {
-            Color.clear
-                .frame(height: statusSlotHeight)
+        return VStack(spacing: WorkbenchControlMetrics.redesignSpacing8) {
+            AppEmptyStateIconView(icon: .folderHint)
                 .allowsHitTesting(false)
 
-            VStack(spacing: WorkbenchControlMetrics.redesignEmptyStateIconToTextGap) {
-                AppEmptyStateIconView(icon: .folderHint)
-                    .allowsHitTesting(false)
+            WorkbenchSelectableText(
+                onboardingRules,
+                fontSize: bodySize,
+                weight: WorkbenchControlMetrics.redesignFontWeightControl,
+                color: WorkbenchRedesignColors.textSecondary,
+                lineLimit: nil,
+                lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
+                richStyle: rulesStyle,
+                alignment: .leading
+            )
+            .fixedSize(horizontal: false, vertical: true)
 
-                WorkbenchSelectableText(
-                    L("file.empty.message"),
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: .regular,
-                    color: WorkbenchRedesignColors.textMuted,
-                    lineLimit: nil,
-                    alignment: .center
-                )
-                .fixedSize(horizontal: false, vertical: true)
-
-                addFolderButton
+            addFolderButton
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("file-empty-main-body")
+        .overlay(alignment: .bottom) {
+            if indexing.showsFileZeroFolderStatusIndicator {
+                statusIndicator
+                    .alignmentGuide(.bottom) { dimensions in
+                        dimensions[.top] - WorkbenchControlMetrics.redesignSpacing3
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("file-empty-status-slot")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("file-empty-main-body")
-
-            ZStack(alignment: .top) {
-                Color.clear
-                    .frame(height: statusSlotHeight)
-                    .allowsHitTesting(false)
-
-                if indexing.showsFileZeroFolderStatusIndicator {
-                    statusIndicator
-                        .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("file-empty-status-slot")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .workbenchFullPageEmptyPadding()

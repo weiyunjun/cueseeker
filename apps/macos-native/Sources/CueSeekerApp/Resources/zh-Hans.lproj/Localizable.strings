@@ -866,6 +866,10 @@
 "tooltip.disabled.edit_cover.save" = "请先选择一张图片。";
 
 /* No-folder onboarding and File empty state */
-"file.empty.message" = "添加包含视频与字幕文件的文件夹。";
+"file.empty.rule.1" = "1. 添加的文件夹需要包含视频（支持 20 种主流格式）和外挂字幕（ass / ssa / srt / vtt），暂不支持内封字幕。";
+"file.empty.rule.1.emphasis" = "暂不支持内封字幕";
+"file.empty.rule.2" = "2. 同一目录下（不包含子文件夹）的视频和字幕需要同名才可以配对（去掉最多 2 级后缀后名称完全相同即可配对）。";
+"file.empty.rule.3" = "3. 例如同一目录下，It's MyGO!!!!![01].mp4 可匹配 It's MyGO!!!!![01].scjp.ass 或 It's MyGO!!!!![01].srt。";
+"file.empty.rule.4" = "4. 配对成功后，根据文件名自动进行分组排序（按数字和字母从小到大排序）。";
 "onboarding.no_folder.message" = "添加文件夹以开始使用。";
 "onboarding.no_folder.go_to_file" = "前往文件";
