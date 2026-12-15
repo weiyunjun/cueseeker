@@ -23,6 +23,14 @@
 
 字幕求索是一款以搜尋字幕、佇列播放字幕為核心，且全功能離線可用的效率工具，針對複雜格式字幕（ASS/SSA）深度最佳化，支援多種便捷互動操作與深度連結，適合語言學習、知識管理等場景。
 
+**搜尋、佇列播放、長截圖與指令面板**
+
+https://github.com/user-attachments/assets/bdeb594a-5fea-4c5b-b435-6bebad5348e2
+
+**匯出 Anki、深度連結與拷貝表格**
+
+https://github.com/user-attachments/assets/fcc6b275-84af-42b4-9aa7-9fb04771d261
+
 ## 目錄
 
 - [系統需求](#系統需求)
@@ -42,27 +50,15 @@ macOS 13+，僅支援 Apple Silicon。
 
 **高速搜尋**：全庫搜尋字幕內容。實測回傳 78000 筆結果約 650 ms（完整載入搜尋結果時間，測試環境：`M4 MacBook Air + macOS 15.5`）。
 
-<img src="assets/screenshots/search.png" alt="高速搜尋" width="720">
-
 **佇列播放**：點擊搜尋結果或摘錄集中的台詞，自動進入包含完整列表的佇列播放。提供自動暫停與自動切換選項，可全自動播放台詞內容，也能檢視台詞前後脈絡。
-
-<img src="assets/screenshots/queue-playback.png" alt="佇列播放" width="460">
 
 **表格批次操作**：批次匯出台詞為 Anki 卡片、批次拷貝表格內容、批次拷貝台詞深度連結。
 
-<img src="assets/screenshots/batch-actions.png" alt="表格批次操作" width="720">
-
 **台詞卷軸**：觀看影片時，檢視與操作目前台詞或佇列台詞。
-
-<img src="assets/screenshots/playback-overlay.png" alt="台詞卷軸" width="720">
 
 **長截圖**：播放頁內所見即所得，快速拼接包含台詞的長圖。
 
-<img src="assets/screenshots/collage.png" alt="長截圖" width="720">
-
 **指令面板**：觀看影片時也能輕鬆搜尋、回到最近影片或最近摘錄集進度。
-
-<img src="assets/screenshots/command-panel.png" alt="指令面板" width="480">
 
 **摘錄集**：摘錄台詞，方便回顧。
 
@@ -71,10 +67,6 @@ macOS 13+，僅支援 Apple Silicon。
 **快速鍵**：涵蓋大部分操作，全部支援鍵盤自訂改鍵。
 
 **任務管理**：獨立任務面板，檢視索引進度、Anki 匯出進度與歷史日誌。
-
-<p>
-  <img src="assets/screenshots/task-panel-1.png" alt="任務管理1" width="400">&nbsp;&nbsp;<img src="assets/screenshots/task-panel-2.png" alt="任務管理2" width="400">
-</p>
 
 ## 支援特性
 

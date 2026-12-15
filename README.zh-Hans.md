@@ -22,6 +22,14 @@
 ## 项目简介
 字幕求索是一个以搜索字幕、队列播放字幕为核心的、全功能离线可用的效率工具，为复杂格式字幕（ASS/SSA）深度优化，支持多种便捷交互操作，支持深度链接，适合语言学习、知识管理等场景。
 
+**搜索、队列播放、长截图与命令面板**
+
+https://github.com/user-attachments/assets/bdeb594a-5fea-4c5b-b435-6bebad5348e2
+
+**导出 Anki、深度链接与复制表格**
+
+https://github.com/user-attachments/assets/fcc6b275-84af-42b4-9aa7-9fb04771d261
+
 ## 目录
 
 - [系统要求](#系统要求)
@@ -40,27 +48,15 @@ macOS 13+，仅支持 Apple Silicon。
 
 **高速搜索**：全库搜索字幕内容。实测返回 78000 条结果约 650 ms（完全加载搜索结果时间，测试环境：`M4 MacBook Air + macOS 15.5`）。
 
-<img src="assets/screenshots/search.png" alt="高速搜索" width="720">
-
 **队列播放**：点击搜索结果或摘录集中的台词，自动进入包含完整列表的队列播放。提供自动暂停与自动切换的选项，可全自动播放台词内容，也可以查看台词前后内容。
-
-<img src="assets/screenshots/queue-playback.png" alt="队列播放" width="460">
 
 **表格批量操作**：批量导出台词为 Anki 卡片、批量复制表格内容、批量复制台词深度链接。
 
-<img src="assets/screenshots/batch-actions.png" alt="表格批量操作" width="720">
-
 **台词卷轴**：观看视频时，查看和操作当前台词或队列台词。
-
-<img src="assets/screenshots/playback-overlay.png" alt="台词卷轴" width="720">
 
 **长截图**：播放页内所见即所得，快速拼接包含台词的长图。
 
-<img src="assets/screenshots/collage.png" alt="长截图" width="720">
-
 **命令面板**：观看视频时也可以轻松搜索、回到最近视频或最近摘录集进度。
-
-<img src="assets/screenshots/command-panel.png" alt="命令面板" width="480">
 
 **摘录集**：摘录台词，方便回顾。
 
@@ -69,10 +65,6 @@ macOS 13+，仅支持 Apple Silicon。
 **快捷键**：覆盖大部分操作，全部支持键盘改键。
 
 **任务管理**：独立任务面板，查看索引进度、Anki 导出进度与历史日志。
-
-<p>
-  <img src="assets/screenshots/task-panel-1.png" alt="任务管理1" width="400">&nbsp;&nbsp;<img src="assets/screenshots/task-panel-2.png" alt="任务管理2" width="400">
-</p>
 
 ## 支持特性
 
