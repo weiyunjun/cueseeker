@@ -402,7 +402,7 @@
   - Font Family：`--font-family-base`
   - Font Size：`--font-size-body`
   - Font Weight：`400`
-  - Text Color：`--color-text-muted`
+  - Text Color：`--color-text-muted`（`L-04.5` Level 1 无根目录多条引导规则例外详见 [`UI Layouts - Workbench.md`](UI%20Layouts%20-%20Workbench.md)）
 - Action
   - Presence：Optional（无文件夹引导空状态、File 一级空状态与 Excerpt 一级无摘录集空状态显示）
   - Component：Button / Neutral
@@ -411,8 +411,8 @@
 
 - Width：跟随所在页面、弹窗或浮层的内容区宽度（不单独设窄上限），高度随内容自适应
 - Icon Size：`--size-empty-state-icon`
-- Icon to Text Gap：`--gap-empty-state-icon-to-text`
-- Message to Action Gap：`--gap-empty-state-icon-to-text`
+- Icon to Text Gap：`--gap-empty-state-icon-to-text`（`L-04.5` Level 1 无根目录例外为 `--spacing-8`）
+- Message to Action Gap：`--gap-empty-state-icon-to-text`（`L-04.5` Level 1 无根目录例外为 `--spacing-8`）
 - Alignment：在承载容器剩余可用空间内水平、垂直居中
 
 ##### States

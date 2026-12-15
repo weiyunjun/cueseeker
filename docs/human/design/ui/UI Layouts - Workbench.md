@@ -617,7 +617,13 @@
 - 顶栏后退与前进按钮响应三级界面的下钻与返回，顶栏标题恒定为 `Files`。
 - Status and Action Row、列表标题、面包屑、单集 `Display Title` 与各级容器/卡片均左边缘对齐。
 - Status and Action Row 在已存在根目录的 Level 1 及 Level 2、Level 3 第一行常驻展示，高 36px（`--height-control`）：左侧靠左固定排列 `Add Folder` 按钮与 `Index All` 按钮，右侧靠右对齐状态指示器（二者最小间距 `--spacing-4`，状态文字超长时尾部省略并仍贴齐内容区右边缘）。
-- Level 1 无任何已入库根目录时隐藏 Status and Action Row（仅保留主窗口顶栏 `Files`），居中展示 Empty State（图标 `folder-hint`，文案 `Add a folder containing video and subtitle files.`，按钮为 `folder-plus` 图标 + `Add Folder`）；处于正在索引或索引失败状态时，在按钮正下方 `--spacing-3` 处另起一行居中展示可点击的 Status Indicator（出现或消失不改变上方主体位置）。
+- Level 1 无任何已入库根目录时隐藏 Status and Action Row（仅保留主窗口顶栏 `Files`），在页面空状态内容区水平、垂直居中展示引导 Empty State 主体（顶部 `folder-hint` 图标 → 间距 `--spacing-8` → 四条编号规则容器 → 间距 `--spacing-8` → `folder-plus` 图标 + `Add Folder` 按钮）：
+  - 四条规则容器不设额外窄上限，宽度动态收缩贴合当前语言与可用宽度下四条规则的实际最大视觉行宽并在页面水平居中，内部四条左对齐，相邻两条间距 `--spacing-4`；`1. `～`4. ` 编号采用等宽数字度量，折行时后续行与首行编号空格后的正文首字左对齐（悬挂缩进）；字号 `--font-size-body`（行高 `20px`）、颜色统一为 `--color-text-secondary`、常规正文与编号字重 `400`，仅第 1 条末尾强调短语（英 `embedded subtitles are not supported yet` / 简 `暂不支持内封字幕` / 繁 `暫不支援內封字幕`，不含句末句号）字重调为 `--font-weight-control`（`500`）：
+    1. 英：`1. Added folders must contain videos (20 common formats) and external subtitles (ass / ssa / srt / vtt); embedded subtitles are not supported yet.`｜简：`1. 添加的文件夹需要包含视频（支持 20 种主流格式）和外挂字幕（ass / ssa / srt / vtt），暂不支持内封字幕。`｜繁：`1. 加入的資料夾需要包含影片（支援 20 種主流格式）與外掛字幕（ass / ssa / srt / vtt），暫不支援內封字幕。`
+    2. 英：`2. Videos and subtitles in the same directory (excluding subfolders) must share the same name to pair (exact match after removing up to 2 extensions).`｜简：`2. 同一目录下（不包含子文件夹）的视频和字幕需要同名才可以配对（去掉最多 2 级后缀后名称完全相同即可配对）。`｜繁：`2. 同一目錄下（不包含子資料夾）的影片與字幕需要同名才可以配對（去掉最多 2 級副檔名後名稱完全相同即可配對）。`
+    3. 英：`3. For example, in the same directory, It's MyGO!!!!![01].mp4 matches It's MyGO!!!!![01].scjp.ass or It's MyGO!!!!![01].srt.`｜简：`3. 例如同一目录下，It's MyGO!!!!![01].mp4 可匹配 It's MyGO!!!!![01].scjp.ass 或 It's MyGO!!!!![01].srt。`｜繁：`3. 例如同一目錄下，It's MyGO!!!!![01].mp4 可匹配 It's MyGO!!!!![01].scjp.ass 或 It's MyGO!!!!![01].srt。`
+    4. 英：`4. Once paired, files are automatically grouped and sorted by filename (numbers and letters in ascending order).`｜简：`4. 配对成功后，根据文件名自动进行分组排序（按数字和字母从小到大排序）。`｜繁：`4. 配對成功後，根據檔案名稱自動進行分組排序（按數字與字母從小到大排序）。`
+  - 处于正在索引或索引失败状态时，在 `Add Folder` 按钮正下方 `--spacing-3` 处水平居中挂靠可点击的 Status Indicator（出现或消失不改变上方主体居中位置，最小窗口尺寸下不挤压上方主体）。
 - 所有带列表层级的第一行（Status and Action Row）与第二行（Level 1 的 `All Folders` 标题行、Level 2 与 Level 3 的面包屑行）在顶部固定冻结，纵向滚动时仅下方列表区域滚动。
 - Level 1 统一按添加顺序展示全部根文件夹卡片，顶部标题固定为 `All Folders`，样式为 `--font-size-body`、`--font-weight-control`、`--color-text-primary`；Level 2 子文件夹按扁平化文件夹默认排序排列（详见 `/docs/human/design/workbench/Library and File.md`）。
 - 面包屑节点（Level 2 与 Level 3 第二行）：以 `All Folders` 为起点（点击返回 Level 1），样式遵循 `C-05.6 Breadcrumb`。
