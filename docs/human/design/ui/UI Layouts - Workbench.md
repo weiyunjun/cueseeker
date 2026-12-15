@@ -327,7 +327,7 @@
 - Checkbox / Form Checkbox：Bold、Italic
 - Color Well：Color、Outline Color、Background Color、Shadow Color
 - Segmented Control：Type、Horizontal、Vertical
-- Menu / Dropdown Menu：Font（首项为 `System Font`，其后为 Menu Divider 与按字母升序排列的系统字体列表；菜单项为 Radio Menu Item）
+- Menu / Dropdown Menu：Font（首项为 `System Font`，其后为 Menu Divider 与按固定英文自然排序升序排列的系统字体列表；菜单项为 Radio Menu Item）
 - Button / Neutral：Restore Defaults
 
 #### Row

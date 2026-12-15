@@ -216,7 +216,7 @@
   - Color：`--color-text-primary`
   - Text Alignment：Center（始终在除右侧固定单位外的固定空间内水平居中；无单位的 `Blur` 在左右 `−` / `+` 按钮之间居中；聚焦、清空、连续键入多位数与步进均不改变宽度、不抖动）
   - Digit Style：Monospaced
-  - Placeholder：None（删空后不显示灰色占位数字；首次安装默认初始值：`Auto Switch Gap` 为 `500 ms`、`Seek Forward Interval` / `Seek Backward Interval` 为 `5 s`、`Playback Speed Interval` 为 `0.1 ×`、Subtitle `Size` 为 `70 px`）
+  - Placeholder：None（删空后不显示灰色占位数字；首次安装默认初始值：`Auto Switch Gap` 为 `1000 ms`、`Seek Forward Interval` / `Seek Backward Interval` 为 `5 s`、`Playback Speed Interval` 为 `0.1 ×`、Subtitle `Size` 为 `70 px`）
   - Value Rule：整数项仅允许数字 `0-9`（输入或粘贴遇到换行符或 `.` 时在首个位置截断）；两位小数项 Playback `Playback Speed Interval`（`0.05 ~ 1`）允许数字 `0-9` 与最多 `1` 个 `.`（小数点后最多保留 `2` 位，按最短去尾零展示，遇到第 `2` 个 `.` 或换行符时在首个位置截断，仅按上下限钳制、不对手动输入值做 `0.05` 步长倍数对齐）；超出上限时立即钳制为上限值，为空（或仅剩 `.`）或低于下限时在失焦时分别恢复原值或钳制为下限值；不响应键盘 `↑` / `↓` 增减数值（Playback `Auto Switch Gap`：`0 ~ 10000`；Playback `Seek Forward Interval` / `Seek Backward Interval`：`1 ~ 60`；Playback `Playback Speed Interval`：`0.05 ~ 1`；Subtitle `Size`：`1 ~ 200`；`Letter Spacing` / `Line Spacing`：`0 ~ 100`；`Margin X` / `Margin Y`：`0 ~ 500`；`Outline Width` / `Blur` / `Shadow Offset`：`0 ~ 50`；`Background Opacity` / `Shadow Opacity`：`0 ~ 100`）
 - Unit Label（固定右侧单位）
   - Presence：Optional
