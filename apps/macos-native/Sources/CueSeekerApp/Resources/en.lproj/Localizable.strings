@@ -357,7 +357,7 @@
 "settings.category.about" = "About";
 
 /* Settings: About category */
-"settings.about.description" = "CueSeeker is a language learning tool centered around subtitle search, excerpt, and queue playback, complemented by practical features such as Anki card export, deep links, and collage.";
+"settings.about.description" = "CueSeeker is a fully offline productivity tool centered around subtitle search and queue playback. Deeply optimized for complex subtitle formats (ASS/SSA), it offers streamlined interactive workflows and deep links, making it well-suited for language learning, knowledge management, and similar workflows.";
 "settings.about.version.title" = "Version";
 "settings.about.update.title" = "Software Update";
 "settings.about.update.check" = "Check for Updates";

@@ -357,7 +357,7 @@
 "settings.category.about" = "关于";
 
 /* Settings: About category */
-"settings.about.description" = "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、深度链接、长截图等诸多实用功能。";
+"settings.about.description" = "字幕求索是一个以搜索字幕、队列播放字幕为核心的、全功能离线可用的效率工具，为复杂格式字幕（ASS/SSA）深度优化，支持多种便捷交互操作，支持深度链接，适合语言学习、知识管理等场景。";
 "settings.about.version.title" = "软件版本";
 "settings.about.update.title" = "版本更新";
 "settings.about.update.check" = "检查更新";

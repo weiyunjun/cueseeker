@@ -781,9 +781,9 @@ struct AppLocalizationTests {
             ("playback.cue_queue.source.deep_link", "Deep Link", "深度链接", "深度連結"),
             (
                 "settings.about.description",
-                "CueSeeker is a language learning tool centered around subtitle search, excerpt, and queue playback, complemented by practical features such as Anki card export, deep links, and collage.",
-                "字幕求索是一个以搜索字幕、摘录字幕和队列播放字幕为核心的语言学习工具，兼具导出 Anki 卡片、深度链接、长截图等诸多实用功能。",
-                "字幕求索是一個以搜尋字幕、摘錄字幕和佇列播放字幕為核心的語言學習工具，兼具匯出 Anki 卡片、深度連結、長截圖等諸多實用功能。"
+                "CueSeeker is a fully offline productivity tool centered around subtitle search and queue playback. Deeply optimized for complex subtitle formats (ASS/SSA), it offers streamlined interactive workflows and deep links, making it well-suited for language learning, knowledge management, and similar workflows.",
+                "字幕求索是一个以搜索字幕、队列播放字幕为核心的、全功能离线可用的效率工具，为复杂格式字幕（ASS/SSA）深度优化，支持多种便捷交互操作，支持深度链接，适合语言学习、知识管理等场景。",
+                "字幕求索是一款以搜尋字幕、佇列播放字幕為核心，且全功能離線可用的效率工具，針對複雜格式字幕（ASS/SSA）深度最佳化，支援多種便捷互動操作與深度連結，適合語言學習、知識管理等場景。"
             ),
         ]
         for entry in expectedEntries {
