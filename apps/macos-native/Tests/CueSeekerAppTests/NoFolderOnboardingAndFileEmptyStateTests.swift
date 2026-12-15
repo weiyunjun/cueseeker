@@ -80,9 +80,9 @@ struct NoFolderOnboardingAndFileEmptyStateTests {
     func fileEmptyStateRichTextMeasurementHangingIndentAndParagraphSpacingHoldAcrossAllThreeLanguages() {
         defer { AppLocalization.apply(.english) }
 
-        let baseFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .medium)
-        let prefixFont = NSFont.monospacedDigitSystemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .medium)
-        let emphasisFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold)
+        let baseFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular)
+        let prefixFont = NSFont.monospacedDigitSystemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular)
+        let emphasisFont = NSFont.systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .medium)
         let lineHeight = WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription
         let paragraphSpacing = WorkbenchControlMetrics.redesignSpacing4
 
@@ -100,7 +100,7 @@ struct NoFolderOnboardingAndFileEmptyStateTests {
                 paragraphSpacing: paragraphSpacing,
                 hangingListPrefixFont: prefixFont,
                 highlights: [
-                    .init(substring: emphasis, font: emphasisFont, color: WorkbenchRedesignColors.NS.textPrimary)
+                    .init(substring: emphasis, font: emphasisFont, color: WorkbenchRedesignColors.NS.textSecondary)
                 ]
             )
 
@@ -119,7 +119,7 @@ struct NoFolderOnboardingAndFileEmptyStateTests {
             let emphasisRange = nsText.range(of: emphasis)
             #expect(emphasisRange.location != NSNotFound)
             #expect((attributed.attribute(.font, at: emphasisRange.location, effectiveRange: nil) as? NSFont) == emphasisFont)
-            #expect((attributed.attribute(.foregroundColor, at: emphasisRange.location, effectiveRange: nil) as? NSColor) == WorkbenchRedesignColors.NS.textPrimary)
+            #expect((attributed.attribute(.foregroundColor, at: emphasisRange.location, effectiveRange: nil) as? NSColor) == WorkbenchRedesignColors.NS.textSecondary)
             let periodIndex = NSMaxRange(emphasisRange)
             #expect((attributed.attribute(.font, at: periodIndex, effectiveRange: nil) as? NSFont) == baseFont)
             #expect((attributed.attribute(.foregroundColor, at: periodIndex, effectiveRange: nil) as? NSColor) == WorkbenchRedesignColors.NS.textSecondary)

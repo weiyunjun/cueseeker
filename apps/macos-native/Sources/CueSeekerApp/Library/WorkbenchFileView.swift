@@ -211,12 +211,12 @@ struct WorkbenchFileView: View {
         let bodySize = WorkbenchControlMetrics.redesignFontSizeBody
         let rulesStyle = WorkbenchSelectableTextNSView.RichStyle(
             paragraphSpacing: WorkbenchControlMetrics.redesignSpacing4,
-            hangingListPrefixFont: .monospacedDigitSystemFont(ofSize: bodySize, weight: .medium),
+            hangingListPrefixFont: .monospacedDigitSystemFont(ofSize: bodySize, weight: .regular),
             highlights: [
                 .init(
                     substring: L("file.empty.rule.1.emphasis"),
-                    font: .systemFont(ofSize: bodySize, weight: .semibold),
-                    color: WorkbenchRedesignColors.NS.textPrimary
+                    font: .systemFont(ofSize: bodySize, weight: .medium),
+                    color: WorkbenchRedesignColors.NS.textSecondary
                 )
             ]
         )
@@ -228,7 +228,7 @@ struct WorkbenchFileView: View {
             WorkbenchSelectableText(
                 onboardingRules,
                 fontSize: bodySize,
-                weight: WorkbenchControlMetrics.redesignFontWeightControl,
+                weight: .regular,
                 color: WorkbenchRedesignColors.textSecondary,
                 lineLimit: nil,
                 lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
