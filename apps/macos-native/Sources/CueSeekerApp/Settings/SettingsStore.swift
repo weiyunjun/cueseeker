@@ -743,7 +743,7 @@ final class SettingsStore: ObservableObject {
         if let raw, !raw.isEmpty {
             return raw
         }
-        return "0.1.0"
+        return "0.1.1"
     }
 
     var aboutAppIconImage: NSImage {
