@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Fixed an issue where videos without watch history could not have their watch status changed to Finished.
+
 ## 0.1.1
 
 - Fixed an issue where copied tables pasted into Markdown note apps had an extra blank header row.
