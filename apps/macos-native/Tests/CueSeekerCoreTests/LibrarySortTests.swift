@@ -350,8 +350,7 @@ func recentWatchingSortUsesUnifiedNaturalAndBoundaryOrderForNeverPlayedAndTimest
             episodeNumber: 1,
             positionMilliseconds: 0,
             playbackDuration: nil,
-            startedAt: nil,
-            completedAt: nil,
+            watchState: .unwatched,
             updatedAt: updatedAt,
             coverPath: nil,
             coverRevision: nil

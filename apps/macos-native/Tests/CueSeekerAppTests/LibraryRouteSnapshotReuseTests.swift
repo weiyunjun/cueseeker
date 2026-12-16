@@ -318,6 +318,100 @@ func reindexAddingPairedSubtitleWhileInLibraryRefreshesFolderDetailSubtitleCount
     }
 }
 
+@MainActor
+@Test
+func manualWatchStateMarksNeverPlayedCachedFolderAndVideosWithoutCreatingPlaybackHistory() async throws {
+    try await withTemporaryLibraryRouteApp { app, database in
+        let libraryDatabase = try #require(app.library.libraryDatabase)
+        let root = URL(fileURLWithPath: "/Media/Never Played Manual Mark", isDirectory: true)
+        let ep1URL = root.appendingPathComponent("Show/Episode 1.mkv")
+        let ep2URL = root.appendingPathComponent("Show/Episode 2.mkv")
+        for (index, videoURL) in [ep1URL, ep2URL].enumerated() {
+            try database.replaceEntries(
+                subtitleFile: videoURL.deletingPathExtension().appendingPathExtension("srt"),
+                videoFile: videoURL,
+                entries: [
+                    SubtitleEntry(
+                        sequenceNumber: index + 1,
+                        startTimecode: "00:00:01,000",
+                        endTimecode: "00:00:02,000",
+                        startMilliseconds: 1_000,
+                        endMilliseconds: 2_000,
+                        text: "never played episode \(index + 1)"
+                    )
+                ]
+            )
+        }
+        try libraryDatabase.refreshPresentationAfterIndexedContentChange()
+        app.indexing.selectedFolders = [root]
+
+        app.library.hydrateCompleteLibraryAsync()
+        app.library.hydrateRecentWatchingAsync()
+        app.library.hydrateTestRecentWatchingAsync()
+        await app.library.completeLibraryTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
+
+        let folderPath = try #require(app.library.completeLibraryFolderSummaries.first?.folderPath)
+        let initialDetail = try #require(
+            await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
+        )
+        #expect(initialDetail.videos.map(\.watchState) == [.unwatched, .unwatched])
+        #expect(app.library.recentWatchingItems.isEmpty)
+        #expect(app.library.testRecentWatchingItems.count == 1)
+        #expect(app.library.testRecentWatchingItems.first?.watchState == .unwatched)
+        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
+        #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep1URL) == nil)
+        #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep2URL) == nil)
+
+        for targetState in [LibraryWatchState.finished, .unwatched, .watching] {
+            let revisionBefore = app.library.libraryPlaybackHistoryRevision
+            app.library.markCompleteLibraryFolder(folderPath: folderPath, as: targetState)
+            try await waitForLibraryRouteCondition {
+                app.library.libraryPlaybackHistoryRevision == revisionBefore + 1
+            }
+
+            let cachedDetail = try #require(app.library.completeLibraryFolderDetailsByPath[folderPath])
+            #expect(cachedDetail.videos.map(\.watchState) == [targetState, targetState])
+            #expect(cachedDetail.videos.allSatisfy { $0.positionMilliseconds == 0 && $0.historyUpdatedAt == nil })
+            #expect(app.library.recentWatchingItems.isEmpty)
+            #expect(app.library.testRecentWatchingItems.first?.watchState == targetState)
+            #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
+            #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 0)
+            #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: folderPath))
+            #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep1URL) == nil)
+            #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep2URL) == nil)
+            #expect(
+                try libraryDatabase.completeLibraryFolderDetail(folderPath: folderPath)?
+                    .videos.map(\.watchState) == [targetState, targetState]
+            )
+        }
+
+        let ep2Video = try #require(initialDetail.videos.last?.libraryVideo)
+        for targetState in [LibraryWatchState.finished, .unwatched, .watching, .finished] {
+            let revisionBefore = app.library.libraryPlaybackHistoryRevision
+            app.library.markLibraryVideo(ep2Video, as: targetState)
+            try await waitForLibraryRouteCondition {
+                app.library.libraryPlaybackHistoryRevision == revisionBefore + 1
+            }
+
+            let cachedDetail = try #require(app.library.completeLibraryFolderDetailsByPath[folderPath])
+            #expect(cachedDetail.videos.map(\.watchState) == [.watching, targetState])
+            #expect(app.library.testRecentWatchingItems.first?.watchState == .watching)
+            #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep2URL) == nil)
+        }
+
+        // Playback-history refresh fallback must not overwrite manual watch state when history is nil.
+        app.library.refreshLibraryPlaybackHistoryPresentations(affectedVideoPaths: Set([ep2URL.path]))
+        await app.library.completeLibraryFolderDetailTasks[folderPath]?.value
+        #expect(
+            app.library.completeLibraryFolderDetailsByPath[folderPath]?.videos.map(\.watchState)
+                == [.watching, .finished]
+        )
+        #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep2URL) == nil)
+    }
+}
+
 private struct LibraryRouteFixture {
     let root: URL
     let videoURL: URL

@@ -638,6 +638,59 @@ func setLibraryWatchStatePreservesPlaybackProgressAndRecentHistory() throws {
 }
 
 @Test
+func setLibraryWatchStateOnNeverPlayedVideoUpdatesPresentationsWithoutCreatingHistory() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    let database = try IndexingDatabase(path: databaseURL)
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let root = URL(fileURLWithPath: "/Media")
+    let videoFile = URL(fileURLWithPath: "/Media/Show/Episode 1.mkv")
+    try database.replaceEntries(
+        subtitleFile: videoFile.deletingPathExtension().appendingPathExtension("srt"),
+        videoFile: videoFile,
+        entries: [databaseTestEntry(text: "never played episode")]
+    )
+    let libraryDatabase = try LibraryDatabase(path: databaseURL)
+    try libraryDatabase.refreshPresentationAfterIndexedContentChange()
+
+    for targetState in [LibraryWatchState.finished, .watching, .unwatched] {
+        try libraryDatabase.setLibraryWatchState(
+            videoFile: videoFile,
+            duration: 120.0,
+            state: targetState
+        )
+
+        #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: videoFile) == nil)
+        #expect(try libraryDatabase.recentLibraryWatching(under: [root], limit: 5).isEmpty)
+
+        let neverPlayedRecent = try #require(
+            try libraryDatabase.recentLibraryWatching(
+                under: [root],
+                limit: 5,
+                includesNeverPlayed: true
+            ).first
+        )
+        #expect(neverPlayedRecent.videoPath == videoFile.path)
+        #expect(neverPlayedRecent.watchState == targetState)
+        #expect(neverPlayedRecent.positionMilliseconds == 0)
+        #expect(neverPlayedRecent.updatedAt.isEmpty)
+
+        let detail = try #require(
+            try libraryDatabase.completeLibraryFolderDetail(
+                folderPath: videoFile.deletingLastPathComponent().path
+            )
+        )
+        #expect(detail.videos.first?.watchState == targetState)
+        #expect(detail.videos.first?.positionMilliseconds == 0)
+        #expect(detail.videos.first?.historyUpdatedAt == nil)
+    }
+}
+
+@Test
 func libraryPlaybackHistoryDoesNotFinishFromResumePositionAlone() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {

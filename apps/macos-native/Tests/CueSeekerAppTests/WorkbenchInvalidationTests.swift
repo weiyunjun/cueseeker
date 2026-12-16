@@ -268,8 +268,7 @@ struct WorkbenchInvalidationTests {
                 episodeNumber: 1,
                 positionMilliseconds: 0,
                 playbackDuration: nil,
-                startedAt: nil,
-                completedAt: nil,
+                watchState: .unwatched,
                 historyUpdatedAt: nil,
                 coverPath: episodeCoverURL.path,
                 coverRevision: "rev-ep1"
@@ -297,8 +296,7 @@ struct WorkbenchInvalidationTests {
                     episodeNumber: 1,
                     positionMilliseconds: 60_000,
                     playbackDuration: 1_200,
-                    startedAt: "2026-12-08T00:00:00Z",
-                    completedAt: nil,
+                    watchState: .watching,
                     updatedAt: "2026-12-08T00:00:00Z",
                     coverPath: episodeCoverURL.path,
                     coverRevision: "rev-ep1"

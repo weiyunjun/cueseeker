@@ -769,8 +769,7 @@ private func libraryChangeRecentVideo(_ name: String) -> RecentLibraryWatchingPr
         episodeNumber: 1,
         positionMilliseconds: 0,
         playbackDuration: 100,
-        startedAt: nil,
-        completedAt: nil,
+        watchState: .unwatched,
         updatedAt: "2026-09-25T00:00:00Z",
         coverPath: nil,
         coverRevision: nil

@@ -514,11 +514,10 @@ public struct RecentLibraryWatchingPresentation: Equatable, Sendable, Identifiab
     public let episodeNumber: Int
     public let positionMilliseconds: Int
     public let playbackDuration: Double?
-    public let startedAt: String?
-    public let completedAt: String?
+    public internal(set) var watchState: LibraryWatchState
     public let updatedAt: String
-    public let coverPath: String?
-    public let coverRevision: String?
+    public internal(set) var coverPath: String?
+    public internal(set) var coverRevision: String?
 
     public var id: String {
         videoPath
@@ -536,37 +535,17 @@ public struct RecentLibraryWatchingPresentation: Equatable, Sendable, Identifiab
         )
     }
 
-    public var watchState: LibraryWatchState {
-        LibraryWatchState(
-            positionMilliseconds: positionMilliseconds,
-            duration: playbackDuration ?? duration,
-            startedAt: startedAt,
-            completedAt: completedAt
-        )
+    public func replacingCover(path: String, revision: String) -> Self {
+        var copy = self
+        copy.coverPath = path
+        copy.coverRevision = revision
+        return copy
     }
 
-    public func replacingCover(path: String, revision: String) -> Self {
-        Self(
-            videoFileID: videoFileID,
-            subtitleFileID: subtitleFileID,
-            videoPath: videoPath,
-            videoName: videoName,
-            duration: duration,
-            subtitlePath: subtitlePath,
-            subtitleFormat: subtitleFormat,
-            displayTitle: displayTitle,
-            fileExtension: fileExtension,
-            folderPath: folderPath,
-            folderTitle: folderTitle,
-            episodeNumber: episodeNumber,
-            positionMilliseconds: positionMilliseconds,
-            playbackDuration: playbackDuration,
-            startedAt: startedAt,
-            completedAt: completedAt,
-            updatedAt: updatedAt,
-            coverPath: path,
-            coverRevision: revision
-        )
+    public func replacingWatchState(_ watchState: LibraryWatchState) -> Self {
+        var copy = self
+        copy.watchState = watchState
+        return copy
     }
 }
 
@@ -586,13 +565,12 @@ public struct CompleteLibraryVideoPresentation: Equatable, Sendable, Identifiabl
     public let displayTitle: String
     public let fileExtension: String
     public let episodeNumber: Int
-    public let positionMilliseconds: Int
-    public let playbackDuration: Double?
-    public let startedAt: String?
-    public let completedAt: String?
-    public let historyUpdatedAt: String?
-    public let coverPath: String?
-    public let coverRevision: String?
+    public internal(set) var positionMilliseconds: Int
+    public internal(set) var playbackDuration: Double?
+    public internal(set) var watchState: LibraryWatchState
+    public internal(set) var historyUpdatedAt: String?
+    public internal(set) var coverPath: String?
+    public internal(set) var coverRevision: String?
 
     public var id: String {
         videoPath
@@ -610,67 +588,31 @@ public struct CompleteLibraryVideoPresentation: Equatable, Sendable, Identifiabl
         )
     }
 
-    public var watchState: LibraryWatchState {
-        LibraryWatchState(
-            positionMilliseconds: positionMilliseconds,
-            duration: playbackDuration ?? duration,
-            startedAt: startedAt,
-            completedAt: completedAt
-        )
-    }
-
     public func replacingCover(path: String, revision: String) -> Self {
-        Self(
-            videoFileID: videoFileID,
-            subtitleFileID: subtitleFileID,
-            videoPath: videoPath,
-            videoName: videoName,
-            fileSize: fileSize,
-            videoCodec: videoCodec,
-            videoWidth: videoWidth,
-            videoHeight: videoHeight,
-            frameRate: frameRate,
-            duration: duration,
-            subtitlePath: subtitlePath,
-            subtitleFormat: subtitleFormat,
-            displayTitle: displayTitle,
-            fileExtension: fileExtension,
-            episodeNumber: episodeNumber,
-            positionMilliseconds: positionMilliseconds,
-            playbackDuration: playbackDuration,
-            startedAt: startedAt,
-            completedAt: completedAt,
-            historyUpdatedAt: historyUpdatedAt,
-            coverPath: path,
-            coverRevision: revision
-        )
+        var copy = self
+        copy.coverPath = path
+        copy.coverRevision = revision
+        return copy
     }
 
-    public func replacingPlaybackHistory(_ history: LibraryPlaybackHistory?) -> Self {
-        Self(
-            videoFileID: videoFileID,
-            subtitleFileID: subtitleFileID,
-            videoPath: videoPath,
-            videoName: videoName,
-            fileSize: fileSize,
-            videoCodec: videoCodec,
-            videoWidth: videoWidth,
-            videoHeight: videoHeight,
-            frameRate: frameRate,
-            duration: duration,
-            subtitlePath: subtitlePath,
-            subtitleFormat: subtitleFormat,
-            displayTitle: displayTitle,
-            fileExtension: fileExtension,
-            episodeNumber: episodeNumber,
-            positionMilliseconds: history?.positionMilliseconds ?? 0,
-            playbackDuration: history?.duration,
-            startedAt: history?.startedAt,
-            completedAt: history?.completedAt,
-            historyUpdatedAt: history?.updatedAt,
-            coverPath: coverPath,
-            coverRevision: coverRevision
+    public func replacingWatchState(_ watchState: LibraryWatchState) -> Self {
+        var copy = self
+        copy.watchState = watchState
+        return copy
+    }
+
+    public func replacingPlaybackHistory(_ history: LibraryPlaybackHistory) -> Self {
+        var copy = self
+        copy.positionMilliseconds = history.positionMilliseconds
+        copy.playbackDuration = history.duration
+        copy.watchState = LibraryWatchState(
+            positionMilliseconds: history.positionMilliseconds,
+            duration: history.duration ?? duration,
+            startedAt: history.startedAt,
+            completedAt: history.completedAt
         )
+        copy.historyUpdatedAt = history.updatedAt.isEmpty ? nil : history.updatedAt
+        return copy
     }
 }
 
@@ -1094,8 +1036,27 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
         )
     }
 
+    public func replacingVideoWatchStates(
+        forVideoPaths videoPaths: Set<String>,
+        watchState: LibraryWatchState
+    ) -> Self {
+        guard !videoPaths.isEmpty else {
+            return self
+        }
+        return Self(
+            folderPath: folderPath,
+            folderTitle: folderTitle,
+            videos: videos.map { video in
+                videoPaths.contains(video.videoPath)
+                    ? video.replacingWatchState(watchState)
+                    : video
+            },
+            subtitleCount: subtitleCount
+        )
+    }
+
     public func replacingPlaybackHistories(
-        _ historiesByVideoPath: [String: LibraryPlaybackHistory?]
+        _ historiesByVideoPath: [String: LibraryPlaybackHistory]
     ) -> Self {
         guard !historiesByVideoPath.isEmpty else {
             return self
@@ -1155,8 +1116,7 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
             episodeNumber: chosenVideo.episodeNumber,
             positionMilliseconds: chosenVideo.positionMilliseconds,
             playbackDuration: chosenVideo.playbackDuration,
-            startedAt: chosenVideo.startedAt,
-            completedAt: chosenVideo.completedAt,
+            watchState: chosenVideo.watchState,
             updatedAt: chosenUpdatedAt,
             coverPath: chosenVideo.coverPath,
             coverRevision: chosenVideo.coverRevision

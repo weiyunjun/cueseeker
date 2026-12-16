@@ -198,7 +198,7 @@ func returningFolderRestoresCoverWatchStateAndProgressWithoutRestoringRecent() t
     )
     #expect(folderDetail.recentWatchingPresentation(includesNeverPlayed: false) == nil)
     #expect(folderDetail.videos.first?.positionMilliseconds == 42_000)
-    #expect(folderDetail.videos.first?.completedAt != nil)
+    #expect(folderDetail.videos.first?.watchState == .finished)
     #expect(folderDetail.videos.first?.historyUpdatedAt == nil)
 }
 

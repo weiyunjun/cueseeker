@@ -92,8 +92,7 @@ private func localRefreshRecentPresentation(
         episodeNumber: index,
         positionMilliseconds: 1_000,
         playbackDuration: 100,
-        startedAt: "2026-07-22T00:00:00Z",
-        completedAt: nil,
+        watchState: .watching,
         updatedAt: "2026-07-22T00:00:00Z",
         coverPath: "/Covers/Display/v1/old-\(index).jpg",
         coverRevision: "old-\(index)"
@@ -121,8 +120,7 @@ private func localRefreshVideoPresentation(
         episodeNumber: index,
         positionMilliseconds: 1_000,
         playbackDuration: 100,
-        startedAt: "2026-07-22T00:00:00Z",
-        completedAt: nil,
+        watchState: .watching,
         historyUpdatedAt: "2026-07-22T00:00:00Z",
         coverPath: "/Covers/Display/v1/old-\(index).jpg",
         coverRevision: "old-\(index)"

@@ -730,10 +730,90 @@ extension LibraryStore {
                 guard let self else {
                     return
                 }
-                self.refreshLibraryPlaybackHistoryPresentations(
-                    affectedVideoPaths: affectedVideoPaths
+                self.applyManualWatchStatePresentations(
+                    affectedVideoPaths: affectedVideoPaths,
+                    state: state
                 )
             }
+        }
+    }
+
+    private func applyManualWatchStatePresentations(
+        affectedVideoPaths: Set<String>,
+        state: LibraryWatchState
+    ) {
+        libraryPlaybackHistoryRevision += 1
+
+        var seenCachedVideoPaths = Set<String>()
+        var didChangeWatchState = false
+        var affectedFolderPaths = Set(
+            affectedVideoPaths.map {
+                URL.fromMediaPath($0).deletingLastPathComponent().mediaPath
+            }
+        )
+
+        var detailsByPath = completeLibraryFolderDetailsByPath
+        for (folderPath, detail) in completeLibraryFolderDetailsByPath
+        where detail.videos.contains(where: { affectedVideoPaths.contains($0.videoPath) }) {
+            affectedFolderPaths.insert(folderPath)
+            for video in detail.videos where affectedVideoPaths.contains(video.videoPath) {
+                seenCachedVideoPaths.insert(video.videoPath)
+                didChangeWatchState = didChangeWatchState || video.watchState != state
+            }
+            detailsByPath[folderPath] = detail.replacingVideoWatchStates(
+                forVideoPaths: affectedVideoPaths,
+                watchState: state
+            )
+        }
+        if detailsByPath != completeLibraryFolderDetailsByPath {
+            completeLibraryFolderDetailsByPath = detailsByPath
+        }
+
+        func applyWatchState(
+            to items: [RecentLibraryWatchingPresentation]
+        ) -> [RecentLibraryWatchingPresentation] {
+            items.map { item in
+                guard affectedVideoPaths.contains(item.videoPath) else {
+                    return item
+                }
+                seenCachedVideoPaths.insert(item.videoPath)
+                didChangeWatchState = didChangeWatchState || item.watchState != state
+                return item.replacingWatchState(state)
+            }
+        }
+
+        let updatedRecentItems = applyWatchState(to: recentWatchingItems)
+        if updatedRecentItems != recentWatchingItems {
+            recentWatchingItems = updatedRecentItems
+        }
+
+        let updatedTestRecentItems = applyWatchState(to: testRecentWatchingItems)
+        if updatedTestRecentItems != testRecentWatchingItems {
+            testRecentWatchingItems = updatedTestRecentItems
+        }
+
+        if seenCachedVideoPaths.count < affectedVideoPaths.count {
+            didChangeWatchState = true
+        }
+
+        for folderPath in affectedFolderPaths
+        where completeLibraryFolderDetailStatusesByPath[folderPath] == .loading
+            || completeLibraryFolderDetailTasks[folderPath] != nil
+        {
+            startCompleteLibraryFolderDetailLoad(
+                folderPath: folderPath,
+                preservesExistingSnapshot: true
+            )
+        }
+        if recentWatchingStatus == .loading {
+            refreshRecentWatching(force: true, preservesExistingSnapshot: true)
+        }
+        if testRecentWatchingStatus == .loading {
+            refreshTestRecentWatching(preservesExistingSnapshot: true)
+        }
+
+        if didChangeWatchState {
+            coordinator?.excerpt.refreshForLibraryWatchStateChange()
         }
     }
 
@@ -820,20 +900,23 @@ extension LibraryStore {
         for folderPath in affectedFolderPaths {
             let resolvedDetail: CompleteLibraryFolderDetailPresentation?
             if let existingDetail = completeLibraryFolderDetailsByPath[folderPath] {
-                var historiesByVideoPath: [String: LibraryPlaybackHistory?] = [:]
-                var failedLookup = false
+                var historiesByVideoPath: [String: LibraryPlaybackHistory] = [:]
+                var needsFullDetailReload = false
                 for video in existingDetail.videos where affectedVideoPaths.contains(video.videoPath) {
                     do {
-                        let history = try database.libraryPlaybackHistory(
+                        guard let history = try database.libraryPlaybackHistory(
                             forVideoFile: URL.fromMediaPath(video.videoPath)
-                        )
-                        historiesByVideoPath[video.videoPath] = .some(history)
+                        ) else {
+                            needsFullDetailReload = true
+                            break
+                        }
+                        historiesByVideoPath[video.videoPath] = history
                     } catch {
-                        failedLookup = true
+                        needsFullDetailReload = true
                         break
                     }
                 }
-                resolvedDetail = failedLookup
+                resolvedDetail = needsFullDetailReload
                     ? (try? database.completeLibraryFolderDetail(folderPath: folderPath))
                     : existingDetail.replacingPlaybackHistories(historiesByVideoPath)
             } else {

@@ -1,6 +1,17 @@
 import Foundation
 
 extension LibraryDatabase {
+    private static let resolvedWatchStateSQL = """
+        COALESCE(
+            ws.state,
+            CASE
+                WHEN h.completed_at IS NOT NULL THEN 'finished'
+                WHEN h.started_at IS NOT NULL THEN 'watching'
+                ELSE 'unwatched'
+            END
+        )
+        """
+
     public func libraryPresentation(under folders: [URL]) throws -> [LibraryFolderPresentation] {
         let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
@@ -112,18 +123,7 @@ extension LibraryDatabase {
                    lvr.folder_path, lvr.folder_title, lvr.video_path, lvr.video_name,
                    lvr.duration, lvr.subtitle_path, lvr.subtitle_format, lvr.display_title,
                    lvr.file_extension, lvr.video_order, h.position_ms, h.duration,
-                   CASE
-                       WHEN ws.state = 'finished' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'watching' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.started_at
-                   END,
-                   CASE
-                       WHEN ws.state = 'finished' THEN ws.updated_at
-                       WHEN ws.state = 'watching' THEN NULL
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.completed_at
-                   END,
+                   \(Self.resolvedWatchStateSQL),
                    h.updated_at,
                    COALESCE(uvc.display_cover_path, vc.display_cover_path),
                    COALESCE(uvc.updated_at, vc.generated_at)
@@ -176,11 +176,10 @@ extension LibraryDatabase {
                     episodeNumber: max(1, statement.intColumn(11) + 1),
                     positionMilliseconds: max(0, statement.intColumn(12)),
                     playbackDuration: statement.nullableDoubleColumn(13),
-                    startedAt: statement.nullableStringColumn(14),
-                    completedAt: statement.nullableStringColumn(15),
-                    updatedAt: statement.stringColumn(16),
-                    coverPath: statement.nullableStringColumn(17),
-                    coverRevision: statement.nullableStringColumn(18)
+                    watchState: LibraryWatchState(rawValue: statement.stringColumn(14)) ?? .unwatched,
+                    updatedAt: statement.stringColumn(15),
+                    coverPath: statement.nullableStringColumn(16),
+                    coverRevision: statement.nullableStringColumn(17)
                 )
             )
         }
@@ -194,18 +193,7 @@ extension LibraryDatabase {
                        lvr.file_extension, lvr.video_order,
                        COALESCE(h.position_ms, 0),
                        h.duration,
-                       CASE
-                           WHEN ws.state = 'finished' THEN COALESCE(h.started_at, ws.updated_at)
-                           WHEN ws.state = 'watching' THEN COALESCE(h.started_at, ws.updated_at)
-                           WHEN ws.state = 'unwatched' THEN NULL
-                           ELSE h.started_at
-                       END,
-                       CASE
-                           WHEN ws.state = 'finished' THEN ws.updated_at
-                           WHEN ws.state = 'watching' THEN NULL
-                           WHEN ws.state = 'unwatched' THEN NULL
-                           ELSE h.completed_at
-                       END,
+                       \(Self.resolvedWatchStateSQL),
                        COALESCE(uvc.display_cover_path, vc.display_cover_path),
                        COALESCE(uvc.updated_at, vc.generated_at)
                 FROM library_video_rows lvr
@@ -252,11 +240,10 @@ extension LibraryDatabase {
                         episodeNumber: max(1, fallbackStatement.intColumn(11) + 1),
                         positionMilliseconds: max(0, fallbackStatement.intColumn(12)),
                         playbackDuration: fallbackStatement.nullableDoubleColumn(13),
-                        startedAt: fallbackStatement.nullableStringColumn(14),
-                        completedAt: fallbackStatement.nullableStringColumn(15),
+                        watchState: LibraryWatchState(rawValue: fallbackStatement.stringColumn(14)) ?? .unwatched,
                         updatedAt: "",
-                        coverPath: fallbackStatement.nullableStringColumn(16),
-                        coverRevision: fallbackStatement.nullableStringColumn(17)
+                        coverPath: fallbackStatement.nullableStringColumn(15),
+                        coverRevision: fallbackStatement.nullableStringColumn(16)
                     )
                 )
             }
@@ -424,18 +411,7 @@ extension LibraryDatabase {
                    lvr.folder_path, lvr.folder_title, lvr.video_path, lvr.video_name,
                    lvr.duration, lvr.subtitle_path, lvr.subtitle_format, lvr.display_title,
                    lvr.file_extension, lvr.video_order, h.position_ms, h.duration,
-                   CASE
-                       WHEN ws.state = 'finished' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'watching' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.started_at
-                   END,
-                   CASE
-                       WHEN ws.state = 'finished' THEN ws.updated_at
-                       WHEN ws.state = 'watching' THEN NULL
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.completed_at
-                   END,
+                   \(Self.resolvedWatchStateSQL),
                    h.updated_at,
                    COALESCE(uvc.display_cover_path, vc.display_cover_path),
                    vf.file_size, vf.video_codec, vf.video_width, vf.video_height,
@@ -471,7 +447,7 @@ extension LibraryDatabase {
                 )
             }
 
-            let historyUpdatedAt = statement.nullableStringColumn(16).flatMap {
+            let historyUpdatedAt = statement.nullableStringColumn(15).flatMap {
                 $0.isEmpty ? nil : $0
             }
             videos.append(
@@ -480,11 +456,11 @@ extension LibraryDatabase {
                     subtitleFileID: statement.int64Column(1),
                     videoPath: statement.stringColumn(4),
                     videoName: statement.stringColumn(5),
-                    fileSize: statement.nullableInt64Column(18),
-                    videoCodec: statement.nullableStringColumn(19),
-                    videoWidth: statement.nullableIntColumn(20),
-                    videoHeight: statement.nullableIntColumn(21),
-                    frameRate: statement.nullableDoubleColumn(22),
+                    fileSize: statement.nullableInt64Column(17),
+                    videoCodec: statement.nullableStringColumn(18),
+                    videoWidth: statement.nullableIntColumn(19),
+                    videoHeight: statement.nullableIntColumn(20),
+                    frameRate: statement.nullableDoubleColumn(21),
                     duration: statement.nullableDoubleColumn(6),
                     subtitlePath: statement.stringColumn(7),
                     subtitleFormat: SubtitleFormat(rawValue: statement.stringColumn(8)) ?? .srt,
@@ -493,11 +469,10 @@ extension LibraryDatabase {
                     episodeNumber: max(1, statement.intColumn(11) + 1),
                     positionMilliseconds: max(0, statement.nullableIntColumn(12) ?? 0),
                     playbackDuration: statement.nullableDoubleColumn(13),
-                    startedAt: statement.nullableStringColumn(14),
-                    completedAt: statement.nullableStringColumn(15),
+                    watchState: LibraryWatchState(rawValue: statement.stringColumn(14)) ?? .unwatched,
                     historyUpdatedAt: historyUpdatedAt,
-                    coverPath: statement.nullableStringColumn(17),
-                    coverRevision: statement.nullableStringColumn(23)
+                    coverPath: statement.nullableStringColumn(16),
+                    coverRevision: statement.nullableStringColumn(22)
                 )
             )
         }

@@ -338,8 +338,7 @@ private func playbackLibraryVideo(
         episodeNumber: episodeNumber,
         positionMilliseconds: episodeNumber * 1_000,
         playbackDuration: 100,
-        startedAt: "2026-07-16T00:00:00Z",
-        completedAt: nil,
+        watchState: .watching,
         historyUpdatedAt: "2026-07-16T00:00:00Z",
         coverPath: nil,
         coverRevision: nil

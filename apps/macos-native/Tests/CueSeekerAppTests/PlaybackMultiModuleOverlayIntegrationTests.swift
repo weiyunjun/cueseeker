@@ -228,8 +228,7 @@ private func playbackMultiModuleFixture() -> PlaybackMultiModuleFixture {
             episodeNumber: video.episodeNumber,
             positionMilliseconds: video.positionMilliseconds,
             playbackDuration: video.playbackDuration,
-            startedAt: video.startedAt,
-            completedAt: video.completedAt,
+            watchState: video.watchState,
             updatedAt: video.historyUpdatedAt ?? "2026-07-16T00:00:00Z",
             coverPath: nil,
             coverRevision: nil
@@ -288,8 +287,7 @@ private func playbackMultiModuleVideo(
         episodeNumber: ordinal + 1,
         positionMilliseconds: ordinal * 1_000,
         playbackDuration: 100,
-        startedAt: "2026-07-16T00:00:00Z",
-        completedAt: nil,
+        watchState: .watching,
         historyUpdatedAt: "2026-07-16T00:00:00Z",
         coverPath: nil,
         coverRevision: nil

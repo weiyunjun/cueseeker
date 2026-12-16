@@ -303,6 +303,79 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
 
 @MainActor
 @Test
+func markingNeverPlayedVideoWatchStateUpdatesNeverPlayedCardAndKeepsNoHistory() async throws {
+    try await withTemporaryRecentPlaybackApp { app, database in
+        let libraryDatabase = try #require(app.library.libraryDatabase)
+        let root = URL(fileURLWithPath: "/Media")
+        let episode1 = root.appendingPathComponent("Show/Episode 1.mkv")
+        let episode2 = root.appendingPathComponent("Show/Episode 2.mkv")
+        try indexRecentPlaybackVideos([episode1, episode2], in: database)
+        try libraryDatabase.refreshPresentationAfterIndexedContentChange()
+        app.indexing.selectedFolders = [root]
+
+        app.library.refreshRecentWatching()
+        app.library.refreshTestRecentWatching()
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
+
+        let folderPath = episode1.deletingLastPathComponent().path
+        _ = try #require(
+            await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
+        )
+        #expect(app.library.recentWatchingItems.isEmpty)
+        #expect(app.library.testRecentWatchingItems.count == 1)
+        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
+        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
+        #expect(app.library.testRecentWatchingItems.first?.watchState == .unwatched)
+
+        app.activateWorkbenchPanelMode(.recentWatching)
+        let video1 = try #require(
+            try libraryDatabase.libraryVideos(under: [root]).first { $0.videoPath == episode1.path }
+        )
+
+        for targetState in [LibraryWatchState.finished, .watching, .unwatched, .finished] {
+            let revisionBefore = app.library.libraryPlaybackHistoryRevision
+            app.library.markLibraryVideo(video1, as: targetState)
+            for _ in 0..<200 {
+                if app.library.libraryPlaybackHistoryRevision == revisionBefore + 1 {
+                    break
+                }
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+
+            #expect(app.library.libraryPlaybackHistoryRevision == revisionBefore + 1)
+            #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
+            #expect(app.library.recentWatchingItems.isEmpty)
+            let recentItem = try #require(app.library.testRecentWatchingItems.first)
+            #expect(recentItem.videoPath == episode1.path)
+            #expect(recentItem.watchState == targetState)
+            #expect(recentItem.positionMilliseconds == 0)
+            #expect(recentItem.updatedAt.isEmpty)
+            #expect(RecentTimeSection.classify(timestamp: recentItem.updatedAt) == .neverPlayed)
+            #expect(!recentItem.hasPlaybackHistory)
+            #expect(
+                app.library.completeLibraryFolderDetailsByPath[folderPath]?.videos.first?.watchState
+                    == targetState
+            )
+            #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: episode1) == nil)
+        }
+
+        // Playing a never-played video already marked finished creates history while preserving finished.
+        app.recordRecentLibraryWatching(for: video1)
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
+
+        #expect(app.library.recentWatchingItems.first?.videoPath == episode1.path)
+        #expect(app.library.recentWatchingItems.first?.watchState == .finished)
+        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
+        #expect(app.library.testRecentWatchingItems.first?.watchState == .finished)
+        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == false)
+        #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: episode1) != nil)
+    }
+}
+
+@MainActor
+@Test
 func startingPlaybackWhileInRecentPanelModeRefreshesWithoutDeferral() async throws {
     try await withTemporaryRecentPlaybackApp { app, database in
         let root = URL(fileURLWithPath: "/Media")
