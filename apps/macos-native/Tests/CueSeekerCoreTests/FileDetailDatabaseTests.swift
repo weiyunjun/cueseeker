@@ -430,7 +430,7 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
         ])
     )
     let multiRootCounts = try libraryDatabase.indexedMediaCounts(under: [rootOnlyRoot, mediaRoot, showB])
-    let libraryFolders = try libraryDatabase.libraryPresentation(under: [rootOnlyRoot, mediaRoot])
+    let libraryFolders = try libraryDatabase.completeLibraryFolderSummaries(under: [rootOnlyRoot, mediaRoot])
     #expect(multiRootCounts.folderCount == libraryFolders.count)
     #expect(multiRootCounts.folderCount == 6)
     #expect(multiRootCounts.videoCount == 6)

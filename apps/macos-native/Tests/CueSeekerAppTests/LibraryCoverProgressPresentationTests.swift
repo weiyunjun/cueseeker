@@ -5,14 +5,6 @@ import CueSeekerCore
 
 @Test
 func libraryCoverProgressPresentationKeepsFinishedProgressAtSavedPosition() throws {
-    let watchState = LibraryWatchState(
-        positionMilliseconds: 42_500,
-        duration: 100.0,
-        startedAt: "2026-07-04T00:00:00Z",
-        completedAt: "2026-07-04T00:01:25Z"
-    )
-    #expect(watchState == .finished)
-
     let presentation = LibraryCoverProgressPresentation(
         positionMilliseconds: 42_500,
         duration: 100.0

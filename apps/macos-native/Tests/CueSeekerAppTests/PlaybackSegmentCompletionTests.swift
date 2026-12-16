@@ -1305,13 +1305,7 @@ func libraryPlaybackCompletionMilestoneSurvivesSeekingBackBeforeClose() async th
         let history = try #require(try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: videoURL))
         #expect(history.positionMilliseconds == 42_500)
         #expect(history.duration == 100.0)
-        #expect(history.completedAt != nil)
-        #expect(LibraryWatchState(
-            positionMilliseconds: history.positionMilliseconds,
-            duration: history.duration,
-            startedAt: history.startedAt,
-            completedAt: history.completedAt
-        ) == .finished)
+        #expect(history.watchState == .finished)
     }
 }
 
@@ -1366,13 +1360,7 @@ func libraryPlaybackCompletionMilestoneIgnoresManualFinishedState() async throws
 
         let history = try #require(try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: videoURL))
         #expect(history.positionMilliseconds == 85_000)
-        #expect(history.completedAt != nil)
-        #expect(LibraryWatchState(
-            positionMilliseconds: history.positionMilliseconds,
-            duration: history.duration,
-            startedAt: history.startedAt,
-            completedAt: history.completedAt
-        ) == .finished)
+        #expect(history.watchState == .finished)
     }
 }
 
@@ -1412,13 +1400,7 @@ func libraryPlaybackHistorySaveMarksCompletedWhenPositionReachedFinishPoint() as
 
         let history = try #require(try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: videoURL))
         #expect(history.positionMilliseconds == 85_000)
-        #expect(history.completedAt != nil)
-        #expect(LibraryWatchState(
-            positionMilliseconds: history.positionMilliseconds,
-            duration: history.duration,
-            startedAt: history.startedAt,
-            completedAt: history.completedAt
-        ) == .finished)
+        #expect(history.watchState == .finished)
     }
 }
 
@@ -1458,14 +1440,14 @@ func libraryPlaybackCompletionUsesVideoEndWhenLastSubtitleIsBeforeThreshold() as
         app.saveCurrentLibraryPlaybackHistorySynchronously()
 
         let progressHistory = try #require(try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: videoURL))
-        #expect(progressHistory.completedAt == nil)
+        #expect(progressHistory.watchState == .watching)
 
         playbackViewModel.player(player, didUpdateTimePosition: 100.0)
         await Task.yield()
         app.saveCurrentLibraryPlaybackHistoryForPlaybackClose()
 
         let finishedHistory = try #require(try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: videoURL))
-        #expect(finishedHistory.completedAt != nil)
+        #expect(finishedHistory.watchState == .finished)
     }
 }
 
@@ -1487,7 +1469,6 @@ func naturalLibraryPlaybackCompletionOpensNextVideoAndPersistsCompletion() async
             subtitlePath: "/Media/Show/Episode 2.srt",
             subtitleFormat: .srt
         )
-        app.library.libraryVideos = [firstVideo, secondVideo]
         app.library.libraryPlaybackNavigationVideos = [firstVideo, secondVideo]
         app.library.selectedLibraryVideo = firstVideo
         app.playback.ensurePlayerInitialized()
@@ -1514,7 +1495,7 @@ func naturalLibraryPlaybackCompletionOpensNextVideoAndPersistsCompletion() async
                 forVideoFile: URL(fileURLWithPath: firstVideo.videoPath)
             )
         )
-        #expect(history.completedAt != nil)
+        #expect(history.watchState == .finished)
         #expect(history.positionMilliseconds == 100_000)
     }
 }
@@ -1530,7 +1511,6 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
             subtitlePath: "/Media/SingleEpisodeFolder/Episode 1.srt",
             subtitleFormat: .srt
         )
-        app.library.libraryVideos = [onlyVideo]
         app.library.libraryPlaybackNavigationVideos = [onlyVideo]
         app.library.selectedLibraryVideo = onlyVideo
         app.playback.ensurePlayerInitialized()
@@ -1563,7 +1543,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
                 forVideoFile: URL(fileURLWithPath: onlyVideo.videoPath)
             )
         )
-        #expect(completedHistory.completedAt != nil)
+        #expect(completedHistory.watchState == .finished)
         #expect(completedHistory.positionMilliseconds == 100_000)
         #expect(app.library.libraryResumePositionMilliseconds(for: onlyVideo) == 0)
 
@@ -1586,7 +1566,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
                 forVideoFile: URL(fileURLWithPath: onlyVideo.videoPath)
             )
         )
-        #expect(seekedHistory.completedAt != nil)
+        #expect(seekedHistory.watchState == .finished)
         #expect(seekedHistory.positionMilliseconds == 42_000)
         #expect(app.library.libraryResumePositionMilliseconds(for: onlyVideo) == 42_000)
     }
@@ -1617,7 +1597,6 @@ func staleNaturalLibraryCompletionCannotAdvanceReplacementSelection() async thro
             subtitlePath: "/Media/Show/Episode 3.srt",
             subtitleFormat: .srt
         )
-        app.library.libraryVideos = [firstVideo, secondVideo, thirdVideo]
         app.library.libraryPlaybackNavigationVideos = [
             firstVideo,
             secondVideo,

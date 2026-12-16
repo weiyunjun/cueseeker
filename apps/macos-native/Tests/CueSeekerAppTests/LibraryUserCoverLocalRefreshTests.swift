@@ -19,11 +19,9 @@ func libraryUserVideoCoverRefreshUpdatesOnlyMatchingCoverSnapshots() {
     )
     let summary = localRefreshFolderSummary(index: 1)
     store.recentWatchingItems = [firstRecent, secondRecent]
-    store.testRecentWatchingItems = [firstRecent, secondRecent]
     store.completeLibraryFolderDetailsByPath = [detail.folderPath: detail]
     store.completeLibraryFolderSummaries = [summary]
     store.recentWatchingRevision = 7
-    store.testRecentWatchingRevision = 8
     store.completeLibraryRevision = 9
 
     let result = LibraryUserCoverSaveResult(
@@ -36,8 +34,6 @@ func libraryUserVideoCoverRefreshUpdatesOnlyMatchingCoverSnapshots() {
     #expect(store.recentWatchingItems[0].coverPath == result.displayCoverPath)
     #expect(store.recentWatchingItems[0].coverRevision == result.coverRevision)
     #expect(store.recentWatchingItems[1] == secondRecent)
-    #expect(store.testRecentWatchingItems[0].coverPath == result.displayCoverPath)
-    #expect(store.testRecentWatchingItems[1] == secondRecent)
     #expect(
         store.completeLibraryFolderDetailsByPath[detail.folderPath]?.videos[0].coverPath
             == result.displayCoverPath
@@ -48,7 +44,6 @@ func libraryUserVideoCoverRefreshUpdatesOnlyMatchingCoverSnapshots() {
     )
     #expect(store.completeLibraryFolderSummaries == [summary])
     #expect(store.recentWatchingRevision == 7)
-    #expect(store.testRecentWatchingRevision == 8)
     #expect(store.completeLibraryRevision == 9)
 }
 

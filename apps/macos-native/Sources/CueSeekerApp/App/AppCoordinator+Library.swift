@@ -45,8 +45,7 @@ extension AppCoordinator {
             return
         }
         library.recentNeedsReloadAfterIndexedMutation = false
-        library.refreshTestRecentWatching(preservesExistingSnapshot: true)
-        library.refreshRecentWatching(force: true, preservesExistingSnapshot: true)
+        library.refreshRecentWatching(preservesExistingSnapshot: true)
         excerpt.reloadListOverview()
     }
 

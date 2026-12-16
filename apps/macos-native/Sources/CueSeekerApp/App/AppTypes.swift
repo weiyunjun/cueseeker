@@ -138,27 +138,6 @@ struct ExcerptFileGroup: Identifiable, Equatable {
     var totalCount: Int { excerpts.count }
 }
 
-struct LibraryVideoRow: Identifiable {
-    let video: LibraryVideo
-    let displayTitle: String
-    let fileExtension: String
-    let duration: Double?
-
-    var id: String {
-        video.videoPath
-    }
-}
-
-struct LibraryFolderGroup: Identifiable {
-    let folderPath: String
-    let folderTitle: String
-    let videos: [LibraryVideoRow]
-
-    var id: String {
-        folderPath
-    }
-}
-
 nonisolated func appErrorMessage(for error: Error) -> String {
     if let localized = error as? LocalizedError,
        let description = localized.errorDescription,

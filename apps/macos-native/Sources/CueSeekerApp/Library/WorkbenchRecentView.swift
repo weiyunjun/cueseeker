@@ -18,7 +18,7 @@ struct WorkbenchRecentView: View {
 
     private var hasNonEmptyActiveCards: Bool {
         switch activeSection {
-        case .videos: !library.testRecentWatchingItems.isEmpty
+        case .videos: !library.recentWatchingItems.isEmpty
         case .excerpts: !excerpt.recentListSummaries.isEmpty
         }
     }
@@ -39,7 +39,7 @@ struct WorkbenchRecentView: View {
                         case .videos:
                             WorkbenchCardHighlightScope { highlight in
                                 RecentWatchingGrid(
-                                    items: library.testRecentWatchingItems,
+                                    items: library.recentWatchingItems,
                                     highlight: highlight,
                                     onOpen: { item in
                                         Task {
@@ -71,7 +71,7 @@ struct WorkbenchRecentView: View {
             } else {
                 switch activeSection {
                 case .videos:
-                    recentVideosEmptyContent(status: library.testRecentWatchingStatus)
+                    recentVideosEmptyContent(status: library.recentWatchingStatus)
                 case .excerpts:
                     recentExcerptsEmptyContent
                 }
@@ -83,7 +83,7 @@ struct WorkbenchRecentView: View {
             appState.refreshRecentOnReappearanceIfNeeded()
         }
         .task(id: activeSection) {
-            if activeSection == .videos { library.hydrateTestRecentWatchingAsync() }
+            if activeSection == .videos { library.hydrateRecentWatchingAsync() }
             else { excerpt.loadListOverviewIfNeeded() }
         }
         .onAppear {

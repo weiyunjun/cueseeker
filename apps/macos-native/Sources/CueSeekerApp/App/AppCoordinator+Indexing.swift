@@ -116,9 +116,7 @@ extension AppCoordinator {
                 }
                 library.libraryNeedsReloadAfterIndexedMutation = false
                 library.recentNeedsReloadAfterIndexedMutation = false
-                library.refreshLibrary()
-                library.refreshRecentWatching(force: true)
-                library.refreshTestRecentWatching()
+                library.refreshRecentWatching()
                 library.refreshCompleteLibrary(force: true)
                 excerpt.reloadListOverview()
                 if workbenchLayout.currentRoute == .search,
@@ -254,9 +252,7 @@ extension AppCoordinator {
             refreshMode: .pruneRemovedItems
         )
         indexing.removedFolderNotice = folder
-        library.refreshLibrary()
-        library.refreshRecentWatching()
-        library.refreshLoadedTestRecentWatching()
+        library.refreshLoadedRecentWatching()
         library.refreshCompleteLibrary()
         library.invalidateFileTreeCache()
         return taskResult
@@ -320,9 +316,7 @@ extension AppCoordinator {
             refreshMode: .rerunSearch
         )
         holdActiveWorkbenchRouteBeforeContentMutation()
-        library.refreshLibrary()
-        library.refreshRecentWatching()
-        library.refreshLoadedTestRecentWatching()
+        library.refreshLoadedRecentWatching()
         library.refreshCompleteLibrary()
         library.invalidateFileTreeCache()
     }
@@ -330,9 +324,7 @@ extension AppCoordinator {
     private func refreshLibraryAfterAuxiliaryDataMutation() {
         playback.invalidateCachedVideoPlaybackMetadata()
         holdActiveWorkbenchRouteBeforeContentMutation()
-        library.refreshLibrary()
-        library.refreshRecentWatching()
-        library.refreshLoadedTestRecentWatching()
+        library.refreshLoadedRecentWatching()
         library.refreshCompleteLibrary()
         library.invalidateFileTreeCache()
     }

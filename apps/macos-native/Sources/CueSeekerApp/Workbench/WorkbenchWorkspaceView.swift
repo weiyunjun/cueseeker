@@ -431,10 +431,10 @@ extension AppCoordinator {
             switch section {
             case .videos:
                 if indexing.selectedFolders.isEmpty {
-                    return library.testRecentWatchingStatus == .idle
-                        && library.testRecentWatchingItems.isEmpty
+                    return library.recentWatchingStatus == .idle
+                        && library.recentWatchingItems.isEmpty
                 }
-                return library.testRecentWatchingStatus.isResolved
+                return library.recentWatchingStatus.isResolved
                     && areWorkbenchSurfaceCoversReady(surface)
             case .excerpts:
                 return excerpt.hasLoadedListOverview
@@ -495,9 +495,9 @@ extension AppCoordinator {
             refreshRecentOnReappearanceIfNeeded()
             switch section {
             case .videos:
-                library.hydrateTestRecentWatchingAsync()
-                if !library.testRecentWatchingStatus.isResolved {
-                    await library.testRecentWatchingTask?.value
+                library.hydrateRecentWatchingAsync()
+                if !library.recentWatchingStatus.isResolved {
+                    await library.recentWatchingTask?.value
                 }
             case .excerpts:
                 excerpt.loadListOverviewIfNeeded()
@@ -561,7 +561,7 @@ extension AppCoordinator {
             return []
         case .recent(.videos):
             return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
-                in: library.testRecentWatchingItems, timestamp: \.updatedAt,
+                in: library.recentWatchingItems, timestamp: \.updatedAt,
                 windowSize: windowSize, surface: .workbench,
                 isWorkbenchDockedSidebarVisible: sidebarVisible,
                 topChromeHeight: WorkbenchControlMetrics.redesignWorkbenchPageTopPadding

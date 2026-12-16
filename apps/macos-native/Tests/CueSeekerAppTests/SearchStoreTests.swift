@@ -233,7 +233,6 @@ private func makeFolderScopeLifecycleApp(
     )
     app.addFolder(libraryRoot)
     await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
     guard case .completed = app.indexing.indexingStatus else {
@@ -720,11 +719,9 @@ func libraryHistoryPublicationDoesNotRerunCurrentSearch() async throws {
     )
     let libraryDatabase = try #require(app.library.libraryDatabase)
     try libraryDatabase.refreshPresentationAfterIndexedContentChange()
-    let presentation = try #require(
-        try libraryDatabase.libraryPresentation(under: [fixtureRoot])
-            .first?.videos.first
+    let video = try #require(
+        try libraryDatabase.libraryVideos(under: [fixtureRoot]).first
     )
-    let video = presentation.libraryVideo
     app.indexing.selectedFolders = [fixtureRoot]
 
     app.updateSearchQuery("shared watch state")
@@ -1576,7 +1573,6 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
     )
     app.addFolder(libraryRoot)
     await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
 
@@ -1881,7 +1877,6 @@ private func withReclamationSearchTestApp(
     )
     app.addFolder(libraryRoot)
     await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
 

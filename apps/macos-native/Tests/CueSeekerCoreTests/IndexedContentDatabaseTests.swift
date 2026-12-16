@@ -81,10 +81,11 @@ func indexedContentDatabaseReusesLibraryFolderSetAndOrder() throws {
     let zetaRoot = URL(fileURLWithPath: "/Volumes/Zeta")
     let alphaFolders = try indexedDatabase.subfolders(under: alphaRoot)
     let zetaFolders = try indexedDatabase.subfolders(under: zetaRoot)
-    let libraryFolders = try LibraryDatabase(
+    let libraryDatabase = try LibraryDatabase(
         path: databaseURL,
         access: .readOnly
-    ).libraryPresentation(under: [alphaRoot])
+    )
+    let libraryFolders = try libraryDatabase.completeLibraryFolderSummaries(under: [alphaRoot])
 
     #expect(alphaFolders.map(\.id) == [11, 10])
     #expect(alphaFolders.map(\.displayPath) == [
@@ -92,9 +93,15 @@ func indexedContentDatabaseReusesLibraryFolderSetAndOrder() throws {
         "Show/Season 2"
     ])
     #expect(alphaFolders.map(\.folderPath) == libraryFolders.map(\.folderPath))
+    let libraryVideoIDs = try libraryFolders.map { folder in
+        let detail = try #require(
+            try libraryDatabase.completeLibraryFolderDetail(folderPath: folder.folderPath)
+        )
+        return detail.videos.map(\.videoFileID)
+    }
     #expect(
         try alphaFolders.map { try indexedDatabase.objects(in: $0.folderPath).map(\.id) }
-            == libraryFolders.map { $0.videos.map(\.videoFileID) }
+            == libraryVideoIDs
     )
 
     let movieObjects = try indexedDatabase.objects(in: "/Volumes/Alpha/Movie")

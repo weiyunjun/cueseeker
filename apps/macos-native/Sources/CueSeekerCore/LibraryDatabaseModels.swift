@@ -354,50 +354,11 @@ public struct LibraryUserCover: Equatable, Sendable {
     public let revision: String
 }
 
-public struct LibraryVideoPresentation: Equatable, Sendable, Identifiable {
-    public let videoFileID: Int64
-    public let subtitleFileID: Int64
-    public let videoPath: String
-    public let videoName: String
-    public let duration: Double?
-    public let subtitlePath: String
-    public let subtitleFormat: SubtitleFormat
-    public let displayTitle: String
-    public let fileExtension: String
-
-    public var id: String {
-        videoPath
-    }
-
-    public var libraryVideo: LibraryVideo {
-        LibraryVideo(
-            videoFileID: videoFileID,
-            subtitleFileID: subtitleFileID,
-            videoPath: videoPath,
-            videoName: videoName,
-            duration: duration,
-            subtitlePath: subtitlePath,
-            subtitleFormat: subtitleFormat
-        )
-    }
-}
-
-public struct LibraryFolderPresentation: Equatable, Sendable, Identifiable {
-    public let folderPath: String
-    public let folderTitle: String
-    public let videos: [LibraryVideoPresentation]
-
-    public var id: String {
-        folderPath
-    }
-}
-
 public struct LibraryPlaybackHistory: Equatable, Sendable {
     public let videoPath: String
     public let positionMilliseconds: Int
     public let duration: Double?
-    public let startedAt: String?
-    public let completedAt: String?
+    public let watchState: LibraryWatchState
     public let updatedAt: String
 }
 
@@ -457,29 +418,6 @@ public enum LibraryWatchState: String, Equatable, Hashable, Sendable {
     case unwatched
     case watching
     case finished
-
-    public init(positionMilliseconds: Int, duration _: Double?) {
-        self = max(0, positionMilliseconds) > 0 ? .watching : .unwatched
-    }
-
-    public init(
-        positionMilliseconds: Int,
-        duration _: Double?,
-        startedAt: String?,
-        completedAt: String?
-    ) {
-        if completedAt != nil {
-            self = .finished
-            return
-        }
-
-        if startedAt != nil {
-            self = .watching
-            return
-        }
-
-        self = .unwatched
-    }
 }
 
 public enum SubtitleSearchWatchStateFilter: String, Equatable, Sendable {
@@ -605,12 +543,7 @@ public struct CompleteLibraryVideoPresentation: Equatable, Sendable, Identifiabl
         var copy = self
         copy.positionMilliseconds = history.positionMilliseconds
         copy.playbackDuration = history.duration
-        copy.watchState = LibraryWatchState(
-            positionMilliseconds: history.positionMilliseconds,
-            duration: history.duration ?? duration,
-            startedAt: history.startedAt,
-            completedAt: history.completedAt
-        )
+        copy.watchState = history.watchState
         copy.historyUpdatedAt = history.updatedAt.isEmpty ? nil : history.updatedAt
         return copy
     }

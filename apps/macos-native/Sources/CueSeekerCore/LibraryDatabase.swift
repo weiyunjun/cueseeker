@@ -306,24 +306,24 @@ public final class LibraryDatabase: @unchecked Sendable {
 }
 
 extension LibraryDatabase {
+    static let resolvedWatchStateSQL = """
+        COALESCE(
+            ws.state,
+            CASE
+                WHEN h.completed_at IS NOT NULL THEN 'finished'
+                WHEN h.started_at IS NOT NULL THEN 'watching'
+                ELSE 'unwatched'
+            END
+        )
+        """
+
     public func libraryPlaybackHistory(forVideoFile videoFile: URL) throws -> LibraryPlaybackHistory? {
         let videoFileID = try videoFileID(for: videoFile)
         let statement = try database.prepare(
             """
             SELECT vf.path,
                    h.position_ms, h.duration,
-                   CASE
-                       WHEN ws.state = 'finished' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'watching' THEN COALESCE(h.started_at, ws.updated_at)
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.started_at
-                   END,
-                   CASE
-                       WHEN ws.state = 'finished' THEN ws.updated_at
-                       WHEN ws.state = 'watching' THEN NULL
-                       WHEN ws.state = 'unwatched' THEN NULL
-                       ELSE h.completed_at
-                   END,
+                   \(Self.resolvedWatchStateSQL),
                    h.updated_at
             FROM library_playback_history h
             JOIN video_files vf ON vf.id = h.video_file_id
@@ -343,9 +343,8 @@ extension LibraryDatabase {
             videoPath: statement.stringColumn(0),
             positionMilliseconds: max(0, statement.intColumn(1)),
             duration: statement.nullableDoubleColumn(2),
-            startedAt: statement.nullableStringColumn(3),
-            completedAt: statement.nullableStringColumn(4),
-            updatedAt: statement.stringColumn(5)
+            watchState: LibraryWatchState(rawValue: statement.stringColumn(3)) ?? .unwatched,
+            updatedAt: statement.stringColumn(4)
         )
     }
 
@@ -398,14 +397,8 @@ extension LibraryDatabase {
                     updatedAt: updatedAt
                 )
             } else if markStarted {
-                let currentWatchState = try libraryPlaybackHistory(forVideoFile: videoFile).map {
-                    LibraryWatchState(
-                        positionMilliseconds: $0.positionMilliseconds,
-                        duration: $0.duration,
-                        startedAt: $0.startedAt,
-                        completedAt: $0.completedAt
-                    )
-                } ?? .unwatched
+                let currentWatchState = try libraryPlaybackHistory(forVideoFile: videoFile)?.watchState
+                    ?? .unwatched
                 if currentWatchState != .finished {
                     try upsertLibraryWatchStateInTransaction(
                         videoFile: videoFile,

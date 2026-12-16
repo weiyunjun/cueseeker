@@ -16,7 +16,7 @@ extension AppCoordinator {
         switch playback.commandPanelPresentation?.page {
         case .recentVideos:
             playback.holdCommandPanelPage(
-                .recentVideos(library.testRecentWatchingItems)
+                .recentVideos(library.recentWatchingItems)
             )
         case .recentExcerpts:
             playback.holdCommandPanelPage(

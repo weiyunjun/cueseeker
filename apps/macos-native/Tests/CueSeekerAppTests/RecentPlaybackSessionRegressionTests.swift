@@ -54,23 +54,18 @@ func recordingLibraryPlaybackStartRefreshesLoadedRecentWatching() async throws {
         try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
         app.indexing.selectedFolders = [root]
         app.library.refreshRecentWatching()
-        app.library.refreshTestRecentWatching()
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
-        #expect(app.library.recentWatchingItems.isEmpty)
-        #expect(app.library.testRecentWatchingItems.map(\.videoPath) == [episode.path])
-        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
+        #expect(app.library.recentWatchingItems.map(\.videoPath) == [episode.path])
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == true)
 
         let video = try #require(
             try app.library.libraryDatabase!.libraryVideos(under: [root]).first
         )
         app.recordRecentLibraryWatching(for: video)
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.videoPath == episode.path)
-        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode.path)
-        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == false)
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == false)
     }
 }
 
@@ -121,9 +116,9 @@ func closingNonLibraryPlaybackFlushesPendingLibraryProgress() async throws {
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.library.refreshTestRecentWatching()
-        await app.library.testRecentWatchingTask?.value
-        #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 10_000)
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
+        #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 10_000)
 
         app.playback.ensurePlayerInitialized()
         let playbackViewModel = try #require(app.playback.playbackViewModel)
@@ -136,10 +131,10 @@ func closingNonLibraryPlaybackFlushesPendingLibraryProgress() async throws {
         app.saveCurrentLibraryPlaybackHistory()
         app.activePlaybackSource = .search
         app.saveCurrentLibraryPlaybackHistoryForPlaybackClose()
-        await app.library.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
 
         #expect(app.pendingLibraryPlaybackHistoryPresentationVideoPaths.isEmpty)
-        #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 42_500)
+        #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 42_500)
     }
 }
 
@@ -158,11 +153,8 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
         )
         app.indexing.selectedFolders = [root]
         app.library.refreshRecentWatching()
-        app.library.refreshTestRecentWatching()
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
         #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 10_000)
-        #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 10_000)
 
         let video = try #require(
             try app.library.libraryDatabase!.libraryVideos(under: [root]).first
@@ -187,13 +179,8 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
         #expect(app.library.libraryResumePositionMilliseconds(for: video) == 42_500)
 
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
         #expect(
             app.library.recentWatchingItems.first?.positionMilliseconds
-                == 42_500
-        )
-        #expect(
-            app.library.testRecentWatchingItems.first?.positionMilliseconds
                 == 42_500
         )
     }
@@ -260,9 +247,9 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.library.refreshTestRecentWatching()
-        await app.library.testRecentWatchingTask?.value
-        #expect(app.library.testRecentWatchingItems.first?.watchState == .watching)
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
+        #expect(app.library.recentWatchingItems.first?.watchState == .watching)
 
         app.activateWorkbenchPanelMode(.recentWatching)
         let video = try #require(
@@ -270,11 +257,11 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
         )
 
         // 1. Mark as finished (watched)
-        app.library.testRecentWatchingTask = nil
+        app.library.recentWatchingTask = nil
         app.library.markLibraryVideo(video, as: .finished)
 
         for _ in 0..<30 {
-            if let task = app.library.testRecentWatchingTask {
+            if let task = app.library.recentWatchingTask {
                 await task.value
                 break
             }
@@ -282,14 +269,14 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
         }
 
         #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
-        #expect(app.library.testRecentWatchingItems.first?.watchState == .finished)
+        #expect(app.library.recentWatchingItems.first?.watchState == .finished)
 
         // 2. Mark as unwatched
-        app.library.testRecentWatchingTask = nil
+        app.library.recentWatchingTask = nil
         app.library.markLibraryVideo(video, as: .unwatched)
 
         for _ in 0..<30 {
-            if let task = app.library.testRecentWatchingTask {
+            if let task = app.library.recentWatchingTask {
                 await task.value
                 break
             }
@@ -297,7 +284,7 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
         }
 
         #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
-        #expect(app.library.testRecentWatchingItems.first?.watchState == .unwatched)
+        #expect(app.library.recentWatchingItems.first?.watchState == .unwatched)
     }
 }
 
@@ -314,19 +301,16 @@ func markingNeverPlayedVideoWatchStateUpdatesNeverPlayedCardAndKeepsNoHistory() 
         app.indexing.selectedFolders = [root]
 
         app.library.refreshRecentWatching()
-        app.library.refreshTestRecentWatching()
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
 
         let folderPath = episode1.deletingLastPathComponent().path
         _ = try #require(
             await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
         )
-        #expect(app.library.recentWatchingItems.isEmpty)
-        #expect(app.library.testRecentWatchingItems.count == 1)
-        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
-        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
-        #expect(app.library.testRecentWatchingItems.first?.watchState == .unwatched)
+        #expect(app.library.recentWatchingItems.count == 1)
+        #expect(app.library.recentWatchingItems.first?.videoPath == episode1.path)
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == true)
+        #expect(app.library.recentWatchingItems.first?.watchState == .unwatched)
 
         app.activateWorkbenchPanelMode(.recentWatching)
         let video1 = try #require(
@@ -345,14 +329,14 @@ func markingNeverPlayedVideoWatchStateUpdatesNeverPlayedCardAndKeepsNoHistory() 
 
             #expect(app.library.libraryPlaybackHistoryRevision == revisionBefore + 1)
             #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
-            #expect(app.library.recentWatchingItems.isEmpty)
-            let recentItem = try #require(app.library.testRecentWatchingItems.first)
+            let recentItem = try #require(app.library.recentWatchingItems.first)
             #expect(recentItem.videoPath == episode1.path)
             #expect(recentItem.watchState == targetState)
             #expect(recentItem.positionMilliseconds == 0)
             #expect(recentItem.updatedAt.isEmpty)
             #expect(RecentTimeSection.classify(timestamp: recentItem.updatedAt) == .neverPlayed)
             #expect(!recentItem.hasPlaybackHistory)
+            #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: folderPath))
             #expect(
                 app.library.completeLibraryFolderDetailsByPath[folderPath]?.videos.first?.watchState
                     == targetState
@@ -363,13 +347,10 @@ func markingNeverPlayedVideoWatchStateUpdatesNeverPlayedCardAndKeepsNoHistory() 
         // Playing a never-played video already marked finished creates history while preserving finished.
         app.recordRecentLibraryWatching(for: video1)
         await app.library.recentWatchingTask?.value
-        await app.library.testRecentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.videoPath == episode1.path)
         #expect(app.library.recentWatchingItems.first?.watchState == .finished)
-        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
-        #expect(app.library.testRecentWatchingItems.first?.watchState == .finished)
-        #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == false)
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == false)
         #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: episode1) != nil)
     }
 }
@@ -389,20 +370,20 @@ func startingPlaybackWhileInRecentPanelModeRefreshesWithoutDeferral() async thro
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.library.refreshTestRecentWatching()
-        await app.library.testRecentWatchingTask?.value
-        #expect(app.library.testRecentWatchingItems.count == 1)
-        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
+        #expect(app.library.recentWatchingItems.count == 1)
+        #expect(app.library.recentWatchingItems.first?.videoPath == episode1.path)
 
         app.activateWorkbenchPanelMode(.recentWatching)
         let video2 = try #require(
             try app.library.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode2.path }
         )
         app.recordRecentLibraryWatching(for: video2)
-        await app.library.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
 
         #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
-        #expect(app.library.testRecentWatchingItems.first?.videoPath == episode2.path)
+        #expect(app.library.recentWatchingItems.first?.videoPath == episode2.path)
     }
 }
 
@@ -421,10 +402,10 @@ func commandPanelRecentVideosRefreshesWhenStatusAlreadyCompleted() async throws 
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.library.refreshTestRecentWatching()
-        await app.library.testRecentWatchingTask?.value
-        #expect(app.library.testRecentWatchingStatus == .completed)
-        #expect(app.library.testRecentWatchingItems.count == 1)
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
+        #expect(app.library.recentWatchingStatus == .completed)
+        #expect(app.library.recentWatchingItems.count == 1)
 
         let video1 = try #require(
             try app.library.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode1.path }
@@ -442,7 +423,7 @@ func commandPanelRecentVideosRefreshesWhenStatusAlreadyCompleted() async throws 
         // Open command panel and navigate to recentVideos page
         #expect(app.presentPlaybackCommandPanel())
         #expect(app.presentPlaybackCommandPanelPage(.recentVideos))
-        await app.library.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
 
         #expect(app.library.commandPanelRecentVideos(heldPage: app.playback.commandPanelHeldPage).first?.videoPath == episode2.path)
     }
@@ -460,7 +441,8 @@ func recordingLibraryPlaybackStartWhilePlaybackVisibleDefersPresentationRefreshU
         app.library.refreshRecentWatching()
         await app.library.recentWatchingTask?.value
         app.library.recentWatchingTask = nil
-        #expect(app.library.recentWatchingItems.isEmpty)
+        #expect(app.library.recentWatchingItems.map(\.videoPath) == [episode.path])
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == true)
 
         let video = try #require(
             try app.library.libraryDatabase!.libraryVideos(under: [root]).first
@@ -474,12 +456,13 @@ func recordingLibraryPlaybackStartWhilePlaybackVisibleDefersPresentationRefreshU
             refreshPresentation: !app.isPlaybackPageVisible
         )
         #expect(app.library.recentWatchingTask == nil)
-        #expect(app.library.recentWatchingItems.isEmpty)
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == true)
 
         app.flushPendingLibraryPlaybackHistoryPresentations()
         await app.library.recentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.videoPath == episode.path)
+        #expect(app.library.recentWatchingItems.first?.updatedAt.isEmpty == false)
     }
 }
 

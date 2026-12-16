@@ -85,7 +85,7 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
 
     app.addFolder(fixtureRoot)
     await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
+    await app.library.completeLibraryTask?.value
 
     let page = try #require(app.search.database).searchVisiblePage(
         "explicit",
@@ -96,8 +96,8 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
     #expect(page.results.count == 1)
     #expect(page.results[0].content == "explicit indexing keeps search ready")
     #expect(page.fileSummaries.count == 1)
-    #expect(app.library.libraryVideos.count == 1)
-    #expect(app.library.libraryFolderGroups.count == 1)
+    #expect(app.library.completeLibraryFolderSummaries.count == 1)
+    #expect(app.library.completeLibraryFolderSummaries.first?.episodeCount == 1)
 }
 
 @MainActor
@@ -188,14 +188,14 @@ func libraryAndRecentStartupSkipDisplayCoverBackfillUnrelatedConnectionsAndQueri
         #expect(app.excerpt.activeListID == nil)
         #expect(app.excerpt.listOverviewTask == nil)
         #expect(app.library.completeLibraryTask == nil)
-        #expect(app.library.testRecentWatchingTask == nil)
+        #expect(app.library.recentWatchingTask == nil)
 
         // Hydrating Recent and Library must NOT trigger legacy display cover backfill.
-        app.library.hydrateTestRecentWatchingAsync()
+        app.library.hydrateRecentWatchingAsync()
         app.library.hydrateCompleteLibraryAsync()
-        await app.library.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
         await app.library.completeLibraryTask?.value
-        #expect(app.library.testRecentWatchingItems.count == 1)
+        #expect(app.library.recentWatchingItems.count == 1)
         #expect(app.library.completeLibraryFolderSummaries.count == 1)
         #expect(openFileDescriptorCount(for: databaseURL) - baselineFDs == 2)
 
@@ -399,13 +399,11 @@ func cancelDatabaseReadsResetsLibraryLoadingStates() throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     app.library.recentWatchingStatus = .loading
-    app.library.testRecentWatchingStatus = .loading
     app.library.completeLibraryStatus = .loading
 
     app.library.cancelDatabaseReadTasksBeforeIndexing()
 
     #expect(app.library.recentWatchingStatus == .idle)
-    #expect(app.library.testRecentWatchingStatus == .idle)
     #expect(app.library.completeLibraryStatus == .idle)
 }
 

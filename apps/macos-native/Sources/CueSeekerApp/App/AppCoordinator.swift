@@ -997,7 +997,6 @@ final class AppCoordinator: ObservableObject {
 
 
     func clearSearchAndPlaybackState(under folder: URL) {
-        library.removeLibraryPresentation(under: folder)
         library.removeCompleteLibraryPresentation(under: folder)
         // What plays keeps playing, also once its video has left the library.
     }
@@ -1117,8 +1116,7 @@ final class AppCoordinator: ObservableObject {
         library.libraryNeedsReloadAfterIndexedMutation = false
         library.refreshCompleteLibrary(force: true)
         library.recentNeedsReloadAfterIndexedMutation = false
-        library.refreshTestRecentWatching()
-        library.refreshRecentWatching(force: true)
+        library.refreshRecentWatching()
         excerpt.reloadListOverview()
         reconcileWorkbenchAccessibilityFocus()
     }

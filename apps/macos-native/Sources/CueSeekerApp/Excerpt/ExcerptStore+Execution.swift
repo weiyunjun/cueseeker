@@ -699,7 +699,6 @@ extension ExcerptStore {
         markTableRowsStale()
         reloadListOverview()
         reloadTableRows()
-        coordinator?.library.refreshRecentWatching()
     }
 
     func refreshForLibraryWatchStateChange() {

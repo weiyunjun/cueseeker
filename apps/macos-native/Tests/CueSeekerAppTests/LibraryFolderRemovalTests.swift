@@ -384,14 +384,14 @@ func failedLibraryFolderRemovalPreservesFolderAndPresentationState() async throw
         subtitlePath: fixture.folder.appendingPathComponent("Episode.srt").path,
         subtitleFormat: .srt
     )
-    app.library.libraryVideos = [existingVideo]
+    app.library.libraryPlaybackNavigationVideos = [existingVideo]
     app.library.selectedLibraryVideo = existingVideo
 
     app.removeFolder(fixture.folder)
     try await waitUntilLibraryFolderRemovalStarts(executor)
 
     #expect(app.indexing.selectedFolders == [fixture.folder])
-    #expect(app.library.libraryVideos == [existingVideo])
+    #expect(app.library.libraryPlaybackNavigationVideos == [existingVideo])
     #expect(app.library.selectedLibraryVideo == existingVideo)
     await executor.finish()
     await app.tasks.waitUntilIdle()
@@ -399,7 +399,7 @@ func failedLibraryFolderRemovalPreservesFolderAndPresentationState() async throw
     #expect(app.indexing.folderRemovalStatus == .idle)
     #expect(app.indexing.removedFolderNotice == nil)
     #expect(app.indexing.selectedFolders == [fixture.folder])
-    #expect(app.library.libraryVideos == [existingVideo])
+    #expect(app.library.libraryPlaybackNavigationVideos == [existingVideo])
     #expect(app.library.selectedLibraryVideo == existingVideo)
     #expect(app.startupError?.contains("Failed to remove folder index") == true)
     #expect(app.tasks.current.isEmpty)

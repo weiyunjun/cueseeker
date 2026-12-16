@@ -244,7 +244,7 @@ func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() asyn
         let videos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let videoA = try #require(videos.first { $0.videoPath == "/Media/A.mkv" })
         let videoB = try #require(videos.first { $0.videoPath == "/Media/B.mkv" })
-        app.library.libraryVideos = videos
+        app.library.libraryPlaybackNavigationVideos = videos
         app.openLibraryVideo(videoB)
         // What the play step that follows the open sets, on a later turn.
         app.activePlaybackSource = .library(videoPath: videoB.videoPath)
@@ -518,7 +518,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
         app.playback.ensurePlayerInitialized()
         _ = try playLibraryChangeSearch(["B"], selecting: 0, app: app, database: database)
         // A was never indexed: the library does not hold it.
-        app.library.testRecentWatchingItems = [libraryChangeRecentVideo("A")]
+        app.library.recentWatchingItems = [libraryChangeRecentVideo("A")]
         app.playback.presentCommandPanel(
             PlaybackCommandPanelPresentation(
                 page: .recentVideos,
@@ -529,7 +529,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
         )
 
         app.holdPlaybackBeforeIndexedContentChange()
-        app.library.testRecentWatchingItems = []
+        app.library.recentWatchingItems = []
 
         #expect(app.library.commandPanelRecentVideos(heldPage: app.playback.commandPanelHeldPage).map(\.videoPath) == ["/Media/A.mkv"])
         #expect(app.openPlaybackCommandPanelRecentVideo(at: 0))
@@ -704,7 +704,7 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
         app.indexing.appendFolder(media)
         let videos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let videoA = try #require(videos.first { $0.videoPath == "/Media/A.mkv" })
-        app.library.libraryVideos = videos
+        app.library.libraryPlaybackNavigationVideos = videos
         app.openLibraryVideo(videoA)
         app.activePlaybackSource = .library(videoPath: videoA.videoPath)
 

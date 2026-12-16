@@ -71,7 +71,7 @@ func playbackMultiModuleOverlayPreservesOneSessionThenReopensFresh() async throw
     #expect(libraryStore.selection.selectedItemID == nil)
     #expect(searchStore.searchQuery == "overlay")
     #expect(searchStore.searchResults == fixture.searchResults)
-    #expect(featureLibrary.testRecentWatchingItems == fixture.recentItems)
+    #expect(featureLibrary.recentWatchingItems == fixture.recentItems)
     #expect(featureLibrary.completeLibraryFolderSummaries == fixture.folders)
     #expect(excerptStore.tableRowStore.snapshot.totalRowCount == 1)
 
@@ -110,8 +110,8 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
         databaseURL: databaseURL
     )
     let featureLibrary = app.library
-    featureLibrary.testRecentWatchingItems = fixture.recentItems
-    featureLibrary.testRecentWatchingStatus = .completed
+    featureLibrary.recentWatchingItems = fixture.recentItems
+    featureLibrary.recentWatchingStatus = .completed
     featureLibrary.completeLibraryFolderSummaries = fixture.folders
     featureLibrary.completeLibraryStatus = .completed
     featureLibrary.completeLibraryFolderDetailsByPath = [
@@ -164,7 +164,7 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
     #expect(playlistSource.boundary.totalCount == 0)
     #expect(libraryStore.selection.selectedItemID == nil)
     #expect(app.search.searchResults == fixture.searchResults)
-    #expect(featureLibrary.testRecentWatchingItems == fixture.recentItems)
+    #expect(featureLibrary.recentWatchingItems == fixture.recentItems)
     #expect(featureLibrary.completeLibraryFolderSummaries == fixture.folders)
     #expect(featureLibrary.completeLibraryFolderDetailsByPath[fixture.detail.folderPath] == fixture.detail)
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 1)
@@ -299,8 +299,8 @@ private func playbackMultiModuleFeatureLibrary(
     _ fixture: PlaybackMultiModuleFixture
 ) -> LibraryStore {
     let library = LibraryStore()
-    library.testRecentWatchingItems = fixture.recentItems
-    library.testRecentWatchingStatus = .completed
+    library.recentWatchingItems = fixture.recentItems
+    library.recentWatchingStatus = .completed
     library.completeLibraryFolderSummaries = fixture.folders
     library.completeLibraryStatus = .completed
     library.completeLibraryFolderDetailsByPath = [

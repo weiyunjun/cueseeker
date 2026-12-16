@@ -14,12 +14,10 @@ struct WorkbenchInvalidationTests {
     func recentAndLibraryDeferReloadWhileActiveUntilReappearance() async throws {
         try await withWorkbenchInvalidationTestApp { app in
             app.activateWorkbenchPanelMode(.recentWatching)
-            app.library.refreshRecentWatching()
-            app.library.refreshLoadedTestRecentWatching()
+            app.library.refreshLoadedRecentWatching()
             #expect(app.library.recentNeedsReloadAfterIndexedMutation)
 
             app.activateWorkbenchPanelMode(.testLibrary)
-            app.library.refreshLibrary()
             app.library.refreshCompleteLibrary()
             #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
 
@@ -136,7 +134,6 @@ struct WorkbenchInvalidationTests {
 
             app.indexing.removeFolder(folderURL)
             app.clearSearchAndPlaybackState(under: folderURL)
-            app.library.refreshLibrary()
             app.library.refreshCompleteLibrary()
 
             // Level 2 remains held: summaries preserved, route known
@@ -280,7 +277,7 @@ struct WorkbenchInvalidationTests {
                 subtitleCount: 1
             )
             app.library.completeLibraryFolderDetailStatusesByPath[folderPath] = .completed
-            app.library.testRecentWatchingItems = [
+            app.library.recentWatchingItems = [
                 RecentLibraryWatchingPresentation(
                     videoFileID: 1,
                     subtitleFileID: 2,
@@ -302,7 +299,7 @@ struct WorkbenchInvalidationTests {
                     coverRevision: "rev-ep1"
                 )
             ]
-            app.library.testRecentWatchingStatus = .completed
+            app.library.recentWatchingStatus = .completed
 
             let createdList = try ExcerptDatabase(path: app.databaseURL).createExcerptList(
                 name: "Uncached Excerpt",

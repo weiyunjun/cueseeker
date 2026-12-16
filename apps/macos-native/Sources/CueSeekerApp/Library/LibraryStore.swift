@@ -293,9 +293,7 @@ final class LibraryStore: ObservableObject {
     var recentNeedsReloadAfterIndexedMutation = false
     var libraryNeedsReloadAfterIndexedMutation = false
     var fileNeedsReloadAfterIndexedMutation = false
-    var libraryTask: Task<Void, Never>?
     var recentWatchingTask: Task<Void, Never>?
-    var testRecentWatchingTask: Task<Void, Never>?
     var completeLibraryTask: Task<Void, Never>?
     var completeLibraryFolderDetailTasks: [String: Task<Void, Never>] = [:]
     var completeLibraryFolderDetailRequestIDs: [String: UUID] = [:]
@@ -328,16 +326,9 @@ final class LibraryStore: ObservableObject {
         self.dialogs.libraryStore = self
     }
 
-    @Published var libraryStatus: LibraryStatus = .idle
-    @Published var libraryVideos: [LibraryVideo] = []
-    @Published var libraryFolderGroups: [LibraryFolderGroup] = []
-    var libraryPresentationRevision = 0
     @Published var recentWatchingStatus: LibraryStatus = .idle
     @Published var recentWatchingItems: [RecentLibraryWatchingPresentation] = []
     var recentWatchingRevision = 0
-    @Published var testRecentWatchingStatus: LibraryStatus = .idle
-    @Published var testRecentWatchingItems: [RecentLibraryWatchingPresentation] = []
-    var testRecentWatchingRevision = 0
     @Published var completeLibraryStatus: LibraryStatus = .idle
     @Published var completeLibraryFolderSummaries: [CompleteLibraryFolderSummaryPresentation] = []
     @Published var overviewSearchDraft = ""
@@ -458,18 +449,6 @@ final class LibraryStore: ObservableObject {
             }
             if recentItems != recentWatchingItems {
                 recentWatchingItems = recentItems
-            }
-
-            let testRecentItems = testRecentWatchingItems.map { item in
-                item.videoPath == videoPath
-                    ? item.replacingCover(
-                        path: result.displayCoverPath,
-                        revision: result.coverRevision
-                    )
-                    : item
-            }
-            if testRecentItems != testRecentWatchingItems {
-                testRecentWatchingItems = testRecentItems
             }
 
             var detailsByPath = completeLibraryFolderDetailsByPath
@@ -696,7 +675,7 @@ extension LibraryStore {
         if case .recentVideos(let items) = heldPage {
             return items
         }
-        return testRecentWatchingItems
+        return recentWatchingItems
     }
 
     func isCommandPanelRecentVideosLoading(
@@ -706,12 +685,12 @@ extension LibraryStore {
         if case .recentVideos = heldPage {
             return false
         }
-        if testRecentWatchingStatus == .loading || recentNeedsReloadAfterIndexedMutation {
+        if recentWatchingStatus == .loading || recentNeedsReloadAfterIndexedMutation {
             return true
         }
         if !hasSelectedFolders {
             return false
         }
-        return !testRecentWatchingStatus.isResolved && testRecentWatchingItems.isEmpty
+        return !recentWatchingStatus.isResolved && recentWatchingItems.isEmpty
     }
 }

@@ -11,7 +11,7 @@ func urlSchemeCueDeepLinkBuildsOneItemPlaylistAndReturnsToSearch() async throws 
     defer { fixture.cleanup() }
     fixture.app.addFolder(fixture.root)
     await fixture.app.tasks.waitUntilIdle()
-    await fixture.app.library.libraryTask?.value
+    await fixture.app.library.completeLibraryTask?.value
     guard case .completed = fixture.app.indexing.indexingStatus else {
         Issue.record("Fixture indexing did not complete: \(fixture.app.indexing.indexingStatus)")
         return
@@ -160,7 +160,7 @@ func urlSchemeValidCueDismissesPlaybackOverlayAndSwitchesSource() async throws {
     defer { fixture.cleanup() }
     fixture.app.addFolder(fixture.root)
     await fixture.app.tasks.waitUntilIdle()
-    await fixture.app.library.libraryTask?.value
+    await fixture.app.library.completeLibraryTask?.value
     let searchDatabase = try #require(fixture.app.search.database)
     let results = try searchDatabase.allCuesVisiblePage(limit: 2, cursor: .start).results
     let first = try #require(results.first)
@@ -219,7 +219,7 @@ func urlSchemeCuePreservesMenusWhenMissingOrBlockedAndDismissesBeforeValidPlayba
     let app = fixture.app
     app.addFolder(fixture.root)
     await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
+    await app.library.completeLibraryTask?.value
     let searchDatabase = try #require(app.search.database)
     let results = try searchDatabase.allCuesVisiblePage(limit: 2, cursor: .start).results
     let first = try #require(results.first)

@@ -7,24 +7,21 @@ func libraryPlaybackStartPositionRestartsOnlyWhenProgressReachedEnd() {
         videoPath: "/Media/Episode 1.mkv",
         positionMilliseconds: 85_000,
         duration: 100,
-        startedAt: "2026-07-19T00:00:00Z",
-        completedAt: "2026-07-19T00:01:25Z",
+        watchState: .finished,
         updatedAt: "2026-07-19T00:01:25Z"
     )
     let completedProgressHistory = LibraryPlaybackHistory(
         videoPath: "/Media/Episode 2.mkv",
         positionMilliseconds: 100_000,
         duration: 100,
-        startedAt: "2026-07-19T00:00:00Z",
-        completedAt: nil,
+        watchState: .watching,
         updatedAt: "2026-07-19T00:01:40Z"
     )
     let partialHistoryWithoutDuration = LibraryPlaybackHistory(
         videoPath: "/Media/Episode 3.mkv",
         positionMilliseconds: 42_500,
         duration: nil,
-        startedAt: "2026-07-19T00:00:00Z",
-        completedAt: "2026-07-19T00:00:42Z",
+        watchState: .finished,
         updatedAt: "2026-07-19T00:00:42Z"
     )
 

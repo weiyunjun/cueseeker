@@ -570,9 +570,9 @@ func presentationFailureKeepsPublishedSearchAndRetriesUnchangedIndex()
             libraryID: libraryID
         )
     #expect(
-        try libraryDatabase.libraryPresentation(
+        try libraryDatabase.completeLibraryFolderSummaries(
             under: [fixture.root]
-        ).first?.videos.count == 1
+        ).first?.episodeCount == 1
     )
 
     try executeDatabaseTestSQLite(
@@ -624,9 +624,9 @@ func presentationFailureKeepsPublishedSearchAndRetriesUnchangedIndex()
     }
     #expect(presentationFailed)
     #expect(
-        try libraryDatabase.libraryPresentation(
+        try libraryDatabase.completeLibraryFolderSummaries(
             under: [fixture.root]
-        ).first?.videos.count == 1
+        ).first?.episodeCount == 1
     )
 
     let retry = try indexer.index(
@@ -645,9 +645,9 @@ func presentationFailureKeepsPublishedSearchAndRetriesUnchangedIndex()
             libraryID: libraryID
         )
     #expect(
-        try libraryDatabase.libraryPresentation(
+        try libraryDatabase.completeLibraryFolderSummaries(
             under: [fixture.root]
-        ).first?.videos.count == 2
+        ).first?.episodeCount == 2
     )
     #expect(
         try indexer.index(
@@ -1853,7 +1853,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
         positionMilliseconds: 1_500,
         duration: 120
     )
-    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).count == 2)
+    #expect(try libraryDatabase.completeLibraryFolderSummaries(under: [fixture.root]).count == 2)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).count == 1)
     let destination = try excerptDatabase.createExcerptList(
         name: "Destination",
@@ -1874,7 +1874,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
     #expect(try database.subtitleFiles().map { URL(fileURLWithPath: $0.subtitlePath).lastPathComponent } == ["Anchor.srt"])
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Persisted", limit: 10).results.isEmpty)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Unreferenced", limit: 10).results.isEmpty)
-    #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).count == 1)
+    #expect(try libraryDatabase.completeLibraryFolderSummaries(under: [fixture.root]).count == 1)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).isEmpty)
     // Both the video and the unpaired subtitle left the current scan result.
     #expect(
@@ -2179,8 +2179,8 @@ func clearingOneSubtitleOfMultiSubtitleEpisodePreservesSharedVideoAndWatchState(
     #expect(try searchDatabase.searchPage("简体中文台词保留", limit: 10).results.count == 1)
     #expect(try searchDatabase.searchPage("日本語の台詞", limit: 10).results.count == 1)
 
-    let folders = try libraryDatabase.libraryPresentation(under: [fixture.root])
-    #expect(folders.first?.videos.count == 1)
+    let folders = try libraryDatabase.completeLibraryFolderSummaries(under: [fixture.root])
+    #expect(folders.first?.episodeCount == 1)
 
     let recent = try libraryDatabase.recentLibraryWatching(under: [fixture.root])
     #expect(recent.count == 1)
@@ -2579,7 +2579,7 @@ func emptyAndEmptiedRootsThrowNoValidPairsWithoutMutatingExistingDatabaseState()
     }
     #expect(try database.libraryPathRecords().map(\.rootURL.mediaPath) == [populatedRoot.standardizedMediaURL.mediaPath])
     #expect(try database.subtitleFiles().count == 1)
-    #expect(try libraryDB.libraryPresentation(under: [populatedRoot]).count == 1)
+    #expect(try libraryDB.completeLibraryFolderSummaries(under: [populatedRoot]).count == 1)
     #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Must stay intact", limit: 10).results.count == 1)
 }
 

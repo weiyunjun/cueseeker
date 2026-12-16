@@ -237,7 +237,7 @@ extension AppCoordinator {
         case .recentVideos:
             flushPendingLibraryPlaybackHistoryPresentations()
             refreshRecentOnReappearanceIfNeeded()
-            library.refreshTestRecentWatching(preservesExistingSnapshot: true)
+            library.refreshRecentWatching(preservesExistingSnapshot: true)
         case .recentExcerpts:
             excerpt.refreshOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
@@ -584,8 +584,8 @@ extension AppCoordinator {
                     hasSelectedFolders: !indexing.selectedFolders.isEmpty
                 ) {
                     refreshRecentOnReappearanceIfNeeded()
-                    library.hydrateTestRecentWatchingAsync()
-                    await library.testRecentWatchingTask?.value
+                    library.hydrateRecentWatchingAsync()
+                    await library.recentWatchingTask?.value
                 }
                 guard !Task.isCancelled else {
                     return (DebugInteractionLatencyProbe.now(), .zero)

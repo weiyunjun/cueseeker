@@ -166,106 +166,10 @@ extension LibraryStore {
         }
     }
 
-    func refreshLibrary(
-        force: Bool = false,
-        preservesExistingSnapshot: Bool = false
-    ) {
-        if !force && routeState?.panelMode == .testLibrary {
-            libraryNeedsReloadAfterIndexedMutation = true
-            return
-        }
-        libraryTask?.cancel()
-
-        let folders = selectedFolders
-        guard !folders.isEmpty else {
-            applyLibraryPresentation([])
-            libraryStatus = .idle
-            return
-        }
-
-        let hasExistingSnapshot = libraryStatus == .completed
-            || !libraryVideos.isEmpty
-            || !libraryFolderGroups.isEmpty
-        if !preservesExistingSnapshot || !hasExistingSnapshot {
-            libraryStatus = .loading
-        }
-        guard let database = libraryDatabase else {
-            applyLibraryPresentation([])
-            libraryStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-        libraryTask = Task { [weak self] in
-            do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    return try database.libraryPresentation(under: folders)
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                self?.applyLibraryPresentation(snapshot)
-                if self?.libraryStatus != .completed {
-                    self?.libraryStatus = .completed
-                }
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                self?.applyLibraryPresentation([])
-                self?.libraryStatus = .failed(appErrorMessage(for: error))
-            }
-        }
-    }
-
-    func hydrateLibraryAsync() {
-        let folders = selectedFolders
-        guard !folders.isEmpty else {
-            if libraryStatus != .idle
-                || !libraryVideos.isEmpty
-                || !libraryFolderGroups.isEmpty
-            {
-                applyLibraryPresentation([])
-                libraryStatus = .idle
-            }
-            return
-        }
-        guard libraryStatus != .completed,
-              let database = libraryDatabase,
-              libraryStatus != .loading
-        else {
-            return
-        }
-
-        libraryStatus = .loading
-        libraryTask?.cancel()
-        libraryTask = Task { [weak self] in
-            do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try database.libraryPresentation(under: folders)
-                }.value
-
-                guard !Task.isCancelled else { return }
-
-                self?.applyLibraryPresentation(snapshot)
-                self?.libraryStatus = .completed
-            } catch {
-                guard !Task.isCancelled else { return }
-                AppLogger.shared.error(
-                    .database,
-                    "Failed to hydrate Library asynchronously",
-                    details: "error=\"\(error.localizedDescription)\""
-                )
-                self?.libraryStatus = .failed(appErrorMessage(for: error))
-            }
-        }
-    }
-
     func hydrateRecentWatchingAsync() {
         if selectedFolders.isEmpty {
             if recentWatchingStatus != .idle || !recentWatchingItems.isEmpty {
-                refreshRecentWatching(force: true)
+                refreshRecentWatching()
             }
             return
         }
@@ -275,23 +179,7 @@ extension LibraryStore {
         if case .loading = recentWatchingStatus, recentWatchingTask != nil {
             return
         }
-        refreshRecentWatching(force: true)
-    }
-
-    func hydrateTestRecentWatchingAsync() {
-        if selectedFolders.isEmpty {
-            if testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty {
-                refreshTestRecentWatching()
-            }
-            return
-        }
-        guard testRecentWatchingStatus != .completed else {
-            return
-        }
-        if case .loading = testRecentWatchingStatus, testRecentWatchingTask != nil {
-            return
-        }
-        refreshTestRecentWatching()
+        refreshRecentWatching()
     }
 
     func hydrateCompleteLibraryAsync() {
@@ -312,14 +200,7 @@ extension LibraryStore {
         refreshCompleteLibrary(force: true)
     }
 
-    func refreshRecentWatching(
-        force: Bool = false,
-        preservesExistingSnapshot: Bool = false
-    ) {
-        if !force && routeState?.panelMode == .recentWatching {
-            recentNeedsReloadAfterIndexedMutation = true
-            return
-        }
+    func refreshRecentWatching(preservesExistingSnapshot: Bool = false) {
         recentWatchingTask?.cancel()
 
         let folders = selectedFolders
@@ -339,19 +220,20 @@ extension LibraryStore {
         if !preservesExistingSnapshot || !hasExistingSnapshot {
             recentWatchingStatus = .loading
         }
+        let readTask = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try database.recentLibraryWatching(under: folders, limit: Int.max, includesNeverPlayed: true)
+        }
         recentWatchingTask = Task { [weak self] in
             do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try database.recentLibraryWatching(under: folders)
-                }.value
-
+                let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 guard !Task.isCancelled else { return }
 
                 self?.applyRecentWatching(snapshot)
                 if self?.recentWatchingStatus != .completed {
                     self?.recentWatchingStatus = .completed
                 }
-            } catch {
+            } catch is CancellationError { return } catch {
                 guard !Task.isCancelled else { return }
                 AppLogger.shared.error(
                     .database,
@@ -364,64 +246,18 @@ extension LibraryStore {
         }
     }
 
-    func refreshTestRecentWatching(preservesExistingSnapshot: Bool = false) {
-        testRecentWatchingTask?.cancel()
-
-        let folders = selectedFolders
-        guard !folders.isEmpty else {
-            applyTestRecentWatching([])
-            testRecentWatchingStatus = .idle
-            return
-        }
-
-        guard let database = libraryDatabase else {
-            applyTestRecentWatching([])
-            testRecentWatchingStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-
-        let hasExistingSnapshot = testRecentWatchingStatus == .completed || !testRecentWatchingItems.isEmpty
-        if !preservesExistingSnapshot || !hasExistingSnapshot {
-            testRecentWatchingStatus = .loading
-        }
-        let readTask = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try database.recentLibraryWatching(under: folders, limit: Int.max, includesNeverPlayed: true)
-        }
-        testRecentWatchingTask = Task { [weak self] in
-            do {
-                let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
-                guard !Task.isCancelled else { return }
-
-                self?.applyTestRecentWatching(snapshot)
-                if self?.testRecentWatchingStatus != .completed {
-                    self?.testRecentWatchingStatus = .completed
-                }
-            } catch is CancellationError { return } catch {
-                guard !Task.isCancelled else { return }
-                AppLogger.shared.error(
-                    .database,
-                    "Failed to hydrate Test Recent Watching",
-                    details: "error=\"\(error.localizedDescription)\""
-                )
-                self?.applyTestRecentWatching([])
-                self?.testRecentWatchingStatus = .failed(appErrorMessage(for: error))
-            }
-        }
-    }
-
-    func refreshLoadedTestRecentWatching(
+    func refreshLoadedRecentWatching(
         force: Bool = false,
         preservesExistingSnapshot: Bool = false
     ) {
-        guard testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty else {
-            return
-        }
         if !force && routeState?.panelMode == .recentWatching {
             recentNeedsReloadAfterIndexedMutation = true
             return
         }
-        refreshTestRecentWatching(preservesExistingSnapshot: preservesExistingSnapshot)
+        guard recentWatchingStatus != .idle || !recentWatchingItems.isEmpty else {
+            return
+        }
+        refreshRecentWatching(preservesExistingSnapshot: preservesExistingSnapshot)
     }
 
     func refreshCompleteLibrary(
@@ -495,7 +331,6 @@ extension LibraryStore {
         }
         libraryNeedsReloadAfterIndexedMutation = false
         invalidateCompleteLibraryFolderDetails()
-        refreshLibrary(force: true, preservesExistingSnapshot: true)
         refreshCompleteLibrary(force: true, preservesExistingSnapshot: true)
     }
 
@@ -662,21 +497,16 @@ extension LibraryStore {
     }
 
     func prepareRecentLibraryNavigation(for item: RecentLibraryWatchingPresentation) async {
-        if let folderDetail = await completeLibraryFolderDetailFromStore(
+        let folderDetail = await completeLibraryFolderDetailFromStore(
             folderPath: item.folderPath
-        ) {
-            guard !Task.isCancelled else {
-                return
-            }
-            prepareLibraryNavigationVideos(folderDetail.videos)
-            return
-        }
-
+        )
         guard !Task.isCancelled else {
             return
         }
-        if !libraryPlaybackNavigationVideos.contains(where: { $0.videoPath == item.videoPath }) {
-            libraryPlaybackNavigationVideos = libraryVideos
+        if let folderDetail {
+            prepareLibraryNavigationVideos(folderDetail.videos)
+        } else {
+            libraryPlaybackNavigationVideos = []
         }
     }
 
@@ -769,27 +599,16 @@ extension LibraryStore {
             completeLibraryFolderDetailsByPath = detailsByPath
         }
 
-        func applyWatchState(
-            to items: [RecentLibraryWatchingPresentation]
-        ) -> [RecentLibraryWatchingPresentation] {
-            items.map { item in
-                guard affectedVideoPaths.contains(item.videoPath) else {
-                    return item
-                }
-                seenCachedVideoPaths.insert(item.videoPath)
-                didChangeWatchState = didChangeWatchState || item.watchState != state
-                return item.replacingWatchState(state)
+        let updatedRecentItems = recentWatchingItems.map { item -> RecentLibraryWatchingPresentation in
+            guard affectedVideoPaths.contains(item.videoPath) else {
+                return item
             }
+            seenCachedVideoPaths.insert(item.videoPath)
+            didChangeWatchState = didChangeWatchState || item.watchState != state
+            return item.replacingWatchState(state)
         }
-
-        let updatedRecentItems = applyWatchState(to: recentWatchingItems)
         if updatedRecentItems != recentWatchingItems {
             recentWatchingItems = updatedRecentItems
-        }
-
-        let updatedTestRecentItems = applyWatchState(to: testRecentWatchingItems)
-        if updatedTestRecentItems != testRecentWatchingItems {
-            testRecentWatchingItems = updatedTestRecentItems
         }
 
         if seenCachedVideoPaths.count < affectedVideoPaths.count {
@@ -806,10 +625,7 @@ extension LibraryStore {
             )
         }
         if recentWatchingStatus == .loading {
-            refreshRecentWatching(force: true, preservesExistingSnapshot: true)
-        }
-        if testRecentWatchingStatus == .loading {
-            refreshTestRecentWatching(preservesExistingSnapshot: true)
+            refreshRecentWatching(preservesExistingSnapshot: true)
         }
 
         if didChangeWatchState {
@@ -834,10 +650,7 @@ extension LibraryStore {
             )
         }
         if !immediateUpdate.didUpdateRecentWatchingInPlace {
-            refreshRecentWatching(force: true, preservesExistingSnapshot: true)
-        }
-        if !immediateUpdate.didUpdateTestRecentWatchingInPlace {
-            refreshLoadedTestRecentWatching(force: true, preservesExistingSnapshot: true)
+            refreshLoadedRecentWatching(force: true, preservesExistingSnapshot: true)
         }
         if immediateUpdate.didChangeWatchState {
             coordinator?.excerpt.refreshForLibraryWatchStateChange()
@@ -848,7 +661,6 @@ extension LibraryStore {
         let didChangeWatchState: Bool
         let didUpdateAllCachedFolderDetailsInPlace: Bool
         let didUpdateRecentWatchingInPlace: Bool
-        let didUpdateTestRecentWatchingInPlace: Bool
     }
 
     private func applyImmediatePlaybackHistoryPresentationUpdates(
@@ -858,11 +670,6 @@ extension LibraryStore {
         for detail in completeLibraryFolderDetailsByPath.values {
             for video in detail.videos where affectedVideoPaths.contains(video.videoPath) {
                 previousWatchStatesByVideoPath[video.videoPath] = video.watchState
-            }
-        }
-        for item in testRecentWatchingItems where affectedVideoPaths.contains(item.videoPath) {
-            if previousWatchStatesByVideoPath[item.videoPath] == nil {
-                previousWatchStatesByVideoPath[item.videoPath] = item.watchState
             }
         }
         for item in recentWatchingItems where affectedVideoPaths.contains(item.videoPath) {
@@ -887,8 +694,7 @@ extension LibraryStore {
             return ImmediatePlaybackHistoryPresentationUpdateResult(
                 didChangeWatchState: true,
                 didUpdateAllCachedFolderDetailsInPlace: false,
-                didUpdateRecentWatchingInPlace: false,
-                didUpdateTestRecentWatchingInPlace: false
+                didUpdateRecentWatchingInPlace: false
             )
         }
 
@@ -947,23 +753,20 @@ extension LibraryStore {
             return ImmediatePlaybackHistoryPresentationUpdateResult(
                 didChangeWatchState: didChangeWatchState,
                 didUpdateAllCachedFolderDetailsInPlace: didUpdateAllFolders,
-                didUpdateRecentWatchingInPlace: false,
-                didUpdateTestRecentWatchingInPlace: false
+                didUpdateRecentWatchingInPlace: false
             )
         }
 
         var didUpdateRecentInPlace = false
         if recentWatchingStatus == .completed || !recentWatchingItems.isEmpty {
-            let previousCount = recentWatchingItems.count
             var updatedRecent = recentWatchingItems
             var changed = false
-            var removedAny = false
             for (folderPath, detail) in updatedDetailsByFolderPath {
                 let isInScope = detail.videos.contains {
                     MediaFolderPathMatching.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
                 }
                 let candidate = isInScope
-                    ? detail.recentWatchingPresentation(includesNeverPlayed: false)
+                    ? detail.recentWatchingPresentation(includesNeverPlayed: true)
                     : nil
                 if let index = updatedRecent.firstIndex(where: { $0.folderPath == folderPath }) {
                     if let candidate {
@@ -974,7 +777,6 @@ extension LibraryStore {
                     } else {
                         updatedRecent.remove(at: index)
                         changed = true
-                        removedAny = true
                     }
                 } else if let candidate {
                     updatedRecent.append(candidate)
@@ -985,91 +787,19 @@ extension LibraryStore {
                 updatedRecent.sort {
                     MediaSorting.compareRecentWatching($0, $1, selectedRoots: selectedFolders)
                 }
-                if updatedRecent.count > 12 {
-                    updatedRecent = Array(updatedRecent.prefix(12))
-                }
                 if recentWatchingItems != updatedRecent {
                     recentWatchingItems = updatedRecent
                 }
             }
             didUpdateRecentInPlace = didUpdateAllFolders
                 && recentWatchingStatus == .completed
-                && !(removedAny && previousCount >= 12 && updatedRecent.count < 12)
-        }
-
-        var didUpdateTestRecentInPlace = false
-        if testRecentWatchingStatus == .completed || !testRecentWatchingItems.isEmpty {
-            var updatedTestRecent = testRecentWatchingItems
-            var changed = false
-            for (folderPath, detail) in updatedDetailsByFolderPath {
-                let isInScope = detail.videos.contains {
-                    MediaFolderPathMatching.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
-                }
-                let candidate = isInScope
-                    ? detail.recentWatchingPresentation(includesNeverPlayed: true)
-                    : nil
-                if let index = updatedTestRecent.firstIndex(where: { $0.folderPath == folderPath }) {
-                    if let candidate {
-                        if updatedTestRecent[index] != candidate {
-                            updatedTestRecent[index] = candidate
-                            changed = true
-                        }
-                    } else {
-                        updatedTestRecent.remove(at: index)
-                        changed = true
-                    }
-                } else if let candidate {
-                    updatedTestRecent.append(candidate)
-                    changed = true
-                }
-            }
-            if changed {
-                updatedTestRecent.sort {
-                    MediaSorting.compareRecentWatching($0, $1, selectedRoots: selectedFolders)
-                }
-                if testRecentWatchingItems != updatedTestRecent {
-                    testRecentWatchingItems = updatedTestRecent
-                }
-            }
-            didUpdateTestRecentInPlace = didUpdateAllFolders
-                && testRecentWatchingStatus == .completed
         }
 
         return ImmediatePlaybackHistoryPresentationUpdateResult(
             didChangeWatchState: didChangeWatchState,
             didUpdateAllCachedFolderDetailsInPlace: didUpdateAllFolders,
-            didUpdateRecentWatchingInPlace: didUpdateRecentInPlace,
-            didUpdateTestRecentWatchingInPlace: didUpdateTestRecentInPlace
+            didUpdateRecentWatchingInPlace: didUpdateRecentInPlace
         )
-    }
-
-    static func makeLibraryFolderGroups(
-        from snapshot: [LibraryFolderPresentation]
-    ) -> [LibraryFolderGroup] {
-        snapshot.map { folder in
-            LibraryFolderGroup(
-                folderPath: folder.folderPath,
-                folderTitle: folder.folderTitle,
-                videos: folder.videos.map { row in
-                    LibraryVideoRow(
-                        video: row.libraryVideo,
-                        displayTitle: row.displayTitle,
-                        fileExtension: row.fileExtension,
-                        duration: row.duration
-                    )
-                }
-            )
-        }
-    }
-
-    func applyLibraryPresentation(_ snapshot: [LibraryFolderPresentation]) {
-        let groups = Self.makeLibraryFolderGroups(from: snapshot)
-        libraryFolderGroups = groups
-        libraryVideos = groups.flatMap { group in
-            group.videos.map(\.video)
-        }
-        libraryPlaybackNavigationVideos = libraryVideos
-        libraryPresentationRevision += 1
     }
 
     func applyRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
@@ -1077,13 +807,6 @@ extension LibraryStore {
             recentWatchingItems = snapshot
         }
         recentWatchingRevision += 1
-    }
-
-    func applyTestRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
-        if testRecentWatchingItems != snapshot {
-            testRecentWatchingItems = snapshot
-        }
-        testRecentWatchingRevision += 1
     }
 
     func applyCompleteLibrary(
@@ -1094,23 +817,6 @@ extension LibraryStore {
             completeLibraryFolderSummaries = snapshot
         }
         completeLibraryRevision += 1
-    }
-
-    func removeLibraryPresentation(under folder: URL) {
-        if routeState?.panelMode == .testLibrary || routeState?.heldWorkbenchRoute != nil {
-            libraryNeedsReloadAfterIndexedMutation = true
-            return
-        }
-        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
-        let groups = libraryFolderGroups.filter { group in
-            !group.videos.contains { MediaFolderPathMatching.pathMatchesPrefixes($0.video.videoPath, prefixes: prefixes) }
-        }
-        libraryFolderGroups = groups
-        libraryVideos = groups.flatMap { group in
-            group.videos.map(\.video)
-        }
-        libraryPlaybackNavigationVideos = libraryVideos
-        libraryPresentationRevision += 1
     }
 
     func removeCompleteLibraryPresentation(under folder: URL) {
@@ -1129,23 +835,13 @@ extension LibraryStore {
     /// Cancels in-flight library read tasks and resets `.loading` states
     /// before indexing, removal, or database compaction runs.
     func cancelDatabaseReadTasksBeforeIndexing() {
-        libraryTask?.cancel()
-        libraryTask = nil
         recentWatchingTask?.cancel()
         recentWatchingTask = nil
-        testRecentWatchingTask?.cancel()
-        testRecentWatchingTask = nil
         completeLibraryTask?.cancel()
         completeLibraryTask = nil
 
-        if case .loading = libraryStatus {
-            libraryStatus = libraryVideos.isEmpty ? .idle : .completed
-        }
         if case .loading = recentWatchingStatus {
             recentWatchingStatus = recentWatchingItems.isEmpty ? .idle : .completed
-        }
-        if case .loading = testRecentWatchingStatus {
-            testRecentWatchingStatus = testRecentWatchingItems.isEmpty ? .idle : .completed
         }
         if case .loading = completeLibraryStatus {
             completeLibraryStatus = completeLibraryFolderSummaries.isEmpty ? .idle : .completed
@@ -1553,36 +1249,22 @@ extension LibraryStore {
         coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: false)
     }
 
-    /// Refreshes the four library presentations immediately after a rename
+    /// Refreshes the active library presentations immediately after a rename
     /// updates indexed paths so pages show the new titles without a full reload.
     func reloadPresentationsAfterRename(under folders: [URL]) {
-        var updatedLibrary = false
         var updatedRecentWatching = false
-        var updatedTestRecentWatching = false
         var updatedCompleteLibrary = false
         if let libraryDatabase {
-            if let snapshot = try? libraryDatabase.libraryPresentation(under: folders) {
-                libraryTask?.cancel()
-                applyLibraryPresentation(snapshot)
-                libraryStatus = .completed
-                updatedLibrary = true
-            }
-            if let snapshot = try? libraryDatabase.recentLibraryWatching(under: folders) {
-                recentWatchingTask?.cancel()
-                applyRecentWatching(snapshot)
-                recentWatchingStatus = .completed
-                updatedRecentWatching = true
-            }
-            if testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty,
+            if recentWatchingStatus != .idle || !recentWatchingItems.isEmpty,
                let snapshot = try? libraryDatabase.recentLibraryWatching(
                    under: folders,
                    limit: Int.max,
                    includesNeverPlayed: true
                ) {
-                testRecentWatchingTask?.cancel()
-                applyTestRecentWatching(snapshot)
-                testRecentWatchingStatus = .completed
-                updatedTestRecentWatching = true
+                recentWatchingTask?.cancel()
+                applyRecentWatching(snapshot)
+                recentWatchingStatus = .completed
+                updatedRecentWatching = true
             }
             if let snapshot = try? libraryDatabase.completeLibraryFolderSummaries(under: folders) {
                 completeLibraryTask?.cancel()
@@ -1591,14 +1273,8 @@ extension LibraryStore {
                 updatedCompleteLibrary = true
             }
         }
-        if !updatedLibrary {
-            refreshLibrary(force: true)
-        }
         if !updatedRecentWatching {
-            refreshRecentWatching(force: true)
-        }
-        if !updatedTestRecentWatching {
-            refreshLoadedTestRecentWatching(force: true)
+            refreshLoadedRecentWatching(force: true)
         }
         if !updatedCompleteLibrary {
             refreshCompleteLibrary(force: true)
@@ -1685,11 +1361,7 @@ extension LibraryStore {
         from selectedLibraryVideo: LibraryVideo,
         offset: Int
     ) -> (currentPosition: Int?, targetPosition: Int?, totalCount: Int, target: LibraryVideo?) {
-        let navigationVideos = libraryPlaybackNavigationVideos.contains {
-            $0.videoPath == selectedLibraryVideo.videoPath
-        }
-            ? libraryPlaybackNavigationVideos
-            : libraryVideos
+        let navigationVideos = libraryPlaybackNavigationVideos
         let totalCount = navigationVideos.count
         guard let currentIndex = navigationVideos.firstIndex(where: {
             $0.videoPath == selectedLibraryVideo.videoPath

@@ -447,16 +447,21 @@ func libraryPresentationSnapshotStoresReadyDisplayRows() throws {
 
     #expect(
         try LibraryDatabase(path: database.path)
-            .libraryPresentation(under: [URL(fileURLWithPath: "/Media")])
+            .completeLibraryFolderSummaries(under: [URL(fileURLWithPath: "/Media")])
             .isEmpty
     )
 
     try LibraryDatabase(path: database.path).refreshPresentationAfterIndexedContentChange()
-    let groups = try LibraryDatabase(path: database.path)
-        .libraryPresentation(under: [URL(fileURLWithPath: "/Media")])
+    let summaries = try LibraryDatabase(path: database.path)
+        .completeLibraryFolderSummaries(under: [URL(fileURLWithPath: "/Media")])
 
-    #expect(groups.count == 1)
-    let group = try #require(groups.first)
+    #expect(summaries.count == 1)
+    let summary = try #require(summaries.first)
+    #expect(summary.folderTitle == "Show 2")
+    let group = try #require(
+        try LibraryDatabase(path: database.path)
+            .completeLibraryFolderDetail(folderPath: summary.folderPath)
+    )
     #expect(group.folderTitle == "Show 2")
     #expect(group.videos.map(\.videoPath) == [
         episode2Video.path,
@@ -492,8 +497,7 @@ func libraryPlaybackHistoryPersistsResumePositionByVideo() throws {
     #expect(initialHistory.videoPath == videoFile.path)
     #expect(initialHistory.positionMilliseconds == 91_250)
     #expect(initialHistory.duration == 1_800.5)
-    #expect(initialHistory.startedAt != nil)
-    #expect(initialHistory.completedAt == nil)
+    #expect(initialHistory.watchState == .watching)
 
     try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
         videoFile: videoFile,
@@ -504,14 +508,7 @@ func libraryPlaybackHistoryPersistsResumePositionByVideo() throws {
     let updatedHistory = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
     #expect(updatedHistory.positionMilliseconds == 0)
     #expect(updatedHistory.duration == nil)
-    #expect(updatedHistory.startedAt == initialHistory.startedAt)
-    #expect(updatedHistory.completedAt == nil)
-    #expect(LibraryWatchState(
-        positionMilliseconds: updatedHistory.positionMilliseconds,
-        duration: updatedHistory.duration,
-        startedAt: updatedHistory.startedAt,
-        completedAt: updatedHistory.completedAt
-    ) == .watching)
+    #expect(updatedHistory.watchState == .watching)
 }
 
 @Test
@@ -532,13 +529,7 @@ func libraryPlaybackHistoryKeepsFinishedStateAfterSeekingBack() throws {
     )
 
     let finishedHistory = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
-    #expect(finishedHistory.completedAt != nil)
-    #expect(LibraryWatchState(
-        positionMilliseconds: finishedHistory.positionMilliseconds,
-        duration: finishedHistory.duration,
-        startedAt: finishedHistory.startedAt,
-        completedAt: finishedHistory.completedAt
-    ) == .finished)
+    #expect(finishedHistory.watchState == .finished)
 
     try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
         videoFile: videoFile,
@@ -548,14 +539,7 @@ func libraryPlaybackHistoryKeepsFinishedStateAfterSeekingBack() throws {
 
     let rewoundHistory = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
     #expect(rewoundHistory.positionMilliseconds == 0)
-    #expect(rewoundHistory.startedAt == finishedHistory.startedAt)
-    #expect(rewoundHistory.completedAt == finishedHistory.completedAt)
-    #expect(LibraryWatchState(
-        positionMilliseconds: rewoundHistory.positionMilliseconds,
-        duration: rewoundHistory.duration,
-        startedAt: rewoundHistory.startedAt,
-        completedAt: rewoundHistory.completedAt
-    ) == .finished)
+    #expect(rewoundHistory.watchState == .finished)
 }
 
 @Test
@@ -598,13 +582,7 @@ func setLibraryWatchStatePreservesPlaybackProgressAndRecentHistory() throws {
     let finishedHistory = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
     #expect(finishedHistory.positionMilliseconds == 42_500)
     #expect(finishedHistory.updatedAt == initialHistory.updatedAt)
-    #expect(finishedHistory.completedAt != nil)
-    #expect(LibraryWatchState(
-        positionMilliseconds: finishedHistory.positionMilliseconds,
-        duration: finishedHistory.duration,
-        startedAt: finishedHistory.startedAt,
-        completedAt: finishedHistory.completedAt
-    ) == .finished)
+    #expect(finishedHistory.watchState == .finished)
     let finishedRecent = try #require(
         try LibraryDatabase(path: database.path).recentLibraryWatching(under: [root], limit: 5).first
     )
@@ -621,14 +599,7 @@ func setLibraryWatchStatePreservesPlaybackProgressAndRecentHistory() throws {
     let unwatchedHistory = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
     #expect(unwatchedHistory.positionMilliseconds == 42_500)
     #expect(unwatchedHistory.updatedAt == initialHistory.updatedAt)
-    #expect(unwatchedHistory.startedAt == nil)
-    #expect(unwatchedHistory.completedAt == nil)
-    #expect(LibraryWatchState(
-        positionMilliseconds: unwatchedHistory.positionMilliseconds,
-        duration: unwatchedHistory.duration,
-        startedAt: unwatchedHistory.startedAt,
-        completedAt: unwatchedHistory.completedAt
-    ) == .unwatched)
+    #expect(unwatchedHistory.watchState == .unwatched)
     let unwatchedRecent = try #require(
         try LibraryDatabase(path: database.path).recentLibraryWatching(under: [root], limit: 5).first
     )
@@ -707,14 +678,7 @@ func libraryPlaybackHistoryDoesNotFinishFromResumePositionAlone() throws {
     )
 
     let history = try #require(try LibraryDatabase(path: databaseURL).libraryPlaybackHistory(forVideoFile: videoFile))
-    #expect(history.startedAt != nil)
-    #expect(history.completedAt == nil)
-    #expect(LibraryWatchState(
-        positionMilliseconds: history.positionMilliseconds,
-        duration: history.duration,
-        startedAt: history.startedAt,
-        completedAt: history.completedAt
-    ) == .watching)
+    #expect(history.watchState == .watching)
 }
 
 @Test

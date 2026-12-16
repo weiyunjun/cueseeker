@@ -474,15 +474,6 @@ enum LibraryWatchStatus: Equatable {
     case watching
     case finished
 
-    init(positionMilliseconds: Int, duration: Double?) {
-        self.init(
-            LibraryWatchState(
-                positionMilliseconds: positionMilliseconds,
-                duration: duration
-            )
-        )
-    }
-
     init(_ state: LibraryWatchState) {
         switch state {
         case .unwatched:

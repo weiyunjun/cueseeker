@@ -28,10 +28,10 @@ func playbackChromeSnapshotUsesEntryMetadataAcrossSources() async throws {
         try indexFakeLibraryVideo(in: database, basename: "A")
         try indexFakeLibraryVideo(in: database, basename: "B")
         try indexFakeLibraryVideo(in: database, basename: "C")
-        app.library.libraryVideos = try #require(app.library.libraryDatabase).libraryVideos(
+        app.library.libraryPlaybackNavigationVideos = try #require(app.library.libraryDatabase).libraryVideos(
             under: [URL(fileURLWithPath: "/Media")]
         )
-        let videoB = try #require(app.library.libraryVideos.first {
+        let videoB = try #require(app.library.libraryPlaybackNavigationVideos.first {
             $0.videoPath == "/Media/B.mkv"
         })
 
@@ -88,10 +88,10 @@ func playbackTopbarFileNameDecodesRemotePathsUpdatesOnRenameAndHasNoFixedWidthCa
         )
 
         try indexFakeLibraryVideo(in: database, basename: "Episode01")
-        app.library.libraryVideos = try #require(app.library.libraryDatabase).libraryVideos(
+        app.library.libraryPlaybackNavigationVideos = try #require(app.library.libraryDatabase).libraryVideos(
             under: [URL(fileURLWithPath: "/Media")]
         )
-        let video = try #require(app.library.libraryVideos.first {
+        let video = try #require(app.library.libraryPlaybackNavigationVideos.first {
             $0.videoPath == "/Media/Episode01.mkv"
         })
         app.openLibraryVideo(video)
@@ -195,10 +195,10 @@ func playbackEntryClearsWorkbenchFocusAcrossSources() async throws {
         #expect(!app.workbenchLayout.isSearchFocused)
 
         try indexFakeLibraryVideo(in: database, basename: "Library")
-        app.library.libraryVideos = try #require(app.library.libraryDatabase).libraryVideos(
+        app.library.libraryPlaybackNavigationVideos = try #require(app.library.libraryDatabase).libraryVideos(
             under: [URL(fileURLWithPath: "/Media")]
         )
-        let libraryVideo = try #require(app.library.libraryVideos.first {
+        let libraryVideo = try #require(app.library.libraryPlaybackNavigationVideos.first {
             $0.videoPath == "/Media/Library.mkv"
         })
 
@@ -591,9 +591,9 @@ func deletingOnlyPlayedVideoWhileOnRecentResetsLibraryDetailAndFolderSummaryPlay
         duration: 1200,
         updatedAt: Date(timeIntervalSince1970: 1_800_000_000)
     )
-    app.library.hydrateTestRecentWatchingAsync()
+    app.library.hydrateRecentWatchingAsync()
     app.library.hydrateCompleteLibraryAsync()
-    await app.library.testRecentWatchingTask?.value
+    await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
     let initialDetail = try #require(
         await app.library.completeLibraryFolderDetailFromStore(folderPath: showDir.mediaPath)
@@ -611,14 +611,13 @@ func deletingOnlyPlayedVideoWhileOnRecentResetsLibraryDetailAndFolderSummaryPlay
     try libraryDB.refreshPresentationAfterIndexedContentChange(
         affectedFolderPaths: Set(reindexResult.affectedFolderPaths)
     )
-    app.library.refreshRecentWatching()
-    app.library.refreshLoadedTestRecentWatching()
+    app.library.refreshLoadedRecentWatching()
     app.library.refreshCompleteLibrary()
     await app.library.completeLibraryTask?.value
 
     // Recent remains frozen with stale EP01 until leaving/re-entering Recent.
     #expect(app.library.recentNeedsReloadAfterIndexedMutation)
-    #expect(app.library.testRecentWatchingItems.contains {
+    #expect(app.library.recentWatchingItems.contains {
         URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath && !$0.updatedAt.isEmpty
     })
 

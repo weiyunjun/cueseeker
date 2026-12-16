@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "workbench", to: surface.diagnosticLabel)
         switch surface {
         case .libraryRoot: appState.library.hydrateCompleteLibraryAsync()
-        case .recent(.videos): appState.library.hydrateTestRecentWatchingAsync()
+        case .recent(.videos): appState.library.hydrateRecentWatchingAsync()
         case .recent(.excerpts), .excerptOverview: appState.excerpt.loadListOverviewIfNeeded()
         default: break
         }
