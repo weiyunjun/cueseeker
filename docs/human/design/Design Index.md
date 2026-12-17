@@ -33,7 +33,7 @@
 | 文档路径 | 核心职责 |
 | --- | --- |
 | [`data/Data.md`](data/Data.md) | **Index 流程与永久身份**：视频与字幕扩展名匹配优先级、增量检测、核心数据发布、视频元数据与自动封面策略、Display Title 编号规则、失败回滚机制，以及 `LibraryID / VideoID / SubtitleID / CueID / ExcerptID` 永久身份与路径分离规则。 |
-| [`data/Cue Parsing.md`](data/Cue%20Parsing.md) | **字幕解析与变化检测**：ASS 与非 ASS 字幕清洗、200ms 过滤与去重、Cue Group 划分规则，以及重索引时基于四要素/二要素的 `CueID` 继承与 Tombstone 变化检测流程。 |
+| [`data/Cue Parsing.md`](data/Cue%20Parsing.md) | **字幕解析与变化检测**：ASS 与非 ASS 字幕清洗、200ms 过滤与去重、Cue Group 划分、ASS Primary Style 与播放结束数据提取规则，以及重索引时基于四要素/二要素的 `CueID` 继承与 Tombstone 变化检测流程。 |
 
 ---
 
