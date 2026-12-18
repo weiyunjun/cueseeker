@@ -533,6 +533,27 @@ enum AVPixelFormat SFXChooseHardwareFormat(
     return pixelFormats[0];
 }
 
+void SFXFlushVideoCodecContext(
+    AVCodecContext * _Nullable codecContext,
+    AVFrame * _Nullable scratchFrame
+) {
+    if (codecContext == NULL || !avcodec_is_open(codecContext)) {
+        return;
+    }
+    avcodec_flush_buffers(codecContext);
+
+    AVFrame *drainFrame = scratchFrame != NULL ? scratchFrame : av_frame_alloc();
+    if (drainFrame == NULL) {
+        return;
+    }
+    while (avcodec_receive_frame(codecContext, drainFrame) >= 0) {
+        av_frame_unref(drainFrame);
+    }
+    if (scratchFrame == NULL) {
+        av_frame_free(&drainFrame);
+    }
+}
+
 static BOOL SFXIsAttachedCoverOrStillVideoStream(const AVStream *stream) {
     if (stream == NULL || stream->codecpar == NULL) {
         return YES;

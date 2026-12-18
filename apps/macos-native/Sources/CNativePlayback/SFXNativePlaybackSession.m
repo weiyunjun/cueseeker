@@ -1048,7 +1048,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         }
     }
 
-    avcodec_flush_buffers(_videoCodecContext);
+    SFXFlushVideoCodecContext(_videoCodecContext, _videoFrame);
     if (_audioCodecContext != NULL) {
         avcodec_flush_buffers(_audioCodecContext);
     }
@@ -2763,7 +2763,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         });
     }
 
-    avcodec_flush_buffers(_videoCodecContext);
+    SFXFlushVideoCodecContext(_videoCodecContext, _videoFrame);
     av_packet_unref(_packet);
     av_frame_unref(_videoFrame);
     if (_lastSkippedSeekVideoFrame != NULL) {

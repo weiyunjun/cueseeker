@@ -1038,7 +1038,7 @@ static SFXMediaHDRMetadata * _Nullable SFXInspectVideoHDRMetadata(
                         SFXMediaIOSetActive(ioContext, NO);
                         if (seekRC < 0) break;
                         didMidStreamSample = YES;
-                        avcodec_flush_buffers(codecContext);
+                        SFXFlushVideoCodecContext(codecContext, frame);
                         SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 1, 300, 1200, YES, ioContext);
                     }
                 }
@@ -1062,7 +1062,7 @@ static SFXMediaHDRMetadata * _Nullable SFXInspectVideoHDRMetadata(
                     SFXMediaIOSetActive(ioContext, NO);
                     if (seekResult < 0) break;
                     didMidStreamSample = YES;
-                    avcodec_flush_buffers(codecContext);
+                    SFXFlushVideoCodecContext(codecContext, frame);
                     SFXHDRSampleFramesFromCursor(formatContext, videoStreamIndex, codecContext, packet, frame, &state, 1, 300, 1200, YES, ioContext);
                 }
             }
@@ -1738,7 +1738,7 @@ static SFXMediaCoverCandidateFrame * _Nullable SFXReceiveCoverCandidateFrame(
             goto cleanup;
         }
 
-        avcodec_flush_buffers(codecContext);
+        SFXFlushVideoCodecContext(codecContext, frame);
         CFTimeInterval candidateDecodeStart = CACurrentMediaTime();
 
         SFXMediaCoverCandidateFrame *decodedCandidate = nil;

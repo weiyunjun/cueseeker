@@ -2070,7 +2070,7 @@ CGImageRef _Nullable SFXCopyRenderedVideoFrameImageAtMediaPath(
             timelineOriginSeconds,
             NULL
         );
-        avcodec_flush_buffers(codecContext);
+        SFXFlushVideoCodecContext(codecContext, NULL);
     }
 
     AVPacket *packet = av_packet_alloc();

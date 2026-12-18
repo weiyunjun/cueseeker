@@ -2081,6 +2081,260 @@ func unitTestProcessMutesHardwareAudioMixerWithoutOverridingLogicalVolume() asyn
     }
 }
 
+private func ffmpegSupportsEncoder(_ ffmpegURL: URL, named encoderName: String) -> Bool {
+    let process = Process()
+    process.executableURL = ffmpegURL
+    process.arguments = ["-hide_banner", "-encoders"]
+    let outputPipe = Pipe()
+    process.standardOutput = outputPipe
+    process.standardError = Pipe()
+    do {
+        try process.run()
+        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let output = String(data: outputData, encoding: .utf8) else {
+            return false
+        }
+        return output.contains(encoderName)
+    } catch {
+        return false
+    }
+}
+
+private final class NativeHEVCRewindProbeDelegate: NSObject, SFXNativePlaybackPlayerDelegate {
+    private let lock = NSLock()
+    private var boundaryMilliseconds: Int?
+    private var presentedFirstFramesByGeneration: [UInt: [Int]] = [:]
+    private var timeUpdatesByGeneration: [UInt: [Double]] = [:]
+    private var failures: [String] = []
+
+    func nativePlaybackPlayer(
+        _ player: SFXNativePlaybackPlayer,
+        didUpdateTime time: Double,
+        duration: Double,
+        playing: Bool
+    ) {}
+
+    func nativePlaybackPlayer(
+        _ player: SFXNativePlaybackPlayer,
+        didUpdateTime time: Double,
+        duration: Double,
+        playing: Bool,
+        presentationGeneration: UInt
+    ) {
+        lock.lock()
+        timeUpdatesByGeneration[presentationGeneration, default: []].append(time)
+        lock.unlock()
+    }
+
+    func nativePlaybackPlayer(
+        _ player: SFXNativePlaybackPlayer,
+        didPresentVideoFrameAtMilliseconds milliseconds: Int,
+        presentationGeneration: UInt
+    ) {
+        lock.lock()
+        presentedFirstFramesByGeneration[presentationGeneration, default: []].append(milliseconds)
+        lock.unlock()
+    }
+
+    func nativePlaybackPlayer(
+        _ player: SFXNativePlaybackPlayer,
+        didFailWithMessage message: String
+    ) {
+        lock.lock()
+        failures.append(message)
+        lock.unlock()
+    }
+
+    func nativePlaybackPlayer(
+        _ player: SFXNativePlaybackPlayer,
+        didReachAutoStopBoundaryAtMilliseconds endMilliseconds: Int
+    ) {
+        lock.lock()
+        boundaryMilliseconds = endMilliseconds
+        lock.unlock()
+    }
+
+    var reachedBoundaryMilliseconds: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return boundaryMilliseconds
+    }
+
+    func presentedFirstFrames(for generation: UInt) -> [Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return presentedFirstFramesByGeneration[generation] ?? []
+    }
+
+    func timeUpdates(for generation: UInt) -> [Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return timeUpdatesByGeneration[generation] ?? []
+    }
+
+    var hasFailures: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !failures.isEmpty
+    }
+}
+
+@Test
+@MainActor
+func nativePlaybackHEVCAutoPauseResumeAndInSessionSeekDoNotRewindOrEmitStaleFrames() async throws {
+    guard let ffmpegURL = executableURL(named: "ffmpeg") else {
+        print("Skipping HEVC flush regression test because ffmpeg is unavailable.")
+        return
+    }
+    guard ffmpegSupportsEncoder(ffmpegURL, named: "libx265") else {
+        print("Skipping HEVC flush regression test because ffmpeg lacks libx265.")
+        return
+    }
+
+    let directory = temporaryMediaTimelineTestDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    let mediaURL = directory.appendingPathComponent("hevc-bframes-gop-boundary.mkv")
+    try runProcess(
+        ffmpegURL,
+        arguments: [
+            "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=duration=8:size=160x90:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=8",
+            "-c:v", "libx265",
+            "-preset", "ultrafast",
+            "-x265-params", "log-level=none:keyint=96:min-keyint=96:scenecut=0:bframes=4:b-adapt=0:open-gop=0",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-shortest", "-y", mediaURL.path
+        ]
+    )
+
+    let expectsHardwareDecode = SFXNativePlaybackPlayer.isHardwareDecodeSupported(forCodecName: "hevc")
+    let boundaryMilliseconds = 3_880
+
+    let player = SFXNativePlaybackPlayer()
+    player.volume = 0
+    player.decodeMode = .hardware
+    let delegate = NativeHEVCRewindProbeDelegate()
+    player.delegate = delegate
+    defer {
+        player.stop()
+    }
+
+    // 1. Open before a GOP boundary (IDR at 0s and 4s) with Auto Pause right beside 4.0s.
+    try player.openPath(
+        mediaURL.path,
+        startMilliseconds: 2_800,
+        autoStopAtMilliseconds: boundaryMilliseconds
+    )
+    try player.setPaused(false)
+
+    let reachedAutoPauseBoundary = await waitUntil(timeoutSeconds: 5) {
+        delegate.reachedBoundaryMilliseconds == boundaryMilliseconds
+    }
+    #expect(reachedAutoPauseBoundary)
+    #expect(!player.isPlaying)
+    if expectsHardwareDecode {
+        #expect(player.usingHardwareDecode)
+    }
+    let openCountAtBoundary = player.nativeSessionOpenCount
+
+    func collectSubmittedFrames(
+        generation: UInt,
+        targetSubmittedMs: Int,
+        targetClockSeconds: Double
+    ) async -> (reached: Bool, samples: [Int]) {
+        var samples: [Int] = []
+        let deadline = Date().addingTimeInterval(4.0)
+        while Date() < deadline {
+            if !delegate.presentedFirstFrames(for: generation).isEmpty {
+                let submittedMs = player.nativeLastSubmittedVideoFrameMilliseconds
+                if submittedMs >= 0 {
+                    samples.append(submittedMs)
+                }
+                if submittedMs >= targetSubmittedMs && player.currentTime >= targetClockSeconds {
+                    return (true, samples)
+                }
+            }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return (false, samples)
+    }
+
+    // 2. Resume in-session from the boundary (backward seek falls onto the 0.0s keyframe).
+    //    Residual frames in HEVC output_fifo must be drained so video never rewinds toward 0.0s.
+    try player.seek(toMilliseconds: boundaryMilliseconds, pauseAfterFirstFrame: false)
+    let resumeGeneration = player.nativePresentationGeneration
+    try player.setPaused(false)
+
+    let (reachedPostResumeTarget, resumedFrameSamples) = await collectSubmittedFrames(
+        generation: resumeGeneration,
+        targetSubmittedMs: 4_600,
+        targetClockSeconds: 4.5
+    )
+
+    let resumeFirstFrames = delegate.presentedFirstFrames(for: resumeGeneration)
+    let resumeTimeUpdates = delegate.timeUpdates(for: resumeGeneration)
+    #expect(reachedPostResumeTarget)
+    #expect(player.nativeSessionOpenCount == openCountAtBoundary)
+    if expectsHardwareDecode {
+        #expect(player.usingHardwareDecode)
+    }
+    #expect(!resumeFirstFrames.isEmpty)
+    if let firstResumeMs = resumeFirstFrames.first {
+        #expect(firstResumeMs >= boundaryMilliseconds - 250 && firstResumeMs <= boundaryMilliseconds + 400)
+    }
+    #expect(!resumedFrameSamples.isEmpty)
+    #expect(resumedFrameSamples.allSatisfy { $0 >= boundaryMilliseconds - 250 })
+    #expect(resumeTimeUpdates.allSatisfy { $0 >= 3.5 })
+
+    // 3. Backward in-session seek into mid-GOP (1_800ms, >1s after the 0.0s keyframe).
+    //    First frame must match ~1_800ms (not stale >= 4_500ms frame) and never rewind to 0.0s.
+    let backwardTargetMs = 1_800
+    try player.seek(toMilliseconds: backwardTargetMs, pauseAfterFirstFrame: false)
+    let backwardGeneration = player.nativePresentationGeneration
+
+    let (reachedPostBackwardTarget, backwardFrameSamples) = await collectSubmittedFrames(
+        generation: backwardGeneration,
+        targetSubmittedMs: 2_500,
+        targetClockSeconds: 2.4
+    )
+
+    let backwardFirstFrames = delegate.presentedFirstFrames(for: backwardGeneration)
+    let backwardTimeUpdates = delegate.timeUpdates(for: backwardGeneration)
+    #expect(reachedPostBackwardTarget)
+    #expect(player.nativeSessionOpenCount == openCountAtBoundary)
+    #expect(!backwardFirstFrames.isEmpty)
+    if let firstBackwardMs = backwardFirstFrames.first {
+        #expect(firstBackwardMs >= backwardTargetMs - 250 && firstBackwardMs <= backwardTargetMs + 500)
+    }
+    #expect(!backwardFrameSamples.isEmpty)
+    #expect(backwardFrameSamples.allSatisfy { $0 >= backwardTargetMs - 250 && $0 <= 3_500 })
+    #expect(backwardTimeUpdates.allSatisfy { $0 >= 1.5 && $0 <= 3.5 })
+    #expect(!delegate.hasFailures)
+
+    // 4. Reused-context timeline scrub preview across GOPs must not emit stale prior frames.
+    let expectedThumbRanges: [(targetMs: Int, range: ClosedRange<Int>)] = [
+        (4_500, 3_500...4_600),
+        (500, 0...1_000),
+        (4_500, 3_500...4_600)
+    ]
+    for sample in expectedThumbRanges {
+        let (image, keyframeMs, _, _) = await player.requestTimelineThumbnail(
+            atMilliseconds: sample.targetMs,
+            targetPixelWidth: 160
+        )
+        #expect(image != nil)
+        #expect(sample.range.contains(keyframeMs))
+    }
+}
+
 
 
 

@@ -109,6 +109,10 @@ enum AVPixelFormat SFXChooseHardwareFormat(
     AVCodecContext *context,
     const enum AVPixelFormat *pixelFormats
 );
+void SFXFlushVideoCodecContext(
+    AVCodecContext * _Nullable codecContext,
+    AVFrame * _Nullable scratchFrame
+);
 double SFXStreamStartSeconds(AVStream *stream);
 BOOL SFXStreamParticipatesInMediaTimeline(AVStream *stream);
 int SFXSelectPrimaryVideoStreamIndex(AVFormatContext * _Nullable formatContext);

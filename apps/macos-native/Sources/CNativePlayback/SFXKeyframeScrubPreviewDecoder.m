@@ -359,7 +359,7 @@
     if (!SFXSeekToStartPosition(_formatContext, _videoStreamIndex, seconds, _timelineOriginSeconds, NULL)) {
         return NULL;
     }
-    avcodec_flush_buffers(_codecContext);
+    SFXFlushVideoCodecContext(_codecContext, _frame);
 
     BOOL isRealVideo = _codecContext->codec_id == AV_CODEC_ID_RV10
         || _codecContext->codec_id == AV_CODEC_ID_RV20
@@ -411,7 +411,7 @@
                 }
                 av_frame_unref(_frame);
             }
-            avcodec_flush_buffers(_codecContext);
+            SFXFlushVideoCodecContext(_codecContext, decodedFrame ? NULL : _frame);
         }
     }
 
@@ -424,7 +424,7 @@
             }
             av_frame_unref(_frame);
         }
-        avcodec_flush_buffers(_codecContext);
+        SFXFlushVideoCodecContext(_codecContext, decodedFrame ? NULL : _frame);
     }
 
     if (!decodedFrame) {
