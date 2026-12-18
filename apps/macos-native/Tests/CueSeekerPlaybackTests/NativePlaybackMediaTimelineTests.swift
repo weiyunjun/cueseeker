@@ -134,6 +134,8 @@ func nativePlaybackNotifiesNaturalCompletionAfterAudioDrain() async throws {
 
     #expect(completed)
     #expect(delegate.audioOutputWasDrained)
+    #expect(delegate.wasPlayingBeforeCompletion)
+    #expect(!player.isPlaying)
     #expect(player.duration > 0)
     #expect(player.currentTime >= player.duration)
     #expect(delegate.lastUpdatedTime >= player.duration)
@@ -143,6 +145,7 @@ func nativePlaybackNotifiesNaturalCompletionAfterAudioDrain() async throws {
 
     let playbackPlayer = PlaybackPlayer()
     playbackPlayer.setVolume(0)
+    playbackPlayer.decodeMode = .software
     let playbackDelegate = PlaybackNaturalCompletionDelegate()
     playbackPlayer.delegate = playbackDelegate
     defer {
@@ -162,6 +165,7 @@ func nativePlaybackNotifiesNaturalCompletionAfterAudioDrain() async throws {
 
     #expect(wrapperCompleted)
     #expect(playbackPlayer.currentVideoURL == nil)
+    #expect(playbackDelegate.pausedStatesAtFinish == [false])
     #expect(!playbackDelegate.hasFailures)
 
     _ = try playbackPlayer.seek(toMilliseconds: 0, pauseAfterFirstFrame: false)
@@ -171,6 +175,7 @@ func nativePlaybackNotifiesNaturalCompletionAfterAudioDrain() async throws {
         playbackDelegate.completionCount == 2
     }
     #expect(wrapperReplayedToCompletion)
+    #expect(playbackDelegate.pausedStatesAtFinish == [false, false])
     #expect(!playbackDelegate.hasFailures)
 }
 
@@ -537,6 +542,8 @@ private final class NativePlaybackCompletionDelegate: NSObject, SFXNativePlaybac
     private var completions = 0
     private var audioWasDrained = false
     private var latestTime: Double = 0
+    private var latestPlaying = false
+    private var playingAtCompletion = false
     private var failures: [String] = []
 
     func nativePlaybackPlayer(
@@ -547,6 +554,7 @@ private final class NativePlaybackCompletionDelegate: NSObject, SFXNativePlaybac
     ) {
         lock.lock()
         latestTime = time
+        latestPlaying = playing
         lock.unlock()
     }
 
@@ -565,6 +573,7 @@ private final class NativePlaybackCompletionDelegate: NSObject, SFXNativePlaybac
         lock.lock()
         completions += 1
         audioWasDrained = player.nativeAudioOutputDrained
+        playingAtCompletion = latestPlaying
         lock.unlock()
     }
 
@@ -578,6 +587,12 @@ private final class NativePlaybackCompletionDelegate: NSObject, SFXNativePlaybac
         lock.lock()
         defer { lock.unlock() }
         return audioWasDrained
+    }
+
+    var wasPlayingBeforeCompletion: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return playingAtCompletion
     }
 
     var lastUpdatedTime: Double {
@@ -652,7 +667,15 @@ private final class PlaybackPlayerAutoPauseDelegate: PlaybackPlayerDelegate {
 private final class PlaybackNaturalCompletionDelegate: PlaybackPlayerDelegate {
     private let lock = NSLock()
     private var completions = 0
+    private var paused = true
+    private var pausedAtFinish: [Bool] = []
     private var failures: [String] = []
+
+    func player(_ player: PlaybackPlayer, didUpdatePaused isPaused: Bool) {
+        lock.lock()
+        paused = isPaused
+        lock.unlock()
+    }
 
     func player(_ player: PlaybackPlayer, didFailWithMessage message: String) {
         lock.lock()
@@ -663,6 +686,7 @@ private final class PlaybackNaturalCompletionDelegate: PlaybackPlayerDelegate {
     func playerDidFinishPlayback(_ player: PlaybackPlayer) {
         lock.lock()
         completions += 1
+        pausedAtFinish.append(paused)
         lock.unlock()
     }
 
@@ -670,6 +694,12 @@ private final class PlaybackNaturalCompletionDelegate: PlaybackPlayerDelegate {
         lock.lock()
         defer { lock.unlock() }
         return completions
+    }
+
+    var pausedStatesAtFinish: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return pausedAtFinish
     }
 
     var hasFailures: Bool {

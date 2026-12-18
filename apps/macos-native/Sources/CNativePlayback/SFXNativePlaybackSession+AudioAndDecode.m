@@ -2232,17 +2232,18 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                              presentationGeneration:presentationGeneration]) {
             return;
         }
+        BOOL effectivePlaying = playing && !self.isPaused;
         if ([delegate respondsToSelector:@selector(nativePlaybackPlayer:didUpdateTime:duration:playing:presentationGeneration:)]) {
             [delegate nativePlaybackPlayer:owner
                              didUpdateTime:currentTime
                                   duration:duration
-                                   playing:playing
+                                   playing:effectivePlaying
                     presentationGeneration:presentationGeneration];
         } else {
             [delegate nativePlaybackPlayer:owner
                              didUpdateTime:currentTime
                                   duration:duration
-                                   playing:playing];
+                                   playing:effectivePlaying];
         }
     });
 }

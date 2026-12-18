@@ -1032,8 +1032,16 @@ public final class PlaybackViewModel: ObservableObject {
 }
 
 extension PlaybackViewModel: PlaybackPlayerDelegate {
+    nonisolated private func runOnMainActor(_ operation: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { operation() }
+        } else {
+            Task { @MainActor in operation() }
+        }
+    }
+
     nonisolated public func player(_ player: PlaybackPlayer, didUpdateTimePosition seconds: Double) {
-        Task { @MainActor in
+        runOnMainActor {
             guard self.pendingPresentation == nil,
                   self.timelineScrubbingWasPlaying == nil,
                   !self.isFeedbackAutoHideSuspended,
@@ -1046,7 +1054,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
     }
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdateDuration seconds: Double) {
-        let applyUpdate = { @MainActor in
+        runOnMainActor {
             guard self.pendingPresentation == nil else {
                 return
             }
@@ -1058,15 +1066,6 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
                 self.timelineThumbnailContextRevision &+= 1
             }
             self.refreshActiveTimelineThumbnailPreviewIfNeeded()
-        }
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                applyUpdate()
-            }
-        } else {
-            Task { @MainActor in
-                applyUpdate()
-            }
         }
     }
 
@@ -1084,7 +1083,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
     }
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdatePaused isPaused: Bool) {
-        Task { @MainActor in
+        runOnMainActor {
             guard self.pendingPresentation == nil,
                   self.timelineScrubbingWasPlaying == nil,
                   !self.isFeedbackAutoHideSuspended
@@ -1169,7 +1168,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
     }
 
     nonisolated public func playerDidFinishPlayback(_ player: PlaybackPlayer) {
-        Task { @MainActor in
+        runOnMainActor {
             let wasPlayingBeforeFinish = self.isPlaying
             self.completeNaturalPlaybackAtEnd()
             if wasPlayingBeforeFinish && !self.isFeedbackAutoHideSuspended {
@@ -1179,16 +1178,9 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
     }
 
     nonisolated public func playerDidResetTimelineThumbnails(_ player: PlaybackPlayer) {
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                self.needsTimelineThumbnailRefreshAfterReset = true
-                self.clearTimelineThumbnailPreview()
-            }
-        } else {
-            Task { @MainActor in
-                self.needsTimelineThumbnailRefreshAfterReset = true
-                self.clearTimelineThumbnailPreview()
-            }
+        runOnMainActor {
+            self.needsTimelineThumbnailRefreshAfterReset = true
+            self.clearTimelineThumbnailPreview()
         }
     }
 

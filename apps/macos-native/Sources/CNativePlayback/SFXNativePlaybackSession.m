@@ -882,8 +882,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             _currentTime = fmax(_currentTime, _duration);
         }
     }
-    atomic_store(&_playing, false);
     [self notifyTimeIfNeeded:YES];
+    atomic_store(&_playing, false);
 
     id<SFXNativePlaybackPlayerDelegate> delegate = _delegate;
     SFXNativePlaybackPlayer *owner = _owner;

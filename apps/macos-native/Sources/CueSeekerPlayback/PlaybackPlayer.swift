@@ -1538,9 +1538,10 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
 
         let subtitleStart = CACurrentMediaTime()
         let subtitleSyncState: PlaybackSubtitleCommitSyncState
+        let committedPlaying = nativePlayer.isPlaying
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        _ = nativePlayer.commitPreparedPresentation(forGeneration: generation)
+        let didCommitNativePresentation = nativePlayer.commitPreparedPresentation(forGeneration: generation)
         if let container = renderView as? PlaybackRenderContainerView {
             subtitleSyncState = container.finalizePendingPresentationSubtitleCommit(
                 targetSource: targetSubtitleSource,
@@ -1565,7 +1566,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
             stopASSSubtitleRenderTicks()
         }
 
-        let playing = nativePlayer.isPlaying
+        let playing = didCommitNativePresentation ? committedPlaying : nativePlayer.isPlaying
         delegate?.player(
             self,
             didCommitPresentationAtMilliseconds: safeMilliseconds,
@@ -1638,12 +1639,12 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
         else {
             return
         }
-        delegate?.player(self, didUpdateTimePosition: time)
         delegate?.player(self, didUpdateDuration: duration)
+        delegate?.player(self, didUpdateTimePosition: time)
         delegate?.player(self, didUpdatePaused: !playing)
         if activeSubtitleSource != nil,
            subtitlesVisible,
-           (!playing || subtitleRenderTickTask == nil || assSubtitleRenderTimeGate != nil) {
+           (!playing || !nativePlayer.isPlaying || subtitleRenderTickTask == nil || assSubtitleRenderTimeGate != nil) {
             let milliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: time)
             updateASSSubtitleTimeFromNative(milliseconds: milliseconds)
         }

@@ -27,21 +27,25 @@ func playbackViewModelForwardsAutoStopBoundary() async {
 
 @MainActor
 @Test
-func playbackViewModelForwardsNaturalPlaybackCompletion() async {
+func playbackViewModelForwardsNaturalPlaybackCompletion() async throws {
     let player = PlaybackPlayer()
+    player.decodeMode = .software
     var completionCount = 0
     let viewModel = PlaybackViewModel(
         player: player,
+        initialVolume: 0,
         onPlaybackFinished: {
             completionCount += 1
         }
     )
+    defer {
+        try? player.stop()
+    }
 
     viewModel.isPlaying = true
     viewModel.player(player, didUpdateDuration: 100.0)
     viewModel.player(player, didUpdateTimePosition: 99.96)
-    await Task.yield()
-
+    viewModel.player(player, didUpdatePaused: false)
     viewModel.playerDidFinishPlayback(player)
     await Task.yield()
 
@@ -49,6 +53,79 @@ func playbackViewModelForwardsNaturalPlaybackCompletion() async {
     #expect(!viewModel.isPlaying)
     #expect(viewModel.currentTime == 100.0)
     #expect(viewModel.displayedCurrentTime == 100.0)
+
+    // Paused seek at end (with pending presentation) clears pending state without firing natural completion.
+    viewModel.preparePresentationTransition(to: 100.0, expectsPausedFirstFrame: true)
+    viewModel.bindPendingPresentation(to: 42)
+    viewModel.player(player, didUpdatePaused: true)
+    viewModel.playerDidFinishPlayback(player)
+    await Task.yield()
+
+    #expect(completionCount == 1)
+    #expect(!viewModel.isPlaying)
+    #expect(viewModel.currentTime == 100.0)
+    #expect(viewModel.displayedCurrentTime == 100.0)
+    #expect(!viewModel.isLoadingFeedbackVisible)
+
+    // End-to-end native callback order: natural playback through real muted PlaybackPlayer
+    // fires onPlaybackFinished, while paused seek to end stays paused without triggering it.
+    guard let ffmpegURL = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+        .map(URL.init(fileURLWithPath:))
+        .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+    else {
+        return
+    }
+
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerNaturalCompletion-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    let mediaURL = directory.appendingPathComponent("natural-completion.mkv")
+    let process = Process()
+    process.executableURL = ffmpegURL
+    process.arguments = [
+        "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc2=duration=1:size=160x90:rate=24",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-shortest", "-y",
+        mediaURL.path
+    ]
+    try process.run()
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
+
+    viewModel.prepareNewVideoOpening(to: 0)
+    let openGeneration = try player.open(
+        PlaybackRequest(videoURL: mediaURL, startMilliseconds: 0),
+        pauseAfterFirstFrame: false
+    )
+    viewModel.bindPendingPresentation(to: openGeneration)
+
+    let naturalDeadline = Date().addingTimeInterval(5)
+    while Date() < naturalDeadline && completionCount < 2 {
+        try? await Task.sleep(nanoseconds: 25_000_000)
+    }
+    #expect(completionCount == 2)
+    #expect(!viewModel.isPlaying)
+    #expect(viewModel.duration > 0)
+    #expect(viewModel.currentTime >= viewModel.duration)
+    #expect(viewModel.displayedCurrentTime == viewModel.currentTime)
+
+    let endMilliseconds = max(1_000, Int((viewModel.duration * 1_000).rounded(.up)))
+    viewModel.preparePresentationTransition(to: viewModel.duration, expectsPausedFirstFrame: true)
+    let pausedEndGeneration = try player.seek(
+        toMilliseconds: endMilliseconds,
+        pauseAfterFirstFrame: true
+    )
+    viewModel.bindPendingPresentation(to: pausedEndGeneration)
+    try? await Task.sleep(nanoseconds: 300_000_000)
+    #expect(completionCount == 2)
+    #expect(!viewModel.isPlaying)
+    #expect(!viewModel.isLoadingFeedbackVisible)
 }
 
 @MainActor
