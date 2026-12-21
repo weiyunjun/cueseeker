@@ -234,6 +234,7 @@ struct WorkbenchFormTextArea: View {
     let validationMessage: String?
     /// The box's height comes from the layout it sits in.
     let height: CGFloat
+    var autofocus: Bool = false
     var accessibilityNodeID: String? = nil
 
     @State private var isFocused = false
@@ -250,6 +251,7 @@ struct WorkbenchFormTextArea: View {
             WorkbenchTextAreaInput(
                 text: $text,
                 placeholder: placeholder,
+                autofocus: autofocus,
                 isDialogField: accessibilityScope?.windowDomain == .mainDialog,
                 onFocusChange: {
                     isFocused = $0
@@ -271,7 +273,7 @@ struct WorkbenchFormTextArea: View {
             )
             .frame(height: height)
             .workbenchFormFieldChrome(
-                hasError: validationMessage != nil,
+                hasError: validationMessage?.isEmpty == false,
                 isFocused: isFocused,
                 isEnabled: isEnabled
             )
@@ -281,6 +283,16 @@ struct WorkbenchFormTextArea: View {
                 isTextInput: true,
                 cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
             )
+        }
+        .onChange(of: isEnabled) { enabled in
+            if !enabled, isFocused {
+                isFocused = false
+                workbenchAccessibility?.syncTextInputActive(
+                    accessibilityNodeID,
+                    in: accessibilityScope,
+                    isActive: false
+                )
+            }
         }
         .onDisappear {
             workbenchAccessibility?.unregisterTextInput(

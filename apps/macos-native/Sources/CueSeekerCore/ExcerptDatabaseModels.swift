@@ -343,6 +343,22 @@ public struct ExcerptBatchSaveResult: Equatable, Sendable {
     }
 }
 
+public struct ExcerptAddCuesResult: Equatable, Sendable {
+    public let insertedCueIDs: [Int64]
+    public let skippedDuplicateCueIDs: [Int64]
+    public let missingCueIDs: [Int64]
+
+    public init(
+        insertedCueIDs: [Int64] = [],
+        skippedDuplicateCueIDs: [Int64] = [],
+        missingCueIDs: [Int64] = []
+    ) {
+        self.insertedCueIDs = insertedCueIDs
+        self.skippedDuplicateCueIDs = skippedDuplicateCueIDs
+        self.missingCueIDs = missingCueIDs
+    }
+}
+
 public struct ExcerptBatchTransferResult: Equatable, Sendable {
     public let transferredSourceIDs: [Int64]
     public let transferredCueIDs: [Int64]

@@ -227,11 +227,23 @@
 "excerpt.validation.name_too_long" = "Excerpt list name must be 30 characters or fewer.";
 "excerpt.validation.description_too_long" = "Description must be 100 characters or fewer.";
 "excerpt.validation.name_taken" = "An excerpt list with this name already exists.";
+"excerpt.add_cues" = "Add Cues";
+"excerpt.add_cues.label" = "Enter cue deep links";
+"excerpt.add_cues.placeholder" = "Paste links, text, or tables containing cueseeker://cue?id=...";
+"excerpt.add_cues.confirm" = "Add";
+"excerpt.add_cues.adding" = "Adding";
+"excerpt.add_cues.error.no_valid_links" = "No valid cue deep links found.";
+"excerpt.add_cues.error.no_matching_cues" = "No matching cues found in the library.";
+"excerpt.add_cues.error.already_exists.one" = "This cue already exists in this excerpt list.";
+"excerpt.add_cues.error.already_exists.other" = "These cues already exist in this excerpt list.";
+"excerpt.add_cues.error.database_failed" = "Couldn’t update the database.";
 
 /* Toast */
 "toast.excerpt.moved" = "Moved to “%@”";
 "toast.excerpt.saved" = "Saved to “%@”";
 "toast.excerpt.duplicated" = "Duplicated to “%@”";
+"toast.excerpt.cues_added.one" = "Added 1 cue";
+"toast.excerpt.cues_added.other" = "Added %d cues";
 "toast.excerpt.destination_unavailable" = "“%@” is no longer available";
 "toast.excerpt.move_failed" = "Couldn’t move the cue";
 "toast.excerpt.save_failed" = "Couldn’t save to “%@”";

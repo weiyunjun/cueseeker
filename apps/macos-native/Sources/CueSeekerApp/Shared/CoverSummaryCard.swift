@@ -46,9 +46,25 @@ struct CoverSummaryProgress: Equatable {
 }
 
 struct CoverSummarySecondaryAction {
-    let title: String
+    let title: String?
     let icon: AppIcon
+    let tooltipScenarioID: String?
+    let tooltipLabel: String?
     let action: () -> Void
+
+    init(
+        title: String? = nil,
+        icon: AppIcon,
+        tooltipScenarioID: String? = nil,
+        tooltipLabel: String? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.icon = icon
+        self.tooltipScenarioID = tooltipScenarioID
+        self.tooltipLabel = tooltipLabel
+        self.action = action
+    }
 }
 
 enum CoverSummaryActionKind: Equatable {
@@ -397,6 +413,8 @@ struct CoverSummaryCard<Cover: View>: View {
                     isActionEnabled: isActionEnabled,
                     secondaryActionTitle: secondaryAction?.title,
                     secondaryActionIcon: secondaryAction?.icon,
+                    secondaryActionTooltipScenarioID: secondaryAction?.tooltipScenarioID,
+                    secondaryActionTooltipLabel: secondaryAction?.tooltipLabel,
                     hasMoreMenu: onToggleMoreMenu != nil,
                     moreMenuAnchorID: moreMenuAnchor.map(ObjectIdentifier.init),
                     isMoreMenuOpen: isMoreMenuOpen,
@@ -600,6 +618,8 @@ private struct CoverSummaryRenderKey: Equatable {
     let isActionEnabled: Bool
     let secondaryActionTitle: String?
     let secondaryActionIcon: AppIcon?
+    let secondaryActionTooltipScenarioID: String?
+    let secondaryActionTooltipLabel: String?
     let hasMoreMenu: Bool
     let moreMenuAnchorID: ObjectIdentifier?
     let isMoreMenuOpen: Bool
@@ -771,16 +791,26 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 label: L("tooltip.disabled.cover_summary.no_playable_content")
             )
 
-            if let secondaryActionTitle = renderKey.secondaryActionTitle,
-               let secondaryActionIcon = renderKey.secondaryActionIcon
-            {
-                WorkbenchButton(
-                    title: secondaryActionTitle,
+            if let secondaryActionIcon = renderKey.secondaryActionIcon {
+                let button = WorkbenchButton(
+                    title: renderKey.secondaryActionTitle,
                     icon: secondaryActionIcon,
                     variant: buttonVariant,
                     accessibilityNodeID: "workbench.coverSummary.secondary",
                     action: { secondaryAction?() }
                 )
+                if let tooltipScenarioID = renderKey.secondaryActionTooltipScenarioID,
+                   let tooltipLabel = renderKey.secondaryActionTooltipLabel
+                {
+                    button
+                        .workbenchTooltip(
+                            scenarioID: tooltipScenarioID,
+                            label: tooltipLabel
+                        )
+                        .accessibilityLabel(tooltipLabel)
+                } else {
+                    button
+                }
             }
 
             if renderKey.hasMoreMenu {

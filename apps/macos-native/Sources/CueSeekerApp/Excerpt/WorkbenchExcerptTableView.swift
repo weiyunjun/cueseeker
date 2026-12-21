@@ -289,6 +289,14 @@ private struct WorkbenchExcerptTableContent: View {
                 action: {
                     appState.openExcerptListPlayback(summary)
                 },
+                secondaryAction: CoverSummarySecondaryAction(
+                    icon: .plus,
+                    tooltipScenarioID: "cover_summary.excerpt.add_cues",
+                    tooltipLabel: L("excerpt.add_cues"),
+                    action: {
+                        excerptStore.beginAddingCues(toListID: summary.id)
+                    }
+                ),
                 moreMenuAnchor: summaryMoreMenuAnchor,
                 isMoreMenuOpen: contextMenuOwnerID == Self.summaryMoreMenuOwnerID,
                 onToggleMoreMenu: {

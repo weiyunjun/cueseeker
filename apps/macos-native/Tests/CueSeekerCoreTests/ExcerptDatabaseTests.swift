@@ -2548,3 +2548,186 @@ func excerptResidentSnapshotAndCuePresentationPreserveCueGroupCueIDs() throws {
     let soloPresentation = ExcerptCuePresentation(cueContent: soloContent)
     #expect(soloPresentation.cueGroupCueIDs == [])
 }
+
+@Test
+func addLiveCuesVerifiesLibraryMembershipDeduplicatesPreservesOrderAndUpdatesEditedAtConditionally() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+
+    let matchedSubtitle = URL(fileURLWithPath: "/Media/AddCues/EP01.srt")
+    let matchedVideo = URL(fileURLWithPath: "/Media/AddCues/EP01.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: matchedSubtitle,
+        videoFile: matchedVideo,
+        entries: (1...5).map { index in
+            SubtitleEntry(
+                sequenceNumber: index,
+                startTimecode: "00:00:0\(index),000",
+                endTimecode: "00:00:0\(index),500",
+                startMilliseconds: index * 1_000,
+                endMilliseconds: index * 1_000 + 500,
+                text: "addcue-live-\(index)"
+            )
+        }
+    )
+
+    // Unmatched subtitle (no active video match) must not count as a live library cue.
+    let orphanSubtitle = URL(fileURLWithPath: "/Media/AddCues/Orphan.srt")
+    let orphanVideo = URL(fileURLWithPath: "/Media/AddCues/Orphan.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: orphanSubtitle,
+        videoFile: orphanVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "addcue-orphan-1"
+            )
+        ]
+    )
+    let orphanResults = try SearchDatabase(path: databaseURL)
+        .searchPage("addcue-orphan-1", limit: 5, cursor: .start).results
+    let orphanCueID = try #require(orphanResults.first?.entryID)
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        UPDATE subtitle_video_matches
+        SET is_active = 0
+        WHERE subtitle_file_id = (
+            SELECT id FROM subtitle_files WHERE subtitle_path = '\(orphanSubtitle.path)'
+        );
+        """
+    )
+
+    let searchResults = try SearchDatabase(path: databaseURL)
+        .searchPage("addcue-live-", limit: 10, cursor: .start).results
+    #expect(searchResults.count == 5)
+    let cueIDs = searchResults.map(\.entryID)
+    let (c1, c2, c3, c4, c5) = (cueIDs[0], cueIDs[1], cueIDs[2], cueIDs[3], cueIDs[4])
+
+    // Nonexistent list throws listNotFound.
+    #expect(throws: ExcerptListMutationError.listNotFound) {
+        _ = try excerptDB.addLiveCues(cueIDs: [c1], toListID: 999_999)
+    }
+
+    let list = try excerptDB.createExcerptList(
+        name: "Deep Link Target",
+        createdAt: Date(timeIntervalSince1970: 1_000)
+    )
+    let initialEditedAt = list.editedAt
+
+    // All invalid (missing ID + inactive video match) -> no insert, editedAt unchanged.
+    let allInvalid = try excerptDB.addLiveCues(
+        cueIDs: [999_999, orphanCueID],
+        toListID: list.id
+    )
+    #expect(allInvalid.insertedCueIDs.isEmpty)
+    #expect(allInvalid.skippedDuplicateCueIDs.isEmpty)
+    #expect(allInvalid.missingCueIDs == [999_999, orphanCueID])
+    #expect(try excerptDB.excerptList(id: list.id)?.editedAt == initialEditedAt)
+
+    // Mixed valid + missing + duplicate input -> inserts only live cues in first-seen order.
+    let firstInsert = try excerptDB.addLiveCues(
+        cueIDs: [c3, 999_999, c1, c3, orphanCueID, c2],
+        toListID: list.id
+    )
+    #expect(firstInsert.insertedCueIDs == [c3, c1, c2])
+    #expect(firstInsert.skippedDuplicateCueIDs.isEmpty)
+    #expect(firstInsert.missingCueIDs == [999_999, orphanCueID])
+
+    let editedAtAfterFirstInsert = try #require(try excerptDB.excerptList(id: list.id)?.editedAt)
+    #expect(editedAtAfterFirstInsert > initialEditedAt)
+
+    let snapshotAfterFirst = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    #expect(snapshotAfterFirst.relations(for: .earliestDateAdded).map(\.cueID) == [c3, c1, c2])
+    #expect(snapshotAfterFirst.relations(for: .latestDateAdded).map(\.cueID) == [c2, c1, c3])
+
+    // Single already-existing valid cue mixed with missing ID -> singular duplicate count, editedAt unchanged.
+    let singleDuplicate = try excerptDB.addLiveCues(
+        cueIDs: [c1, 888_888, c1],
+        toListID: list.id
+    )
+    #expect(singleDuplicate.insertedCueIDs.isEmpty)
+    #expect(singleDuplicate.skippedDuplicateCueIDs == [c1])
+    #expect(try excerptDB.excerptList(id: list.id)?.editedAt == editedAtAfterFirstInsert)
+
+    // Multiple already-existing valid cues -> plural duplicate count, editedAt unchanged.
+    let multipleDuplicates = try excerptDB.addLiveCues(
+        cueIDs: [c2, c3],
+        toListID: list.id
+    )
+    #expect(multipleDuplicates.insertedCueIDs.isEmpty)
+    #expect(multipleDuplicates.skippedDuplicateCueIDs == [c2, c3])
+    #expect(try excerptDB.excerptList(id: list.id)?.editedAt == editedAtAfterFirstInsert)
+
+    // Partial duplicates + partial new -> skips existing without changing their order, appends new in order.
+    let partialInsert = try excerptDB.addLiveCues(
+        cueIDs: [c2, c5, c1, c4],
+        toListID: list.id
+    )
+    #expect(partialInsert.insertedCueIDs == [c5, c4])
+    #expect(partialInsert.skippedDuplicateCueIDs == [c2, c1])
+
+    let editedAtAfterSecondInsert = try #require(try excerptDB.excerptList(id: list.id)?.editedAt)
+    #expect(editedAtAfterSecondInsert > editedAtAfterFirstInsert)
+
+    let snapshotAfterSecond = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    #expect(snapshotAfterSecond.relations(for: .earliestDateAdded).map(\.cueID) == [c3, c1, c2, c5, c4])
+    #expect(snapshotAfterSecond.relations(for: .latestDateAdded).map(\.cueID) == [c4, c5, c2, c1, c3])
+}
+
+@Test
+func addLiveCuesPreservesInputOrderAcrossMultipleInsertBatches() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+
+    let cueCount = 265 // exceeds 250-row multi-row INSERT batch size
+    let subtitleFile = URL(fileURLWithPath: "/Media/BatchOrder/EP01.srt")
+    let videoFile = URL(fileURLWithPath: "/Media/BatchOrder/EP01.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: subtitleFile,
+        videoFile: videoFile,
+        entries: (1...cueCount).map { index in
+            let startMS = index * 1_000
+            return SubtitleEntry(
+                sequenceNumber: index,
+                startTimecode: String(format: "00:%02d:%02d,000", (index / 60), (index % 60)),
+                endTimecode: String(format: "00:%02d:%02d,500", (index / 60), (index % 60)),
+                startMilliseconds: startMS,
+                endMilliseconds: startMS + 500,
+                text: "batchcue-\(index)"
+            )
+        }
+    )
+
+    let searchResults = try SearchDatabase(path: databaseURL)
+        .searchPage("batchcue-", limit: cueCount + 10, cursor: .start).results
+    #expect(searchResults.count == cueCount)
+
+    // Interleave reversed halves so input order differs sharply from primary-key order.
+    let allIDs = searchResults.map(\.entryID)
+    let expectedOrder = Array(allIDs.reversed().enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element))
+        + Array(allIDs.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map(\.element))
+    #expect(expectedOrder.count == cueCount)
+
+    let list = try excerptDB.createExcerptList(name: "Multi Batch")
+    let result = try excerptDB.addLiveCues(cueIDs: expectedOrder, toListID: list.id)
+    #expect(result.insertedCueIDs == expectedOrder)
+
+    let snapshot = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    #expect(snapshot.relations(for: .earliestDateAdded).map(\.cueID) == expectedOrder)
+    #expect(snapshot.relations(for: .latestDateAdded).map(\.cueID) == Array(expectedOrder.reversed()))
+}

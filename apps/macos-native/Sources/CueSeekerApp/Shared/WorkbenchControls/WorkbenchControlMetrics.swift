@@ -143,6 +143,8 @@ enum WorkbenchControlMetrics {
             - redesignSpacing2
             - (label + redesignSpacing2)
     }()
+    /// Default Text Area height inside the Excerpt "Add Cues" dialog.
+    static let redesignAddCuesTextAreaHeight: CGFloat = 200
     /// --font-size-dialog-title: 20px. The cap-line give-back below is derived from it, so
     /// the two must stay together.
     static let redesignDialogTitleFontSize: CGFloat = 20

@@ -370,6 +370,18 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
+            if let session = listEditorDialog.addCuesSession {
+                ExcerptAddCuesDialog(
+                    session: session,
+                    onConfirm: {
+                        excerptStore.confirmAddCues(session)
+                    },
+                    onClose: excerptStore.closeAddCuesDialog
+                )
+                .environment(\.workbenchDialogID, .excerptAddCues)
+                .workbenchDialog()
+            }
+
             if let session = libraryDialogs.renameSession {
                 LibraryRenameDialog(
                     session: session,
@@ -471,6 +483,9 @@ private struct ContentDialogLayerHost: View {
         }
         if let session = listEditorDialog.session {
             ids.append("excerpt_list_editor:\(session.id)")
+        }
+        if let session = listEditorDialog.addCuesSession {
+            ids.append("excerpt_add_cues:\(session.id)")
         }
         if let session = libraryDialogs.renameSession {
             ids.append("rename:\(session.id)")

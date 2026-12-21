@@ -227,11 +227,23 @@
 "excerpt.validation.name_too_long" = "摘錄集名稱不能超過 30 個字元。";
 "excerpt.validation.description_too_long" = "描述不能超過 100 個字元。";
 "excerpt.validation.name_taken" = "已有同名的摘錄集。";
+"excerpt.add_cues" = "加入台詞";
+"excerpt.add_cues.label" = "輸入台詞的深度連結";
+"excerpt.add_cues.placeholder" = "貼上包含 cueseeker://cue?id=... 的連結、文字或表格";
+"excerpt.add_cues.confirm" = "加入";
+"excerpt.add_cues.adding" = "加入中";
+"excerpt.add_cues.error.no_valid_links" = "未偵測到符合格式的台詞深度連結。";
+"excerpt.add_cues.error.no_matching_cues" = "未在目前媒體庫中找到對應的台詞。";
+"excerpt.add_cues.error.already_exists.one" = "此台詞已存在於目前摘錄集中。";
+"excerpt.add_cues.error.already_exists.other" = "這些台詞皆已存在於目前摘錄集中。";
+"excerpt.add_cues.error.database_failed" = "無法更新資料庫。";
 
 /* Toast */
 "toast.excerpt.moved" = "已移動至「%@」";
 "toast.excerpt.saved" = "已儲存至「%@」";
 "toast.excerpt.duplicated" = "已複製至「%@」";
+"toast.excerpt.cues_added.one" = "已加入 1 條台詞";
+"toast.excerpt.cues_added.other" = "已加入 %d 條台詞";
 "toast.excerpt.destination_unavailable" = "「%@」已不存在";
 "toast.excerpt.move_failed" = "移動台詞時發生錯誤";
 "toast.excerpt.save_failed" = "儲存至「%@」時發生錯誤";

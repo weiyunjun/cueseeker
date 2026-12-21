@@ -158,34 +158,108 @@ public final class ExcerptDatabase: @unchecked Sendable {
                     skippedDuplicateCueIDs: skippedDuplicateCueIDs
                 )
             }
-            let createdAtText = ISO8601DateFormatter().string(from: createdAt ?? Date())
-            for start in stride(from: 0, to: insertedCueIDs.count, by: 250) {
-                let batch = insertedCueIDs[start..<min(start + 250, insertedCueIDs.count)]
-                let valuesSQL = batch.map { _ in "(?, ?, ?)" }.joined(separator: ", ")
-                let statement = try database.prepare(
-                    """
-                    INSERT INTO excerpts(list_id, cue_id, created_at)
-                    VALUES \(valuesSQL)
-                    ON CONFLICT(list_id, cue_id) DO NOTHING;
-                    """
-                )
-                for (offset, cueID) in batch.enumerated() {
-                    let base = Int32(offset * 3)
-                    try statement.bind(listID, at: base + 1)
-                    try statement.bind(cueID, at: base + 2)
-                    try statement.bind(createdAtText, at: base + 3)
-                }
-                try statement.run()
-            }
-            try touchExcerptListEditedAt(
-                listID: listID,
-                explicitDate: createdAt
+            try insertExcerpts(
+                insertedCueIDs,
+                intoListID: listID,
+                createdAt: createdAt
             )
             return ExcerptBatchSaveResult(
                 insertedCueIDs: insertedCueIDs,
                 skippedDuplicateCueIDs: skippedDuplicateCueIDs
             )
         }
+    }
+
+    /// Atomically verifies target list existence, live library membership
+    /// (same criteria as `CueContentDatabase.liveCueIDs(among:)`), and existing
+    /// list membership within one `BEGIN IMMEDIATE` transaction, then inserts
+    /// only new live cues in first-seen order and updates `edited_at` only when
+    /// at least one cue is inserted.
+    @discardableResult
+    public func addLiveCues(
+        cueIDs: [Int64],
+        toListID listID: Int64,
+        createdAt: Date? = nil
+    ) throws -> ExcerptAddCuesResult {
+        var seen = Set<Int64>()
+        let orderedCueIDs = cueIDs.filter { $0 > 0 && seen.insert($0).inserted }
+        return try database.withImmediateTransaction {
+            guard try excerptList(id: listID) != nil else {
+                throw ExcerptListMutationError.listNotFound
+            }
+            guard !orderedCueIDs.isEmpty else {
+                return ExcerptAddCuesResult()
+            }
+            let liveIDs = try liveCueIDs(among: orderedCueIDs)
+            let validCueIDs = orderedCueIDs.filter { liveIDs.contains($0) }
+            let missingCueIDs = orderedCueIDs.filter { !liveIDs.contains($0) }
+            guard !validCueIDs.isEmpty else {
+                return ExcerptAddCuesResult(missingCueIDs: missingCueIDs)
+            }
+            let existing = try existingCueIDs(inListID: listID, among: validCueIDs)
+            let insertedCueIDs = validCueIDs.filter { !existing.contains($0) }
+            let skippedDuplicateCueIDs = validCueIDs.filter { existing.contains($0) }
+            if !insertedCueIDs.isEmpty {
+                try insertExcerpts(insertedCueIDs, intoListID: listID, createdAt: createdAt)
+            }
+            return ExcerptAddCuesResult(
+                insertedCueIDs: insertedCueIDs,
+                skippedDuplicateCueIDs: skippedDuplicateCueIDs,
+                missingCueIDs: missingCueIDs
+            )
+        }
+    }
+
+    private func insertExcerpts(
+        _ cueIDs: [Int64],
+        intoListID listID: Int64,
+        createdAt: Date?
+    ) throws {
+        let createdAtText = ISO8601DateFormatter().string(from: createdAt ?? Date())
+        for start in stride(from: 0, to: cueIDs.count, by: 250) {
+            let batch = cueIDs[start..<min(start + 250, cueIDs.count)]
+            let valuesSQL = batch.map { _ in "(?, ?, ?)" }.joined(separator: ", ")
+            let statement = try database.prepare(
+                """
+                INSERT INTO excerpts(list_id, cue_id, created_at)
+                VALUES \(valuesSQL)
+                ON CONFLICT(list_id, cue_id) DO NOTHING;
+                """
+            )
+            for (offset, cueID) in batch.enumerated() {
+                let base = Int32(offset * 3)
+                try statement.bind(listID, at: base + 1)
+                try statement.bind(cueID, at: base + 2)
+                try statement.bind(createdAtText, at: base + 3)
+            }
+            try statement.run()
+        }
+        try touchExcerptListEditedAt(
+            listID: listID,
+            explicitDate: createdAt
+        )
+    }
+
+    private func liveCueIDs(among cueIDs: [Int64]) throws -> Set<Int64> {
+        let uniqueCueIDs = Array(Set(cueIDs.filter { $0 > 0 }))
+        var liveCueIDs = Set<Int64>()
+        try database.forEachBatch(of: uniqueCueIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT l.id
+                FROM subtitle_cue_lines l
+                JOIN subtitle_files sf ON sf.id = l.subtitle_file_id
+                JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+                JOIN video_files vf ON vf.id = m.video_file_id
+                WHERE l.id IN (\(placeholders));
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                liveCueIDs.insert(statement.int64Column(0))
+            }
+        }
+        return liveCueIDs
     }
 
     public func excerpt(

@@ -4,6 +4,7 @@ import SwiftUI
 struct WorkbenchTextAreaInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    var autofocus: Bool = false
     var isDialogField: Bool = false
     let onFocusChange: (Bool) -> Void
     var onBindContainerView: ((WorkbenchTextAreaContainerView) -> Void)? = nil
@@ -32,7 +33,8 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         view.configure(
             placeholder: placeholder,
             interfaceLayer: resolvedInterfaceLayer,
-            isEnabled: isEnabled
+            isEnabled: isEnabled,
+            autofocus: autofocus
         )
         context.coordinator.applyExternalText(text, to: view)
         onBindContainerView?(view)
@@ -47,7 +49,8 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         nsView.configure(
             placeholder: placeholder,
             interfaceLayer: resolvedInterfaceLayer,
-            isEnabled: isEnabled
+            isEnabled: isEnabled,
+            autofocus: autofocus
         )
         onBindContainerView?(nsView)
         if nsView.shouldApplyExternalText(text) {
@@ -125,9 +128,12 @@ final class WorkbenchTextAreaContainerView: NSView {
         }
     }
 
+    private enum InitialAutofocusState { case idle, pending, scheduled, done }
+
     private let scrollView = NSScrollView()
     private let scrollbarView = WorkbenchTextAreaScrollbarView()
     private var isUpdatingDocumentSize = false
+    private var initialAutofocusState: InitialAutofocusState = .idle
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -160,6 +166,11 @@ final class WorkbenchTextAreaContainerView: NSView {
         super.scrollWheel(with: event)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        scheduleInitialAutofocusIfNeeded()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyColors(isEnabled: textView.isEditable)
@@ -168,7 +179,8 @@ final class WorkbenchTextAreaContainerView: NSView {
     func configure(
         placeholder: String,
         interfaceLayer: InterfaceLayer,
-        isEnabled: Bool
+        isEnabled: Bool,
+        autofocus: Bool = false
     ) {
         if self.interfaceLayer != interfaceLayer {
             self.interfaceLayer = interfaceLayer
@@ -176,10 +188,22 @@ final class WorkbenchTextAreaContainerView: NSView {
         if textView.placeholder != placeholder {
             textView.placeholder = placeholder
         }
+        if autofocus, initialAutofocusState == .idle {
+            initialAutofocusState = .pending
+        } else if !autofocus, initialAutofocusState == .pending {
+            initialAutofocusState = .idle
+        }
         if textView.isEditable != isEnabled || textView.isSelectable != isEnabled {
+            if !isEnabled {
+                initialAutofocusState = .done
+                resignTextViewIfFirstResponder()
+            }
             textView.isEditable = isEnabled
             textView.isSelectable = isEnabled
             applyColors(isEnabled: isEnabled)
+        }
+        if isEnabled {
+            scheduleInitialAutofocusIfNeeded()
         }
     }
 
@@ -211,12 +235,45 @@ final class WorkbenchTextAreaContainerView: NSView {
     }
 
     func focusTextViewIfPossible() {
-        guard let window,
+        guard textView.isEditable,
+              let window,
               window.firstResponder !== textView
         else {
             return
         }
         window.makeFirstResponder(textView)
+    }
+
+    private func resignTextViewIfFirstResponder() {
+        guard isTextViewFirstResponder else {
+            return
+        }
+        if textView.hasMarkedText() {
+            WorkbenchSingleLineInputSupport.discardMarkedText(in: textView)
+        }
+        _ = window?.makeFirstResponder(nil)
+        textView.needsDisplay = true
+    }
+
+    private func scheduleInitialAutofocusIfNeeded() {
+        guard initialAutofocusState == .pending, window != nil, textView.isEditable else {
+            return
+        }
+        initialAutofocusState = .scheduled
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.initialAutofocusState == .scheduled else { return }
+                self.initialAutofocusState = .done
+                guard let window = self.window,
+                      window.isKeyWindow,
+                      self.textView.isEditable,
+                      !self.isHiddenOrHasHiddenAncestor
+                else {
+                    return
+                }
+                self.focusTextViewIfPossible()
+            }
+        }
     }
 
     func focusFromAccessibility(selectsAll: Bool) {

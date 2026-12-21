@@ -76,6 +76,13 @@ enum ExcerptToastRequest {
         succeeded("excerpt.duplicate.succeeded", L("toast.excerpt.duplicated", listName))
     }
 
+    static func addCuesSucceeded(count: Int) -> ToastRequest {
+        let message = count == 1
+            ? L("toast.excerpt.cues_added.one")
+            : L("toast.excerpt.cues_added.other", count)
+        return succeeded("excerpt.add_cues.succeeded", message)
+    }
+
     static func destinationUnavailable(listName: String) -> ToastRequest {
         alert(
             "excerpt.destination.unavailable",

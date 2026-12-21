@@ -27,9 +27,11 @@ final class ExcerptStore: ObservableObject {
     private var isTableProjectionResponseActive = true
     private var pendingCueContentChange: CueContentStoreChange?
     var needsReloadAfterIndexedContentMutation = false
+    var indexedContentMutationGeneration = 0
     var pendingContentRemovalFolders: [URL] = []
     var listCoverImportTask: Task<Void, Never>?
     var listSaveTask: Task<Void, Never>?
+    var addCuesTask: Task<Void, Never>?
     var listOverviewTask: Task<Void, Never>?
     var tableRowsTask: Task<Void, Never>?
     var mutationTask: Task<Void, Never>?
@@ -67,6 +69,10 @@ final class ExcerptStore: ObservableObject {
     var listEditorSession: ExcerptListEditorSession? {
         get { listEditorDialog.session }
         set { listEditorDialog.session = newValue }
+    }
+    var addCuesSession: ExcerptAddCuesSession? {
+        get { listEditorDialog.addCuesSession }
+        set { listEditorDialog.addCuesSession = newValue }
     }
     var selectedExcerpt: Excerpt? {
         didSet {
@@ -943,6 +949,7 @@ struct ExcerptFacetDialogState: Equatable {
 @MainActor
 final class ExcerptListEditorDialogCenter: ObservableObject {
     @Published var session: ExcerptListEditorSession?
+    @Published var addCuesSession: ExcerptAddCuesSession?
 }
 
 @MainActor

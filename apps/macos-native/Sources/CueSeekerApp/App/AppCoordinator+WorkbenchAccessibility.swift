@@ -16,6 +16,7 @@ extension AppCoordinator {
         if library.fileDetailSession != nil { return .fileDetail }
         if let remote = library.dialogs.remoteFolderSession { return remote.accessibilityDialogID }
         if library.renameSession != nil { return .rename }
+        if excerpt.addCuesSession != nil { return .excerptAddCues }
         if excerpt.listEditorSession != nil { return .excerptListEditor }
         if library.coverEditingSession != nil { return .editCover }
         return nil
@@ -328,6 +329,9 @@ extension AppCoordinator {
         case .rename:
             guard library.renameSession?.isSubmitting != true else { return false }
             library.dialogs.closeRenameDialog()
+        case .excerptAddCues:
+            guard excerpt.addCuesSession?.isSubmitting != true else { return false }
+            excerpt.closeAddCuesDialog()
         case .excerptListEditor:
             guard excerpt.listEditorSession?.isSaving != true else { return false }
             excerpt.closeExcerptListEditor()

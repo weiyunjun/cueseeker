@@ -17,6 +17,7 @@ enum SchemaWorkbenchSelectionActionID: String, Hashable {
 enum WorkbenchDialogAccessibilityID: String, Equatable, Hashable {
     case editCover = "editCover"
     case excerptListEditor = "excerptListEditor"
+    case excerptAddCues = "excerptAddCues"
     case rename = "rename"
     case webdav = "webdav"
     case smb = "smb"
@@ -84,6 +85,9 @@ enum AccessibilityNodeID {
     static let ankiLocation = "anki.location"
     static let renameNewName = "rename.newName"
     static let renameConfirm = "rename.confirm"
+    static let excerptAddCuesInput = "excerptAddCues.input"
+    static let excerptAddCuesCancel = "excerptAddCues.cancel"
+    static let excerptAddCuesConfirm = "excerptAddCues.confirm"
     static func remoteFolderCard(_ itemID: String) -> String { "remote.folder.card.\(itemID)" }
     static func remoteFolderEnter(_ itemID: String) -> String { "remote.folder.enter.\(itemID)" }
     static func taskCard(_ cardID: String) -> String { "task.card.\(cardID)" }
