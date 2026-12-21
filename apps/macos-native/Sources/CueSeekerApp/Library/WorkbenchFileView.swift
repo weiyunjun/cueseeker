@@ -245,11 +245,9 @@ struct WorkbenchFileView: View {
         .overlay(alignment: .bottom) {
             if indexing.showsFileZeroFolderStatusIndicator {
                 statusIndicator
-                    .alignmentGuide(.bottom) { dimensions in
-                        dimensions[.top] - WorkbenchControlMetrics.redesignSpacing3
-                    }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("file-empty-status-slot")
+                    .offset(y: WorkbenchControlMetrics.redesignSpacing3 + WorkbenchControlMetrics.redesignHeight)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
