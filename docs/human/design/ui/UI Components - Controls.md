@@ -290,7 +290,7 @@
 
 - Default
 - Empty
-  - 触发：快捷键已清空
+  - 触发：快捷键默认无绑定或已清空
 - Hover
   - Background：`--color-bg-hover`
   - 内部 Keycap 一并切换到 Hover

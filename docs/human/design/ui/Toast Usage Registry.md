@@ -173,6 +173,17 @@
 - 出现位置：App Center
 - 动画：Default
 
+### 没有可用的摘录集
+- 英文：No Available Excerpt Lists
+- 简体中文：没有可用的摘录集
+- 繁体中文：沒有可用的摘錄集
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：excerpt.no_available_lists
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：在纯视频播放页台词队列播放中按下 `Quick Save to Excerpt List` 快捷键，当前队列台词仍在媒体库中但摘录集总数为 `0` 时拦截保存、不弹出新建弹窗并触发此提示。
+
 ---
 
 ## 三、媒体库边界拦截（Library Interception Toast）
@@ -382,7 +393,7 @@
 - Scenario ID：playback.feedback.not_in_library
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：在 Playback Overlay 或 Command Panel 中，当所属视频已从媒体库移除，用户尝试保存到摘录或执行 `Copy Cue Deep Link` / `Copy Cue Group Deep Link` 时触发拦截。
+- 说明：在 Playback Overlay 或 Command Panel 中，当所属视频已从媒体库移除，用户尝试保存到摘录或执行 `Copy Cue Deep Link` / `Copy Cue Group Deep Link` 时触发拦截；在纯视频播放页台词队列播放中按下 `Quick Save to Excerpt List` 快捷键且当前队列台词已不在媒体库中时同样触发此拦截。
 
 ---
 

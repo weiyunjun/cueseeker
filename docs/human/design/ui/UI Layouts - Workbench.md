@@ -299,7 +299,7 @@
 #### Row
 
 1. 功能名称
-2. Restore Default：当前为默认键时不显示
+2. Restore Default：当前为默认状态（含默认无键位的空状态）时不显示
 3. Shortcut Field
 
 #### Layout
