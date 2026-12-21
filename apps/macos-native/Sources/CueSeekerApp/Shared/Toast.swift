@@ -108,6 +108,10 @@ enum ExcerptToastRequest {
             L("toast.excerpt.already_exists", listName)
         )
     }
+
+    static var noAvailableLists: ToastRequest {
+        alert("excerpt.no_available_lists", L("toast.excerpt.no_available_lists"))
+    }
 }
 
 enum TableToastRequest {

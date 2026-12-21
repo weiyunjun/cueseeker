@@ -478,4 +478,341 @@ func playbackOverlayCommandPanelUnboundKeysAndShiftModifiersReturnUnhandled() th
         menuSession.close()
     }
 }
+
+@MainActor
+@Test
+func quickSaveToExcerptInSearchExcerptAndDeepLinkQueuePlaybackFollowsSortSeekAndGuards() async throws {
+    try await withQuickSavePlaybackApp { app, database in
+        let excerptDB = try #require(app.excerpt.database)
+        let listA = try excerptDB.createExcerptList(name: "Alpha List")
+        let listB = try excerptDB.createExcerptList(name: "Beta List")
+        let results = try indexQuickSaveCues(in: database, databaseURL: app.databaseURL)
+        let cue1 = results[0]
+        let cue2 = results[1]
+
+        // Bind S to Quick Save to Excerpt List (no conflict with Save to Excerpt List).
+        app.settings.playbackShortcuts.set(
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S)),
+            for: .quickSaveToExcerpt
+        )
+
+        // Start Search queue playback on cue1 with overviewSearchDraft filtering out Beta List.
+        app.excerpt.overviewSortOrder = .latestEdited
+        app.excerpt.overviewSearchDraft = "Alpha"
+        app.search.replaceResultState(
+            results: results,
+            status: app.search.searchStatus,
+            totalCount: results.count,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: results.count,
+            knownFileCount: 1,
+            hasMore: false
+        )
+        app.openSearchResult(
+            cue1,
+            playbackSearchPromotion: PlaybackSearchPromotion(
+                query: "quick save",
+                scopePaths: [],
+                selectedOrdinal: 0
+            )
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackViewModel?.setVolume(0, showsFeedback: false)
+        app.playback.playbackStatus = .paused
+
+        // Pressing S saves cue1 to Beta List (first in latestEdited order despite search draft).
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        await app.excerpt.mutationTask?.value
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listB.name))
+        #expect(try excerptDB.excerpt(cueID: cue1.entryID, listID: listB.id) != nil)
+        #expect(try excerptDB.excerpt(cueID: cue1.entryID, listID: listA.id) == nil)
+        #expect(app.playback.playlistSource?.boundary.totalCount == results.count)
+
+        // Key repeat is silently consumed without firing another toast or save.
+        let toastCountAfterSave = app.toast.visibleItems.count
+        #expect(app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_S),
+            modifierFlagsRawValue: 0,
+            isRepeat: true
+        ))
+        #expect(app.toast.visibleItems.count == toastCountAfterSave)
+
+        // Pressing S again on the same cue warns already exists without modifying editedAt.
+        let editedAtBeforeDuplicate = try #require(try excerptDB.excerptList(id: listB.id)).editedAt
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.destinationAlreadyContainsCue(listName: listB.name))
+        #expect(try #require(try excerptDB.excerptList(id: listB.id)).editedAt == editedAtBeforeDuplicate)
+
+        // Seeking inside the video (or jumping to another cue's time via Overlay Current) still saves the queue cue (cue1).
+        app.excerpt.overviewSortOrder = .oldestCreated // Now Alpha List is first.
+        app.playback.playbackViewModel?.duration = 30
+        app.playback.playbackViewModel?.preparePresentationTransition(to: Double(cue2.startMilliseconds) / 1_000)
+        #expect(app.playback.playbackViewModel?.currentTime == Double(cue2.startMilliseconds) / 1_000)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        await app.excerpt.mutationTask?.value
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listA.name))
+        #expect(try excerptDB.excerpt(cueID: cue1.entryID, listID: listA.id) != nil)
+        #expect(try excerptDB.excerpt(cueID: cue2.entryID, listID: listA.id) == nil)
+
+        // Advancing queue to cue2 updates the target cue, and works even in missing-file black-screen (.loadFailed) state.
+        app.goNext()
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackStatus = .loadFailed
+        #expect(app.search.selectedSearchResult?.entryID == cue2.entryID)
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        await app.excerpt.mutationTask?.value
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listA.name))
+        #expect(try excerptDB.excerpt(cueID: cue2.entryID, listID: listA.id) != nil)
+
+        // Excerpt queue playback saves current queue cue to first destination list without altering playback queue.
+        app.excerpt.overviewSortOrder = .oldestEdited // Beta List has earlier editedAt than Alpha List.
+        let excerptCue2 = try #require(try excerptDB.excerpt(cueID: cue2.entryID, listID: listA.id))
+        app.openExcerpt(
+            excerptCue2,
+            cueID: cue2.entryID,
+            navigationCueIDs: [cue1.entryID, cue2.entryID],
+            sourceListID: listA.id,
+            sourceListName: listA.name,
+            playlistSelectedOrdinal: 1
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackStatus = .paused
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        await app.excerpt.mutationTask?.value
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listB.name))
+        #expect(try excerptDB.excerpt(cueID: cue2.entryID, listID: listB.id) != nil)
+        #expect(app.playback.playlistSource?.boundary.totalCount == 2)
+
+        // Deep Link single-cue queue playback saves the deep-linked cue.
+        let listC = try excerptDB.createExcerptList(name: "Gamma List")
+        _ = app.excerpt.upsertListSummary(listC)
+        app.excerpt.overviewSortOrder = .latestCreated // Gamma List is first.
+        app.openSearchResult(
+            cue2,
+            playlistSourceOverride: app.makeCueDeepLinkPlaybackPlaylistSource(result: cue2)
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackStatus = .paused
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        await app.excerpt.mutationTask?.value
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listC.name))
+        #expect(try excerptDB.excerpt(cueID: cue2.entryID, listID: listC.id) != nil)
+    }
+}
+
+@MainActor
+@Test
+func quickSaveToExcerptRejectsNonQueuePlaybackUpperLayersAndHandlesEmptyListsOrMissingCue() async throws {
+    try await withQuickSavePlaybackApp { app, database in
+        let excerptDB = try #require(app.excerpt.database)
+        let listA = try excerptDB.createExcerptList(name: "Only List")
+        let results = try indexQuickSaveCues(in: database, databaseURL: app.databaseURL)
+        let cue1 = results[0]
+
+        app.settings.playbackShortcuts.set(
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S)),
+            for: .quickSaveToExcerpt
+        )
+
+        // 1. Non-queue playback (Library video): returns false (system beep), no toast, no save.
+        let libraryVideo = LibraryVideo(
+            subtitleFileID: cue1.subtitleFileID,
+            videoPath: cue1.videoPath,
+            videoName: cue1.videoName,
+            duration: 30,
+            subtitlePath: cue1.subtitlePath,
+            subtitleFormat: cue1.subtitleFormat
+        )
+        app.openLibraryVideo(libraryVideo)
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackViewModel?.setVolume(0, showsFeedback: false)
+        app.playback.playbackStatus = .paused
+        #expect(!app.isCueQueuePlaybackActive)
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0, isRepeat: true))
+        #expect(app.toast.visibleItems.isEmpty)
+        #expect(try excerptDB.excerpts().isEmpty)
+
+        // Switch to Search queue playback for shielding and error-state checks.
+        app.openSearchResult(
+            cue1,
+            playlistSourceOverride: app.makeCueDeepLinkPlaybackPlaylistSource(result: cue1)
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        app.playback.playbackStatus = .paused
+
+        // 2. Timeline scrubbing consumes without saving.
+        app.playback.isTimelineScrubbing = true
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        app.playback.isTimelineScrubbing = false
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 3. Focused text input shields quick save.
+        let focusedInput = PlaybackKeyboardTextInputState(isEditableFocused: true, hasMarkedText: false)
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_S),
+            modifierFlagsRawValue: 0,
+            textInputState: focusedInput
+        ))
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 4. Open modal Dialog (Task Panel) shields quick save.
+        app.tasks.openPanel()
+        #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        app.tasks.closePanel()
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 5. Open Command Panel shields quick save.
+        #expect(app.presentPlaybackCommandPanel())
+        #expect(!app.handlePlaybackKeyDown(
+            keyCode: UInt16(kVK_ANSI_S),
+            modifierFlagsRawValue: 0,
+            textInputState: focusedInput
+        ))
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.toast.visibleItems.isEmpty)
+
+        // 6. Open Playback Overlay Current routes S to Save to Excerpt List menu instead of quick save.
+        let session = try #require(app.playback.beginSubtitleFocusSession(
+            openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+                source: SubtitleFocusSourceIdentity(
+                    subtitleFileID: cue1.subtitleFileID,
+                    videoPath: cue1.videoPath,
+                    subtitlePath: cue1.subtitlePath,
+                    subtitleFormat: cue1.subtitleFormat
+                ),
+                timestampMilliseconds: cue1.startMilliseconds,
+                wasPlaying: false
+            ),
+            availableModules: PlaybackOverlayModule.allCases
+        ))
+        #expect(session.publishInitialSnapshot(
+            SubtitleFocusSnapshot(
+                totalCount: 1,
+                selectedOrdinal: 0,
+                cues: [
+                    SubtitleFocusCue(
+                        id: cue1.entryID,
+                        cueGroupID: cue1.entryID,
+                        ordinal: 0,
+                        eventIndex: 0,
+                        displayOrder: 0,
+                        startMilliseconds: cue1.startMilliseconds,
+                        endMilliseconds: cue1.endMilliseconds,
+                        content: cue1.content
+                    ),
+                ]
+            ),
+            token: session.token
+        ))
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        #expect(app.playback.excerptDestinationMenu?.surface == .playbackOverlay)
+        #expect(app.toast.visibleItems.isEmpty)
+        #expect(try excerptDB.excerpts().isEmpty)
+        app.playback.closeExcerptDestinationMenu()
+        app.playback.releaseSubtitleFocusSession(session)
+
+        // 7. Blocking stage menu shields quick save (MenuGate swallows bare keys; no save or toast).
+        let stageMenu = app.interfaceLayers.menuGate.open(
+            MenuGate.Client(
+                owner: .playbackPage,
+                kind: .playerMoreMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _, _ in false },
+                dismiss: { _ in }
+            )
+        )
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        stageMenu.close()
+        #expect(app.toast.visibleItems.isEmpty)
+        #expect(try excerptDB.excerpts().isEmpty)
+
+        // 8. Controller buttons never trigger Quick Save to Excerpt List even when keyboard binds S.
+        #expect(app.playback.handlePlaybackControllerInput(.button(.north)))
+        #expect(app.toast.visibleItems.isEmpty)
+        #expect(try excerptDB.excerpts().isEmpty)
+
+        // 9. Zero excerpt lists shows No Available Excerpt Lists warning Toast without opening create dialog.
+        _ = app.deleteExcerptList(id: listA.id)
+        await app.excerpt.listSaveTask?.value
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.noAvailableLists)
+        #expect(app.excerpt.listEditorSession == nil)
+
+        // 10. Cue not in library takes priority over zero excerpt lists and shows Cue Not in Library Toast.
+        try database.replaceEntries(
+            subtitleFile: URL(fileURLWithPath: cue1.subtitlePath),
+            videoFile: URL(fileURLWithPath: cue1.videoPath),
+            entries: []
+        )
+        #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
+        #expect(app.toast.visibleItems.last?.request == PlaybackToastRequest.cueNotInLibrary)
+        #expect(app.excerpt.listEditorSession == nil)
+    }
+}
+
+@MainActor
+private func withQuickSavePlaybackApp(
+    _ body: @MainActor (AppCoordinator, IndexingDatabase) async throws -> Void
+) async throws {
+    let suiteName = "CueSeekerQuickSavePlaybackTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent(
+            "CueSeekerQuickSavePlaybackTests-\(UUID().uuidString)",
+            isDirectory: true
+        )
+    let databaseURL = fixtureRoot.appendingPathComponent("quick-save.sqlite")
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+    try FileManager.default.createDirectory(
+        at: fixtureRoot,
+        withIntermediateDirectories: true
+    )
+
+    _ = NSApplication.shared
+    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    app.playback.ensurePlayerInitialized()
+    app.playback.playbackViewModel?.setVolume(0, showsFeedback: false)
+    let database = try #require(app.indexingDatabase)
+    try await body(app, database)
+}
+
+private func indexQuickSaveCues(
+    in database: IndexingDatabase,
+    databaseURL: URL
+) throws -> [SubtitleSearchResult] {
+    try database.replaceEntries(
+        subtitleFile: URL(fileURLWithPath: "/Media/QuickSave.srt"),
+        videoFile: URL(fileURLWithPath: "/Media/QuickSave.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "quick save first cue"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:05,000",
+                endTimecode: "00:00:06,000",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_000,
+                text: "quick save second cue"
+            ),
+        ]
+    )
+    let results = try SearchDatabase(path: databaseURL)
+        .searchPage("quick save", limit: 10)
+        .results
+        .sorted { $0.startMilliseconds < $1.startMilliseconds }
+    #expect(results.count == 2)
+    return results
+}
 }

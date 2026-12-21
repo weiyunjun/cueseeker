@@ -249,6 +249,7 @@
 "toast.excerpt.save_failed" = "保存到“%@”出错";
 "toast.excerpt.duplicate_failed" = "复制台词出错";
 "toast.excerpt.already_exists" = "“%@”中已存在该台词";
+"toast.excerpt.no_available_lists" = "没有可用的摘录集";
 "toast.table.cue_text_copied" = "已复制台词文本";
 "toast.table.cue_group_text_copied" = "已复制台词组文本";
 "toast.table.cue_deep_link_copied" = "已复制台词深度链接";
@@ -464,6 +465,7 @@
 "settings.shortcuts.action.returnToWorkbench" = "返回工作台";
 "settings.shortcuts.action.openCommandPanel" = "打开命令面板";
 "settings.shortcuts.action.saveToExcerpt" = "保存到摘录集";
+"settings.shortcuts.action.quickSaveToExcerpt" = "快速保存到摘录集";
 "settings.shortcuts.action.openMoreMenu" = "打开更多菜单";
 "settings.shortcuts.action.revealInFinder" = "在访达中显示";
 "settings.shortcuts.action.copyCueText" = "复制台词文本";

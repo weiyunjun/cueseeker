@@ -249,6 +249,7 @@
 "toast.excerpt.save_failed" = "Couldn’t save to “%@”";
 "toast.excerpt.duplicate_failed" = "Couldn’t duplicate the cue";
 "toast.excerpt.already_exists" = "This cue already exists in “%@”";
+"toast.excerpt.no_available_lists" = "No Available Excerpt Lists";
 "toast.table.cue_text_copied" = "Cue Text Copied";
 "toast.table.cue_group_text_copied" = "Cue Group Text Copied";
 "toast.table.cue_deep_link_copied" = "Cue Deep Link Copied";
@@ -464,6 +465,7 @@
 "settings.shortcuts.action.returnToWorkbench" = "Return to Workbench";
 "settings.shortcuts.action.openCommandPanel" = "Open Command Panel";
 "settings.shortcuts.action.saveToExcerpt" = "Save to Excerpt List";
+"settings.shortcuts.action.quickSaveToExcerpt" = "Quick Save to Excerpt List";
 "settings.shortcuts.action.openMoreMenu" = "Open More Menu";
 "settings.shortcuts.action.revealInFinder" = "Reveal in Finder";
 "settings.shortcuts.action.copyCueText" = "Copy Cue Text";

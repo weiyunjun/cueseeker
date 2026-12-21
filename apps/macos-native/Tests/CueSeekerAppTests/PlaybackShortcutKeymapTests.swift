@@ -736,7 +736,10 @@ func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() throws {
 
     let overlayActions = PlaybackShortcutAction.allCases.filter { $0.group == .overlay }
     #expect(overlayActions.first == .openCommandPanel)
-    #expect(overlayActions.count == 16)
+    #expect(overlayActions.count == 17)
+    let saveToExcerptIndex = try #require(overlayActions.firstIndex(of: .saveToExcerpt))
+    #expect(overlayActions[saveToExcerptIndex + 1] == .quickSaveToExcerpt)
+    #expect(overlayActions[saveToExcerptIndex + 2] == .openMoreMenu)
     let copyDeepLinkIndex = try #require(overlayActions.firstIndex(of: .copyDeepLink))
     #expect(overlayActions[copyDeepLinkIndex + 1] == .copyCueGroupDeepLink)
     for action in overlayActions {
@@ -796,5 +799,99 @@ func shortcutGroupOrderingAndExactCrossSurfaceConflictsMatchSpec() throws {
     let restored = PlaybackShortcutStore(userDefaults: legacyDefaults)
     #expect(restored.keymap.effectiveKey(for: .copyDeepLink) == key(kVK_ANSI_L))
     #expect(restored.keymap.effectiveKey(for: .copyCueGroupDeepLink) == key(kVK_ANSI_D))
+}
+
+@MainActor
+@Test
+func quickSaveToExcerptDefaultsEmptyPersistsClearsAndOnlyConflictsOnPlaybackStage() throws {
+    let suiteName = "CueSeekerQuickSaveShortcutTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+    }
+
+    // Default state: nil key, default == true, playbackStage-only, no repeat, no hold freeze.
+    #expect(PlaybackShortcutAction.quickSaveToExcerpt.group == .overlay)
+    #expect(PlaybackShortcutAction.quickSaveToExcerpt.surfaces == .playbackStage)
+    #expect(PlaybackShortcutAction.quickSaveToExcerpt.defaultKey == nil)
+    #expect(!PlaybackShortcutAction.quickSaveToExcerpt.allowsKeyRepeat)
+    #expect(!PlaybackShortcutAction.quickSaveToExcerpt.supportsPlaybackHoldFreeze)
+
+    let store = PlaybackShortcutStore(userDefaults: userDefaults)
+    #expect(store.keymap.key(for: .quickSaveToExcerpt) == nil)
+    #expect(store.keymap.effectiveKey(for: .quickSaveToExcerpt) == nil)
+    #expect(store.keymap.isDefault(.quickSaveToExcerpt))
+    #expect(store.keymap.overrides.isEmpty)
+    #expect(store.keymap.conflicts(for: .quickSaveToExcerpt).isEmpty)
+
+    // Binding S conflicts neither with Save to Excerpt List nor Export Collage, and survives relaunch.
+    store.set(key(kVK_ANSI_S), for: .quickSaveToExcerpt)
+    #expect(!store.keymap.isDefault(.quickSaveToExcerpt))
+    #expect(store.keymap.key(for: .quickSaveToExcerpt) == key(kVK_ANSI_S))
+    #expect(store.keymap.effectiveKey(for: .quickSaveToExcerpt) == key(kVK_ANSI_S))
+    #expect(store.keymap.conflicts(for: .quickSaveToExcerpt).isEmpty)
+    #expect(store.keymap.conflicts(for: .saveToExcerpt).isEmpty)
+    #expect(store.keymap.conflicts(for: .exportCollage).isEmpty)
+    #expect(store.keymap.action(for: key(kVK_ANSI_S), in: .playbackStage) == .quickSaveToExcerpt)
+    #expect(store.keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCurrent) == .saveToExcerpt)
+    #expect(store.keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCuePlaylist) == .saveToExcerpt)
+    #expect(store.keymap.action(for: key(kVK_ANSI_S), in: .commandPanelSearch) == .saveToExcerpt)
+    #expect(store.keymap.action(for: key(kVK_ANSI_S), in: .playbackOverlayCollage) == .exportCollage)
+
+    let relaunched = PlaybackShortcutStore(userDefaults: userDefaults)
+    #expect(relaunched.keymap.key(for: .quickSaveToExcerpt) == key(kVK_ANSI_S))
+    #expect(!relaunched.keymap.isDefault(.quickSaveToExcerpt))
+
+    // Binding playback-stage keys (F, K, T) triggers bidirectional conflict and disables both sides.
+    for (conflictKey, conflictAction) in [
+        (key(kVK_ANSI_F), PlaybackShortcutAction.toggleFullscreen),
+        (key(kVK_ANSI_K), PlaybackShortcutAction.openCommandPanel),
+        (key(kVK_ANSI_T), PlaybackShortcutAction.openTasks),
+    ] {
+        relaunched.set(conflictKey, for: .quickSaveToExcerpt)
+        #expect(relaunched.keymap.conflicts(for: .quickSaveToExcerpt) == [conflictAction])
+        #expect(relaunched.keymap.conflicts(for: conflictAction) == [.quickSaveToExcerpt])
+        #expect(relaunched.keymap.effectiveKey(for: .quickSaveToExcerpt) == nil)
+        #expect(relaunched.keymap.effectiveKey(for: conflictAction) == nil)
+        #expect(relaunched.keymap.action(for: conflictKey, in: .playbackStage) == nil)
+    }
+
+    // Clearing via set(nil) returns to default empty state and removes override persistence.
+    relaunched.set(nil, for: .quickSaveToExcerpt)
+    #expect(relaunched.keymap.key(for: .quickSaveToExcerpt) == nil)
+    #expect(relaunched.keymap.isDefault(.quickSaveToExcerpt))
+    #expect(relaunched.keymap.overrides.isEmpty)
+    #expect(userDefaults.object(forKey: "playbackShortcutOverrides") == nil)
+
+    // Restore Default via reset also removes override persistence.
+    relaunched.set(key(kVK_ANSI_S), for: .quickSaveToExcerpt)
+    #expect(userDefaults.object(forKey: "playbackShortcutOverrides") != nil)
+    relaunched.reset(.quickSaveToExcerpt)
+    #expect(relaunched.keymap.key(for: .quickSaveToExcerpt) == nil)
+    #expect(relaunched.keymap.isDefault(.quickSaveToExcerpt))
+    #expect(relaunched.keymap.overrides.isEmpty)
+    #expect(userDefaults.object(forKey: "playbackShortcutOverrides") == nil)
+
+    // Explicit null entry in persisted overrides normalizes back to default empty state.
+    let explicitNullOverrides = try JSONEncoder().encode(["quickSaveToExcerpt": nil as PlaybackShortcutKey?])
+    userDefaults.set(explicitNullOverrides, forKey: "playbackShortcutOverrides")
+    let normalized = PlaybackShortcutStore(userDefaults: userDefaults)
+    #expect(normalized.keymap.key(for: .quickSaveToExcerpt) == nil)
+    #expect(normalized.keymap.isDefault(.quickSaveToExcerpt))
+    #expect(normalized.keymap.overrides.isEmpty)
+
+    // Playback-stage-only surfaces permit bare Return/arrows while still excluding reserved keys.
+    #expect(
+        PlaybackShortcutAction.quickSaveToExcerpt.recordedKey(
+            keyCode: UInt16(kVK_Return),
+            modifierFlags: []
+        ) == key(kVK_Return)
+    )
+    #expect(
+        PlaybackShortcutAction.quickSaveToExcerpt.recordedKey(
+            keyCode: UInt16(kVK_ANSI_W),
+            modifierFlags: .command
+        ) == nil
+    )
 }
 }

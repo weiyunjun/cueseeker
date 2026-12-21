@@ -249,6 +249,7 @@
 "toast.excerpt.save_failed" = "儲存至「%@」時發生錯誤";
 "toast.excerpt.duplicate_failed" = "複製台詞時發生錯誤";
 "toast.excerpt.already_exists" = "「%@」中已有此台詞";
+"toast.excerpt.no_available_lists" = "沒有可用的摘錄集";
 "toast.table.cue_text_copied" = "已拷貝台詞文字";
 "toast.table.cue_group_text_copied" = "已拷貝台詞組文字";
 "toast.table.cue_deep_link_copied" = "已拷貝台詞深度連結";
@@ -464,6 +465,7 @@
 "settings.shortcuts.action.returnToWorkbench" = "返回工作台";
 "settings.shortcuts.action.openCommandPanel" = "開啟指令面板";
 "settings.shortcuts.action.saveToExcerpt" = "儲存到摘錄集";
+"settings.shortcuts.action.quickSaveToExcerpt" = "快速儲存到摘錄集";
 "settings.shortcuts.action.openMoreMenu" = "開啟更多選單";
 "settings.shortcuts.action.revealInFinder" = "在 Finder 中顯示";
 "settings.shortcuts.action.copyCueText" = "拷貝台詞文字";

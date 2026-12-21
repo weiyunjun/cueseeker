@@ -830,6 +830,12 @@ extension PlaybackStore {
             return false
         }
 
+        if playbackShortcut == .quickSaveToExcerpt,
+           coordinator?.isCueQueuePlaybackActive != true
+        {
+            return false
+        }
+
         if isTimelineScrubbing {
             return true
         }
@@ -906,6 +912,8 @@ extension PlaybackStore {
         case .returnToWorkbench:
             coordinator?.returnToWorkbenchFromPlayback()
             return true
+        case .quickSaveToExcerpt:
+            return coordinator?.quickSaveCurrentCueToExcerptList() ?? false
         case .toggleSidebar, .navigateBack, .navigateForward, .previousTab,
              .nextTab, .openCommandPanel, .saveToExcerpt, .openMoreMenu,
              .revealInFinder, .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink,

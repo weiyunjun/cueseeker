@@ -272,6 +272,37 @@ extension AppCoordinator {
         openAdjacentExcerpt(direction: .next, isAutoSwitch: isAutoSwitch)
     }
 
+    @discardableResult
+    func quickSaveCurrentCueToExcerptList() -> Bool {
+        guard isCueQueuePlaybackActive else {
+            return false
+        }
+        let cueID: Int64? = switch activePlaybackSource {
+        case .search:
+            search.selectedSearchResult?.entryID
+        case .excerpt:
+            excerpt.selectedPlaybackCueID
+        case .library, .none:
+            nil
+        }
+        guard let cueID, isCueInLibrary(cueID) else {
+            toast.show(PlaybackToastRequest.cueNotInLibrary)
+            return true
+        }
+        excerpt.loadListOverviewSynchronouslyIfNeeded()
+        guard let destination = excerpt.destinationLists().first else {
+            toast.show(ExcerptToastRequest.noAvailableLists)
+            return true
+        }
+        _ = excerpt.saveExcerpt(
+            cueID: cueID,
+            toListID: destination.id,
+            listName: destination.title,
+            report: .toast
+        )
+        return true
+    }
+
     private func openAdjacentExcerpt(
         direction: SearchResultNavigationDirection,
         isAutoSwitch: Bool = false

@@ -396,6 +396,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case returnToWorkbench
     case openCommandPanel
     case saveToExcerpt
+    case quickSaveToExcerpt
     case openMoreMenu
     case revealInFinder
     case copyCueText
@@ -438,7 +439,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .toggleSidebar, .navigateBack, .navigateForward,
              .openTasks, .previousTab, .nextTab:
             .general
-        case .openCommandPanel, .saveToExcerpt, .openMoreMenu, .revealInFinder,
+        case .openCommandPanel, .saveToExcerpt, .quickSaveToExcerpt, .openMoreMenu, .revealInFinder,
              .copyCueText, .copyCueGroupText, .copyDeepLink, .copyCueGroupDeepLink, .getInfo,
              .editCover, .markAsFinished, .markAsUnwatched, .markAsWatching,
              .editExcerptList, .copyCollage, .exportCollage:
@@ -464,7 +465,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .playPause, .seekBackward, .seekForward, .volumeUp, .volumeDown,
              .toggleMute, .togglePlaybackSpeed, .speedUp, .speedDown,
              .previous, .next, .toggleSubtitles, .repeatCue, .copyScreenshot,
-             .toggleFullscreen, .openPlaybackOverlay, .returnToWorkbench:
+             .toggleFullscreen, .openPlaybackOverlay, .returnToWorkbench,
+             .quickSaveToExcerpt:
             .playbackStage
         case .saveToExcerpt, .copyCueText, .copyDeepLink:
             .allCueSurfaces
@@ -483,7 +485,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var defaultKey: PlaybackShortcutKey {
+    var defaultKey: PlaybackShortcutKey? {
         switch self {
         case .toggleSidebar:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_B), command: true)
@@ -535,6 +537,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
             PlaybackShortcutKey(keyCode: UInt16(kVK_Escape), command: true)
         case .saveToExcerpt:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S))
+        case .quickSaveToExcerpt:
+            nil
         case .openMoreMenu:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_M))
         case .revealInFinder:
@@ -678,7 +682,10 @@ struct PlaybackShortcutKeymap: Equatable, Sendable {
     static let defaults = PlaybackShortcutKeymap()
 
     func key(for action: PlaybackShortcutAction) -> PlaybackShortcutKey? {
-        overrides[action] ?? action.defaultKey
+        if let override = overrides[action] {
+            return override
+        }
+        return action.defaultKey
     }
 
     func isDefault(_ action: PlaybackShortcutAction) -> Bool {

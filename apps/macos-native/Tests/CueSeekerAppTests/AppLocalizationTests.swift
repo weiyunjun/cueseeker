@@ -910,6 +910,41 @@ struct AppLocalizationTests {
         }
     }
 
+    @MainActor
+    @Test
+    func quickSaveToExcerptActionAndNoAvailableListsToastTrilingualCopy() {
+        defer { AppLocalization.apply(.english) }
+
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["settings.shortcuts.action.quickSaveToExcerpt"] == "Quick Save to Excerpt List")
+        #expect(zhHans["settings.shortcuts.action.quickSaveToExcerpt"] == "快速保存到摘录集")
+        #expect(zhHant["settings.shortcuts.action.quickSaveToExcerpt"] == "快速儲存到摘錄集")
+
+        #expect(en["toast.excerpt.no_available_lists"] == "No Available Excerpt Lists")
+        #expect(zhHans["toast.excerpt.no_available_lists"] == "没有可用的摘录集")
+        #expect(zhHant["toast.excerpt.no_available_lists"] == "沒有可用的摘錄集")
+
+        let cases: [(AppLanguage, actionTitle: String, emptyListsToast: String)] = [
+            (.english, "Quick Save to Excerpt List", "No Available Excerpt Lists"),
+            (.simplifiedChinese, "快速保存到摘录集", "没有可用的摘录集"),
+            (.traditionalChinese, "快速儲存到摘錄集", "沒有可用的摘錄集"),
+        ]
+        for entry in cases {
+            AppLocalization.apply(entry.0)
+            #expect(PlaybackShortcutAction.quickSaveToExcerpt.title == entry.actionTitle)
+            let toast = ExcerptToastRequest.noAvailableLists
+            #expect(toast.scenarioID == "excerpt.no_available_lists")
+            #expect(toast.message == entry.emptyListsToast)
+            #expect(toast.icon == .warning)
+            #expect(toast.duration == ToastDuration.alert)
+            #expect(!toast.message.hasSuffix("."))
+            #expect(!toast.message.hasSuffix("。"))
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

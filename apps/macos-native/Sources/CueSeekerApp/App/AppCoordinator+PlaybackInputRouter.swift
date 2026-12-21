@@ -46,7 +46,7 @@ extension AppCoordinator {
         let isPlaybackInterfaceVisible = currentPlaybackVideoPath != nil
             || playback.playbackFullscreenManager.isFullscreen
 
-        guard isPlaybackInterfaceVisible else {
+        guard isPlaybackInterfaceVisible, !hasOpenMainWindowModalDialog else {
             return false
         }
 
