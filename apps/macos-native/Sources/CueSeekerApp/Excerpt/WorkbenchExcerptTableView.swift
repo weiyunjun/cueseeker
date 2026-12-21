@@ -290,9 +290,8 @@ private struct WorkbenchExcerptTableContent: View {
                     appState.openExcerptListPlayback(summary)
                 },
                 secondaryAction: CoverSummarySecondaryAction(
+                    title: L("excerpt.add_cues"),
                     icon: .plus,
-                    tooltipScenarioID: "cover_summary.excerpt.add_cues",
-                    tooltipLabel: L("excerpt.add_cues"),
                     action: {
                         excerptStore.beginAddingCues(toListID: summary.id)
                     }

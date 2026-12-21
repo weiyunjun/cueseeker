@@ -284,16 +284,6 @@ struct WorkbenchFormTextArea: View {
                 cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
             )
         }
-        .onChange(of: isEnabled) { enabled in
-            if !enabled, isFocused {
-                isFocused = false
-                workbenchAccessibility?.syncTextInputActive(
-                    accessibilityNodeID,
-                    in: accessibilityScope,
-                    isActive: false
-                )
-            }
-        }
         .onDisappear {
             workbenchAccessibility?.unregisterTextInput(
                 accessibilityNodeID,

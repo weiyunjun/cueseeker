@@ -72,6 +72,13 @@ public final class CueContentDatabase: @unchecked Sendable {
     /// database with an Index, Add Folder or Remove Folder, whether or not
     /// their files are still on disk.
     public func liveCueIDs(among cueIDs: [Int64]) throws -> Set<Int64> {
+        try Self.liveCueIDs(among: cueIDs, on: database)
+    }
+
+    static func liveCueIDs(
+        among cueIDs: [Int64],
+        on database: SQLiteDatabase
+    ) throws -> Set<Int64> {
         let uniqueCueIDs = Array(Set(cueIDs.filter { $0 > 0 }))
         var liveCueIDs = Set<Int64>()
         try database.forEachBatch(of: uniqueCueIDs) { batch, placeholders in

@@ -190,7 +190,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             guard !orderedCueIDs.isEmpty else {
                 return ExcerptAddCuesResult()
             }
-            let liveIDs = try liveCueIDs(among: orderedCueIDs)
+            let liveIDs = try CueContentDatabase.liveCueIDs(among: orderedCueIDs, on: database)
             let validCueIDs = orderedCueIDs.filter { liveIDs.contains($0) }
             let missingCueIDs = orderedCueIDs.filter { !liveIDs.contains($0) }
             guard !validCueIDs.isEmpty else {
@@ -238,28 +238,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
             listID: listID,
             explicitDate: createdAt
         )
-    }
-
-    private func liveCueIDs(among cueIDs: [Int64]) throws -> Set<Int64> {
-        let uniqueCueIDs = Array(Set(cueIDs.filter { $0 > 0 }))
-        var liveCueIDs = Set<Int64>()
-        try database.forEachBatch(of: uniqueCueIDs) { batch, placeholders in
-            let statement = try database.prepare(
-                """
-                SELECT l.id
-                FROM subtitle_cue_lines l
-                JOIN subtitle_files sf ON sf.id = l.subtitle_file_id
-                JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-                JOIN video_files vf ON vf.id = m.video_file_id
-                WHERE l.id IN (\(placeholders));
-                """
-            )
-            try statement.bindValues(batch)
-            while try statement.step() {
-                liveCueIDs.insert(statement.int64Column(0))
-            }
-        }
-        return liveCueIDs
     }
 
     public func excerpt(

@@ -33,9 +33,11 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         view.configure(
             placeholder: placeholder,
             interfaceLayer: resolvedInterfaceLayer,
-            isEnabled: isEnabled,
-            autofocus: autofocus
+            isEnabled: isEnabled
         )
+        if autofocus {
+            view.requestInitialAutofocus()
+        }
         context.coordinator.applyExternalText(text, to: view)
         onBindContainerView?(view)
         return view
@@ -49,8 +51,7 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         nsView.configure(
             placeholder: placeholder,
             interfaceLayer: resolvedInterfaceLayer,
-            isEnabled: isEnabled,
-            autofocus: autofocus
+            isEnabled: isEnabled
         )
         onBindContainerView?(nsView)
         if nsView.shouldApplyExternalText(text) {
@@ -128,12 +129,10 @@ final class WorkbenchTextAreaContainerView: NSView {
         }
     }
 
-    private enum InitialAutofocusState { case idle, pending, scheduled, done }
-
     private let scrollView = NSScrollView()
     private let scrollbarView = WorkbenchTextAreaScrollbarView()
     private var isUpdatingDocumentSize = false
-    private var initialAutofocusState: InitialAutofocusState = .idle
+    private var pendingInitialAutofocus = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -179,8 +178,7 @@ final class WorkbenchTextAreaContainerView: NSView {
     func configure(
         placeholder: String,
         interfaceLayer: InterfaceLayer,
-        isEnabled: Bool,
-        autofocus: Bool = false
+        isEnabled: Bool
     ) {
         if self.interfaceLayer != interfaceLayer {
             self.interfaceLayer = interfaceLayer
@@ -188,23 +186,20 @@ final class WorkbenchTextAreaContainerView: NSView {
         if textView.placeholder != placeholder {
             textView.placeholder = placeholder
         }
-        if autofocus, initialAutofocusState == .idle {
-            initialAutofocusState = .pending
-        } else if !autofocus, initialAutofocusState == .pending {
-            initialAutofocusState = .idle
-        }
         if textView.isEditable != isEnabled || textView.isSelectable != isEnabled {
             if !isEnabled {
-                initialAutofocusState = .done
+                pendingInitialAutofocus = false
                 resignTextViewIfFirstResponder()
             }
             textView.isEditable = isEnabled
             textView.isSelectable = isEnabled
             applyColors(isEnabled: isEnabled)
         }
-        if isEnabled {
-            scheduleInitialAutofocusIfNeeded()
-        }
+    }
+
+    func requestInitialAutofocus() {
+        pendingInitialAutofocus = true
+        scheduleInitialAutofocusIfNeeded()
     }
 
     func shouldApplyExternalText(_ text: String) -> Bool {
@@ -256,15 +251,14 @@ final class WorkbenchTextAreaContainerView: NSView {
     }
 
     private func scheduleInitialAutofocusIfNeeded() {
-        guard initialAutofocusState == .pending, window != nil, textView.isEditable else {
+        guard pendingInitialAutofocus, window != nil, textView.isEditable else {
             return
         }
-        initialAutofocusState = .scheduled
+        pendingInitialAutofocus = false
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.initialAutofocusState == .scheduled else { return }
-                self.initialAutofocusState = .done
-                guard let window = self.window,
+                guard let self,
+                      let window = self.window,
                       window.isKeyWindow,
                       self.textView.isEditable,
                       !self.isHiddenOrHasHiddenAncestor

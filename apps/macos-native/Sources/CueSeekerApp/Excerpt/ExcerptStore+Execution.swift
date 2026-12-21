@@ -223,8 +223,6 @@ extension ExcerptStore {
         guard addCuesSession?.isSubmitting != true else {
             return
         }
-        addCuesTask?.cancel()
-        addCuesTask = nil
         addCuesSession = nil
     }
 
@@ -251,13 +249,9 @@ extension ExcerptStore {
         let listID = session.listID
         let pendingMutationTask = mutationTask
         let pendingListSaveTask = listSaveTask
-        addCuesTask?.cancel()
-        addCuesTask = Task { @MainActor [weak self, weak session] in
+        Task { @MainActor [weak self, weak session] in
             defer {
-                if let self, self.addCuesSession?.id == session?.id {
-                    session?.isSubmitting = false
-                }
-                self?.addCuesTask = nil
+                session?.isSubmitting = false
             }
             await pendingMutationTask?.value
             await pendingListSaveTask?.value
@@ -265,32 +259,29 @@ extension ExcerptStore {
                 return
             }
 
-            let hadIndexedMutationBeforeDB = self.needsReloadAfterIndexedContentMutation
-            let mutationGenerationBeforeDB = self.indexedContentMutationGeneration
             do {
-                let outcome: (
-                    result: ExcerptAddCuesResult,
-                    overview: ExcerptListOverview?,
-                    recentSummaries: [ExcerptListSummary]?,
-                    residentSnapshot: ExcerptResidentSnapshot?
-                ) = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
+                let (result, refreshed) = try await Task.detached(priority: .userInitiated) {
                     let db = try ExcerptDatabase(path: databaseURL)
                     let result = try db.addLiveCues(cueIDs: extractedCueIDs, toListID: listID)
                     guard !result.insertedCueIDs.isEmpty else {
-                        return (result, nil, nil, nil)
+                        return (
+                            result,
+                            nil as (ExcerptListOverview, [ExcerptListSummary], ExcerptResidentSnapshot)?
+                        )
                     }
                     return (
                         result,
-                        try db.excerptListOverview(),
-                        try db.recentExcerptListSummaries(),
-                        try db.excerptResidentSnapshot(listID: listID)
+                        (
+                            try db.excerptListOverview(),
+                            try db.recentExcerptListSummaries(),
+                            try db.excerptResidentSnapshot(listID: listID)
+                        )
                     )
-                }
+                }.value
 
                 guard self.addCuesSession?.id == session.id else {
                     return
                 }
-                let result = outcome.result
                 if result.insertedCueIDs.isEmpty {
                     session.validationError = result.skippedDuplicateCueIDs.isEmpty
                         ? .noMatchingCuesInLibrary
@@ -298,28 +289,17 @@ extension ExcerptStore {
                     return
                 }
 
-                let newIndexedMutationArrived =
-                    self.indexedContentMutationGeneration != mutationGenerationBeforeDB
                 self.listOverviewTask?.cancel()
                 self.listOverviewTask = nil
                 self.tableRowsTask?.cancel()
                 self.tableRowsTask = nil
 
-                if hadIndexedMutationBeforeDB && !newIndexedMutationArrived {
-                    self.needsReloadAfterIndexedContentMutation = false
-                    self.drainPendingIndexedContentRemovalFolders()
-                    self.markTableRowsStale()
-                } else {
+                if self.needsReloadAfterIndexedContentMutation {
+                    self.refreshOnReappearanceIfNeeded()
+                } else if let (overview, recentSummaries, residentSnapshot) = refreshed {
                     self.invalidateCachedResidentSnapshot(forListID: listID)
-                }
-
-                if let overview = outcome.overview {
                     self.installListOverview(overview)
-                }
-                if let recentSummaries = outcome.recentSummaries {
                     self.installRecentListSummaries(recentSummaries)
-                }
-                if let residentSnapshot = outcome.residentSnapshot {
                     self.cueContentStore.install(residentSnapshot.cueContents)
                     if self.activeListID == listID {
                         self.installResidentSnapshot(
@@ -339,12 +319,8 @@ extension ExcerptStore {
                     }
                 }
 
-                session.isSubmitting = false
                 self.addCuesSession = nil
                 self.coordinator?.reconcileDialogAccessibilityFocus()
-                if newIndexedMutationArrived {
-                    self.refreshOnReappearanceIfNeeded()
-                }
                 self.toast?.show(
                     ExcerptToastRequest.addCuesSucceeded(count: result.insertedCueIDs.count)
                 )
@@ -358,8 +334,6 @@ extension ExcerptStore {
                         ("missing", "\(result.missingCueIDs.count)")
                     ]
                 )
-            } catch is CancellationError {
-                return
             } catch ExcerptListMutationError.listNotFound {
                 guard self.addCuesSession?.id == session.id else { return }
                 session.validationError = .listNotFound
@@ -838,13 +812,11 @@ extension ExcerptStore {
 
     func prepareForIndexedContentMutation(under folders: [URL]) {
         needsReloadAfterIndexedContentMutation = true
-        indexedContentMutationGeneration += 1
         pendingContentRemovalFolders.append(contentsOf: folders)
     }
 
     func markReloadNeededAfterIndexedContentMutation() {
         needsReloadAfterIndexedContentMutation = true
-        indexedContentMutationGeneration += 1
     }
 
     func refreshOnReappearanceIfNeeded() {
@@ -852,21 +824,18 @@ extension ExcerptStore {
             return
         }
         needsReloadAfterIndexedContentMutation = false
-        drainPendingIndexedContentRemovalFolders()
+        let folders = pendingContentRemovalFolders
+        pendingContentRemovalFolders.removeAll()
+        if !folders.isEmpty {
+            cueContentStore.remove { content in
+                folders.contains { folder in
+                    MediaFolderPathMatching.path(content.subtitlePath, isUnder: folder)
+                }
+            }
+        }
         markTableRowsStale()
         reloadListOverview()
         reloadTableRows()
-    }
-
-    private func drainPendingIndexedContentRemovalFolders() {
-        let folders = pendingContentRemovalFolders
-        pendingContentRemovalFolders.removeAll()
-        guard !folders.isEmpty else { return }
-        cueContentStore.remove { content in
-            folders.contains { folder in
-                MediaFolderPathMatching.path(content.subtitlePath, isUnder: folder)
-            }
-        }
     }
 
     func refreshForLibraryWatchStateChange() {
