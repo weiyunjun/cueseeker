@@ -60,7 +60,7 @@
 | `folder` | Regular | 文件夹 | Sidebar Item / Files；Empty State / Go to Files；File Page / Add Folder 菜单 / Local Folder；媒体卡片菜单与 Library Cover Summary 按钮 / View in Files；Library File Tree / Root Path、Object Folder |
 | `finder` | 原色 | 在访达中显示（macOS 系统原生访达图标） | 表格行菜单与媒体/File 卡片菜单 / Reveal in Finder |
 | `bookmark-simple` | Regular | Excerpt（圆角顶边与圆润燕尾书签，对齐默认封面造型） | Sidebar Item / Excerpts；Recent Excerpt Lists 卡片菜单 / Go to Excerpt List；Command Panel Root / Recent Excerpt Lists |
-| `bookmark-simple` | Fill | 已存入 Excerpt、摘录来源 | Toast 与 Playback Feedback（Save to Excerpt List / Move / Duplicate）；Player Cue Queue Control Bar / Excerpt Source，14px |
+| `bookmark-simple` | Fill | 已存入 Excerpt、摘录来源 | Toast 与 Playback Feedback（Save to Excerpt List / Move / Duplicate / Add Cues）；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple-slash` | Regular | 从摘录集移除台词（完整圆角 `bookmark-simple` 底图直接叠加左上至右下斜杠） | Excerpt 表格行菜单 / Remove Cue；Search / Excerpt Toolbar / Remove Cue |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
@@ -102,7 +102,7 @@
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
 | `pencil-simple` | Regular | 重命名、编辑 | File Page 菜单 / Rename Folder、Rename Files；媒体封面卡片与 Cover Summary 菜单 / Edit Cover；Excerpt List 卡片与 Cover Summary 菜单 / Edit Excerpt List；Cover / Editor Action |
-| `plus` | Regular | 新建、添加、增加 | Excerpt List Overview / New Excerpt List；Export to Anki Dialog / Add Card Item，16px；Player Cue Queue Control Bar / Increase Gap，14px |
+| `plus` | Regular | 新建、添加、增加 | Excerpt List Overview / New Excerpt List；Excerpt Cover Summary / Add Cues；Export to Anki Dialog / Add Card Item，16px；Player Cue Queue Control Bar / Increase Gap，14px |
 | `minus` | Regular | 减少 | Player Cue Queue Control Bar / Decrease Gap，14px |
 | `list-checks` | Regular | 选择模式 | 预留，暂无使用位置 |
 | `dots-six-vertical` | Regular | 拖拽手柄 | Export to Anki Dialog / Card Item Handle，12px |

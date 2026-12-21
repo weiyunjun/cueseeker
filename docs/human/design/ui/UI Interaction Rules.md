@@ -12,7 +12,7 @@
 2. 页面内浮层：Playback Overlay（Current、Playlist、Collage Editor 是它的同层模块）。
 3. Command Panel，位于 Playback Overlay 之上。
 4. 菜单：属于打开它的那一层，只高于该层自身。
-5. 对话框：Edit Cover、Excerpt List Editor、Rename、WebDAV Folder、SMB Folder、FTP Folder、NFS Folder、Filter、Export to Anki、Folder Info / File Info、任务界面、Software Update、Confirmation。
+5. 对话框：Edit Cover、Excerpt List Editor、Add Cues、Rename、WebDAV Folder、SMB Folder、FTP Folder、NFS Folder、Filter、Export to Anki、Folder Info / File Info、任务界面、Software Update、Confirmation。
 
 Toast、Tooltip、播放反馈与播放页报错条只有视觉，不接受输入，落在其上的点击穿透到下层，不参与层级；Toast 与 Tooltip 画在对话框之上，播放反馈与播放页报错条画在页面内浮层与 Command Panel 之上，报错条也不随 Player UI 隐藏。独立窗口与系统菜单栏不属于本清单。红绿灯属于窗口，不参与层级与菜单模态，任何界面状态下可见可用，只有 Confirmation 位于最上层、`Software Update` 处于 `Updating…` 安装锁定期、或系统文件选择框与系统警告框打开时所属窗口红灯不可用（其中 `Updating…` 期间双窗口红灯均锁定）；播放页无 Overlay 时随 Player UI 显隐，Overlay 与 Command Panel 打开时保持显示。主窗口红灯关闭主窗口并退出应用（已打开的 Settings 窗口一并关闭），Settings 窗口红灯仅关闭其自身（不受主窗口 Confirmation 影响），返回按钮回到来源页。系统菜单栏「窗口 → 关闭窗口（`⌘W`）」严格仅作用于当前前台焦点窗口并与该窗口红灯可用条件同步（双窗口互相隔离；主窗口在播放页 `Player UI` 自动隐藏或系统全屏期间按 `⌘W` 仍正常生效）；系统菜单栏应用菜单提供标准的「隐藏 CueSeeker（`⌘H`）」「隐藏其他（`⌥⌘H`）」「全部显示」。Confirmation 位于最上层或 `Software Update` 处于 `Updating…` 安装预检锁定期时，Cmd+Q 与 Dock 菜单中的退出同样不生效；系统关机、重启与注销不受影响。全屏进入与退出的动画期间不显示红绿灯，进入完成后由系统标题栏显示，退出完成后回到页面落位。
 
@@ -98,7 +98,7 @@ Toast、Tooltip、播放反馈与播放页报错条只有视觉，不接受输�
 | `F-10` | `Workbench`、`Settings` 或模态 `Dialog` 打开期间的可编辑文本框：左键单击/拖动/双击窗口顶栏空白拖拽区，或点击/手动拖拽窗口四边或四角调整宽高 | 否 |
 | `F-11` | `Command Panel` 一级首页搜索框：左键点击面板内空白内边距、面板外半透明遮罩，或单击/拖动/双击顶部 `45px` 窗口顶栏空白区域（若此前处于无障碍模式，通过 `Esc` / 手柄 `◯` 或鼠标左键点击上述留页非输入区域退出无障碍且仍留在一级首页时，同步恢复搜索框聚焦并全选已有文字；触发 `Paste Current Cue` 退出无障碍时恢复搜索框聚焦并将光标停在刚粘贴台词之后、不全选） | 否 |
 | `F-12` | 所有可编辑文本框：左键点击窗口左上角最小化/缩放（黄/绿）红绿灯按钮 | 否 |
-| `F-13` | 多行文本框（`Description`）：左键点击或拖动文本框自身内部滚动条 | 否 |
+| `F-13` | 多行文本框（`Description`、`Add Cues`）：左键点击或拖动文本框自身内部滚动条 | 否 |
 | `F-14` | 所有可编辑文本框：左键点击或拖动外层页面、设置页、弹窗或表格的滚动条 | 否 |
 | `F-15` | 所有可编辑文本框：在已聚焦的同一个文本框内部按下鼠标右键 | 否 |
 | `F-16` | 所有可编辑文本框：在框外空白处或普通按钮上按下鼠标右键（未弹出同窗口右键菜单） | 否 |
@@ -115,7 +115,7 @@ Toast、Tooltip、播放反馈与播放页报错条只有视觉，不接受输�
 | `F-27` | 单行框、搜索框、数字框、颜色框（不含 `Command Panel` 跳转二级页选项）：无未上屏拼音时按 `Return`（回车） | 否 |
 | `F-28` | 工作台搜索框（`Search`、`Library`、`Excerpt`）：无未上屏拼音时按带 `⌘ / ⌃` 的非编辑开关边栏快捷键（默认 `⌘B`） | 否 |
 
-3. 界面出现时不自动获得焦点。例外：Confirmation 打开时焦点在 Cancel；Workbench Search 一级页面进入时焦点在搜索框；Rename 打开时焦点在新名称输入框；Command Panel 一级界面出现时（含从二级界面返回，或面板已打开在二级界面/一级非搜索框无障碍焦点下再次按打开面板快捷键回到一级界面）焦点在搜索框。输入框自动获得焦点且已有文字时，工作台搜索框将光标置于末尾，Command Panel 一级界面搜索框与 Rename 新名称输入框自动全选。各模态对话框提交校验失败时，仅展示红框与错误提示，不再自动给报错文本框焦点。
+3. 界面出现时不自动获得焦点。例外：Confirmation 打开时焦点在 Cancel；Workbench Search 一级页面进入时焦点在搜索框；Rename 打开时焦点在新名称输入框；Add Cues 打开时焦点在多行文本框；Command Panel 一级界面出现时（含从二级界面返回，或面板已打开在二级界面/一级非搜索框无障碍焦点下再次按打开面板快捷键回到一级界面）焦点在搜索框。输入框自动获得焦点且已有文字时，工作台搜索框将光标置于末尾，Command Panel 一级界面搜索框与 Rename 新名称输入框自动全选。各模态对话框提交校验失败时，仅展示红框与错误提示，不再自动给报错文本框焦点。
 4. 对话框关闭后，下层不恢复打开前的焦点。主窗口与独立 `Settings` 窗口各自独立维护输入焦点、框内选区与滚动位置；切换到其它 App（`Cmd + Tab`）、在双窗口间切换、在另一窗口操作或关闭 `Settings` 窗口时，焦点与框内选区保持离开时的状态（离开前无聚焦输入框的窗口切回时不自动聚焦首个输入框）。
 5. 除 Confirmation 外，各对话框右下角的主功能按钮不响应回车键直接触发。
 

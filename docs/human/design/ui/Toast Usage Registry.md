@@ -112,6 +112,17 @@
 - 出现位置：App Center
 - 动画：Default
 
+### 通过深度链接添加台词成功
+- 英文：Added 1 cue / Added {count} cues
+- 简体中文：已添加 1 条台词 / 已添加 {count} 条台词
+- 繁体中文：已加入 1 條台詞 / 已加入 {count} 條台詞
+- 图标：bookmarkSimple (fill)
+- 持续时间：1.5秒
+- Scenario ID：excerpt.add_cues.succeeded
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：在 Excerpt 二级详情页通过「添加台词」弹窗实际新写入至少 1 条台词时弹出，仅展示实际新添加条数（不展示跳过的重复或无效条数）。
+
 ### 执行时目标列表已经不存在
 - 英文：“{List Name}” is no longer available
 - 简体中文：“{List Name}”已不存在

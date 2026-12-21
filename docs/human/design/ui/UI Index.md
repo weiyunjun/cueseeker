@@ -147,6 +147,7 @@
 | | `L-06.10` | Task Card Layout | 任务卡片（基准双行与第 3 行进度条/报错展开对齐） |
 | | `L-06.11` | Task Detail Dialog Layout | 任务详情（Get Info）弹窗 |
 | | `L-06.12` | Software Update Dialog Layout | 设置窗口内版本更新弹窗（多语言更新日志、下载进度与一键替换重启） |
+| | `L-06.13` | Add Cues Dialog Layout | 摘录集通过深度链接批量添加台词弹窗（多行输入框与提交转圈校验） |
 
 ## 3.2 播放相关布局（位于 [`UI Layouts - Playback.md`](UI%20Layouts%20-%20Playback.md)）
 

@@ -770,7 +770,7 @@
 - Cover Summary 内容：
   - Supporting Content 第 1 行为完整有效台词总数量与创建时间（`xx cues  Created on yyyy-MM-dd`，不受列表内搜索与筛选影响，中间以 2 个英文空格分隔），第 2 行为摘录列表描述（未填写或仅含空白/换行时直接留白；仅当描述发生单行截断或包含换行时支持点击在原地展开详情浮层，Hover 显示同色下划线与 Grab 指针）。
   - Progress（`Resume` 与 `Play` 态均显示，`Disabled` 态隐藏）：Progress Label 为 `#x / yy  台词内容`，Progress Bar 比例为 `x / yy`（`yy` 为当前搜索与筛选下的有效台词数，与下方 Toolbar 统计一致；`Resume` 态对应命中的目标台词及其在当前搜索、筛选、排序下的序号 `x`，`Play` 态统一为 `#1 / yy` 及当前第 1 条有效台词；序号与台词内容之间以 2 个英文空格分隔，超出单行或遇换行均在末尾以 `...` 截断）。
-  - Action Row：`Resume` / `Play`（已同步状态下当前搜索与筛选无有效台词时为 Disabled `Play`；未刷新冻结状态下后台在当前搜索与筛选下已无有效台词时点击拦截并弹出右下角 3 秒 `No Available Cues` Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`；确认删除当前摘录集后自动退回 Excerpt 一级界面）。
+  - Action Row：`Resume` / `Play`（已同步状态下当前搜索与筛选无有效台词时为 Disabled `Play`；未刷新冻结状态下后台在当前搜索与筛选下已无有效台词时点击拦截并弹出右下角 3 秒 `No Available Cues` Toast）、`Add Cues`（图标 `plus`，采用与 `Library` 二级详情页 `View in Files` 同规格的图标 + 文字次按钮，宽窗 `Button / Neutral`、窄窗 `Button / Cover Summary`，无论摘录集是否为空或后台是否正在索引均常驻可用，不展示悬停 Tooltip，点击打开 `L-06.13 Add Cues Dialog Layout`）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`；确认删除当前摘录集后自动退回 Excerpt 一级界面）。
 
 #### Spacing
 
@@ -1456,3 +1456,46 @@
 - Download Failed（保留当前进度并显示红字提示，主按钮为 `Retry`）
 - Downloaded（进度 `100%`，主按钮为 `Update`；本次运行内关闭弹窗保留缓存包，应用退出时清理）
 - Updating / Verify or Install Failed（`Updating…` 期间禁用弹窗关闭按钮、`Cancel`、`Esc`、窗口关闭红灯与主动退出；预检失败解除锁定并显示红字与 `Retry`，校验通过后退出主进程原地保名替换并自动重启新版应用）
+
+### L-06.13 Add Cues Dialog Layout
+
+#### Structure
+
+1. Header
+   1. Title：`Add Cues`（`添加台词` / `加入台詞`）
+   2. Close Button
+2. Content
+   1. Label：`Enter cue deep links`（`输入台词的深度链接` / `輸入台詞的深度連結`）
+   2. Text Area（多行输入框，带占位提示）
+   3. Validation Message（框下方预留 `1` 行基础高度的红色报错槽位）
+3. Footer
+   1. `Cancel`
+   2. `Add` / `Adding`（`添加` / `添加中`、`加入` / `加入中`）
+
+#### Components
+
+- Dialog
+- Text Area
+- Spinner
+- Button / Neutral
+- Button / Primary
+
+#### Layout
+
+- Width：`--width-dialog-large`（`600px`），高度采用 `C-10.1` 随内容高度模式。
+- Text Area：默认高度 `200px`，不设常规短字符上限，支持回车换行（不直接触发右下角主按钮）及内容溢出时内部纵向滚动条；每次打开均为空白草稿并在弹窗打开时自动聚焦多行文本框（校验失败与窗口切回均不重抢焦点）；打开期间按标准模态弹窗规则拦截外部唤起的 Deep Link。
+- 校验、转圈与报错交互（参照 `L-06.3`）：点击主按钮后，若未提取到符合格式的台词深度链接（含空输入或纯空白），当场显示红框与红字报错且不进入转圈态；通过前置提取进入后台数据库核验与写入期间，主按钮变为 Disabled、左侧展示 `Spinner` 且文案切换为 `Adding`，同时禁用 `Text Area`、`Cancel`、右上角关闭按钮与 `Esc`；至少写入 `1` 条新台词时直接关闭弹窗、刷新摘录集界面并弹出右下角 `1.5s` 成功 Toast（`excerpt.add_cues.succeeded`）；若全部不在媒体库、全部已存在于当前摘录集、目标摘录集已不存在或写库失败，停止转圈并恢复控件可用，保留当前输入停留在弹窗内显示红框与对应红字报错；用户修改框内已上屏内容时（输入法未上屏组字期间不提前触发）红框与报错立即消失，切换应用语言时弹窗内全部文案（含当前红字报错）实时更新。
+
+#### Spacing
+
+- Inset：`--inset-dialog`
+- Region Gap：`--spacing-4`
+- Label to Container Gap：`--spacing-2`
+- Container to Validation Message Gap：`--spacing-1`
+- Footer Action Gap：`--spacing-4`
+
+#### States
+
+- Default
+- Validation Error
+- Adding（`Text Area`、`Cancel`、右上角关闭按钮、`Esc` 与主按钮均为 Disabled，主按钮内左侧展示 `Spinner` 且文案切换为 `Adding`）
