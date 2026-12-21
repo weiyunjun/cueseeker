@@ -13,7 +13,6 @@ main
 - `docs/human/design/ui/UI Layouts - Workbench.md`
 - `docs/human/design/ui/Icon Registry.md`
 - `docs/human/design/ui/Toast Usage Registry.md`
-- `docs/human/design/ui/Tooltip Usage Registry.md`
 
 # 需求描述
 
@@ -22,8 +21,8 @@ main
 ## 1. 封面摘要区入口按钮
 
 - 位于 `L-05.3 Excerpt List Detail Layout` 顶部 `C-11.2 Cover Summary` 的 `Action Row` 中，排在 `Play` / `Resume` 按钮右侧、`More`（`...`）按钮左侧，沿用 `--spacing-4` 按钮间距。
-- 采用与右侧 `...` 按钮同规格的正方形纯图标按钮（`--height-control × --height-control`，居中 `plus` 描边图标）；宽窗 `Split Form` 使用 `Button / Neutral`，窄窗 `Backdrop Form` 使用 `Button / Cover Summary`，遵守按下态白名单规范。
-- 无论当前摘录集是否为空、或后台是否正在运行索引任务，该按钮均保持可用；鼠标悬停满 `1s` 显示悬停 Tooltip（简：`添加台词` / 繁：`加入台詞` / 英：`Add Cues`，无快捷键、无句号）。
+- 采用与 `Library` 二级详情页 `View in Files` 同规格的「图标 + 文字」按钮（左侧 `plus` 描边图标 + 文案，高度 `--height-control`，水平内边距 `--padding-control-x`，图文间距 `--spacing-2`）；宽窗 `Split Form` 使用 `Button / Neutral`，窄窗 `Backdrop Form` 使用 `Button / Cover Summary`，遵守按下态白名单规范。
+- 无论当前摘录集是否为空、或后台是否正在运行索引任务，该按钮均保持可用；按钮已有明确文字标签，不展示悬停 Tooltip。
 
 ## 2. 「添加台词」模态弹窗与提交交互
 
@@ -32,7 +31,7 @@ main
   2. **Content**：上方一行说明文字 + 多行文本输入框（`C-01.2 Text Area`，默认高度 `200px`，不设常规短字符上限，支持回车换行与内容溢出时内部纵向滚动条，框内带占位提示文字）+ 框下方紧邻预留 `1` 行基础高度的红色错误提示槽位（`--spacing-1` 间距，左内边距对齐框内文本，超长自然折行不截断）。
   3. **Footer**：右对齐 `Cancel` 按钮与主按钮（`Add` / `添加` / `加入`），间距 `--spacing-4`。
 - **焦点与键盘**：
-  - 点击 `+` 打开弹窗时，多行文本框自动获得输入焦点（便于直接粘贴）；提交校验失败时不自动重抢焦点，窗口切回不重抢焦点。
+  - 点击「添加台词」按钮打开弹窗时，多行文本框自动获得输入焦点（便于直接粘贴）；提交校验失败时不自动重抢焦点，窗口切回不重抢焦点。
   - 文本框内回车键用于换行，不直接触发右下角主按钮；非提交期间支持 `Esc` 关闭弹窗与标准 `Tab` / `Shift + Tab` 无障碍遍历；打开期间拦截外部唤起的 Deep Link（显示「请先关闭当前弹窗」提示）。
   - 每次打开弹窗均为干净空白草稿，不保留上次输入。
 - **提交与转圈态（参考 `L-06.3 Rename Dialog Layout`）**：
@@ -71,7 +70,7 @@ main
 
 | 位置 | 简体中文 | 繁体中文 | English |
 | :--- | :--- | :--- | :--- |
-| `+` 按钮悬停 Tooltip | `添加台词` | `加入台詞` | `Add Cues` |
+| 封面摘要入口按钮 | `添加台词` | `加入台詞` | `Add Cues` |
 | 弹窗标题 | `添加台词` | `加入台詞` | `Add Cues` |
 | 文本框上方说明 | `输入台词的深度链接` | `輸入台詞的深度連結` | `Enter cue deep links` |
 | 文本框占位提示 | `粘贴包含 cueseeker://cue?id=... 的链接、文本或表格` | `貼上包含 cueseeker://cue?id=... 的連結、文字或表格` | `Paste links, text, or tables containing cueseeker://cue?id=...` |
@@ -91,8 +90,8 @@ main
 
 # 验收标准
 
-1. **入口样式与 Tooltip**：在摘录集详情页（含空摘录集与非空摘录集）调整窗口宽度跨越宽窗 `Split Form` 与窄窗 `Backdrop Form`，确认 `+` 按钮始终位于 `Play` / `Resume` 右侧与 `...` 左侧，形态与 `...` 一致、可用且按下反馈正常；鼠标悬停满 `1s` 分别在简/繁/英下展示 `添加台词` / `加入台詞` / `Add Cues`；同时确认 `Library` 二级详情页的 `View in Files` 按钮无回归。
-2. **弹窗排版与焦点**：点击 `+` 弹出 `600px` 宽的「添加台词」弹窗，确认多行文本框自动聚焦、高 `200px`、占位提示清晰、支持按回车换行且内容超出时出现内部纵向滚动条；切换简/繁/英三语确认弹窗标题、说明、占位、按钮与红字报错实时更新。
+1. **入口样式与文案**：在摘录集详情页（含空摘录集与非空摘录集）调整窗口宽度跨越宽窗 `Split Form` 与窄窗 `Backdrop Form`，确认「添加台词」按钮始终位于 `Play` / `Resume` 右侧与 `...` 左侧，带左侧 `plus` 图标与完整文字（简 `添加台词` / 繁 `加入台詞` / 英 `Add Cues`），样式与 `Library` 二级详情页 `View in Files` 一致、常驻可用、按下反馈正常且悬停不弹出 Tooltip；同时确认 `Library` 二级详情页的 `View in Files` 按钮无回归。
+2. **弹窗排版与焦点**：点击「添加台词」按钮弹出 `600px` 宽的「添加台词」弹窗，确认多行文本框自动聚焦、高 `200px`、占位提示清晰、支持按回车换行且内容超出时出现内部纵向滚动条；切换简/繁/英三语确认弹窗标题、说明、占位、按钮与红字报错实时更新。
 3. **自由文本提取与合法性边界**：粘贴包含纯链接、Markdown 链接、Markdown 表格、CSV/TSV 表格、大小写混合协议、带斜杠 `cueseeker://cue/?id=...` 及中文混排的内容，确认全部合法台词按首次出现顺序提取成功；粘贴 `cueseeker://cue?id=0`、`cueseeker://cue?id=123abc`、`cueseeker://cue?id=123&a=1`、`cueseeker://cue?id=123#top`、`xcueseeker://cue?id=123` 与 `cueseeker://search?q=test`，确认均被拒绝不误提取。
 4. **排序、去重与 Toast 反馈**：
    - 将 A、B、C 三条有效新台词（混入无效 ID 与重复出现的 A）按顺序粘贴添加：确认主按钮出现转圈态、完成后自动关闭弹窗，右下角弹出 `已添加 3 条台词`（`1.5s`，实心书签图标，不显示跳过数），且表格在「添加时间：从早到晚」下依次显示 A → B → C，顶部计数、进度条及 `Play` 按钮立即更新。
