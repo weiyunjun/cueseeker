@@ -87,6 +87,11 @@ extension AppCoordinator {
         }
         let deleted = excerpt.deleteExcerptList(id: id)
         if deleted {
+            if excerpt.listOverview.lists.isEmpty,
+               workbenchLayout.route.heldNoFolderSurface == .excerptOverview
+                || workbenchLayout.route.heldNoFolderSurface == .recent(.excerpts) {
+                workbenchLayout.route.clearHeldNoFolderSurface()
+            }
             playback.removeHeldCommandPanelExcerptList(id: id)
             if playback.commandPanelPresentation?.page == .recentExcerpts {
                 playback.synchronizePlaybackCommandPanelSelection()

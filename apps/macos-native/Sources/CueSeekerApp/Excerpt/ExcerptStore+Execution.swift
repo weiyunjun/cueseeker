@@ -46,9 +46,10 @@ extension ExcerptStore {
             try Task.checkCancellation()
             return (overview, try database.recentExcerptListSummaries())
         }
-        listOverviewTask = Task { @MainActor [weak self] in
+        var overviewTask: Task<Void, Never>?
+        overviewTask = Task { @MainActor [weak self] in
             guard let self else { readTask.cancel(); return }
-            defer { self.listOverviewTask = nil }
+            defer { if self.listOverviewTask == overviewTask { self.listOverviewTask = nil } }
             do {
                 let snapshot = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 try Task.checkCancellation()
@@ -73,6 +74,7 @@ extension ExcerptStore {
                 }
             }
         }
+        listOverviewTask = overviewTask
     }
 
     func resolveListPlayback(
@@ -613,11 +615,17 @@ extension ExcerptStore {
             updateTableFacetFilter(CueFacetFilter())
             updateTableSortOrder(.earliestDateAdded)
         }
+        let cancelledInFlightOverviewReload = listOverviewTask != nil
+        listOverviewTask?.cancel()
+        listOverviewTask = nil
         let currentUniqueCount = listOverview.uniqueCueCount
         let deletedSummary = listOverview.lists.first(where: { $0.id == id })
         let removedCueCount = deletedSummary?.cueCount ?? 0
         let estimatedUniqueCount = max(0, currentUniqueCount - removedCueCount)
         removeListSummary(id: id, uniqueCueCount: estimatedUniqueCount)
+        if hasLoadedListOverview, listOverview.lists.isEmpty, needsReloadAfterIndexedContentMutation {
+            consumePendingIndexedContentMutationState()
+        }
         if !hasLoadedListOverview {
             reloadListOverview()
         }
@@ -643,9 +651,12 @@ extension ExcerptStore {
                     let count = try db.uniqueExcerptCueCount()
                     return (list, count)
                 }
-                guard let self, !self.needsReloadAfterIndexedContentMutation else { return }
-                if !self.removeListSummary(id: id, uniqueCueCount: uniqueCueCount),
-                   !self.hasLoadedListOverview || self.listOverviewTask != nil {
+                guard let self else { return }
+                if !self.needsReloadAfterIndexedContentMutation,
+                   !self.removeListSummary(id: id, uniqueCueCount: uniqueCueCount),
+                   !self.hasLoadedListOverview
+                    || self.listOverviewTask != nil
+                    || (cancelledInFlightOverviewReload && !self.listOverview.lists.isEmpty) {
                     self.reloadListOverview()
                 }
                 if let coverPath = deleted.coverPath {
@@ -819,10 +830,7 @@ extension ExcerptStore {
         needsReloadAfterIndexedContentMutation = true
     }
 
-    func refreshOnReappearanceIfNeeded() {
-        guard needsReloadAfterIndexedContentMutation else {
-            return
-        }
+    private func consumePendingIndexedContentMutationState() {
         needsReloadAfterIndexedContentMutation = false
         let folders = pendingContentRemovalFolders
         pendingContentRemovalFolders.removeAll()
@@ -834,6 +842,13 @@ extension ExcerptStore {
             }
         }
         markTableRowsStale()
+    }
+
+    func refreshOnReappearanceIfNeeded() {
+        guard needsReloadAfterIndexedContentMutation else {
+            return
+        }
+        consumePendingIndexedContentMutationState()
         reloadListOverview()
         reloadTableRows()
     }

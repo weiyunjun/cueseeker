@@ -923,9 +923,8 @@ final class PlaybackStore: ObservableObject {
 
     func removeHeldCommandPanelExcerptList(id: Int64) {
         if case .recentExcerpts(let summaries) = commandPanelHeldPage {
-            commandPanelHeldPage = .recentExcerpts(
-                summaries.filter { $0.id != id }
-            )
+            let remaining = summaries.filter { $0.id != id }
+            commandPanelHeldPage = remaining.isEmpty ? nil : .recentExcerpts(remaining)
         }
     }
 

@@ -546,6 +546,122 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
 
 @MainActor
 @Test
+func anOpenCommandPanelPageKeepsWhatItListedAndUnfreezesNoFolderOnboardingAfterDeletingLastExcerptList() async throws {
+    try await withLibraryChangeApp { app, database in
+        app.playback.ensurePlayerInitialized()
+        let folder = URL(fileURLWithPath: "/Media", isDirectory: true)
+        app.indexing.selectedFolders = [folder]
+        _ = try playLibraryChangeSearch(["A"], selecting: 0, app: app, database: database)
+        let excerptDatabase = try #require(app.excerpt.database)
+        let list1 = try excerptDatabase.createExcerptList(name: "First")
+        let list2 = try excerptDatabase.createExcerptList(name: "Second")
+        app.excerpt.reloadListOverview()
+        await app.excerpt.listOverviewTask?.value
+        #expect(app.excerpt.hasLoadedListOverview)
+        #expect(app.excerpt.recentListSummaries.count == 2)
+
+        // Timing 1: Command Panel -> Recent Excerpt Lists opened BEFORE last folder removal.
+        app.playback.presentCommandPanel(
+            PlaybackCommandPanelPresentation(
+                page: .recentExcerpts,
+                query: "",
+                selectedOrdinal: 0,
+                resumesPlaybackOnDismiss: false
+            )
+        )
+        app.holdPlaybackBeforeIndexedContentChange()
+        app.excerpt.prepareForIndexedContentMutation(under: [folder])
+        app.indexing.removeFolder(folder)
+        app.excerpt.markReloadNeededAfterIndexedContentMutation()
+
+        #expect(app.excerpt.commandPanelRecentExcerpts(heldPage: app.playback.commandPanelHeldPage).count == 2)
+        // Deleting the first list keeps the remaining list held and frozen.
+        #expect(app.deleteExcerptList(id: list1.id))
+        #expect(app.excerpt.commandPanelRecentExcerpts(heldPage: app.playback.commandPanelHeldPage).map(\.id) == [list2.id])
+        #expect(app.playback.commandPanelHeldPage != nil)
+        #expect(app.excerpt.needsReloadAfterIndexedContentMutation)
+        #expect(!app.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: app.playback.commandPanelHeldPage))
+        await app.excerpt.listSaveTask?.value
+
+        // Deleting the last list clears both commandPanelHeldPage and pending reload state,
+        // switching immediately to Go to Files (never regular empty state or blank loading).
+        #expect(app.deleteExcerptList(id: list2.id))
+        #expect(app.playback.commandPanelHeldPage == nil)
+        #expect(!app.excerpt.needsReloadAfterIndexedContentMutation)
+        #expect(!app.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: app.playback.commandPanelHeldPage))
+        #expect(app.excerpt.commandPanelRecentExcerpts(heldPage: app.playback.commandPanelHeldPage).isEmpty)
+        #expect(app.indexing.selectedFolders.isEmpty)
+        await app.excerpt.listSaveTask?.value
+
+        // Timing 2: Command Panel -> Recent Excerpt Lists opened WHILE last folder removal was running
+        // (no held snapshot captured), then removal finishes and user deletes the last list.
+        app.indexing.selectedFolders = [folder]
+        let list3 = try excerptDatabase.createExcerptList(name: "Third")
+        app.excerpt.reloadListOverview()
+        await app.excerpt.listOverviewTask?.value
+        _ = app.playback.dismissCommandPanel()
+        app.playback.presentCommandPanel(
+            PlaybackCommandPanelPresentation(
+                page: .recentExcerpts,
+                query: "",
+                selectedOrdinal: 0,
+                resumesPlaybackOnDismiss: false
+            )
+        )
+        #expect(app.playback.commandPanelHeldPage == nil)
+        app.excerpt.prepareForIndexedContentMutation(under: [folder])
+        app.indexing.removeFolder(folder)
+        app.excerpt.markReloadNeededAfterIndexedContentMutation()
+
+        #expect(app.deleteExcerptList(id: list3.id))
+        #expect(app.playback.commandPanelHeldPage == nil)
+        #expect(!app.excerpt.needsReloadAfterIndexedContentMutation)
+        #expect(!app.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: app.playback.commandPanelHeldPage))
+        #expect(app.excerpt.commandPanelRecentExcerpts(heldPage: app.playback.commandPanelHeldPage).isEmpty)
+        #expect(app.indexing.selectedFolders.isEmpty)
+        await app.excerpt.listSaveTask?.value
+
+        // Anti-regression 1: 0 excerpt lists before last folder removal keeps frozen on .recentExcerpts([]).
+        app.indexing.selectedFolders = [folder]
+        _ = app.playback.dismissCommandPanel()
+        app.playback.presentCommandPanel(
+            PlaybackCommandPanelPresentation(
+                page: .recentExcerpts,
+                query: "",
+                selectedOrdinal: 0,
+                resumesPlaybackOnDismiss: false
+            )
+        )
+        app.holdPlaybackBeforeIndexedContentChange()
+        app.indexing.removeFolder(folder)
+        #expect(app.playback.commandPanelHeldPage == .recentExcerpts([]))
+        #expect(!app.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: app.playback.commandPanelHeldPage))
+
+        // Anti-regression 2: deleting last list while a folder still exists shows regular empty state.
+        app.indexing.selectedFolders = [folder]
+        let list4 = try excerptDatabase.createExcerptList(name: "Fourth")
+        app.excerpt.reloadListOverview()
+        await app.excerpt.listOverviewTask?.value
+        _ = app.playback.dismissCommandPanel()
+        app.playback.presentCommandPanel(
+            PlaybackCommandPanelPresentation(
+                page: .recentExcerpts,
+                query: "",
+                selectedOrdinal: 0,
+                resumesPlaybackOnDismiss: false
+            )
+        )
+        #expect(app.deleteExcerptList(id: list4.id))
+        #expect(app.playback.commandPanelHeldPage == nil)
+        #expect(!app.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: app.playback.commandPanelHeldPage))
+        #expect(app.excerpt.commandPanelRecentExcerpts(heldPage: app.playback.commandPanelHeldPage).isEmpty)
+        #expect(!app.indexing.selectedFolders.isEmpty)
+        await app.excerpt.listSaveTask?.value
+    }
+}
+
+@MainActor
+@Test
 func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async throws {
     try await withLibraryChangeApp { app, database in
         app.playback.ensurePlayerInitialized()

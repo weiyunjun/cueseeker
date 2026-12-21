@@ -1070,11 +1070,12 @@ final class AppCoordinator: ObservableObject {
         case .search:
             return .search
         case .recent:
-            return .recent(workbenchLayout.selectedRecentSection)
+            let section = workbenchLayout.selectedRecentSection
+            return section == .excerpts && !excerpt.recentListSummaries.isEmpty ? nil : .recent(section)
         case .library:
             return .libraryRoot
         case .excerpt:
-            return .excerptOverview
+            return excerpt.listOverview.lists.isEmpty ? .excerptOverview : nil
         case .libraryFolder, .file, .fileFolder, .fileFiles, .excerptList:
             return nil
         }
