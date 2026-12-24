@@ -6,18 +6,11 @@ struct PlaybackControlStateMachineTests {
 
     // MARK: - Helpers & Invariant Checker
 
-    private func makeReadyState(
-        playing: Bool,
-        generation: UInt = 1
-    ) -> PlaybackControlState {
+    private func makeReadyState(playing: Bool, generation: UInt = 1) -> PlaybackControlState {
         var state = PlaybackControlState()
-        _ = state.handle(.beginOpenNewVideo(expectsPausedFirstFrame: !playing))
-        _ = state.handle(.bindPresentationGeneration(generation))
-        _ = state.handle(.presentationCommitted(
-            generation: generation,
-            enginePlaying: playing,
-            isAtVideoEnd: false
-        ))
+        _ = state.beginOpenNewVideo(expectsPausedFirstFrame: !playing)
+        state.bindPresentationGeneration(generation)
+        _ = state.commitPresentation(generation: generation, enginePlaying: playing, isAtVideoEnd: false)
         return state
     }
 
@@ -28,9 +21,7 @@ struct PlaybackControlStateMachineTests {
         // 1. Engine run truth matches orthogonal conjunction exactly.
         #expect(
             state.shouldEngineRun
-                == (state.mediaPhase == .ready
-                    && state.baseIntent == .playing
-                    && state.activeSuppressions.isEmpty),
+                == (state.mediaPhase == .ready && state.baseIntent == .playing && state.activeSuppressions.isEmpty),
             sourceLocation: sourceLocation
         )
 
@@ -45,10 +36,7 @@ struct PlaybackControlStateMachineTests {
                 #expect(!state.shouldEngineRun, sourceLocation: sourceLocation)
                 #expect(state.shouldPauseAfterFirstFrame, sourceLocation: sourceLocation)
             } else {
-                #expect(
-                    state.displayedIsPlaying == (state.baseIntent == .playing),
-                    sourceLocation: sourceLocation
-                )
+                #expect(state.displayedIsPlaying == (state.baseIntent == .playing), sourceLocation: sourceLocation)
             }
         }
 
@@ -71,13 +59,13 @@ struct PlaybackControlStateMachineTests {
             #expect(!state.isTimelineScrubbing, sourceLocation: sourceLocation)
             #expect(state.cueAutoPauseBoundary == nil, sourceLocation: sourceLocation)
             #expect(state.cueAutoPauseState == .inactive, sourceLocation: sourceLocation)
-            #expect(state.autoSwitchGapState == .nonGap, sourceLocation: sourceLocation)
+            #expect(state.lockedAutoSwitchGapMilliseconds == nil, sourceLocation: sourceLocation)
         } else {
             #expect(!state.isPlayerEmpty, sourceLocation: sourceLocation)
         }
 
         // 5. No dangling Auto Switch gap state outside reached + paused + ready + unsuppressed.
-        if state.autoSwitchGapState.isInGap {
+        if state.lockedAutoSwitchGapMilliseconds != nil {
             #expect(state.cueAutoPauseState == .reached, sourceLocation: sourceLocation)
             #expect(state.baseIntent == .paused, sourceLocation: sourceLocation)
             #expect(state.mediaPhase == .ready, sourceLocation: sourceLocation)
@@ -88,26 +76,20 @@ struct PlaybackControlStateMachineTests {
         // 6. Idle holds no suppressions or active gap timer.
         if state.mediaPhase == .idle {
             #expect(state.activeSuppressions.isEmpty, sourceLocation: sourceLocation)
-            #expect(state.autoSwitchGapState == .nonGap, sourceLocation: sourceLocation)
+            #expect(state.lockedAutoSwitchGapMilliseconds == nil, sourceLocation: sourceLocation)
         }
 
         // 7. Derived modal dismiss flags agree with suppression set and baseIntent.
-        #expect(
-            state.resumesPlaybackOnCommandPanelDismiss
-                == (state.activeSuppressions == [.commandPanel]
-                    && state.mediaPhase != .idle
-                    && state.mediaPhase != .loadFailed
-                    && state.baseIntent != .paused),
-            sourceLocation: sourceLocation
-        )
-        #expect(
-            state.resumesPlaybackOnOverlayDismiss
-                == (state.activeSuppressions == [.playbackOverlay]
-                    && state.mediaPhase != .idle
-                    && state.mediaPhase != .loadFailed
-                    && state.baseIntent != .paused),
-            sourceLocation: sourceLocation
-        )
+        for layer: PlaybackSuppressionSource in [.commandPanel, .playbackOverlay] {
+            #expect(
+                state.resumesPlaybackOnDismiss(of: layer)
+                    == (state.activeSuppressions == [layer]
+                        && state.mediaPhase != .idle
+                        && state.mediaPhase != .loadFailed
+                        && state.baseIntent != .paused),
+                sourceLocation: sourceLocation
+            )
+        }
     }
 
     // MARK: - 1. Open vs Seek Play/Pause Gating & Generation Rejection
@@ -115,71 +97,58 @@ struct PlaybackControlStateMachineTests {
     @Test
     func openingNewVideoIgnoresPlayPauseWhileSeekingInVideoFlipsIntentAndReconcilesOnCommit() {
         let midVideoContext = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 30,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 30, durationSeconds: 120
         )
 
         var state = PlaybackControlState()
-        _ = state.handle(.beginOpenNewVideo(expectsPausedFirstFrame: false))
-        _ = state.handle(.bindPresentationGeneration(10))
+        _ = state.beginOpenNewVideo(expectsPausedFirstFrame: false)
+        state.bindPresentationGeneration(10)
         #expect(state.isOpeningNewVideo)
         #expect(state.displayedIsPlaying)
         #expect(!state.shouldEngineRun)
 
         // Play/pause toggle during openingNewVideo is strictly ignored.
-        let openToggleEffects = state.handle(.togglePlayPause(context: midVideoContext, showsFeedback: true))
-        #expect(openToggleEffects.isEmpty)
+        #expect(state.togglePlayPause(context: midVideoContext, showsFeedback: true).isEmpty)
         #expect(state.baseIntent == .playing)
         #expect(state.isOpeningNewVideo)
 
         // Stale generation commit does nothing.
-        let staleEffects = state.handle(.presentationCommitted(generation: 9, enginePlaying: false, isAtVideoEnd: false))
-        #expect(staleEffects.isEmpty)
+        #expect(state.commitPresentation(generation: 9, enginePlaying: false, isAtVideoEnd: false).isEmpty)
         #expect(state.isOpeningNewVideo)
 
         // Matching commit enters ready + running.
-        let commitEffects = state.handle(.presentationCommitted(generation: 10, enginePlaying: true, isAtVideoEnd: false))
-        #expect(commitEffects.isEmpty)
+        #expect(state.commitPresentation(generation: 10, enginePlaying: true, isAtVideoEnd: false).isEmpty)
         #expect(state.mediaPhase == .ready)
         #expect(state.shouldEngineRun)
 
-        // Ordinary engine pause notifications never overwrite user baseIntent.
-        #expect(state.handle(.enginePausedStateObserved(isPaused: true)).isEmpty)
-        #expect(state.baseIntent == .playing)
-        #expect(state.shouldEngineRun)
-        #expect(state.displayedIsPlaying)
-
         // In-video seek allows flipping intent before commit; commit reconciles engine state.
-        _ = state.handle(.beginSeekInVideo(targetIntent: nil))
-        _ = state.handle(.bindPresentationGeneration(11))
-        #expect(state.isSeekingInVideo)
+        _ = state.beginSeekInVideo()
+        state.bindPresentationGeneration(11)
+        #expect(state.mediaPhase.isSeekingInVideo)
         #expect(!state.isOpeningNewVideo)
         #expect(state.displayedIsPlaying)
 
-        let pauseDuringSeek = state.handle(.togglePlayPause(context: midVideoContext, showsFeedback: true))
+        let pauseDuringSeek = state.togglePlayPause(context: midVideoContext, showsFeedback: true)
         #expect(state.baseIntent == .paused)
         #expect(!state.displayedIsPlaying)
         #expect(pauseDuringSeek.contains(.showPlayPauseFeedback(isPlaying: false)))
         #expect(!pauseDuringSeek.contains(.setEnginePaused(true)))
 
         // Engine commits with playing=true, but state machine enforces paused intent.
-        let seekCommitEffects = state.handle(.presentationCommitted(generation: 11, enginePlaying: true, isAtVideoEnd: false))
-        #expect(seekCommitEffects == [.setEnginePaused(true)])
+        #expect(state.commitPresentation(generation: 11, enginePlaying: true, isAtVideoEnd: false) == [.setEnginePaused(true)])
         #expect(state.mediaPhase == .ready)
         #expect(!state.shouldEngineRun)
 
         // Opposite case: paused seek flipped to playing mid-seek starts engine on commit.
-        _ = state.handle(.beginSeekInVideo(targetIntent: nil))
-        _ = state.handle(.bindPresentationGeneration(12))
-        let playDuringSeek = state.handle(.togglePlayPause(context: midVideoContext, showsFeedback: true))
+        _ = state.beginSeekInVideo()
+        state.bindPresentationGeneration(12)
+        let playDuringSeek = state.togglePlayPause(context: midVideoContext, showsFeedback: true)
         #expect(state.baseIntent == .playing)
         #expect(state.displayedIsPlaying)
         #expect(playDuringSeek.contains(.showPlayPauseFeedback(isPlaying: true)))
 
-        let playCommitEffects = state.handle(.presentationCommitted(generation: 12, enginePlaying: false, isAtVideoEnd: false))
-        #expect(playCommitEffects == [.setEnginePaused(false)])
+        #expect(state.commitPresentation(generation: 12, enginePlaying: false, isAtVideoEnd: false) == [.setEnginePaused(false)])
         #expect(state.shouldEngineRun)
         assertInvariants(state)
     }
@@ -189,82 +158,47 @@ struct PlaybackControlStateMachineTests {
     @Test
     func naturalFinishAndResumeAtEndMatrixCoversAllModesAndAutoPlaySettings() {
         struct CaseSpec {
-            let mode: PlaybackControlMode
-            let autoPlayNextVideo: Bool
-            let expectAutoAdvanceOnFinish: Bool
-            let expectAdvanceOnResumeAtEnd: Bool
-            let expectRestartOnResumeAtEnd: Bool
+            let isVideoPlaylist, hasNextVideo, isCueQueue, hasNextCue, autoPlayNextVideo: Bool
+            let expectAutoAdvanceOnFinish, expectAdvanceOnResumeAtEnd, expectRestartOnResumeAtEnd: Bool
         }
 
         let matrix: [CaseSpec] = [
-            CaseSpec(
-                mode: .videoPlaylist(hasNextVideo: true),
-                autoPlayNextVideo: true,
-                expectAutoAdvanceOnFinish: true,
-                expectAdvanceOnResumeAtEnd: true,
-                expectRestartOnResumeAtEnd: false
-            ),
-            CaseSpec(
-                mode: .videoPlaylist(hasNextVideo: false),
-                autoPlayNextVideo: true,
-                expectAutoAdvanceOnFinish: false,
-                expectAdvanceOnResumeAtEnd: false,
-                expectRestartOnResumeAtEnd: true
-            ),
-            CaseSpec(
-                mode: .videoPlaylist(hasNextVideo: true),
-                autoPlayNextVideo: false,
-                expectAutoAdvanceOnFinish: false,
-                expectAdvanceOnResumeAtEnd: false,
-                expectRestartOnResumeAtEnd: false
-            ),
-            CaseSpec(
-                mode: .videoPlaylist(hasNextVideo: false),
-                autoPlayNextVideo: false,
-                expectAutoAdvanceOnFinish: false,
-                expectAdvanceOnResumeAtEnd: false,
-                expectRestartOnResumeAtEnd: false
-            ),
-            CaseSpec(
-                mode: .cueQueue(hasNextCue: true),
-                autoPlayNextVideo: true,
-                expectAutoAdvanceOnFinish: false,
-                expectAdvanceOnResumeAtEnd: false,
-                expectRestartOnResumeAtEnd: false
-            ),
-            CaseSpec(
-                mode: .cueQueue(hasNextCue: false),
-                autoPlayNextVideo: true,
-                expectAutoAdvanceOnFinish: false,
-                expectAdvanceOnResumeAtEnd: false,
-                expectRestartOnResumeAtEnd: false
-            ),
+            CaseSpec(isVideoPlaylist: true, hasNextVideo: true, isCueQueue: false, hasNextCue: false, autoPlayNextVideo: true,
+                     expectAutoAdvanceOnFinish: true, expectAdvanceOnResumeAtEnd: true, expectRestartOnResumeAtEnd: false),
+            CaseSpec(isVideoPlaylist: true, hasNextVideo: false, isCueQueue: false, hasNextCue: false, autoPlayNextVideo: true,
+                     expectAutoAdvanceOnFinish: false, expectAdvanceOnResumeAtEnd: false, expectRestartOnResumeAtEnd: true),
+            CaseSpec(isVideoPlaylist: true, hasNextVideo: true, isCueQueue: false, hasNextCue: false, autoPlayNextVideo: false,
+                     expectAutoAdvanceOnFinish: false, expectAdvanceOnResumeAtEnd: false, expectRestartOnResumeAtEnd: false),
+            CaseSpec(isVideoPlaylist: true, hasNextVideo: false, isCueQueue: false, hasNextCue: false, autoPlayNextVideo: false,
+                     expectAutoAdvanceOnFinish: false, expectAdvanceOnResumeAtEnd: false, expectRestartOnResumeAtEnd: false),
+            CaseSpec(isVideoPlaylist: false, hasNextVideo: false, isCueQueue: true, hasNextCue: true, autoPlayNextVideo: true,
+                     expectAutoAdvanceOnFinish: false, expectAdvanceOnResumeAtEnd: false, expectRestartOnResumeAtEnd: false),
+            CaseSpec(isVideoPlaylist: false, hasNextVideo: false, isCueQueue: true, hasNextCue: false, autoPlayNextVideo: true,
+                     expectAutoAdvanceOnFinish: false, expectAdvanceOnResumeAtEnd: false, expectRestartOnResumeAtEnd: false),
         ]
 
         for spec in matrix {
             let endContext = PlaybackControlContext(
-                mode: spec.mode,
-                settings: PlaybackControlSettings(autoPlayNextVideoEnabled: spec.autoPlayNextVideo),
-                currentTimeSeconds: 120,
-                durationSeconds: 120
+                isVideoPlaylist: spec.isVideoPlaylist, hasNextVideo: spec.hasNextVideo,
+                isCueQueue: spec.isCueQueue, hasNextCue: spec.hasNextCue,
+                autoPlayNextVideoEnabled: spec.autoPlayNextVideo,
+                currentTimeSeconds: 120, durationSeconds: 120
             )
 
             // (a) Natural EOF while playing unblocked.
             var playingState = makeReadyState(playing: true)
-            let finishEffects = playingState.handle(.naturalPlaybackFinished(context: endContext))
+            let finishEffects = playingState.finishNaturalPlayback(context: endContext)
             #expect(playingState.mediaPhase == .atEnd)
             #expect(finishEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: false)))
             #expect(finishEffects.contains(.advanceToNextVideo) == spec.expectAutoAdvanceOnFinish)
-            if !spec.expectAutoAdvanceOnFinish {
-                #expect(playingState.baseIntent == .paused)
-            }
+            #expect(playingState.baseIntent == .paused)
             assertInvariants(playingState)
 
             // (b) Paused seek to end -> natural EOF clears pending without advancing.
             var pausedSeekState = makeReadyState(playing: false)
-            _ = pausedSeekState.handle(.beginSeekInVideo(targetIntent: nil))
-            _ = pausedSeekState.handle(.bindPresentationGeneration(2))
-            let pausedFinishEffects = pausedSeekState.handle(.naturalPlaybackFinished(context: endContext))
+            _ = pausedSeekState.beginSeekInVideo()
+            pausedSeekState.bindPresentationGeneration(2)
+            let pausedFinishEffects = pausedSeekState.finishNaturalPlayback(context: endContext)
             #expect(pausedSeekState.mediaPhase == .atEnd)
             #expect(pausedSeekState.baseIntent == .paused)
             #expect(!pausedFinishEffects.contains(.advanceToNextVideo))
@@ -272,7 +206,7 @@ struct PlaybackControlStateMachineTests {
             assertInvariants(pausedSeekState)
 
             // (c) Explicit user Play/Pause toggle from paused-at-end state.
-            let resumeEffects = pausedSeekState.handle(.togglePlayPause(context: endContext, showsFeedback: true))
+            let resumeEffects = pausedSeekState.togglePlayPause(context: endContext, showsFeedback: true)
             #expect(resumeEffects.contains(.advanceToNextVideo) == spec.expectAdvanceOnResumeAtEnd)
             #expect(resumeEffects.contains(.restartFromBeginning) == spec.expectRestartOnResumeAtEnd)
             #expect(resumeEffects.contains(.showPlayPauseFeedback(isPlaying: true)) == spec.expectRestartOnResumeAtEnd)
@@ -289,100 +223,82 @@ struct PlaybackControlStateMachineTests {
     @Test
     func holdFreezeAtEndToModalLayerDistinguishesNonLastAutoAdvanceFromLastEpisodePause() {
         let nonLastEndOn = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 120,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 120, durationSeconds: 120
         )
         let lastEndOn = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: false),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 120,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: false, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 120, durationSeconds: 120
         )
         let nonLastEndOff = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: false),
-            currentTimeSeconds: 120,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: false,
+            currentTimeSeconds: 120, durationSeconds: 120
         )
 
-        // (1) Non-last + Auto Play ON: hold -> reach end -> open Command Panel -> release key -> dismiss Command Panel -> advances!
+        // (1) Non-last + Auto Play ON: hold -> reach end -> open Command Panel -> release key -> dismiss -> advances!
         var state = makeReadyState(playing: true)
-        let holdEffects = state.handle(.beginHoldFreeze(.keyboard))
+        let holdEffects = state.beginHoldFreeze(.holdKeyboard)
         #expect(holdEffects.contains(.setEnginePaused(true)))
         #expect(holdEffects.contains(.setFeedbackAutoHideSuspended(true)))
 
-        let openPanelEffects = state.handle(.openModalLayer(.commandPanel, context: nonLastEndOn))
+        let openPanelEffects = state.openModalLayer(.commandPanel, context: nonLastEndOn)
         #expect(openPanelEffects.contains(.setFeedbackAutoHideSuspended(false)))
         #expect(openPanelEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: true)))
         #expect(state.baseIntent == .pendingAutoAdvanceNextVideo)
         #expect(state.activeSuppressions == [.commandPanel])
-        #expect(state.resumesPlaybackOnCommandPanelDismiss)
+        #expect(state.resumesPlaybackOnDismiss(of: .commandPanel))
         assertInvariants(state)
 
         // Releasing keyboard while panel is open is a no-op because keyboard hold was already transferred.
-        #expect(state.handle(.endHoldFreeze(.keyboard, context: nonLastEndOn)).isEmpty)
+        #expect(state.endHoldFreeze(matching: { $0 == .holdKeyboard }, context: nonLastEndOn).isEmpty)
 
         // Dismissing Command Panel triggers auto-advance to next video.
-        let dismissEffects = state.handle(
-            .dismissModalLayer(.commandPanel, settlesPlayback: true, context: nonLastEndOn)
-        )
-        #expect(dismissEffects == [.clearFeedback, .advanceToNextVideo])
+        #expect(state.dismissModalLayer(.commandPanel, settlesPlayback: true, context: nonLastEndOn) == [.clearFeedback, .advanceToNextVideo])
         #expect(state.activeSuppressions.isEmpty)
         assertInvariants(state)
 
         // (2) Non-last + Auto Play ON with stacked Overlay -> Command Panel: only final dismiss advances.
         var stacked = makeReadyState(playing: true)
-        _ = stacked.handle(.beginHoldFreeze(.keyboard))
-        _ = stacked.handle(.openModalLayer(.playbackOverlay, context: nonLastEndOn))
+        _ = stacked.beginHoldFreeze(.holdKeyboard)
+        _ = stacked.openModalLayer(.playbackOverlay, context: nonLastEndOn)
         #expect(stacked.baseIntent == .pendingAutoAdvanceNextVideo)
-        #expect(stacked.resumesPlaybackOnOverlayDismiss)
+        #expect(stacked.resumesPlaybackOnDismiss(of: .playbackOverlay))
 
-        _ = stacked.handle(.openModalLayer(.commandPanel, context: nonLastEndOn))
+        _ = stacked.openModalLayer(.commandPanel, context: nonLastEndOn)
         #expect(stacked.activeSuppressions == [.playbackOverlay, .commandPanel])
-        #expect(!stacked.resumesPlaybackOnCommandPanelDismiss)
+        #expect(!stacked.resumesPlaybackOnDismiss(of: .commandPanel))
 
-        let closeTop = stacked.handle(
-            .dismissModalLayer(.commandPanel, settlesPlayback: true, context: nonLastEndOn)
-        )
-        #expect(closeTop.isEmpty)
+        #expect(stacked.dismissModalLayer(.commandPanel, settlesPlayback: true, context: nonLastEndOn).isEmpty)
         #expect(stacked.baseIntent == .pendingAutoAdvanceNextVideo)
 
-        let closeBottom = stacked.handle(
-            .dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: nonLastEndOn)
-        )
-        #expect(closeBottom == [.clearFeedback, .advanceToNextVideo])
+        #expect(stacked.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: nonLastEndOn) == [.clearFeedback, .advanceToNextVideo])
         assertInvariants(stacked)
 
-        // (3) Last episode + Auto Play ON: hold -> reach end -> open Command Panel -> dismiss stays paused (NO restart from 00:00!),
+        // (3) Last episode + Auto Play ON: hold -> reach end -> open Command Panel -> dismiss stays paused (NO restart!),
         //     then Space restarts from 00:00.
         var lastEpisode = makeReadyState(playing: true)
-        _ = lastEpisode.handle(.beginHoldFreeze(.keyboard))
-        _ = lastEpisode.handle(.openModalLayer(.commandPanel, context: lastEndOn))
+        _ = lastEpisode.beginHoldFreeze(.holdKeyboard)
+        _ = lastEpisode.openModalLayer(.commandPanel, context: lastEndOn)
         #expect(lastEpisode.baseIntent == .paused)
-        #expect(!lastEpisode.resumesPlaybackOnCommandPanelDismiss)
+        #expect(!lastEpisode.resumesPlaybackOnDismiss(of: .commandPanel))
 
-        let lastDismiss = lastEpisode.handle(
-            .dismissModalLayer(.commandPanel, settlesPlayback: true, context: lastEndOn)
-        )
-        #expect(lastDismiss.isEmpty)
+        #expect(lastEpisode.dismissModalLayer(.commandPanel, settlesPlayback: true, context: lastEndOn).isEmpty)
         #expect(lastEpisode.mediaPhase == .atEnd)
         #expect(lastEpisode.baseIntent == .paused)
         #expect(!lastEpisode.shouldEngineRun)
 
-        let explicitSpace = lastEpisode.handle(.togglePlayPause(context: lastEndOn, showsFeedback: true))
+        let explicitSpace = lastEpisode.togglePlayPause(context: lastEndOn, showsFeedback: true)
         #expect(explicitSpace.contains(.restartFromBeginning))
         #expect(explicitSpace.contains(.showPlayPauseFeedback(isPlaying: true)))
         assertInvariants(lastEpisode)
 
         // (4) Auto Play OFF: hold -> reach end -> open Overlay -> dismiss stays paused; Space also stays paused.
         var disabledAutoPlay = makeReadyState(playing: true)
-        _ = disabledAutoPlay.handle(.beginHoldFreeze(.keyboard))
-        _ = disabledAutoPlay.handle(.openModalLayer(.playbackOverlay, context: nonLastEndOff))
+        _ = disabledAutoPlay.beginHoldFreeze(.holdKeyboard)
+        _ = disabledAutoPlay.openModalLayer(.playbackOverlay, context: nonLastEndOff)
         #expect(disabledAutoPlay.baseIntent == .paused)
-        #expect(disabledAutoPlay.handle(.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: nonLastEndOff)).isEmpty)
-        let spaceOff = disabledAutoPlay.handle(.togglePlayPause(context: nonLastEndOff, showsFeedback: true))
+        #expect(disabledAutoPlay.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: nonLastEndOff).isEmpty)
+        let spaceOff = disabledAutoPlay.togglePlayPause(context: nonLastEndOff, showsFeedback: true)
         #expect(!spaceOff.contains(.restartFromBeginning))
         #expect(!spaceOff.contains(.advanceToNextVideo))
         #expect(disabledAutoPlay.baseIntent == .paused)
@@ -394,35 +310,30 @@ struct PlaybackControlStateMachineTests {
     @Test
     func multiHoldInputsAndNestedOverlaysSettleOnlyWhenAllSuppressionsClear() {
         let midContext = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 45,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 45, durationSeconds: 120
         )
 
         var state = makeReadyState(playing: true)
-
-        // Stack keyboard + 3 distinct controller hold inputs.
-        let firstHold = state.handle(.beginHoldFreeze(.keyboard))
+        let firstHold = state.beginHoldFreeze(.holdKeyboard)
         #expect(firstHold.contains(.setEnginePaused(true)))
         #expect(firstHold.contains(.setFeedbackAutoHideSuspended(true)))
-        #expect(state.handle(.beginHoldFreeze(.controller(.directionalPadRight))).isEmpty)
-        #expect(state.handle(.beginHoldFreeze(.controller(.leftThumbstickRight))).isEmpty)
-        #expect(state.handle(.beginHoldFreeze(.controller(.rightTrigger))).isEmpty)
+        #expect(state.beginHoldFreeze(.holdController(.directionalPadRight)).isEmpty)
+        #expect(state.beginHoldFreeze(.holdController(.leftThumbstickRight)).isEmpty)
+        #expect(state.beginHoldFreeze(.holdController(.rightTrigger)).isEmpty)
         #expect(state.activeSuppressions.count == 4)
 
         // Release keyboard first -> still frozen by controllers.
-        let releaseKeyboard = state.handle(.endHoldFreeze(.keyboard, context: midContext))
-        #expect(releaseKeyboard.isEmpty)
+        #expect(state.endHoldFreeze(matching: { $0 == .holdKeyboard }, context: midContext).isEmpty)
         #expect(state.isHoldFreezeActive)
         #expect(!state.shouldEngineRun)
 
         // Release one controller input -> still frozen by remaining two.
-        #expect(state.handle(.endHoldFreeze(.controller(.directionalPadRight), context: midContext)).isEmpty)
+        #expect(state.endHoldFreeze(matching: { $0 == .holdController(.directionalPadRight) }, context: midContext).isEmpty)
         #expect(state.isHoldFreezeActive)
 
         // Controller disconnect clears all remaining controller holds and resumes once.
-        let disconnect = state.handle(.endHoldFreeze(.allControllers, context: midContext))
+        let disconnect = state.endHoldFreeze(matching: \.isControllerHold, context: midContext)
         #expect(disconnect.contains(.setFeedbackAutoHideSuspended(false)))
         #expect(disconnect.contains(.setEnginePaused(false)))
         #expect(state.shouldEngineRun)
@@ -430,29 +341,28 @@ struct PlaybackControlStateMachineTests {
 
         // Paused before A/D hold: switching item sets baseIntent = .playing while remaining frozen until release.
         var pausedSwitch = makeReadyState(playing: false)
-        _ = pausedSwitch.handle(.beginHoldFreeze(.keyboard))
+        _ = pausedSwitch.beginHoldFreeze(.holdKeyboard)
         #expect(pausedSwitch.baseIntent == .paused)
-        _ = pausedSwitch.handle(.holdFreezeSwitchedItem)
+        pausedSwitch.markHoldFreezeSwitchedItem()
         #expect(pausedSwitch.baseIntent == .playing)
         #expect(!pausedSwitch.shouldEngineRun)
         #expect(!pausedSwitch.displayedIsPlaying)
-        let releaseSwitched = pausedSwitch.handle(.endHoldFreeze(.allHoldFreeze, context: midContext))
+        let releaseSwitched = pausedSwitch.endHoldFreeze(context: midContext)
         #expect(releaseSwitched.contains(.setEnginePaused(false)))
         #expect(pausedSwitch.shouldEngineRun)
         assertInvariants(pausedSwitch)
 
         // Paused before A/D hold at list boundary (no switch): releasing stays paused.
         var pausedBoundary = makeReadyState(playing: false)
-        _ = pausedBoundary.handle(.beginHoldFreeze(.keyboard))
-        let releaseUnchanged = pausedBoundary.handle(.endHoldFreeze(.allHoldFreeze, context: midContext))
-        #expect(releaseUnchanged == [.setFeedbackAutoHideSuspended(false)])
+        _ = pausedBoundary.beginHoldFreeze(.holdKeyboard)
+        #expect(pausedBoundary.endHoldFreeze(context: midContext) == [.setFeedbackAutoHideSuspended(false)])
         #expect(!pausedBoundary.shouldEngineRun)
         assertInvariants(pausedBoundary)
 
         // Play/pause during hold-freeze immediately exits hold-freeze and resumes playing.
         var toggleDuringHold = makeReadyState(playing: true)
-        _ = toggleDuringHold.handle(.beginHoldFreeze(.keyboard))
-        let toggleOut = toggleDuringHold.handle(.togglePlayPause(context: midContext, showsFeedback: true))
+        _ = toggleDuringHold.beginHoldFreeze(.holdKeyboard)
+        let toggleOut = toggleDuringHold.togglePlayPause(context: midContext, showsFeedback: true)
         #expect(!toggleDuringHold.isHoldFreezeActive)
         #expect(toggleOut.contains(.setFeedbackAutoHideSuspended(false)))
         #expect(toggleOut.contains(.setEnginePaused(false)))
@@ -462,11 +372,8 @@ struct PlaybackControlStateMachineTests {
 
         // Dismissing Command Panel for replacement action does NOT resume old video.
         var actionDismiss = makeReadyState(playing: true)
-        _ = actionDismiss.handle(.openModalLayer(.commandPanel, context: midContext))
-        let noSettle = actionDismiss.handle(
-            .dismissModalLayer(.commandPanel, settlesPlayback: false, context: midContext)
-        )
-        #expect(noSettle.isEmpty)
+        _ = actionDismiss.openModalLayer(.commandPanel, context: midContext)
+        #expect(actionDismiss.dismissModalLayer(.commandPanel, settlesPlayback: false, context: midContext).isEmpty)
         assertInvariants(actionDismiss)
     }
 
@@ -475,54 +382,43 @@ struct PlaybackControlStateMachineTests {
     @Test
     func timelineScrubbingPreservesBaseIntentAndAppliesCompletionRulesAtEnd() {
         let midContext = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 40,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 40, durationSeconds: 120
         )
         let endNonLastContext = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 120,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 120, durationSeconds: 120
         )
         let endLastContext = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: false),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 120,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: false, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 120, durationSeconds: 120
         )
 
-        // Playing -> scrub mid-video -> resumes after seek commit.
         var state = makeReadyState(playing: true)
-        let begin = state.handle(.beginTimelineScrubbing)
+        let begin = state.beginTimelineScrubbing()
         #expect(begin.contains(.setEnginePaused(true)))
         #expect(state.isTimelineScrubbing)
         #expect(state.baseIntent == .playing)
         #expect(!state.displayedIsPlaying)
 
-        _ = state.handle(.endTimelineScrubbing(targetIsAtVideoEnd: false, context: midContext))
+        _ = state.endTimelineScrubbing(targetIsAtVideoEnd: false, context: midContext)
         #expect(!state.isTimelineScrubbing)
-        #expect(state.isSeekingInVideo)
+        #expect(state.mediaPhase.isSeekingInVideo)
         #expect(!state.shouldPauseAfterFirstFrame)
         assertInvariants(state)
 
         // Playing -> scrub to end on non-last video with Auto Play ON -> advances immediately.
         var nonLastEnd = makeReadyState(playing: true)
-        _ = nonLastEnd.handle(.beginTimelineScrubbing)
-        let advanceEffects = nonLastEnd.handle(
-            .endTimelineScrubbing(targetIsAtVideoEnd: true, context: endNonLastContext)
-        )
+        _ = nonLastEnd.beginTimelineScrubbing()
+        let advanceEffects = nonLastEnd.endTimelineScrubbing(targetIsAtVideoEnd: true, context: endNonLastContext)
         #expect(advanceEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: true)))
         #expect(advanceEffects.contains(.advanceToNextVideo))
         assertInvariants(nonLastEnd)
 
         // Playing -> scrub to end on last video -> settles paused without restarting from 00:00.
         var lastEnd = makeReadyState(playing: true)
-        _ = lastEnd.handle(.beginTimelineScrubbing)
-        let lastEndEffects = lastEnd.handle(
-            .endTimelineScrubbing(targetIsAtVideoEnd: true, context: endLastContext)
-        )
+        _ = lastEnd.beginTimelineScrubbing()
+        let lastEndEffects = lastEnd.endTimelineScrubbing(targetIsAtVideoEnd: true, context: endLastContext)
         #expect(lastEndEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: true)))
         #expect(!lastEndEffects.contains(.advanceToNextVideo))
         #expect(lastEnd.baseIntent == .paused)
@@ -531,8 +427,8 @@ struct PlaybackControlStateMachineTests {
 
         // Playing -> begin scrub -> cancel scrub -> resumes playing.
         var cancelled = makeReadyState(playing: true)
-        _ = cancelled.handle(.beginTimelineScrubbing)
-        let cancelEffects = cancelled.handle(.cancelTimelineScrubbing(context: midContext))
+        _ = cancelled.beginTimelineScrubbing()
+        let cancelEffects = cancelled.cancelTimelineScrubbing(context: midContext)
         #expect(cancelEffects.contains(.setEnginePaused(false)))
         #expect(cancelled.shouldEngineRun)
         assertInvariants(cancelled)
@@ -544,91 +440,67 @@ struct PlaybackControlStateMachineTests {
     func cueQueueAutoPauseAutoSwitchAndGapRulesMatchSpecification() {
         let boundary = PlaybackAutoStopBoundary(startMilliseconds: 1_000, endMilliseconds: 2_499)
         let queueWithNext = PlaybackControlContext(
-            mode: .cueQueue(hasNextCue: true),
-            settings: PlaybackControlSettings(
-                autoPauseAfterCueFinishesEnabled: true,
-                autoSwitchToNextCuesEnabled: true,
-                autoSwitchGapMilliseconds: 1_500
-            ),
-            currentTimeSeconds: 2.5,
-            durationSeconds: 120
+            isCueQueue: true, hasNextCue: true,
+            autoPauseAfterCueFinishesEnabled: true, autoSwitchToNextCuesEnabled: true, autoSwitchGapMilliseconds: 1_500,
+            currentTimeSeconds: 2.5, durationSeconds: 120
         )
         let singleCueDeepLink = PlaybackControlContext(
-            mode: .cueQueue(hasNextCue: false),
-            settings: PlaybackControlSettings(
-                autoPauseAfterCueFinishesEnabled: true,
-                autoSwitchToNextCuesEnabled: true,
-                autoSwitchGapMilliseconds: 0
-            ),
-            currentTimeSeconds: 2.5,
-            durationSeconds: 120
+            isCueQueue: true, hasNextCue: false,
+            autoPauseAfterCueFinishesEnabled: true, autoSwitchToNextCuesEnabled: true, autoSwitchGapMilliseconds: 0,
+            currentTimeSeconds: 2.5, durationSeconds: 120
         )
 
-        // (1) Auto Pause + Auto Switch with next cue -> enters locked gap; editing gap mid-gap preserves locked value;
-        //     disabling Auto Switch cancels immediately; re-enabling in non-gap never retroactively switches.
         var state = makeReadyState(playing: true)
-        _ = state.handle(.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true))
+        _ = state.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true)
         #expect(state.cueAutoPauseState == .armed)
 
-        let reachEffects = state.handle(.cueAutoStopBoundaryReached(endMilliseconds: 2_499, context: queueWithNext))
+        let reachEffects = state.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499, context: queueWithNext)
         #expect(state.cueAutoPauseState == .reached)
         #expect(state.baseIntent == .paused)
-        #expect(state.autoSwitchGapState == .inGap(lockedGapMilliseconds: 1_500))
+        #expect(state.lockedAutoSwitchGapMilliseconds == 1_500)
         #expect(reachEffects.contains(.holdCueSubtitlePresentation(endMilliseconds: 2_499)))
         #expect(reachEffects.contains(.scheduleAutoSwitchTimer(lockedGapMilliseconds: 1_500)))
         assertInvariants(state)
 
-        // Gap duration edit mid-gap leaves locked gap untouched.
-        _ = state.handle(.autoSwitchGapDurationChanged)
-        #expect(state.autoSwitchGapState == .inGap(lockedGapMilliseconds: 1_500))
-
         // Turning Auto Switch OFF immediately exits gap while remaining paused at cue end.
-        let offEffects = state.handle(.autoSwitchSettingChanged(isEnabled: false))
-        #expect(offEffects == [.cancelAutoSwitchTimer])
-        #expect(state.autoSwitchGapState == .nonGap)
+        #expect(state.cancelAutoSwitchGap() == [.cancelAutoSwitchTimer])
+        #expect(state.lockedAutoSwitchGapMilliseconds == nil)
         #expect(state.cueAutoPauseState == .reached)
         #expect(state.baseIntent == .paused)
-
-        // Re-enabling Auto Switch in non-gap while paused at cue end must NOT retroactively switch.
-        #expect(state.handle(.autoSwitchSettingChanged(isEnabled: true)).isEmpty)
-        #expect(state.autoSwitchGapState == .nonGap)
         assertInvariants(state)
 
-        // (2) Re-arming via seek before boundary -> 0ms gap enters transient .inGap(0) -> timer fires -> switches.
-        _ = state.handle(.cueSeekCommitted(targetMilliseconds: 1_000, autoPauseEnabled: true))
-        _ = state.handle(.resumeExplicit(context: queueWithNext))
+        // (2) Re-arming via seek before boundary -> 0ms gap enters transient locked 0ms -> timer fires -> switches.
+        _ = state.handleCueSeekCommitted(targetMilliseconds: 1_000, autoPauseEnabled: true)
+        _ = state.resumeExplicit(context: queueWithNext)
         var zeroGapContext = queueWithNext
-        zeroGapContext.settings.autoSwitchGapMilliseconds = 0
-        let zeroReach = state.handle(.cueAutoStopBoundaryReached(endMilliseconds: 2_499, context: zeroGapContext))
-        #expect(state.autoSwitchGapState == .inGap(lockedGapMilliseconds: 0))
+        zeroGapContext.autoSwitchGapMilliseconds = 0
+        let zeroReach = state.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499, context: zeroGapContext)
+        #expect(state.lockedAutoSwitchGapMilliseconds == 0)
         #expect(zeroReach.contains(.scheduleAutoSwitchTimer(lockedGapMilliseconds: 0)))
 
-        let timerFire = state.handle(.autoSwitchTimerFired(lockedGapMilliseconds: 0, context: zeroGapContext))
-        #expect(timerFire == [.advanceToNextCueAutoSwitch])
-        #expect(state.autoSwitchGapState == .nonGap)
+        #expect(state.handleAutoSwitchTimerFired(lockedGapMilliseconds: 0, context: zeroGapContext) == [.advanceToNextCueAutoSwitch])
+        #expect(state.lockedAutoSwitchGapMilliseconds == nil)
         #expect(state.cueAutoPauseState == .inactive)
         assertInvariants(state)
 
         // (3) Single-cue deep link (hasNextCue == false): pauses silently at boundary without entering gap.
         var deepLink = makeReadyState(playing: true)
-        _ = deepLink.handle(.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true))
-        let deepLinkReach = deepLink.handle(
-            .cueAutoStopBoundaryReached(endMilliseconds: 2_499, context: singleCueDeepLink)
-        )
+        _ = deepLink.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true)
+        let deepLinkReach = deepLink.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499, context: singleCueDeepLink)
         #expect(deepLink.cueAutoPauseState == .reached)
-        #expect(deepLink.autoSwitchGapState == .nonGap)
+        #expect(deepLink.lockedAutoSwitchGapMilliseconds == nil)
         #expect(!deepLinkReach.contains(.scheduleAutoSwitchTimer(lockedGapMilliseconds: 0)))
         assertInvariants(deepLink)
 
         // (4) Crossing boundary while Auto Pause is OFF disarms permanently until seeking back before boundary.
         var disarmed = makeReadyState(playing: true)
-        _ = disarmed.handle(.activateCueAutoStopBoundary(boundary, autoPauseEnabled: false))
+        _ = disarmed.activateCueAutoStopBoundary(boundary, autoPauseEnabled: false)
         #expect(disarmed.cueAutoPauseState == .beforeBoundaryDisarmed)
-        _ = disarmed.handle(.playbackTimeAdvanced(currentMilliseconds: 2_500, autoPauseEnabled: false))
+        disarmed.handlePlaybackTimeAdvanced(currentMilliseconds: 2_500, autoPauseEnabled: false)
         #expect(disarmed.cueAutoPauseState == .inactive)
-        _ = disarmed.handle(.autoPauseSettingChanged(isEnabled: true, matchesActiveCuePosition: true, currentMilliseconds: 2_600))
+        _ = disarmed.handleAutoPauseSettingChanged(isEnabled: true, matchesActiveCuePosition: true, currentMilliseconds: 2_600)
         #expect(disarmed.cueAutoPauseState == .inactive)
-        _ = disarmed.handle(.cueSeekCommitted(targetMilliseconds: 1_200, autoPauseEnabled: true))
+        _ = disarmed.handleCueSeekCommitted(targetMilliseconds: 1_200, autoPauseEnabled: true)
         #expect(disarmed.cueAutoPauseState == .armed)
         assertInvariants(disarmed)
     }
@@ -638,42 +510,39 @@ struct PlaybackControlStateMachineTests {
     @Test
     func loadFailedClearsPendingAndGapAndIgnoresAllMediaControls() {
         let context = PlaybackControlContext(
-            mode: .videoPlaylist(hasNextVideo: true),
-            settings: PlaybackControlSettings(autoPlayNextVideoEnabled: true),
-            currentTimeSeconds: 60,
-            durationSeconds: 120
+            isVideoPlaylist: true, hasNextVideo: true, autoPlayNextVideoEnabled: true,
+            currentTimeSeconds: 60, durationSeconds: 120
         )
 
         var state = makeReadyState(playing: true)
         let boundary = PlaybackAutoStopBoundary(startMilliseconds: 1_000, endMilliseconds: 2_499)
-        _ = state.handle(.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true))
-        _ = state.handle(.beginSeekInVideo(targetIntent: .playing))
-        _ = state.handle(.bindPresentationGeneration(55))
+        _ = state.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true)
+        _ = state.beginSeekInVideo(targetIntent: .playing)
+        state.bindPresentationGeneration(55)
 
-        let failEffects = state.handle(.loadFailed)
+        let failEffects = state.resetPlayback(forLoadFailure: true)
         #expect(state.mediaPhase == .loadFailed)
         #expect(state.isPlayerEmpty)
         #expect(state.baseIntent == .paused)
-        #expect(failEffects.contains(.cancelPendingPresentation))
         #expect(failEffects.contains(.resetPresentationForStoppedPlayback))
         assertInvariants(state)
 
         // All playback control attempts while loadFailed have zero playback side effects.
-        #expect(state.handle(.togglePlayPause(context: context, showsFeedback: true)).isEmpty)
-        #expect(state.handle(.beginSeekInVideo(targetIntent: .playing)).isEmpty)
-        #expect(state.handle(.beginTimelineScrubbing).isEmpty)
-        #expect(state.handle(.endTimelineScrubbing(targetIsAtVideoEnd: true, context: context)).isEmpty)
-        #expect(state.handle(.naturalPlaybackFinished(context: context)).isEmpty)
-        #expect(state.handle(.presentationCommitted(generation: 55, enginePlaying: true, isAtVideoEnd: false)).isEmpty)
-        #expect(state.handle(.resumeExplicit(context: context)).isEmpty)
+        #expect(state.togglePlayPause(context: context, showsFeedback: true).isEmpty)
+        #expect(state.beginSeekInVideo(targetIntent: .playing).isEmpty)
+        #expect(state.beginTimelineScrubbing().isEmpty)
+        #expect(state.endTimelineScrubbing(targetIsAtVideoEnd: true, context: context).isEmpty)
+        #expect(state.finishNaturalPlayback(context: context).isEmpty)
+        #expect(state.commitPresentation(generation: 55, enginePlaying: true, isAtVideoEnd: false).isEmpty)
+        #expect(state.resumeExplicit(context: context).isEmpty)
         #expect(state.mediaPhase == .loadFailed)
         #expect(state.baseIntent == .paused)
 
         // Database-backed modal overlays can still open and dismiss cleanly without resuming.
-        _ = state.handle(.openModalLayer(.playbackOverlay, context: context))
-        #expect(state.isPlaybackOverlayOpen)
-        #expect(!state.resumesPlaybackOnOverlayDismiss)
-        #expect(state.handle(.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: context)).isEmpty)
+        _ = state.openModalLayer(.playbackOverlay, context: context)
+        #expect(state.activeSuppressions.contains(.playbackOverlay))
+        #expect(!state.resumesPlaybackOnDismiss(of: .playbackOverlay))
+        #expect(state.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: context).isEmpty)
         #expect(state.mediaPhase == .loadFailed)
         assertInvariants(state)
     }
@@ -689,187 +558,160 @@ struct PlaybackControlStateMachineTests {
         for _ in 0..<400 {
             var state = PlaybackControlState()
             var nextGeneration: UInt = 1
-            var mode: PlaybackControlMode = randomMode(&rng)
-            var settings = randomSettings(&rng)
-            var currentTimeSeconds: Double = 0
-            let durationSeconds: Double = 120
+            var context = randomContext(&rng, durationSeconds: 120)
 
             assertInvariants(state)
 
             for _ in 0..<60 {
-                let context = PlaybackControlContext(
-                    mode: mode,
-                    settings: settings,
-                    currentTimeSeconds: currentTimeSeconds,
-                    durationSeconds: durationSeconds,
-                    matchesActiveCuePosition: rng.nextBool(probabilityNumerator: 9, denominator: 10)
-                )
-
-                let action = rng.nextInt(upperBound: 26)
+                context.matchesActiveCuePosition = rng.nextBool(probabilityNumerator: 9, denominator: 10)
+                let action = rng.nextInt(upperBound: 25)
                 let previousState = state
                 let effects: [PlaybackControlEffect]
 
                 switch action {
                 case 0:
-                    mode = randomMode(&rng)
-                    currentTimeSeconds = Double(rng.nextInt(upperBound: 121))
-                    effects = state.handle(.beginOpenNewVideo(expectsPausedFirstFrame: rng.nextBool()))
+                    context = randomContext(&rng, durationSeconds: 120)
+                    context.currentTimeSeconds = Double(rng.nextInt(upperBound: 121))
+                    effects = state.beginOpenNewVideo(expectsPausedFirstFrame: rng.nextBool())
                     if rng.nextBool(probabilityNumerator: 4, denominator: 5) {
-                        _ = state.handle(.bindPresentationGeneration(nextGeneration))
+                        state.bindPresentationGeneration(nextGeneration)
                         nextGeneration &+= 1
                     }
                 case 1:
-                    currentTimeSeconds = rng.nextBool(probabilityNumerator: 1, denominator: 4)
-                        ? durationSeconds
-                        : Double(rng.nextInt(upperBound: 120))
+                    context.currentTimeSeconds = rng.nextBool(probabilityNumerator: 1, denominator: 4)
+                        ? 120 : Double(rng.nextInt(upperBound: 120))
                     let intent: PlaybackBaseIntent? = switch rng.nextInt(upperBound: 3) {
                     case 0: nil
                     case 1: .playing
                     default: .paused
                     }
-                    effects = state.handle(.beginSeekInVideo(targetIntent: intent))
-                    if state.isSeekingInVideo {
-                        _ = state.handle(.bindPresentationGeneration(nextGeneration))
+                    effects = state.beginSeekInVideo(targetIntent: intent)
+                    if state.mediaPhase.isSeekingInVideo {
+                        state.bindPresentationGeneration(nextGeneration)
                         nextGeneration &+= 1
                     }
                 case 2:
-                    // Matching or stale presentation commit.
-                    let commitGen: UInt
-                    if let pendingGen = state.pendingGeneration, rng.nextBool(probabilityNumerator: 3, denominator: 4) {
-                        commitGen = pendingGen
-                    } else {
-                        commitGen = nextGeneration &+ UInt(rng.nextInt(upperBound: 3) + 1)
-                    }
-                    let isAtEnd = currentTimeSeconds >= durationSeconds
+                    let commitGen = (state.pendingGeneration != nil && rng.nextBool(probabilityNumerator: 3, denominator: 4))
+                        ? state.pendingGeneration!
+                        : (nextGeneration &+ UInt(rng.nextInt(upperBound: 3) + 1))
                     let expectedMatch = state.pendingGeneration == commitGen
-                    effects = state.handle(
-                        .presentationCommitted(
-                            generation: commitGen,
-                            enginePlaying: rng.nextBool(),
-                            isAtVideoEnd: isAtEnd
-                        )
+                    effects = state.commitPresentation(
+                        generation: commitGen,
+                        enginePlaying: rng.nextBool(),
+                        isAtVideoEnd: context.currentTimeSeconds >= 120
                     )
                     if !expectedMatch {
                         #expect(state == previousState)
                         #expect(effects.isEmpty)
                     }
                 case 3:
-                    effects = state.handle(.cancelPendingPresentation)
+                    state.cancelPendingPresentation()
+                    effects = []
                 case 4:
-                    effects = state.handle(.enginePausedStateObserved(isPaused: rng.nextBool()))
-                    #expect(state == previousState)
-                    #expect(effects.isEmpty)
+                    context.currentTimeSeconds = 120
+                    effects = state.finishNaturalPlayback(context: context)
                 case 5:
-                    currentTimeSeconds = durationSeconds
-                    effects = state.handle(.naturalPlaybackFinished(context: context))
+                    effects = state.resetPlayback(forLoadFailure: true)
                 case 6:
-                    effects = state.handle(.loadFailed)
+                    effects = state.resetPlayback(forLoadFailure: false)
                 case 7:
-                    effects = state.handle(.stopPlayback)
+                    effects = state.togglePlayPause(context: context, showsFeedback: rng.nextBool())
                 case 8:
-                    effects = state.handle(.togglePlayPause(context: context, showsFeedback: rng.nextBool()))
+                    effects = state.pauseExplicit()
                 case 9:
-                    effects = state.handle(.pauseExplicit)
+                    effects = state.resumeExplicit(context: context)
                 case 10:
-                    effects = state.handle(.resumeExplicit(context: context))
+                    effects = state.beginHoldFreeze(.holdKeyboard)
                 case 11:
-                    effects = state.handle(.beginHoldFreeze(.keyboard))
-                case 12:
                     let input = controllerInputs[rng.nextInt(upperBound: controllerInputs.count)]
-                    effects = state.handle(.beginHoldFreeze(.controller(input)))
+                    effects = state.beginHoldFreeze(.holdController(input))
+                case 12:
+                    state.markHoldFreezeSwitchedItem()
+                    effects = []
                 case 13:
-                    effects = state.handle(.holdFreezeSwitchedItem)
-                case 14:
-                    let scope: PlaybackHoldReleaseScope = switch rng.nextInt(upperBound: 4) {
-                    case 0: .keyboard
-                    case 1: .controller(controllerInputs[rng.nextInt(upperBound: controllerInputs.count)])
-                    case 2: .allControllers
-                    default: .allHoldFreeze
+                    switch rng.nextInt(upperBound: 4) {
+                    case 0:
+                        effects = state.endHoldFreeze(matching: { $0 == .holdKeyboard }, context: context)
+                    case 1:
+                        let input = controllerInputs[rng.nextInt(upperBound: controllerInputs.count)]
+                        effects = state.endHoldFreeze(matching: { $0 == .holdController(input) }, context: context)
+                    case 2:
+                        effects = state.endHoldFreeze(matching: \.isControllerHold, context: context)
+                    default:
+                        effects = state.endHoldFreeze(context: context)
                     }
-                    effects = state.handle(.endHoldFreeze(scope, context: context))
+                case 14:
+                    effects = state.cancelHoldFreeze()
                 case 15:
-                    effects = state.handle(.cancelHoldFreeze)
+                    effects = state.beginTimelineScrubbing()
                 case 16:
-                    effects = state.handle(.beginTimelineScrubbing)
-                case 17:
                     let targetAtEnd = rng.nextBool(probabilityNumerator: 1, denominator: 3)
-                    currentTimeSeconds = targetAtEnd ? durationSeconds : Double(rng.nextInt(upperBound: 119))
-                    effects = state.handle(.endTimelineScrubbing(targetIsAtVideoEnd: targetAtEnd, context: context))
+                    context.currentTimeSeconds = targetAtEnd ? 120 : Double(rng.nextInt(upperBound: 119))
+                    effects = state.endTimelineScrubbing(targetIsAtVideoEnd: targetAtEnd, context: context)
+                case 17:
+                    effects = state.cancelTimelineScrubbing(context: context)
                 case 18:
-                    effects = state.handle(.cancelTimelineScrubbing(context: context))
+                    let layer: PlaybackSuppressionSource = rng.nextBool() ? .playbackOverlay : .commandPanel
+                    effects = state.openModalLayer(layer, context: context)
                 case 19:
-                    let layer: PlaybackModalLayer = rng.nextBool() ? .playbackOverlay : .commandPanel
-                    effects = state.handle(.openModalLayer(layer, context: context))
+                    let layer: PlaybackSuppressionSource = rng.nextBool() ? .playbackOverlay : .commandPanel
+                    effects = state.dismissModalLayer(
+                        layer, settlesPlayback: rng.nextBool(probabilityNumerator: 4, denominator: 5), context: context
+                    )
                 case 20:
-                    let layer: PlaybackModalLayer = rng.nextBool() ? .playbackOverlay : .commandPanel
-                    effects = state.handle(
-                        .dismissModalLayer(layer, settlesPlayback: rng.nextBool(probabilityNumerator: 4, denominator: 5), context: context)
+                    effects = state.activateCueAutoStopBoundary(
+                        rng.nextBool(probabilityNumerator: 4, denominator: 5) ? boundary : nil,
+                        autoPauseEnabled: context.autoPauseAfterCueFinishesEnabled
                     )
                 case 21:
-                    effects = state.handle(
-                        .activateCueAutoStopBoundary(
-                            rng.nextBool(probabilityNumerator: 4, denominator: 5) ? boundary : nil,
-                            autoPauseEnabled: settings.autoPauseAfterCueFinishesEnabled
-                        )
-                    )
-                case 22:
                     let endMs = rng.nextBool(probabilityNumerator: 4, denominator: 5) ? boundary.endMilliseconds : 9_999
-                    effects = state.handle(.cueAutoStopBoundaryReached(endMilliseconds: endMs, context: context))
+                    effects = state.handleCueAutoStopBoundaryReached(endMilliseconds: endMs, context: context)
+                case 22:
+                    let lockedMs = state.lockedAutoSwitchGapMilliseconds ?? context.autoSwitchGapMilliseconds
+                    effects = state.handleAutoSwitchTimerFired(lockedGapMilliseconds: lockedMs, context: context)
                 case 23:
-                    let lockedMs = state.autoSwitchGapState.lockedGapMilliseconds ?? settings.autoSwitchGapMilliseconds
-                    effects = state.handle(.autoSwitchTimerFired(lockedGapMilliseconds: lockedMs, context: context))
-                case 24:
                     let ms = rng.nextInt(upperBound: 4_000)
-                    currentTimeSeconds = Double(ms) / 1_000.0
+                    context.currentTimeSeconds = Double(ms) / 1_000.0
                     if rng.nextBool() {
-                        effects = state.handle(
-                            .playbackTimeAdvanced(
-                                currentMilliseconds: ms,
-                                autoPauseEnabled: settings.autoPauseAfterCueFinishesEnabled
-                            )
+                        state.handlePlaybackTimeAdvanced(
+                            currentMilliseconds: ms,
+                            autoPauseEnabled: context.autoPauseAfterCueFinishesEnabled
                         )
+                        effects = []
                     } else {
-                        effects = state.handle(
-                            .cueSeekCommitted(
-                                targetMilliseconds: ms,
-                                autoPauseEnabled: settings.autoPauseAfterCueFinishesEnabled
-                            )
+                        effects = state.handleCueSeekCommitted(
+                            targetMilliseconds: ms,
+                            autoPauseEnabled: context.autoPauseAfterCueFinishesEnabled
                         )
                     }
                 default:
-                    // Mutate settings dynamically.
                     switch rng.nextInt(upperBound: 4) {
                     case 0:
-                        settings.autoPlayNextVideoEnabled.toggle()
+                        context.autoPlayNextVideoEnabled.toggle()
                         effects = []
                     case 1:
-                        settings.autoPauseAfterCueFinishesEnabled.toggle()
-                        if !settings.autoPauseAfterCueFinishesEnabled {
-                            settings.autoSwitchToNextCuesEnabled = false
+                        context.autoPauseAfterCueFinishesEnabled.toggle()
+                        if !context.autoPauseAfterCueFinishesEnabled {
+                            context.autoSwitchToNextCuesEnabled = false
                         }
-                        effects = state.handle(
-                            .autoPauseSettingChanged(
-                                isEnabled: settings.autoPauseAfterCueFinishesEnabled,
-                                matchesActiveCuePosition: context.matchesActiveCuePosition,
-                                currentMilliseconds: Int(currentTimeSeconds * 1_000)
-                            )
+                        effects = state.handleAutoPauseSettingChanged(
+                            isEnabled: context.autoPauseAfterCueFinishesEnabled,
+                            matchesActiveCuePosition: context.matchesActiveCuePosition,
+                            currentMilliseconds: Int(context.currentTimeSeconds * 1_000)
                         )
                     case 2:
-                        if settings.autoPauseAfterCueFinishesEnabled {
-                            settings.autoSwitchToNextCuesEnabled.toggle()
+                        if context.autoPauseAfterCueFinishesEnabled {
+                            context.autoSwitchToNextCuesEnabled.toggle()
                         }
-                        effects = state.handle(.autoSwitchSettingChanged(isEnabled: settings.autoSwitchToNextCuesEnabled))
+                        effects = context.autoSwitchToNextCuesEnabled ? [] : state.cancelAutoSwitchGap()
                     default:
-                        settings.autoSwitchGapMilliseconds = [0, 250, 1_000, 5_000][rng.nextInt(upperBound: 4)]
-                        effects = state.handle(.autoSwitchGapDurationChanged)
+                        context.autoSwitchGapMilliseconds = [0, 250, 1_000, 5_000][rng.nextInt(upperBound: 4)]
+                        effects = []
                     }
                 }
 
-                // If previous state was loadFailed and event did not open new media or stop,
-                // verify zero media-running effects were emitted.
-                if previousState.mediaPhase == .loadFailed,
-                   action != 0,
-                   action != 7 {
+                // In loadFailed, any event other than opening new media or stopping must emit zero playback-start effects.
+                if previousState.mediaPhase == .loadFailed, action != 0, action != 6 {
                     #expect(!effects.contains(.setEnginePaused(false)))
                     #expect(!effects.contains(.restartFromBeginning))
                     #expect(!effects.contains(.advanceToNextVideo))
@@ -882,25 +724,20 @@ struct PlaybackControlStateMachineTests {
         }
     }
 
-    private func randomMode(_ rng: inout SeededPRNG) -> PlaybackControlMode {
-        switch rng.nextInt(upperBound: 5) {
-        case 0: .videoPlaylist(hasNextVideo: true)
-        case 1: .videoPlaylist(hasNextVideo: false)
-        case 2: .cueQueue(hasNextCue: true)
-        case 3: .cueQueue(hasNextCue: false)
-        default: .none
-        }
-    }
-
-    private func randomSettings(_ rng: inout SeededPRNG) -> PlaybackControlSettings {
+    private func randomContext(_ rng: inout SeededPRNG, durationSeconds: Double) -> PlaybackControlContext {
+        let modeChoice = rng.nextInt(upperBound: 5)
         let autoPause = rng.nextBool()
-        let autoSwitch = autoPause && rng.nextBool()
-        let gap = [0, 500, 1_000, 3_000][rng.nextInt(upperBound: 4)]
-        return PlaybackControlSettings(
+        return PlaybackControlContext(
+            isVideoPlaylist: modeChoice == 0 || modeChoice == 1,
+            hasNextVideo: modeChoice == 0,
+            isCueQueue: modeChoice == 2 || modeChoice == 3,
+            hasNextCue: modeChoice == 2,
             autoPlayNextVideoEnabled: rng.nextBool(),
             autoPauseAfterCueFinishesEnabled: autoPause,
-            autoSwitchToNextCuesEnabled: autoSwitch,
-            autoSwitchGapMilliseconds: gap
+            autoSwitchToNextCuesEnabled: autoPause && rng.nextBool(),
+            autoSwitchGapMilliseconds: [0, 500, 1_000, 3_000][rng.nextInt(upperBound: 4)],
+            currentTimeSeconds: 0,
+            durationSeconds: durationSeconds
         )
     }
 }
@@ -909,9 +746,7 @@ struct PlaybackControlStateMachineTests {
 private struct SeededPRNG {
     private var state: UInt64
 
-    init(seed: UInt64) {
-        self.state = seed
-    }
+    init(seed: UInt64) { self.state = seed }
 
     mutating func nextUInt64() -> UInt64 {
         state &+= 0x9E37_79B9_7F4A_7C15

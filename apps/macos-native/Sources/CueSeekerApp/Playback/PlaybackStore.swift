@@ -245,9 +245,6 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     }
 }
 
-typealias CueAutoPauseState = PlaybackCueAutoPauseState
-typealias CueAutoSwitchGapState = PlaybackAutoSwitchGapState
-
 typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
     _ subtitleFileID: Int64,
     _ timestampMilliseconds: Int
@@ -336,9 +333,11 @@ final class PlaybackStore: ObservableObject {
     @Published private(set) var controlState = PlaybackControlState()
 
     @discardableResult
-    func dispatchControlEvent(_ event: PlaybackControlEvent) -> [PlaybackControlEffect] {
+    func updateControlState(
+        _ transition: (inout PlaybackControlState) -> [PlaybackControlEffect]
+    ) -> [PlaybackControlEffect] {
         var nextState = controlState
-        let effects = nextState.handle(event)
+        let effects = transition(&nextState)
         if nextState != controlState {
             let viewModelNeedsNotify =
                 nextState.displayedIsPlaying != controlState.displayedIsPlaying
@@ -346,61 +345,37 @@ final class PlaybackStore: ObservableObject {
                 || nextState.isPlayerEmpty != controlState.isPlayerEmpty
             controlState = nextState
             if viewModelNeedsNotify {
-                playbackViewModel?.notifyControlStateDidChange()
+                playbackViewModel?.objectWillChange.send()
             }
         }
         return effects
     }
 
-    var playbackStatus: PlaybackStatus {
-        switch controlState.mediaPhase {
-        case .idle:
-            return .idle
-        case .openingNewVideo:
-            return .opening
-        case .seekingInVideo, .ready:
-            return controlState.displayedIsPlaying ? .playing : .paused
-        case .atEnd:
-            return .paused
-        case .loadFailed:
-            return .loadFailed
+    func updateControlState(_ transition: (inout PlaybackControlState) -> Void) {
+        _ = updateControlState { state in
+            transition(&state)
+            return []
         }
     }
 
-    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary? {
-        controlState.cueAutoPauseBoundary
+    var playbackStatus: PlaybackStatus {
+        switch controlState.mediaPhase {
+        case .idle: .idle
+        case .openingNewVideo: .opening
+        case .seekingInVideo, .ready: controlState.displayedIsPlaying ? .playing : .paused
+        case .atEnd: .paused
+        case .loadFailed: .loadFailed
+        }
     }
 
-    var cueAutoPauseState: CueAutoPauseState {
-        controlState.cueAutoPauseState
-    }
-
-    var autoSwitchGapState: CueAutoSwitchGapState {
-        controlState.autoSwitchGapState
-    }
-
-    var isHoldFreezeActive: Bool {
-        controlState.isHoldFreezeActive
-    }
-
-    var pausesOpeningAfterFirstFrame: Bool {
-        controlState.shouldPauseAfterFirstFrame
-    }
-
-    var resumesPlaybackOnDismiss: Bool {
-        controlState.resumesPlaybackOnCommandPanelDismiss
-    }
-
-    var resumesPlaybackOnOverlayDismiss: Bool {
-        controlState.resumesPlaybackOnOverlayDismiss
-    }
-
-    func markHoldFreezeSwitchedItem() {
-        _ = performControlEvent(.holdFreezeSwitchedItem)
-    }
+    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary? { controlState.cueAutoPauseBoundary }
+    var cueAutoPauseState: PlaybackCueAutoPauseState { controlState.cueAutoPauseState }
+    var lockedAutoSwitchGapMilliseconds: Int? { controlState.lockedAutoSwitchGapMilliseconds }
+    var isHoldFreezeActive: Bool { controlState.isHoldFreezeActive }
+    var resumesPlaybackOnDismiss: Bool { controlState.resumesPlaybackOnDismiss(of: .commandPanel) }
 
     func cancelHoldFreezeSession() {
-        _ = performControlEvent(.cancelHoldFreeze)
+        performControlTransition { $0.cancelHoldFreeze() }
     }
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {

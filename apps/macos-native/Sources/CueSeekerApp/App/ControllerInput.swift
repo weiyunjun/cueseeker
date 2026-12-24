@@ -37,16 +37,6 @@ enum ControllerInput: Hashable, Sendable {
         isRepeat: Bool
     )
 
-    var playbackHoldFreezeInput: ControllerInput? {
-        switch self {
-        case .direction(.left, let source, _): .direction(.left, source: source, isRepeat: false)
-        case .direction(.right, let source, _): .direction(.right, source: source, isRepeat: false)
-        case .button(.leftTrigger, _): .button(.leftTrigger, isRepeat: false)
-        case .button(.rightTrigger, _): .button(.rightTrigger, isRepeat: false)
-        default: nil
-        }
-    }
-
     var playbackHoldControllerInput: PlaybackHoldControllerInput? {
         switch self {
         case .direction(.left, .directionalPad, _): .directionalPadLeft

@@ -8,27 +8,30 @@ import Testing
 @MainActor
 extension PlaybackStore {
     func setTestPlaybackReady(playing: Bool) {
-        _ = dispatchControlEvent(.beginOpenNewVideo(expectsPausedFirstFrame: !playing))
-        _ = dispatchControlEvent(.bindPresentationGeneration(1))
-        _ = dispatchControlEvent(
-            .presentationCommitted(generation: 1, enginePlaying: playing, isAtVideoEnd: false)
-        )
+        _ = updateControlState { state in
+            _ = state.beginOpenNewVideo(expectsPausedFirstFrame: !playing)
+            state.bindPresentationGeneration(1)
+            return state.commitPresentation(generation: 1, enginePlaying: playing, isAtVideoEnd: false)
+        }
     }
 
     func setTestPlaybackLoadFailed() {
-        _ = dispatchControlEvent(.loadFailed)
+        _ = updateControlState { $0.resetPlayback(forLoadFailure: true) }
     }
 }
 
 @MainActor
-extension PlaybackViewModel {
-    func setTestPlaybackReady(playing: Bool) {
-        _ = dispatchControlEvent(.beginOpenNewVideo(expectsPausedFirstFrame: !playing))
-        _ = dispatchControlEvent(.bindPresentationGeneration(1))
-        _ = dispatchControlEvent(
-            .presentationCommitted(generation: 1, enginePlaying: playing, isAtVideoEnd: false)
-        )
-    }
+func makeTestPlaybackHost(
+    initialVolume: Double = 0
+) -> (store: PlaybackStore, player: PlaybackPlayer, viewModel: PlaybackViewModel) {
+    let suiteName = "CueSeekerPlaybackHost-\(UUID().uuidString)"
+    let userDefaults = UserDefaults(suiteName: suiteName) ?? .standard
+    let store = PlaybackStore(userDefaults: userDefaults)
+    let player = PlaybackPlayer()
+    let viewModel = PlaybackViewModel(player: player, initialVolume: initialVolume)
+    store.player = player
+    store.playbackViewModel = viewModel
+    return (store, player, viewModel)
 }
 
 @MainActor

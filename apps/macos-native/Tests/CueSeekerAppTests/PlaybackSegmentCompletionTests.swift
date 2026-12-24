@@ -7,125 +7,185 @@ import CueSeekerPlayback
 
 @MainActor
 @Test
-func playbackViewModelForwardsAutoStopBoundary() async {
-    let player = PlaybackPlayer()
-    var reachedBoundaryEndMilliseconds: Int?
-    let viewModel = PlaybackViewModel(
-        player: player,
-        onAutoStopBoundaryReached: { endMilliseconds in
-            reachedBoundaryEndMilliseconds = endMilliseconds
-        }
-    )
+func playbackViewModelForwardsAutoStopBoundary() async throws {
+    try await withTemporarySegmentCompletionApp { app, _ in
+        app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
+        app.playback.ensurePlayerInitialized()
+        let player = try #require(app.playback.player)
+        let viewModel = try #require(app.playback.playbackViewModel)
+        app.playback.setTestPlaybackReady(playing: true)
+        app.playback.activateCueAutoStopBoundary(
+            PlaybackAutoStopBoundary(startMilliseconds: 1_000, endMilliseconds: 2_500)
+        )
 
-    viewModel.setTestPlaybackReady(playing: true)
-    viewModel.player(player, didReachAutoStopBoundaryAtMilliseconds: 2_500)
-    await Task.yield()
+        viewModel.player(player, didReachAutoStopBoundaryAtMilliseconds: 2_500)
+        await Task.yield()
 
-    #expect(reachedBoundaryEndMilliseconds == 2_500)
-    #expect(!viewModel.isPlaying)
+        #expect(app.playback.cueAutoPauseState == .reached)
+        #expect(app.playback.playbackStatus == .paused)
+        #expect(!viewModel.isPlaying)
+    }
 }
 
 @MainActor
 @Test
 func playbackViewModelForwardsNaturalPlaybackCompletion() async throws {
-    let player = PlaybackPlayer()
-    player.decodeMode = .software
-    var completionCount = 0
-    let viewModel = PlaybackViewModel(
-        player: player,
-        initialVolume: 0,
-        onPlaybackFinished: {
-            completionCount += 1
+    try await withTemporarySegmentCompletionApp { app, _ in
+        app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
+        app.playback.ensurePlayerInitialized()
+        let player = try #require(app.playback.player)
+        let viewModel = try #require(app.playback.playbackViewModel)
+        player.decodeMode = .software
+        defer {
+            app.stopLibraryPlaybackHistoryTracking()
+            try? player.stop()
         }
-    )
-    defer {
-        try? player.stop()
+
+        let syntheticVideo = LibraryVideo(
+            videoPath: "/Media/SyntheticComplete.mkv",
+            videoName: "SyntheticComplete",
+            duration: 100.0,
+            subtitlePath: "/Media/SyntheticComplete.srt",
+            subtitleFormat: .srt
+        )
+        app.library.libraryPlaybackNavigationVideos = [syntheticVideo]
+        app.library.selectedLibraryVideo = syntheticVideo
+        app.startLibraryPlaybackHistoryTracking(videoPath: syntheticVideo.videoPath)
+
+        app.playback.setTestPlaybackReady(playing: true)
+        viewModel.player(player, didUpdateDuration: 100.0)
+        viewModel.player(player, didUpdateTimePosition: 99.96)
+        viewModel.player(player, didUpdatePaused: false)
+        viewModel.playerDidFinishPlayback(player)
+        await Task.yield()
+        app.library.libraryPlaybackHistoryWriter.flush()
+
+        #expect(app.playback.controlState.mediaPhase == .atEnd)
+        #expect(!viewModel.isPlaying)
+        #expect(viewModel.currentTime == 100.0)
+        #expect(viewModel.displayedCurrentTime == 100.0)
+        let syntheticHistory = try #require(
+            try app.library.libraryDatabase?.libraryPlaybackHistory(
+                forVideoFile: URL(fileURLWithPath: syntheticVideo.videoPath)
+            )
+        )
+        #expect(syntheticHistory.watchState == .finished)
+
+        // Paused seek at end (with pending presentation) clears pending state without firing natural completion.
+        let pausedVideo = LibraryVideo(
+            videoPath: "/Media/PausedAtEnd.mkv",
+            videoName: "PausedAtEnd",
+            duration: 100.0,
+            subtitlePath: "/Media/PausedAtEnd.srt",
+            subtitleFormat: .srt
+        )
+        let shouldNotAdvanceVideo = LibraryVideo(
+            videoPath: "/Media/PausedAtEndNext.mkv",
+            videoName: "PausedAtEndNext",
+            duration: 100.0,
+            subtitlePath: "/Media/PausedAtEndNext.srt",
+            subtitleFormat: .srt
+        )
+        app.library.libraryPlaybackNavigationVideos = [pausedVideo, shouldNotAdvanceVideo]
+        app.library.selectedLibraryVideo = pausedVideo
+        app.startLibraryPlaybackHistoryTracking(videoPath: pausedVideo.videoPath)
+        app.playback.setTestPlaybackReady(playing: false)
+        viewModel.preparePresentationTransition(to: 100.0, expectsPausedFirstFrame: true)
+        viewModel.bindPendingPresentation(to: 42)
+        viewModel.player(player, didUpdatePaused: true)
+        viewModel.playerDidFinishPlayback(player)
+        await Task.yield()
+
+        #expect(app.library.selectedLibraryVideo == pausedVideo)
+        #expect(!viewModel.isPlaying)
+        #expect(viewModel.currentTime == 100.0)
+        #expect(viewModel.displayedCurrentTime == 100.0)
+        #expect(!viewModel.isLoadingFeedbackVisible)
+
+        // End-to-end native callback order: natural playback through real muted PlaybackPlayer
+        // settles natural completion, while paused seek to end stays paused without triggering it.
+        guard let ffmpegURL = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+            .map(URL.init(fileURLWithPath:))
+            .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+        else {
+            return
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerNaturalCompletion-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        let mediaURL = directory.appendingPathComponent("natural-completion.mkv")
+        let process = Process()
+        process.executableURL = ffmpegURL
+        process.arguments = [
+            "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=duration=1:size=160x90:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", "-y",
+            mediaURL.path
+        ]
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+
+        let realVideo = LibraryVideo(
+            videoPath: mediaURL.path,
+            videoName: "natural-completion",
+            duration: 1.0,
+            subtitlePath: directory.appendingPathComponent("natural-completion.srt").path,
+            subtitleFormat: .srt
+        )
+        app.library.libraryPlaybackNavigationVideos = [realVideo]
+        app.library.selectedLibraryVideo = realVideo
+        app.startLibraryPlaybackHistoryTracking(videoPath: realVideo.videoPath)
+
+        viewModel.prepareNewVideoOpening(to: 0)
+        let openGeneration = try player.open(
+            PlaybackRequest(videoURL: mediaURL, startMilliseconds: 0),
+            pauseAfterFirstFrame: false
+        )
+        viewModel.bindPendingPresentation(to: openGeneration)
+
+        let naturalDeadline = Date().addingTimeInterval(5)
+        while Date() < naturalDeadline && app.playback.controlState.mediaPhase != .atEnd {
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        app.library.libraryPlaybackHistoryWriter.flush()
+        #expect(app.playback.controlState.mediaPhase == .atEnd)
+        #expect(!viewModel.isPlaying)
+        #expect(viewModel.duration > 0)
+        #expect(viewModel.currentTime >= viewModel.duration)
+        #expect(viewModel.displayedCurrentTime == viewModel.currentTime)
+        let realHistory = try #require(
+            try app.library.libraryDatabase?.libraryPlaybackHistory(forVideoFile: mediaURL)
+        )
+        #expect(realHistory.watchState == .finished)
+
+        let endMilliseconds = max(1_000, Int((viewModel.duration * 1_000).rounded(.up)))
+        let secondVideo = LibraryVideo(
+            videoPath: "/Media/ShouldNotAutoAdvanceOnPausedSeek.mkv",
+            videoName: "Next",
+            duration: 10.0,
+            subtitlePath: "/Media/ShouldNotAutoAdvanceOnPausedSeek.srt",
+            subtitleFormat: .srt
+        )
+        app.library.libraryPlaybackNavigationVideos = [realVideo, secondVideo]
+        viewModel.preparePresentationTransition(to: viewModel.duration, expectsPausedFirstFrame: true)
+        let pausedEndGeneration = try player.seek(
+            toMilliseconds: endMilliseconds,
+            pauseAfterFirstFrame: true
+        )
+        viewModel.bindPendingPresentation(to: pausedEndGeneration)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(app.library.selectedLibraryVideo == realVideo)
+        #expect(!viewModel.isPlaying)
+        #expect(!viewModel.isLoadingFeedbackVisible)
     }
-
-    viewModel.setTestPlaybackReady(playing: true)
-    viewModel.player(player, didUpdateDuration: 100.0)
-    viewModel.player(player, didUpdateTimePosition: 99.96)
-    viewModel.player(player, didUpdatePaused: false)
-    viewModel.playerDidFinishPlayback(player)
-    await Task.yield()
-
-    #expect(completionCount == 1)
-    #expect(!viewModel.isPlaying)
-    #expect(viewModel.currentTime == 100.0)
-    #expect(viewModel.displayedCurrentTime == 100.0)
-
-    // Paused seek at end (with pending presentation) clears pending state without firing natural completion.
-    viewModel.preparePresentationTransition(to: 100.0, expectsPausedFirstFrame: true)
-    viewModel.bindPendingPresentation(to: 42)
-    viewModel.player(player, didUpdatePaused: true)
-    viewModel.playerDidFinishPlayback(player)
-    await Task.yield()
-
-    #expect(completionCount == 1)
-    #expect(!viewModel.isPlaying)
-    #expect(viewModel.currentTime == 100.0)
-    #expect(viewModel.displayedCurrentTime == 100.0)
-    #expect(!viewModel.isLoadingFeedbackVisible)
-
-    // End-to-end native callback order: natural playback through real muted PlaybackPlayer
-    // fires onPlaybackFinished, while paused seek to end stays paused without triggering it.
-    guard let ffmpegURL = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
-        .map(URL.init(fileURLWithPath:))
-        .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
-    else {
-        return
-    }
-
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("CueSeekerNaturalCompletion-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer {
-        try? FileManager.default.removeItem(at: directory)
-    }
-
-    let mediaURL = directory.appendingPathComponent("natural-completion.mkv")
-    let process = Process()
-    process.executableURL = ffmpegURL
-    process.arguments = [
-        "-hide_banner", "-loglevel", "error",
-        "-f", "lavfi", "-i", "testsrc2=duration=1:size=160x90:rate=24",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-shortest", "-y",
-        mediaURL.path
-    ]
-    try process.run()
-    process.waitUntilExit()
-    #expect(process.terminationStatus == 0)
-
-    viewModel.prepareNewVideoOpening(to: 0)
-    let openGeneration = try player.open(
-        PlaybackRequest(videoURL: mediaURL, startMilliseconds: 0),
-        pauseAfterFirstFrame: false
-    )
-    viewModel.bindPendingPresentation(to: openGeneration)
-
-    let naturalDeadline = Date().addingTimeInterval(5)
-    while Date() < naturalDeadline && completionCount < 2 {
-        try? await Task.sleep(nanoseconds: 25_000_000)
-    }
-    #expect(completionCount == 2)
-    #expect(!viewModel.isPlaying)
-    #expect(viewModel.duration > 0)
-    #expect(viewModel.currentTime >= viewModel.duration)
-    #expect(viewModel.displayedCurrentTime == viewModel.currentTime)
-
-    let endMilliseconds = max(1_000, Int((viewModel.duration * 1_000).rounded(.up)))
-    viewModel.preparePresentationTransition(to: viewModel.duration, expectsPausedFirstFrame: true)
-    let pausedEndGeneration = try player.seek(
-        toMilliseconds: endMilliseconds,
-        pauseAfterFirstFrame: true
-    )
-    viewModel.bindPendingPresentation(to: pausedEndGeneration)
-    try? await Task.sleep(nanoseconds: 300_000_000)
-    #expect(completionCount == 2)
-    #expect(!viewModel.isPlaying)
-    #expect(!viewModel.isLoadingFeedbackVisible)
 }
 
 @MainActor
@@ -494,7 +554,7 @@ func enteringOverlayCancelsPendingAutoSwitchWithoutClearingAutoPause() async thr
         #expect(opened)
         #expect(app.playback.subtitleFocusSession != nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == result.endMilliseconds)
         #expect(app.settings.autoSwitchToNextCuesInPlaylistEnabled)
         app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
@@ -527,7 +587,7 @@ func enteringCommandPanelCancelsPendingAutoSwitchDuringGap() async throws {
         #expect(presented)
         #expect(app.playback.commandPanelPresentation != nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.cueAutoPauseState == .reached)
         #expect(
             app.playback.activeCueAutoPauseBoundary?.endMilliseconds
@@ -604,14 +664,14 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
         #expect(nextBoundary?.endMilliseconds == second.endMilliseconds - 1)
         #expect(app.playback.activePlaylistCuePosition?.ordinal == 1)
         #expect(app.playback.cueAutoPauseState == .armed)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
 
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: try #require(nextBoundary?.endMilliseconds)
         )
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
     }
 }
 
@@ -631,14 +691,14 @@ func stoppingPlaybackClearsPlaylistCueRuntimeState() async throws {
         ))
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
-        #expect(app.playback.autoSwitchGapState.isInGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds != nil)
 
         app.stopPlayback()
 
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
         #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.activePlaylistCuePosition == nil)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
 }
@@ -662,7 +722,7 @@ func clearedCueAutoPauseRejectsLateCompletionDuringContinuousPlayback() async th
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
         #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.playbackStatus == .playing)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
 }
@@ -703,7 +763,7 @@ func invalidatedPlaylistPositionClearsCueRuntimeBeforeLateCompletion() async thr
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
         #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.activePlaylistCuePosition == nil)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
 
         app.playback.handleCueAutoStopBoundaryReached(
@@ -747,19 +807,19 @@ func gapDurationLocksDuringGapWhileDisablingAutoPauseImmediatelyExitsGapAndPrese
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.playbackViewModel?.activeSubtitleText == "hello")
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 10_000)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 10_000)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
 
         // Editing gap mid-gap defers until exiting gap; in-flight timer keeps 10_000ms.
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(750)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 10_000)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 10_000)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
         #expect(app.playback.playbackViewModel?.activeSubtitleText == "hello")
 
         // Turning Auto Pause OFF mid-gap cascades Auto Switch OFF and immediately exits gap -> non-gap.
         app.settings.autoPauseAfterCueFinishesEnabled = false
         #expect(!app.settings.autoSwitchToNextCuesInPlaylistEnabled)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.cueAutoPauseState == .reached)
@@ -905,7 +965,7 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
 
                 #expect(app.playback.playbackStatus == .paused)
                 #expect(app.playback.cueAutoPauseState == .reached)
-                #expect(app.playback.autoSwitchGapState.isInGap == combination.autoSwitch)
+                #expect((app.playback.lockedAutoSwitchGapMilliseconds != nil) == combination.autoSwitch)
                 #expect(
                     (app.playback.autoSwitchCueSequenceTask != nil)
                         == combination.autoSwitch
@@ -913,7 +973,7 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
             } else {
                 #expect(app.playback.playbackStatus == .playing)
                 #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
-                #expect(app.playback.autoSwitchGapState == .nonGap)
+                #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
                 #expect(app.playback.autoSwitchCueSequenceTask == nil)
             }
 
@@ -1015,7 +1075,7 @@ func everyInitializedPlaylistItemRetainsCueBoundaryRegardlessOfInitialAutoPauseS
         #expect(offBoundary == nil)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_499)
         #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
 
         app.settings.autoPauseAfterCueFinishesEnabled = true
@@ -1030,7 +1090,7 @@ func everyInitializedPlaylistItemRetainsCueBoundaryRegardlessOfInitialAutoPauseS
         #expect(onBoundary?.endMilliseconds == 2_499)
         #expect(app.playback.activeCueAutoPauseBoundary == onBoundary)
         #expect(app.playback.cueAutoPauseState == .armed)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
 }
@@ -1112,12 +1172,12 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
         ))
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 10_000)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 10_000)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
 
         // Turning Auto Switch OFF during gap cancels wait immediately and exits to non-gap.
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = false
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.playback.cueAutoPauseState == .reached)
@@ -1127,7 +1187,7 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         await Task.yield()
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackStatus == .paused)
         #expect(app.search.selectedSearchResult?.entryID == first.entryID)
@@ -1136,11 +1196,11 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: first.startMilliseconds)
         app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 0)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 0)
         for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
             await Task.yield()
         }
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.search.selectedSearchResult?.entryID == second.entryID)
         app.playback.cancelPendingPlaybackOpenTask()
     }
@@ -1167,18 +1227,18 @@ func liveGapEditAppliesImmediatelyInNonGapAndDefersUntilExitDuringInGap() async 
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(40)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 40)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 40)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
 
         // Editing Gap during in-gap defers until leaving this gap: the 40ms round still completes and switches.
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 40)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 40)
 
         try? await Task.sleep(nanoseconds: 120_000_000)
         for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
             await Task.yield()
         }
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.search.selectedSearchResult?.entryID == second.entryID)
         app.playback.cancelPendingPlaybackOpenTask()
 
@@ -1216,9 +1276,9 @@ func liveGapEditAppliesImmediatelyInNonGapAndDefersUntilExitDuringInGap() async 
         ))
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: secondBoundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 10_000)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 10_000)
         app.playback.cancelAutoSwitchCueSequenceTask()
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
     }
 }
 
@@ -1240,11 +1300,11 @@ func zeroGapEntersLogicalTransientGapStateAndHonorsSynchronousCancellation() asy
 
         // Synchronously enters .inGap(0) before next MainActor turn; cancelling immediately aborts switch.
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 0)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 0)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
 
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = false
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         await Task.yield()
         #expect(app.search.selectedSearchResult?.entryID == first.entryID)
@@ -1255,12 +1315,12 @@ func zeroGapEntersLogicalTransientGapStateAndHonorsSynchronousCancellation() asy
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: first.startMilliseconds)
         app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 0)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == 0)
 
         for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
             await Task.yield()
         }
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.search.selectedSearchResult?.entryID == second.entryID)
         app.playback.cancelPendingPlaybackOpenTask()
     }
@@ -1287,7 +1347,7 @@ func manualPausePreventsStaleAutoStopCallbackFromEnteringGap() async throws {
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
         #expect(app.playback.cueAutoPauseState == .armed)
-        #expect(app.playback.autoSwitchGapState == .nonGap)
+        #expect(app.playback.lockedAutoSwitchGapMilliseconds == nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
 }

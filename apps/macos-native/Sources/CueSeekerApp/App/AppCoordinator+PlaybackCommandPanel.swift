@@ -625,12 +625,7 @@ extension AppCoordinator {
         if playback.commandPanelPresentation != nil {
             return true
         }
-        _ = playback.performControlEvent(
-            .openModalLayer(
-                .commandPanel,
-                context: playback.currentPlaybackControlContext()
-            )
-        )
+        playback.performControlTransition { $0.openModalLayer(.commandPanel, context: $1) }
         playback.presentCommandPanel(
             PlaybackCommandPanelPresentation(
                 page: .root,

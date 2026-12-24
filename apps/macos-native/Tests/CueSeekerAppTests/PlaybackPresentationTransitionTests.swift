@@ -1,25 +1,19 @@
 import Foundation
 import Testing
+import CueSeekerCore
 import CueSeekerPlayback
 @testable import CueSeekerApp
 
 @Test
 @MainActor
 func playbackInVideoTransitionImmediatelyUpdatesProgressToTargetAndHoldsSubtitleUntilCommit() async {
-    let player = PlaybackPlayer()
-    var committedPlayingStates: [Bool] = []
-    let viewModel = PlaybackViewModel(
-        player: player,
-        onPresentationCommitted: { playing in
-            committedPlayingStates.append(playing)
-        }
-    )
+    let (store, player, viewModel) = makeTestPlaybackHost()
     viewModel.duration = 90
     viewModel.setSubtitleCues(
         [presentationCue(text: "old", startMilliseconds: 1_000)],
         currentTimeMilliseconds: 1_000
     )
-    viewModel.setTestPlaybackReady(playing: true)
+    store.setTestPlaybackReady(playing: true)
     viewModel.player(player, didUpdateVideoAspectRatio: 16.0 / 9.0)
     await Task.yield()
 
@@ -46,7 +40,7 @@ func playbackInVideoTransitionImmediatelyUpdatesProgressToTargetAndHoldsSubtitle
     #expect(viewModel.isPlaying)
     #expect(viewModel.duration == 90)
     #expect(viewModel.videoAspectRatio == 16.0 / 9.0)
-    #expect(committedPlayingStates.isEmpty)
+    #expect(store.controlState.isPendingPresentation)
 
     viewModel.player(
         player,
@@ -62,26 +56,20 @@ func playbackInVideoTransitionImmediatelyUpdatesProgressToTargetAndHoldsSubtitle
     #expect(viewModel.displayedCurrentTime == 6.1)
     #expect(viewModel.activeSubtitleText == "target")
     #expect(viewModel.isPlaying)
-    #expect(committedPlayingStates == [true])
+    #expect(store.controlState.mediaPhase == .ready)
+    #expect(store.playbackStatus == .playing)
 }
 
 @Test
 @MainActor
 func playbackNewVideoOpeningResetsProgressToZeroAndIgnoresPlayPauseUntilCommit() async {
-    let player = PlaybackPlayer()
-    var committedPlayingStates: [Bool] = []
-    let viewModel = PlaybackViewModel(
-        player: player,
-        onPresentationCommitted: { playing in
-            committedPlayingStates.append(playing)
-        }
-    )
+    let (store, player, viewModel) = makeTestPlaybackHost()
     viewModel.duration = 180
     viewModel.setSubtitleCues(
         [presentationCue(text: "previous video cue", startMilliseconds: 42_000)],
         currentTimeMilliseconds: 42_000
     )
-    viewModel.setTestPlaybackReady(playing: false)
+    store.setTestPlaybackReady(playing: false)
     viewModel.player(player, didUpdateVideoAspectRatio: 16.0 / 9.0)
     await Task.yield()
 
@@ -117,17 +105,20 @@ func playbackNewVideoOpeningResetsProgressToZeroAndIgnoresPlayPauseUntilCommit()
     #expect(viewModel.displayedCurrentTime == 15)
     #expect(viewModel.activeSubtitleText == "new video cue")
     #expect(viewModel.isPlaying)
-    #expect(committedPlayingStates == [true])
+    #expect(store.controlState.mediaPhase == .ready)
+    #expect(store.playbackStatus == .playing)
 }
 
 @Test
 @MainActor
 func playbackLoadingFeedbackAppearsAfter300msAndCountsDelayAfterTransientHUDCompletes() async {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.english)
     #expect(PlaybackChromeMetrics.feedbackSpinnerSize == 23)
     #expect(PlaybackChromeMetrics.loadingFeedbackDelayMilliseconds == 300)
 
-    let player = PlaybackPlayer()
-    let viewModel = PlaybackViewModel(player: player)
+    let (store, player, viewModel) = makeTestPlaybackHost()
+    defer { _ = store }
 
     viewModel.prepareNewVideoOpening(to: 10)
     viewModel.bindPendingPresentation(to: 99)
@@ -187,20 +178,13 @@ func playbackLoadingFeedbackAppearsAfter300msAndCountsDelayAfterTransientHUDComp
 @Test
 @MainActor
 func playbackPresentationRejectsSupersededGenerationAndCommitsOnlyLatestTarget() async {
-    let player = PlaybackPlayer()
-    var committedPlayingStates: [Bool] = []
-    let viewModel = PlaybackViewModel(
-        player: player,
-        onPresentationCommitted: { playing in
-            committedPlayingStates.append(playing)
-        }
-    )
+    let (store, player, viewModel) = makeTestPlaybackHost()
     viewModel.duration = 60
     viewModel.setSubtitleCues(
         [presentationCue(text: "old", startMilliseconds: 1_000)],
         currentTimeMilliseconds: 1_000
     )
-    viewModel.setTestPlaybackReady(playing: true)
+    store.setTestPlaybackReady(playing: true)
     let initialAspectRatio = 16.0 / 9.0
 
     viewModel.preparePresentationTransition(
@@ -233,7 +217,7 @@ func playbackPresentationRejectsSupersededGenerationAndCommitsOnlyLatestTarget()
     #expect(viewModel.displayedCurrentTime == 11)
     #expect(viewModel.activeSubtitleText == "old")
     #expect(viewModel.isPlaying)
-    #expect(committedPlayingStates.isEmpty)
+    #expect(store.controlState.pendingGeneration == 51)
 
     viewModel.player(player, didUpdateTimePosition: 2.2)
     await Task.yield()
@@ -258,14 +242,15 @@ func playbackPresentationRejectsSupersededGenerationAndCommitsOnlyLatestTarget()
     #expect(viewModel.displayedCurrentTime == 11)
     #expect(viewModel.activeSubtitleText == "latest")
     #expect(!viewModel.isPlaying)
-    #expect(committedPlayingStates == [false])
+    #expect(store.controlState.mediaPhase == .ready)
+    #expect(store.playbackStatus == .paused)
 }
 
 @Test
 @MainActor
 func playbackPresentationAlignsPreTarget2msFrameCommitWithoutBlankingCueSubtitleWhilePreservingFarEarlierOrPostTargetFrames() async {
-    let player = PlaybackPlayer()
-    let viewModel = PlaybackViewModel(player: player)
+    let (store, player, viewModel) = makeTestPlaybackHost()
+    defer { _ = store }
     viewModel.duration = 1_500
 
     let cues = [
@@ -361,8 +346,8 @@ func playbackPresentationAlignsPreTarget2msFrameCommitWithoutBlankingCueSubtitle
 @Test
 @MainActor
 func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoadingFeedback() async {
-    let player = PlaybackPlayer()
-    let viewModel = PlaybackViewModel(player: player)
+    let (store, player, viewModel) = makeTestPlaybackHost()
+    store.setTestPlaybackReady(playing: true)
     viewModel.duration = 120.0
 
     viewModel.preparePresentationTransition(to: 120.0)
@@ -372,8 +357,10 @@ func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoad
         durationMilliseconds: 80
     )
 
-    viewModel.completeNaturalPlaybackAtEnd(fallbackDuration: 120.0)
+    viewModel.playerDidFinishPlayback(player)
+    await Task.yield()
     #expect(!viewModel.isPlaying)
+    #expect(store.controlState.mediaPhase == .atEnd)
     #expect(viewModel.currentTime == 120.0)
     #expect(!viewModel.isLoadingFeedbackVisible)
 
@@ -388,17 +375,7 @@ func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoad
 @Test
 @MainActor
 func playbackHoldFreezeKeepsPausedFirstFrameSuspendsFeedbackAndHandlesEndEvents() async {
-    let player = PlaybackPlayer()
-    var naturalFinishCalls = 0
-    var scrubEndCalls = 0
-    let viewModel = PlaybackViewModel(
-        player: player,
-        onPlaybackFinished: { naturalFinishCalls += 1 },
-        onTimelineScrubEndedAtVideoEnd: {
-            scrubEndCalls += 1
-            return false
-        }
-    )
+    let (store, player, viewModel) = makeTestPlaybackHost()
 
     // 1. Opening a new video with expectsPausedFirstFrame keeps isPlaying == false through commit.
     viewModel.prepareNewVideoOpening(to: 12, expectsPausedFirstFrame: true)
@@ -433,28 +410,33 @@ func playbackHoldFreezeKeepsPausedFirstFrameSuspendsFeedbackAndHandlesEndEvents(
     #expect(viewModel.feedback == nil)
     #expect(viewModel.activeSeekFeedbackRound == nil)
 
-    // 3. Paused EOF does NOT fire natural completion, while playing EOF does.
+    // 3. Paused EOF does NOT persist natural completion, while playing EOF settles to .atEnd and pauses.
     viewModel.duration = 120.0
-    viewModel.setTestPlaybackReady(playing: false)
-    viewModel.playerDidFinishPlayback(player)
-    await Task.yield()
-    #expect(naturalFinishCalls == 0)
+    store.setTestPlaybackReady(playing: false)
+    let pausedFinishEffects = store.updateControlState {
+        $0.finishNaturalPlayback(context: store.currentPlaybackControlContext())
+    }
+    #expect(!pausedFinishEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: false)))
+    #expect(store.controlState.mediaPhase == .atEnd)
 
-    viewModel.setTestPlaybackReady(playing: true)
-    viewModel.playerDidFinishPlayback(player)
-    await Task.yield()
-    #expect(naturalFinishCalls == 1)
-
-    // 4. Scrubbing release at end invokes onTimelineScrubEndedAtVideoEnd only when previously playing.
-    viewModel.setTestPlaybackReady(playing: false)
-    viewModel.endTimelineScrubbing(to: 120.0)
-    #expect(scrubEndCalls == 0)
+    store.setTestPlaybackReady(playing: true)
+    let playingFinishEffects = store.updateControlState {
+        $0.finishNaturalPlayback(context: store.currentPlaybackControlContext())
+    }
+    #expect(playingFinishEffects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: false)))
     #expect(!viewModel.isPlaying)
+    #expect(store.controlState.mediaPhase == .atEnd)
 
-    viewModel.setTestPlaybackReady(playing: true)
+    // 4. Scrubbing release at end settles paused without restarting when paused or when playing at end.
+    store.setTestPlaybackReady(playing: false)
     viewModel.endTimelineScrubbing(to: 120.0)
-    #expect(scrubEndCalls == 1)
     #expect(!viewModel.isPlaying)
+    #expect(store.controlState.baseIntent == .paused)
+
+    store.setTestPlaybackReady(playing: true)
+    viewModel.endTimelineScrubbing(to: 120.0)
+    #expect(!viewModel.isPlaying)
+    #expect(store.controlState.baseIntent == .paused)
 }
 
 private func presentationCue(

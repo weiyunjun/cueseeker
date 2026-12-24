@@ -569,52 +569,58 @@ extension PlaybackStore {
     func currentPlaybackControlContext(
         overrideCurrentTimeSeconds: Double? = nil
     ) -> PlaybackControlContext {
-        let mode: PlaybackControlMode
+        var isVideoPlaylist = false
+        var hasNextVideo = false
+        var isCueQueue = false
+        var hasNextCue = false
         if let coordinator {
             switch coordinator.activePlaybackSource {
             case .library(let videoPath):
                 if coordinator.library.selectedLibraryVideo?.videoPath == videoPath {
-                    let hasNext = coordinator.currentPlaybackItemLeftLibrary
+                    isVideoPlaylist = true
+                    hasNextVideo = coordinator.currentPlaybackItemLeftLibrary
                         ? coordinator.hasAvailablePlaybackItem
                         : (coordinator.libraryAdjacentVideo(offset: 1) != nil)
-                    mode = .videoPlaylist(hasNextVideo: hasNext)
-                } else {
-                    mode = .none
                 }
             case .search, .excerpt:
-                mode = .cueQueue(hasNextCue: coordinator.canGoNext)
+                isCueQueue = true
+                hasNextCue = coordinator.canGoNext
             case .none:
-                mode = .none
+                break
             }
-        } else {
-            mode = .none
         }
-
-        let controlSettings = PlaybackControlSettings(
+        return PlaybackControlContext(
+            isVideoPlaylist: isVideoPlaylist,
+            hasNextVideo: hasNextVideo,
+            isCueQueue: isCueQueue,
+            hasNextCue: hasNextCue,
             autoPlayNextVideoEnabled: settings?.autoPlayNextVideoEnabled ?? true,
             autoPauseAfterCueFinishesEnabled: settings?.autoPauseAfterCueFinishesEnabled ?? true,
             autoSwitchToNextCuesEnabled: settings?.autoSwitchToNextCuesInPlaylistEnabled ?? false,
-            autoSwitchGapMilliseconds: settings?.autoSwitchCueSequenceGapMilliseconds ?? 1_000
-        )
-
-        let currentTimeSeconds = overrideCurrentTimeSeconds
-            ?? playbackViewModel?.effectivePlaybackTime
-            ?? 0
-        let durationSeconds = coordinator?.resolvedCurrentPlaybackDuration()
-            ?? playbackViewModel.flatMap { $0.duration.isFinite && $0.duration > 0 ? $0.duration : nil }
-
-        return PlaybackControlContext(
-            mode: mode,
-            settings: controlSettings,
-            currentTimeSeconds: currentTimeSeconds,
-            durationSeconds: durationSeconds,
+            autoSwitchGapMilliseconds: settings?.autoSwitchCueSequenceGapMilliseconds ?? 1_000,
+            currentTimeSeconds: overrideCurrentTimeSeconds ?? playbackViewModel?.effectivePlaybackTime ?? 0,
+            durationSeconds: coordinator?.resolvedCurrentPlaybackDuration()
+                ?? playbackViewModel.flatMap { $0.duration.isFinite && $0.duration > 0 ? $0.duration : nil },
             matchesActiveCuePosition: playlistPosition == activePlaylistCuePosition
         )
     }
 
     @discardableResult
-    func performControlEvent(_ event: PlaybackControlEvent) -> [PlaybackControlEffect] {
-        let effects = dispatchControlEvent(event)
+    func performControlTransition(
+        overrideCurrentTimeSeconds: Double? = nil,
+        _ transition: (inout PlaybackControlState, PlaybackControlContext) -> [PlaybackControlEffect]
+    ) -> [PlaybackControlEffect] {
+        let context = currentPlaybackControlContext(overrideCurrentTimeSeconds: overrideCurrentTimeSeconds)
+        let effects = updateControlState { transition(&$0, context) }
+        executeControlEffects(effects)
+        return effects
+    }
+
+    @discardableResult
+    func performControlTransition(
+        _ transition: (inout PlaybackControlState) -> [PlaybackControlEffect]
+    ) -> [PlaybackControlEffect] {
+        let effects = updateControlState(transition)
         executeControlEffects(effects)
         return effects
     }
@@ -624,13 +630,9 @@ extension PlaybackStore {
             switch effect {
             case .setEnginePaused(let isPaused):
                 if let player, player.currentVideoURL != nil {
-                    do {
-                        try player.setPaused(isPaused)
-                    } catch {
-                        showPlaybackError(error)
-                    }
+                    do { try player.setPaused(isPaused) } catch { showPlaybackError(error) }
                 }
-                playbackViewModel?.publishDisplayedCurrentTimeImmediately()
+                playbackViewModel?.publishDisplayedCurrentTimeIfNeeded(force: true)
             case .flushPlaybackHistory:
                 coordinator?.saveCurrentLibraryPlaybackHistory()
             case .persistNaturalVideoCompletion(let preservesPendingPresentation):
@@ -651,17 +653,14 @@ extension PlaybackStore {
                 playbackViewModel?.clearFeedback()
             case .holdCueSubtitlePresentation(let endMilliseconds):
                 holdCurrentCueSubtitlePresentation(matchingEndMilliseconds: endMilliseconds)
-                playbackViewModel?.publishDisplayedCurrentTimeImmediately()
+                playbackViewModel?.publishDisplayedCurrentTimeIfNeeded(force: true)
             case .clearCueSubtitlePresentationHold:
-                clearCueSubtitlePresentationHold()
+                playbackViewModel?.clearSubtitlePresentationHold()
             case .updateEngineAutoPauseBoundary(let boundary, let armActiveSession):
                 if let player {
-                    let armed = player.setAutoPauseBoundary(
-                        boundary,
-                        armActiveSession: armActiveSession
-                    )
+                    let armed = player.setAutoPauseBoundary(boundary, armActiveSession: armActiveSession)
                     if armActiveSession && boundary != nil && !armed {
-                        _ = dispatchControlEvent(.engineFailedToArmAutoPauseBoundary)
+                        updateControlState { $0.handleEngineFailedToArmAutoPauseBoundary() }
                     }
                 }
             case .scheduleAutoSwitchTimer(let lockedGapMilliseconds):
@@ -670,8 +669,6 @@ extension PlaybackStore {
                 cancelAutoSwitchCueSequenceTimerTaskOnly()
             case .advanceToNextCueAutoSwitch:
                 coordinator?.advanceToNextCueFromAutoSwitch()
-            case .cancelPendingPresentation:
-                playbackViewModel?.cancelPendingPresentationStateOnly()
             case .resetPresentationForStoppedPlayback:
                 playbackViewModel?.resetPresentationUIForStoppedPlayback()
             }
@@ -696,62 +693,44 @@ extension PlaybackStore {
     }
 
     func handleCueAutoStopBoundaryReached(endMilliseconds: Int) {
-        _ = performControlEvent(
-            .cueAutoStopBoundaryReached(
-                endMilliseconds: endMilliseconds,
-                context: currentPlaybackControlContext()
-            )
-        )
+        performControlTransition { $0.handleCueAutoStopBoundaryReached(endMilliseconds: endMilliseconds, context: $1) }
     }
 
     func handlePlaybackTimeUpdated(currentTime: Double) {
-        guard currentTime.isFinite,
-              controlState.cueAutoPauseState == .beforeBoundaryDisarmed
-        else {
-            return
-        }
-        let currentMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(
-            atSeconds: currentTime
-        )
-        _ = performControlEvent(
-            .playbackTimeAdvanced(
-                currentMilliseconds: currentMilliseconds,
-                autoPauseEnabled: settings?.autoPauseAfterCueFinishesEnabled == true
-            )
-        )
+        guard currentTime.isFinite, controlState.cueAutoPauseState == .beforeBoundaryDisarmed else { return }
+        let currentMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: currentTime)
+        let isEnabled = settings?.autoPauseAfterCueFinishesEnabled == true
+        updateControlState { $0.handlePlaybackTimeAdvanced(currentMilliseconds: currentMilliseconds, autoPauseEnabled: isEnabled) }
     }
 
     func handleAutoPauseSettingChanged(_ isEnabled: Bool) {
-        let currentMilliseconds: Int?
-        if let currentTime = playbackViewModel?.currentTime, currentTime.isFinite {
-            currentMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(
-                atSeconds: currentTime
-            )
-        } else {
-            currentMilliseconds = nil
+        let currentMilliseconds = playbackViewModel.flatMap {
+            $0.currentTime.isFinite
+                ? PlaybackSeekTimestampAlignment.playbackMilliseconds(atSeconds: $0.currentTime)
+                : nil
         }
-        _ = performControlEvent(
-            .autoPauseSettingChanged(
+        performControlTransition {
+            $0.handleAutoPauseSettingChanged(
                 isEnabled: isEnabled,
                 matchesActiveCuePosition: playlistPosition == activePlaylistCuePosition,
                 currentMilliseconds: currentMilliseconds
             )
-        )
+        }
     }
 
     func handleAutoSwitchSettingChanged(_ isEnabled: Bool) {
-        _ = performControlEvent(.autoSwitchSettingChanged(isEnabled: isEnabled))
+        if !isEnabled { performControlTransition { $0.cancelAutoSwitchGap() } }
     }
 
     func beginCueAutoStopPlayback() {
         cuePlaybackGeneration += 1
-        _ = performControlEvent(.beginCueAutoStopPlayback)
+        performControlTransition { $0.activateCueAutoStopBoundary(nil, autoPauseEnabled: false) }
         activePlaylistCuePosition = playlistPosition
     }
 
     func clearCueAutoStopPlayback() {
         cuePlaybackGeneration += 1
-        _ = performControlEvent(.clearCueAutoStopPlayback)
+        performControlTransition { $0.activateCueAutoStopBoundary(nil, autoPauseEnabled: false) }
         activePlaylistCuePosition = nil
     }
 
@@ -814,7 +793,7 @@ extension PlaybackStore {
 
     func cancelAutoSwitchCueSequenceTask() {
         cancelAutoSwitchCueSequenceTimerTaskOnly()
-        _ = dispatchControlEvent(.autoSwitchSettingChanged(isEnabled: false))
+        _ = updateControlState { $0.cancelAutoSwitchGap() }
     }
 
     private func cancelAutoSwitchCueSequenceTimerTaskOnly() {
@@ -824,12 +803,8 @@ extension PlaybackStore {
     }
 
     func activateCueAutoStopBoundary(_ boundary: PlaybackAutoStopBoundary?) {
-        _ = performControlEvent(
-            .activateCueAutoStopBoundary(
-                boundary,
-                autoPauseEnabled: settings?.autoPauseAfterCueFinishesEnabled == true
-            )
-        )
+        let isEnabled = settings?.autoPauseAfterCueFinishesEnabled == true
+        performControlTransition { $0.activateCueAutoStopBoundary(boundary, autoPauseEnabled: isEnabled) }
     }
 
     func isCurrentCueAutoStopEnd(_ endMilliseconds: Int) -> Bool {
@@ -837,16 +812,12 @@ extension PlaybackStore {
     }
 
     func handleCueAutoPauseSeekInteractionBegan() {
-        _ = performControlEvent(.cueSeekInteractionBegan)
+        performControlTransition { $0.handleCueSeekInteractionBegan() }
     }
 
     func handleCueAutoPauseSeekCommitted(toMilliseconds milliseconds: Int) {
-        _ = performControlEvent(
-            .cueSeekCommitted(
-                targetMilliseconds: milliseconds,
-                autoPauseEnabled: settings?.autoPauseAfterCueFinishesEnabled == true
-            )
-        )
+        let isEnabled = settings?.autoPauseAfterCueFinishesEnabled == true
+        performControlTransition { $0.handleCueSeekCommitted(targetMilliseconds: milliseconds, autoPauseEnabled: isEnabled) }
     }
 
     func clearCueSubtitlePresentationHold() {
@@ -881,12 +852,9 @@ extension PlaybackStore {
             }
 
             self.autoSwitchCueSequenceTask = nil
-            _ = self.performControlEvent(
-                .autoSwitchTimerFired(
-                    lockedGapMilliseconds: lockedGapMilliseconds,
-                    context: self.currentPlaybackControlContext()
-                )
-            )
+            self.performControlTransition {
+                $0.handleAutoSwitchTimerFired(lockedGapMilliseconds: lockedGapMilliseconds, context: $1)
+            }
         }
     }
 
@@ -961,15 +929,6 @@ extension PlaybackStore {
             },
             onPlaybackTimeUpdated: { [weak self] currentTime, duration in
                 self?.coordinator?.handlePlaybackTimeUpdated(currentTime: currentTime, duration: duration)
-            },
-            onAutoStopBoundaryReached: { [weak self] endMilliseconds in
-                self?.handleCueAutoStopBoundaryReached(endMilliseconds: endMilliseconds)
-            },
-            onSeekInteractionBegan: { [weak self] in
-                self?.handleCueAutoPauseSeekInteractionBegan()
-            },
-            onSeekCommitted: { [weak self] milliseconds in
-                self?.handleCueAutoPauseSeekCommitted(toMilliseconds: milliseconds)
             },
             onSubtitleSourceLoadFailure: { [weak self] url in
                 self?.handleSubtitleSourceLoadFailure(url)
@@ -1124,7 +1083,7 @@ extension PlaybackStore {
         )
         coordinator?.stopLibraryPlaybackHistoryTracking()
         try? player?.stop()
-        _ = performControlEvent(.loadFailed)
+        performControlTransition { $0.resetPlayback(forLoadFailure: true) }
         showError(L("playback.error.video_load_failed", videoPath), on: .video)
     }
 
@@ -1190,14 +1149,8 @@ extension PlaybackStore {
         guard dismissed else {
             return false
         }
-        let willResume = resumesPlaybackOnOverlayDismiss
-        _ = performControlEvent(
-            .dismissModalLayer(
-                .playbackOverlay,
-                settlesPlayback: true,
-                context: currentPlaybackControlContext()
-            )
-        )
+        let willResume = controlState.resumesPlaybackOnDismiss(of: .playbackOverlay)
+        performControlTransition { $0.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: $1) }
         AppLogger.shared.info(
             .playback,
             "Subtitle focus overlay closed",
@@ -1222,13 +1175,7 @@ extension PlaybackStore {
 
         session.invalidateForSourceReplacement()
         releaseSubtitleFocusSession(session)
-        _ = performControlEvent(
-            .dismissModalLayer(
-                .playbackOverlay,
-                settlesPlayback: false,
-                context: currentPlaybackControlContext()
-            )
-        )
+        performControlTransition { $0.dismissModalLayer(.playbackOverlay, settlesPlayback: false, context: $1) }
     }
 
     @discardableResult
@@ -1830,13 +1777,7 @@ extension PlaybackStore {
                 details: "error=\"\(error.localizedDescription)\""
             )
         }
-        _ = performControlEvent(
-            .dismissModalLayer(
-                .playbackOverlay,
-                settlesPlayback: true,
-                context: currentPlaybackControlContext()
-            )
-        )
+        performControlTransition { $0.dismissModalLayer(.playbackOverlay, settlesPlayback: true, context: $1) }
     }
 
     func cancelPlaybackSubtitleFocusCueLoadTasks() {
@@ -2085,13 +2026,7 @@ extension PlaybackStore {
         guard let presentation = dismissCommandPanel() else {
             return false
         }
-        _ = performControlEvent(
-            .dismissModalLayer(
-                .commandPanel,
-                settlesPlayback: true,
-                context: currentPlaybackControlContext()
-            )
-        )
+        performControlTransition { $0.dismissModalLayer(.commandPanel, settlesPlayback: true, context: $1) }
         DebugInteractionLatencyProbe.completeImmediateNavigation(
             domain: "command_panel",
             from: presentation.page.diagnosticLabel,
@@ -2108,13 +2043,7 @@ extension PlaybackStore {
         guard dismissCommandPanel() != nil else {
             return false
         }
-        _ = performControlEvent(
-            .dismissModalLayer(
-                .commandPanel,
-                settlesPlayback: false,
-                context: currentPlaybackControlContext()
-            )
-        )
+        performControlTransition { $0.dismissModalLayer(.commandPanel, settlesPlayback: false, context: $1) }
         return true
     }
 

@@ -334,32 +334,38 @@ func playbackViewModelSeekRelativePerformsSeekOnEdgeLandingAndResetsAccumulation
     defer { AppLocalization.apply(.english) }
     AppLocalization.apply(.english)
 
-    var seekInteractionCount = 0
-    let viewModel = PlaybackViewModel(
-        player: PlaybackPlayer(),
-        initialVolume: 0,
-        onSeekInteractionBegan: { seekInteractionCount += 1 }
-    )
+    let (store, _, viewModel) = makeTestPlaybackHost(initialVolume: 0)
+    let boundary = PlaybackAutoStopBoundary(startMilliseconds: 0, endMilliseconds: 120_000)
     viewModel.duration = 120.0
 
     @MainActor func setPlaybackTime(_ seconds: Double) {
         viewModel.preparePresentationTransition(to: seconds)
         viewModel.bindPendingPresentation(to: 1)
         viewModel.cancelPendingPresentation()
+        store.setTestPlaybackReady(playing: true)
+        _ = store.updateControlState { state in
+            _ = state.activateCueAutoStopBoundary(boundary, autoPauseEnabled: true)
+            return state.handleCueAutoStopBoundaryReached(
+                endMilliseconds: boundary.endMilliseconds,
+                context: PlaybackControlContext(isCueQueue: true, hasNextCue: false)
+            )
+        }
+        #expect(store.cueAutoPauseState == .reached)
     }
 
     // 1. Rewinding from 2.4s lands at 0, performs seek, shows start boundary HUD, and clears round.
     setPlaybackTime(2.4)
     viewModel.seekRelative(by: -5.0)
-    #expect(seekInteractionCount == 1)
+    #expect(store.cueAutoPauseState == .inactive)
     #expect(viewModel.currentTime == 0.0)
     #expect(viewModel.feedback?.text == "Already at Start of Video")
     #expect(viewModel.feedback?.secondaryText == "00:00/02:00")
     #expect(viewModel.activeSeekFeedbackRound == nil)
 
     // Already at 0 -> skips performSeek while keeping start boundary HUD.
+    setPlaybackTime(0.0)
     viewModel.seekRelative(by: -5.0)
-    #expect(seekInteractionCount == 1)
+    #expect(store.cueAutoPauseState == .reached)
     #expect(viewModel.currentTime == 0.0)
     #expect(viewModel.feedback?.text == "Already at Start of Video")
     #expect(viewModel.activeSeekFeedbackRound == nil)
@@ -367,22 +373,23 @@ func playbackViewModelSeekRelativePerformsSeekOnEdgeLandingAndResetsAccumulation
     // 2. Chaining forward into end: 112 -> 117 shows Forward 5 s, 117 -> 120 seeks to 120 with end boundary HUD and clears round.
     setPlaybackTime(112.0)
     viewModel.seekRelative(by: 5.0)
-    #expect(seekInteractionCount == 2)
+    #expect(store.cueAutoPauseState == .inactive)
     #expect(viewModel.currentTime == 117.0)
     #expect(viewModel.feedback?.text == "Forward 5 s")
     #expect(viewModel.feedback?.secondaryText == "01:57/02:00")
     #expect(viewModel.activeSeekFeedbackRound == PlaybackViewModel.SeekFeedbackRound(isForward: true, accumulatedSeconds: 5))
 
     viewModel.seekRelative(by: 5.0)
-    #expect(seekInteractionCount == 3)
+    #expect(store.cueAutoPauseState == .inactive)
     #expect(viewModel.currentTime == 120.0)
     #expect(viewModel.feedback?.text == "Already at End of Video")
     #expect(viewModel.feedback?.secondaryText == "02:00/02:00")
     #expect(viewModel.activeSeekFeedbackRound == nil)
 
     // Already at end -> skips performSeek while keeping end boundary HUD.
+    setPlaybackTime(120.0)
     viewModel.seekRelative(by: 5.0)
-    #expect(seekInteractionCount == 3)
+    #expect(store.cueAutoPauseState == .reached)
     #expect(viewModel.currentTime == 120.0)
     #expect(viewModel.feedback?.text == "Already at End of Video")
     #expect(viewModel.activeSeekFeedbackRound == nil)
@@ -391,7 +398,7 @@ func playbackViewModelSeekRelativePerformsSeekOnEdgeLandingAndResetsAccumulation
     viewModel.duration = 4_800.0
     setPlaybackTime(2.0)
     viewModel.seekRelative(by: -5.0)
-    #expect(seekInteractionCount == 4)
+    #expect(store.cueAutoPauseState == .inactive)
     #expect(viewModel.currentTime == 0.0)
     #expect(viewModel.feedback?.text == "Already at Start of Video")
     #expect(viewModel.feedback?.secondaryText == "00:00:00/01:20:00")
@@ -623,7 +630,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
         app.playback.player = initializedPlayer
         app.playback.setTestPlaybackReady(playing: false)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
-        app.playback.markHoldFreezeSwitchedItem()
+        app.playback.updateControlState { $0.markHoldFreezeSwitchedItem() }
         #expect(app.openPlaybackSubtitleFocusFromUser())
         #expect(app.playback.subtitleFocusSession?.openSnapshot.wasPlaying == true)
         app.playback.player = nil

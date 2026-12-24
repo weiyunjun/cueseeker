@@ -428,7 +428,7 @@ extension AppCoordinator {
                 throw PlaybackError.playbackPlayerUnavailable
             }
 
-            let pausesAfterFirstFrame = playback.pausesOpeningAfterFirstFrame
+            let pausesAfterFirstFrame = playback.controlState.shouldPauseAfterFirstFrame
             let generation: UInt
             if playback.canSeekInOpenVideo(for: request) {
                 generation = try player.seek(
@@ -643,10 +643,8 @@ extension AppCoordinator {
         playback.playbackViewModel?.settleNaturalPlaybackEndPresentation(
             fallbackDuration: resolvedCurrentPlaybackDuration()
         )
-        let effects = playback.performControlEvent(
-            .naturalPlaybackFinished(context: playback.currentPlaybackControlContext())
-        )
-        return effects.contains(.advanceToNextVideo)
+        return playback.performControlTransition { $0.finishNaturalPlayback(context: $1) }
+            .contains(.advanceToNextVideo)
     }
 
     func persistNaturallyCompletedLibraryPlayback(

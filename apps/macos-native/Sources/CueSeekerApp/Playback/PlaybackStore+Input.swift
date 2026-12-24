@@ -104,7 +104,7 @@ extension PlaybackStore {
                 isEditableFocused: CueSeekerWindow.isEditableTextInputFocused(in: interfaceLayers.window),
                 hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: interfaceLayers.window)
             )
-        let controllerHoldInput = input.playbackHoldFreezeInput
+        let controllerHoldInput = input.playbackHoldControllerInput
         func keyboardEquivalent(
             _ keyCode: UInt16,
             isRepeat: Bool = false,
@@ -808,7 +808,7 @@ extension PlaybackStore {
         textInputState: PlaybackKeyboardTextInputState,
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap,
-        controllerHoldInput: ControllerInput? = nil
+        controllerHoldInput: PlaybackHoldControllerInput? = nil
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,

@@ -41,7 +41,7 @@ extension AppCoordinator {
         shortcuts: PlaybackShortcutKeymap? = nil,
         reconcilesAccessibilityFocus: Bool = true,
         window: NSWindow? = nil,
-        controllerHoldInput: ControllerInput? = nil
+        controllerHoldInput: PlaybackHoldControllerInput? = nil
     ) -> Bool {
         let isPlaybackInterfaceVisible = currentPlaybackVideoPath != nil
             || playback.playbackFullscreenManager.isFullscreen
@@ -166,10 +166,9 @@ extension AppCoordinator {
         )
     }
 
-    func beginOrContinuePlaybackHoldFreeze(controllerInput: ControllerInput?) {
-        let source: PlaybackHoldSource = controllerInput?.playbackHoldControllerInput
-            .map { .controller($0) } ?? .keyboard
-        _ = playback.performControlEvent(.beginHoldFreeze(source))
+    func beginOrContinuePlaybackHoldFreeze(controllerInput: PlaybackHoldControllerInput?) {
+        let source: PlaybackSuppressionSource = controllerInput.map { .holdController($0) } ?? .holdKeyboard
+        playback.performControlTransition { $0.beginHoldFreeze(source) }
     }
 
     func handleMainWindowKeyboardHoldStateChanged(
@@ -182,27 +181,19 @@ extension AppCoordinator {
                   shortcuts: settings.playbackShortcuts.keymap
               )
         else { return }
-        _ = playback.performControlEvent(
-            .endHoldFreeze(.keyboard, context: playback.currentPlaybackControlContext())
-        )
+        playback.performControlTransition { $0.endHoldFreeze(matching: { $0 == .holdKeyboard }, context: $1) }
     }
 
     func handleGlobalControllerInputReleased(_ input: ControllerInput) {
         guard let holdInput = input.playbackHoldControllerInput else { return }
-        _ = playback.performControlEvent(
-            .endHoldFreeze(.controller(holdInput), context: playback.currentPlaybackControlContext())
-        )
+        playback.performControlTransition { $0.endHoldFreeze(matching: { $0 == .holdController(holdInput) }, context: $1) }
     }
 
     func handleGlobalControllerDisconnected() {
-        _ = playback.performControlEvent(
-            .endHoldFreeze(.allControllers, context: playback.currentPlaybackControlContext())
-        )
+        playback.performControlTransition { $0.endHoldFreeze(matching: \.isControllerHold, context: $1) }
     }
 
     func endPlaybackHoldFreezeSession() {
-        _ = playback.performControlEvent(
-            .endHoldFreeze(.allHoldFreeze, context: playback.currentPlaybackControlContext())
-        )
+        playback.performControlTransition { $0.endHoldFreeze(context: $1) }
     }
 }

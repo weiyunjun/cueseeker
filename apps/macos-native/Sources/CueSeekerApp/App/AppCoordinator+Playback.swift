@@ -25,7 +25,7 @@ extension AppCoordinator {
             playback.showPlaybackError(PlaybackError.playbackPlayerUnavailable)
             return false
         }
-        _ = playback.performControlEvent(.pauseExplicit)
+        playback.performControlTransition { $0.pauseExplicit() }
         return true
     }
 
@@ -44,9 +44,7 @@ extension AppCoordinator {
             playback.cancelHoldFreezeSession()
             return .ignored
         }
-        let effects = playback.performControlEvent(
-            .resumeExplicit(context: playback.currentPlaybackControlContext())
-        )
+        let effects = playback.performControlTransition { $0.resumeExplicit(context: $1) }
         if effects.contains(.advanceToNextVideo) {
             return .switchedToNextVideo
         }
@@ -57,21 +55,11 @@ extension AppCoordinator {
     }
 
     func togglePlayback() {
-        _ = playback.performControlEvent(
-            .togglePlayPause(
-                context: playback.currentPlaybackControlContext(),
-                showsFeedback: false
-            )
-        )
+        playback.performControlTransition { $0.togglePlayPause(context: $1, showsFeedback: false) }
     }
 
     func togglePlaybackFromUser() {
-        _ = playback.performControlEvent(
-            .togglePlayPause(
-                context: playback.currentPlaybackControlContext(),
-                showsFeedback: true
-            )
-        )
+        playback.performControlTransition { $0.togglePlayPause(context: $1, showsFeedback: true) }
     }
 
     func openSelectedWorkbenchItemFromIdle() {
@@ -119,7 +107,7 @@ extension AppCoordinator {
         playback.cancelPendingPlaybackOpenTask()
         playback.clearPlaylistPosition()
         try? playback.player?.stop()
-        _ = playback.performControlEvent(.loadFailed)
+        playback.performControlTransition { $0.resetPlayback(forLoadFailure: true) }
         showPlaybackItemNotInLibrary()
     }
 
@@ -149,7 +137,7 @@ extension AppCoordinator {
         } else {
             let pausesAfterFirstFrame = playback.isHoldFreezeActive
             if pausesAfterFirstFrame {
-                playback.markHoldFreezeSwitchedItem()
+                playback.updateControlState { $0.markHoldFreezeSwitchedItem() }
             }
             playback.clearError(on: .notInLibrary)
             playback.preparePlaybackTransition(
@@ -351,7 +339,7 @@ extension AppCoordinator {
                 throw PlaybackError.playbackPlayerUnavailable
             }
 
-            let pausesAfterFirstFrame = playback.pausesOpeningAfterFirstFrame
+            let pausesAfterFirstFrame = playback.controlState.shouldPauseAfterFirstFrame
             let subtitleURL = URL.fromMediaPath(subtitlePath)
             let generation: UInt
             if canSeekOpenVideo {
@@ -455,7 +443,7 @@ extension AppCoordinator {
             stopLibraryPlaybackHistoryTracking()
             playback.playbackFullscreenManager.exitFullscreen()
             try playback.player?.stop()
-            _ = playback.performControlEvent(.stopPlayback)
+            playback.performControlTransition { $0.resetPlayback(forLoadFailure: false) }
             activePlaybackSource = .none
             currentPlaybackItemLeftLibrary = false
             search.selectResult(nil)
