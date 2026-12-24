@@ -65,6 +65,16 @@ typedef struct SFXQueuedPacket {
     struct SFXQueuedPacket * _Nullable next;
 } SFXQueuedPacket;
 
+typedef struct SFXAudioScheduledSegment {
+    int64_t startNodeSample;
+    int64_t frameCount;
+    double sampleRate;
+    double startMediaSeconds;
+    double endMediaSeconds;
+    uint64_t timelineEpoch;
+    struct SFXAudioScheduledSegment * _Nullable next;
+} SFXAudioScheduledSegment;
+
 os_log_t SFXPerformanceLog(void);
 BOOL SFXPerformanceLoggingEnabled(void);
 NSInteger SFXSanitizedSegmentEndMilliseconds(NSInteger startMilliseconds, NSInteger endMilliseconds);
@@ -350,6 +360,7 @@ presentationGeneration:(NSUInteger)presentationGeneration;
     dispatch_queue_t _starvationQueue;
     dispatch_source_t _starvationTimer;
     NSLock *_displaySubmissionLock;
+    NSLock *_audioClockLock;
     NSCondition *_packetQueueCondition;
     NSCondition *_pacingCondition;
     SFXQueuedPacket *_packetQueueHead;
@@ -410,11 +421,20 @@ presentationGeneration:(NSUInteger)presentationGeneration;
     AVAudioPlayerNode *_audioPlayer;
     AVAudioUnitTimePitch *_audioTimePitch;
     AVAudioFormat *_audioFormat;
+    SFXAudioScheduledSegment * _Nullable _audioScheduledSegmentHead;
+    SFXAudioScheduledSegment * _Nullable _audioScheduledSegmentTail;
+    int64_t _audioNextScheduleNodeSample;
+    AVAudioFramePosition _lastObservedAudioPlayerSampleTime;
+    double _lastObservedAudioSampleChangeHostSeconds;
+    BOOL _audioNodeActive;
     AVAudioPCMBuffer *_pendingCoalescedAudioBuffer;
     double _pendingCoalescedAudioStartMediaSeconds;
     double _pendingCoalescedAudioEndMediaSeconds;
     int _pendingCoalescedAudioSampleRate;
     NSUInteger _pendingCoalescedAudioGeneration;
+    uint64_t _audioScheduleTimelineEpoch;
+    double _audioLastFrameEndSeconds;
+    BOOL _audioSeekFilterClearedForDiscontinuity;
     id _audioEngineConfigurationObserver;
 
     int _videoStreamIndex;
@@ -437,22 +457,22 @@ presentationGeneration:(NSUInteger)presentationGeneration;
     int _softwarePixelBufferHeight;
     OSType _softwarePixelBufferFormatType;
 
-	    double _seekSeconds;
-	    double _segmentEndSeconds;
-	    double _duration;
+    double _seekSeconds;
+    double _segmentEndSeconds;
+    double _duration;
     double _timelineOriginSeconds;
     double _currentTime;
-    double _audioFirstMediaSeconds;
-    double _audioStartHostSeconds;
     double _audioFirstScheduledMediaSeconds;
     double _queuedAudioMediaSeconds;
-    double _videoFirstMediaSeconds;
-    double _videoStartHostSeconds;
+    double _fallbackClockMediaSeconds;
+    double _fallbackClockHostSeconds;
+    double _frozenClockMediaSeconds;
+    double _displayClockFloorSeconds;
+    uint64_t _videoTimelineEpoch;
     double _lastPacedVideoMediaSeconds;
     double _lastDelegateUpdateHostSeconds;
     double _lastVideoOutputHostSeconds;
     double _rebufferStartedHostSeconds;
-    double _pauseStartedHostSeconds;
     float _volume;
     _Atomic(float) _audioMainMixerOutputVolume;
     _Atomic(float) _playbackRate;
@@ -493,20 +513,18 @@ presentationGeneration:(NSUInteger)presentationGeneration;
     BOOL _usingHardwareDecode;
     BOOL _allowAutomaticSoftwareRecycle;
     BOOL _automaticSoftwareRecycleRequested;
-    BOOL _audioClockInitialized;
-    BOOL _audioPlayerStarted;
+    BOOL _playbackClockInitialized;
+    atomic_bool _audioPlayerStarted;
     BOOL _audioStartRequested;
     BOOL _audioDrainScheduled;
     BOOL _audioResetInProgress;
     BOOL _audioPrimed;
-    BOOL _audioInputEnded;
+    atomic_bool _audioInputEnded;
     BOOL _audioOutputDrained;
-    BOOL _videoClockInitialized;
     BOOL _seenVideoKeyframePacketSinceFlush;
     NSUInteger _skippedNonKeyframePacketsSinceFlush;
     BOOL _firstVideoFrameDecodedForSeek;
     BOOL _didDrainVideoDecoderAtEOF;
-    BOOL _firstAudioFrameDecodedForSeek;
     BOOL _alignPreTargetSeekFrames;
     BOOL _isRebuffering;
     BOOL _isPausedInsideLoop;
@@ -607,10 +625,12 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
 - (void)setReadAheadSuspended:(BOOL)suspended;
 - (void)setVolume:(float)volume;
 - (void)setPlaybackRate:(float)playbackRate;
-- (void)rebasePlaybackClocksLockedAtHostSeconds:(double)hostSeconds;
-- (double)mediaSecondsForClockLockedWithFirstMediaSeconds:(double)firstMediaSeconds
-                                         startHostSeconds:(double)startHostSeconds
-                                              hostSeconds:(double)hostSeconds;
+- (void)setAudioPlayerRunning:(BOOL)running;
+- (BOOL)hasScheduledAudioSegmentAtOrAfterEpoch:(uint64_t)timelineEpoch;
+- (double)masterClockMediaSecondsAtHostSeconds:(double)hostSeconds
+                                 timelineEpoch:(uint64_t * _Nullable)timelineEpochOut
+                                 fromLiveAudio:(BOOL * _Nullable)fromLiveAudioOut;
+- (double)clampedDisplayMediaSeconds:(double)clockMediaSeconds;
 - (BOOL)hasActiveSegmentEnd;
 - (BOOL)mediaSecondsReachedSegmentEnd:(double)mediaSeconds;
 - (BOOL)handleLiveAutoPauseAtMediaClock;
@@ -739,6 +759,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds;
 - (BOOL)flushPendingCoalescedAudioForGeneration:(NSUInteger)generation
                              finalSegmentBuffer:(BOOL)isFinalSegmentBuffer;
 - (SFXAudioScheduleResult)scheduleAudioFrame:(const AVFrame *)frame
+                                sampleOffset:(int)sampleOffset
                                 mediaSeconds:(double)mediaSeconds
                                   generation:(NSUInteger)generation;
 - (void)notifyTimeIfNeeded:(BOOL)force;

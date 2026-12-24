@@ -78,6 +78,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     _audioDecodeQueue = dispatch_queue_create("CueSeeker.NativePlayback.AudioDecode", interactiveSerialAttr);
     _starvationQueue = dispatch_queue_create("CueSeeker.NativePlayback.Starvation", DISPATCH_QUEUE_SERIAL);
     _displaySubmissionLock = [[NSLock alloc] init];
+    _audioClockLock = [[NSLock alloc] init];
     _pendingDisplayPresentationTime = kCMTimeInvalid;
     _pendingDisplayAutomaticRecycleMilliseconds = -1;
     _pendingDisplayFrameMilliseconds = -1;
@@ -86,13 +87,21 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     _lastScheduledAudioEndMilliseconds = -1;
     _lastFinishedSegmentEndMilliseconds = -1;
     _lastRebufferDurationMilliseconds = -1;
-    _audioFirstScheduledMediaSeconds = -1;
-    _pendingCoalescedAudioStartMediaSeconds = -1;
-    _lastPacedVideoMediaSeconds = -1;
+    _audioFirstScheduledMediaSeconds = NAN;
+    _pendingCoalescedAudioStartMediaSeconds = NAN;
+    _pendingCoalescedAudioEndMediaSeconds = NAN;
+    _audioLastFrameEndSeconds = NAN;
+    _lastPacedVideoMediaSeconds = NAN;
+    _fallbackClockMediaSeconds = NAN;
+    _frozenClockMediaSeconds = NAN;
+    _displayClockFloorSeconds = _seekSeconds;
+    _lastObservedAudioPlayerSampleTime = -1;
     _playbackGeneration = 1;
     _audioOutputDrained = YES;
     _packetQueueCondition = [[NSCondition alloc] init];
     _pacingCondition = [[NSCondition alloc] init];
+    atomic_init(&_audioPlayerStarted, false);
+    atomic_init(&_audioInputEnded, false);
     atomic_init(&_segmentAudioBoundaryReached, false);
     atomic_init(&_segmentVideoBoundaryReached, false);
     _segmentWaitingForAudioCompletion = NO;
@@ -122,14 +131,35 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     return self;
 }
 
+- (void)dealloc {
+    [_audioClockLock lock];
+    [self clearScheduledAudioSegmentsLocked];
+    [_audioClockLock unlock];
+}
+
 - (NSString *)path {
     return _path;
 }
 
 - (double)currentTime {
+    [_packetQueueCondition lock];
+    BOOL busy = _seekRequestPending || _seekRequestInProgress || _audioResetInProgress;
+    [_packetQueueCondition unlock];
+
+    double storedTime = 0.0;
+    BOOL live = NO;
     @synchronized (self) {
-        return _currentTime;
+        storedTime = _currentTime;
+        live = !busy && _playbackClockInitialized && !atomic_load(&_paused) && !_isPausedInsideLoop
+            && !_isRebuffering && !_segmentEndReached && !_playbackFinishNotified
+            && !atomic_load(&_decodeLoopFinished) && !atomic_load(&_cancelled);
     }
+    if (!live) {
+        return storedTime;
+    }
+    double clockMedia = [self masterClockMediaSecondsAtHostSeconds:CACurrentMediaTime()
+                                                     timelineEpoch:NULL fromLiveAudio:NULL];
+    return isfinite(clockMedia) ? [self clampedDisplayMediaSeconds:clockMedia] : storedTime;
 }
 
 - (double)duration {
@@ -316,7 +346,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     @synchronized (self) {
         return isfinite(_segmentEndSeconds)
             && _segmentEndSeconds >= 0
-            && mediaSeconds >= 0
+            && isfinite(mediaSeconds)
             && mediaSeconds + SFXSegmentBoundaryEpsilonSeconds >= _segmentEndSeconds;
     }
 }
@@ -411,6 +441,10 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         return NO;
     }
 
+    double liveSeconds = (shouldArm && !hasPendingSeek)
+        ? [self masterClockMediaSecondsAtHostSeconds:CACurrentMediaTime() timelineEpoch:NULL fromLiveAudio:NULL]
+        : NAN;
+
     BOOL didArm = NO;
     BOOL shouldSignal = NO;
     @synchronized (self) {
@@ -423,16 +457,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             if (_segmentFinishNotified) {
                 return NO;
             }
-            double now = CACurrentMediaTime();
-            double liveSeconds = _audioClockInitialized
-                ? [self mediaSecondsForClockLockedWithFirstMediaSeconds:_audioFirstMediaSeconds
-                                                       startHostSeconds:_audioStartHostSeconds
-                                                            hostSeconds:now]
-                : (_videoClockInitialized
-                    ? [self mediaSecondsForClockLockedWithFirstMediaSeconds:_videoFirstMediaSeconds
-                                                           startHostSeconds:_videoStartHostSeconds
-                                                                hostSeconds:now]
-                    : _currentTime);
             if (isfinite(liveSeconds) && liveSeconds + SFXSegmentBoundaryEpsilonSeconds >= targetEndSeconds) {
                 canArm = NO;
             }
@@ -483,21 +507,13 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     };
 
     while (YES) {
-        double targetHostSeconds = 0;
         BOOL hasClock = NO;
         BOOL stillAutoPausing = NO;
+        double segmentEndSeconds = -1.0;
         @synchronized (self) {
             stillAutoPausing = _pausesAtSegmentEnd && isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0;
-            if (stillAutoPausing) {
-                double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-                if (_audioClockInitialized) {
-                    targetHostSeconds = _audioStartHostSeconds + ((_segmentEndSeconds - _audioFirstMediaSeconds) / rate);
-                    hasClock = YES;
-                } else if (_videoClockInitialized) {
-                    targetHostSeconds = _videoStartHostSeconds + ((_segmentEndSeconds - _videoFirstMediaSeconds) / rate);
-                    hasClock = YES;
-                }
-            }
+            segmentEndSeconds = _segmentEndSeconds;
+            hasClock = _playbackClockInitialized;
         }
 
         if (isInterrupted()) {
@@ -506,15 +522,22 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         if (!stillAutoPausing) {
             return NO;
         }
-        if (!atomic_load(&_paused) && (!hasClock || targetHostSeconds <= CACurrentMediaTime())) {
-            break;
+
+        double waitSeconds = 0.05;
+        if (!atomic_load(&_paused)) {
+            if (!hasClock) {
+                break;
+            }
+            double remaining = segmentEndSeconds - [self masterClockMediaSecondsAtHostSeconds:CACurrentMediaTime()
+                                                                                timelineEpoch:NULL fromLiveAudio:NULL];
+            if (!isfinite(remaining) || remaining <= SFXSegmentBoundaryEpsilonSeconds) {
+                break;
+            }
+            waitSeconds = fmin(0.05, remaining / fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate));
         }
 
         [_pacingCondition lock];
-        double waitSeconds = atomic_load(&_paused) ? 0.05 : (hasClock ? fmin(0.25, targetHostSeconds - CACurrentMediaTime()) : 0);
-        if (waitSeconds > 0) {
-            [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
-        }
+        [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
         [_pacingCondition unlock];
     }
 
@@ -538,7 +561,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     if (_audioDecodeQueue != NULL) {
         dispatch_async(_audioDecodeQueue, ^{
             if (atomic_load(&_paused) || atomic_load(&_cancelled) || atomic_load(&_segmentEnding)) {
-                [_audioPlayer pause];
+                [self setAudioPlayerRunning:NO];
             }
         });
     }
@@ -680,7 +703,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         double now = CACurrentMediaTime();
         @synchronized (self) {
             _isPausedInsideLoop = YES;
-            _pauseStartedHostSeconds = now;
+            _frozenClockMediaSeconds = _segmentEndSeconds;
+            _fallbackClockMediaSeconds = _segmentEndSeconds;
+            _fallbackClockHostSeconds = now;
         }
         atomic_store(&_paused, true);
     } else {
@@ -735,7 +760,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     while (!atomic_load(&_cancelled)
            && !atomic_load(&_finishingForAutomaticRecycle)
            && _packetQueueEOF
-           && (!_audioInputEnded || !_audioOutputDrained)) {
+           && (!atomic_load(&_audioInputEnded) || !_audioOutputDrained)) {
         [_packetQueueCondition wait];
     }
     [_packetQueueCondition unlock];
@@ -776,27 +801,29 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     }
 
     @synchronized (self) {
-        if (!_audioClockInitialized) {
-            _audioClockInitialized = YES;
-            _audioFirstMediaSeconds = _seekSeconds;
-            _audioStartHostSeconds = CACurrentMediaTime();
+        if (!_playbackClockInitialized) {
+            _playbackClockInitialized = YES;
+            _fallbackClockMediaSeconds = _seekSeconds;
+            _fallbackClockHostSeconds = CACurrentMediaTime();
         }
     }
     [self requestAudioPlaybackStartIfReadyForGeneration:generation];
 }
 
 - (void)notifySegmentFinishedAfterMediaClockDelay {
-    double delaySeconds = 0;
+    double segmentEndSeconds = -1.0;
+    BOOL hasClock = NO;
     @synchronized (self) {
-        double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-        double targetHostSeconds = 0;
-        if (_audioClockInitialized) {
-            targetHostSeconds = _audioStartHostSeconds + ((_segmentEndSeconds - _audioFirstMediaSeconds) / rate);
-        } else if (_videoClockInitialized) {
-            targetHostSeconds = _videoStartHostSeconds + ((_segmentEndSeconds - _videoFirstMediaSeconds) / rate);
-        }
-        if (targetHostSeconds > 0) {
-            delaySeconds = fmax(0, targetHostSeconds - CACurrentMediaTime());
+        segmentEndSeconds = _segmentEndSeconds;
+        hasClock = _playbackClockInitialized;
+    }
+
+    double delaySeconds = 0.0;
+    if (hasClock && isfinite(segmentEndSeconds) && segmentEndSeconds >= 0.0) {
+        double remaining = segmentEndSeconds - [self masterClockMediaSecondsAtHostSeconds:CACurrentMediaTime()
+                                                                            timelineEpoch:NULL fromLiveAudio:NULL];
+        if (isfinite(remaining) && remaining > 0.0) {
+            delaySeconds = remaining / fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate);
         }
     }
 
@@ -1057,12 +1084,15 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     _skippedNonKeyframePacketsSinceFlush = 0;
     _firstVideoFrameDecodedForSeek = (_videoCodecContext == NULL);
     _didDrainVideoDecoderAtEOF = NO;
-    _firstAudioFrameDecodedForSeek = (_audioCodecContext == NULL);
     [_packetQueueCondition unlock];
     av_frame_unref(_lastSkippedSeekVideoFrame);
     @synchronized (self) {
-        _lastPacedVideoMediaSeconds = -1;
+        _lastPacedVideoMediaSeconds = NAN;
+        _displayClockFloorSeconds = _seekSeconds;
     }
+    _audioLastFrameEndSeconds = NAN;
+    _audioScheduleTimelineEpoch = 0;
+    _audioSeekFilterClearedForDiscontinuity = NO;
     _perfInitialSeekMs = (CACurrentMediaTime() - s6Start) * 1000.0;
 
     return YES;
@@ -1535,57 +1565,70 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 - (BOOL)prepareAudioOutputWithError:(NSError **)error {
     [self teardownAudioOutput];
 
-    _audioEngine = [[AVAudioEngine alloc] init];
-    _audioPlayer = [[AVAudioPlayerNode alloc] init];
-    _audioTimePitch = [[AVAudioUnitTimePitch alloc] init];
-    _audioPlayer.volume = _volume;
+    AVAudioEngine *engine = [[AVAudioEngine alloc] init];
+    AVAudioPlayerNode *player = [[AVAudioPlayerNode alloc] init];
+    AVAudioUnitTimePitch *timePitch = [[AVAudioUnitTimePitch alloc] init];
+    player.volume = _volume;
     float initialRate = atomic_load(&_playbackRate);
-    _audioTimePitch.rate = initialRate;
-    _audioTimePitch.bypass = fabsf(initialRate - 1.0f) < 0.0005f;
-    _audioFormat = [[AVAudioFormat alloc]
+    timePitch.rate = initialRate;
+    timePitch.bypass = fabsf(initialRate - 1.0f) < 0.0005f;
+    AVAudioFormat *format = [[AVAudioFormat alloc]
         initStandardFormatWithSampleRate:(double)_audioOutputSampleRate
         channels:(AVAudioChannelCount)_audioOutputChannels
     ];
 
-    if (_audioEngine == nil || _audioPlayer == nil || _audioTimePitch == nil || _audioFormat == nil) {
+    if (engine == nil || player == nil || timePitch == nil || format == nil) {
         if (error != NULL) {
             *error = SFXNativePlaybackError(35, @"Could not create AVAudioEngine output objects.");
         }
-        [self teardownAudioOutput];
         return NO;
     }
 
-    [_audioEngine attachNode:_audioPlayer];
-    [_audioEngine attachNode:_audioTimePitch];
-    [_audioEngine connect:_audioPlayer to:_audioTimePitch format:_audioFormat];
-    [_audioEngine connect:_audioTimePitch to:_audioEngine.mainMixerNode format:_audioFormat];
+    [engine attachNode:player];
+    [engine attachNode:timePitch];
+    [engine connect:player to:timePitch format:format];
+    [engine connect:timePitch to:engine.mainMixerNode format:format];
     BOOL muteTerminalHardwareMixer = SFXIsRunningInUnitTestProcess();
     if (muteTerminalHardwareMixer) {
         // Failsafe for unit-test processes: silence terminal hardware mixer
         // output while leaving decoding, scheduling, rate, and logical volume intact.
-        _audioEngine.mainMixerNode.outputVolume = 0.0f;
+        engine.mainMixerNode.outputVolume = 0.0f;
     }
 
     NSError *audioError = nil;
-    if (![_audioEngine startAndReturnError:&audioError]) {
+    if (![engine startAndReturnError:&audioError]) {
         if (error != NULL) {
             *error = SFXNativePlaybackError(
                 36,
                 [NSString stringWithFormat:@"AVAudioEngine start failed: %@", audioError.localizedDescription]
             );
         }
-        [self teardownAudioOutput];
+        [player stop];
+        [timePitch reset];
+        [engine stop];
         return NO;
     }
     if (muteTerminalHardwareMixer) {
-        _audioEngine.mainMixerNode.outputVolume = 0.0f;
+        engine.mainMixerNode.outputVolume = 0.0f;
     }
-    atomic_store(&_audioMainMixerOutputVolume, _audioEngine.mainMixerNode.outputVolume);
+    atomic_store(&_audioMainMixerOutputVolume, engine.mainMixerNode.outputVolume);
+
+    [_audioClockLock lock];
+    _audioEngine = engine;
+    _audioPlayer = player;
+    _audioTimePitch = timePitch;
+    _audioFormat = format;
+    [self clearScheduledAudioSegmentsLocked];
+    _audioNextScheduleNodeSample = 0;
+    _lastObservedAudioPlayerSampleTime = -1;
+    _lastObservedAudioSampleChangeHostSeconds = 0.0;
+    _audioNodeActive = !atomic_load(&_cancelled);
+    [_audioClockLock unlock];
 
     __weak typeof(self) weakSelf = self;
     _audioEngineConfigurationObserver = [[NSNotificationCenter defaultCenter]
         addObserverForName:AVAudioEngineConfigurationChangeNotification
-                    object:_audioEngine
+                    object:engine
                      queue:nil
                 usingBlock:^(NSNotification *notification) {
         (void)notification;
@@ -1595,23 +1638,51 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     return YES;
 }
 
+- (void)stopAudioNodesAndClearQueue:(BOOL)teardown {
+    AVAudioPlayerNode *player = nil;
+    AVAudioUnitTimePitch *timePitch = nil;
+    AVAudioEngine *engine = nil;
+    [_audioClockLock lock];
+    _audioNodeActive = NO;
+    player = _audioPlayer;
+    timePitch = _audioTimePitch;
+    if (teardown) {
+        engine = _audioEngine;
+        _audioPlayer = nil;
+        _audioTimePitch = nil;
+        _audioEngine = nil;
+        _audioFormat = nil;
+    }
+    [self clearScheduledAudioSegmentsLocked];
+    _audioNextScheduleNodeSample = 0;
+    _lastObservedAudioPlayerSampleTime = -1;
+    _lastObservedAudioSampleChangeHostSeconds = 0.0;
+    [_audioClockLock unlock];
+
+    [player stop];
+    [timePitch reset];
+    if (teardown) {
+        [engine stop];
+        atomic_store(&_audioMainMixerOutputVolume, -1.0f);
+    }
+}
+
 - (void)teardownAudioOutput {
     if (_audioEngineConfigurationObserver != nil) {
         [[NSNotificationCenter defaultCenter] removeObserver:_audioEngineConfigurationObserver];
         _audioEngineConfigurationObserver = nil;
     }
     _pendingCoalescedAudioBuffer = nil;
-    _pendingCoalescedAudioStartMediaSeconds = -1;
-    [_audioPlayer stop];
-    [_audioEngine stop];
-    atomic_store(&_audioMainMixerOutputVolume, -1.0f);
-    _audioPlayer = nil;
-    _audioTimePitch = nil;
-    _audioEngine = nil;
-    _audioFormat = nil;
+    _pendingCoalescedAudioStartMediaSeconds = NAN;
+    _pendingCoalescedAudioEndMediaSeconds = NAN;
+    [self stopAudioNodesAndClearQueue:YES];
 }
 
 - (void)requestAudioOutputRecovery {
+    [_audioClockLock lock];
+    _audioNodeActive = NO;
+    [_audioClockLock unlock];
+
     BOOL shouldRequestRecovery = NO;
     [_packetQueueCondition lock];
     if (!_audioOutputRecoveryRequested
@@ -1755,9 +1826,12 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     [self emitDebugHeartbeatWithReason:@"stop"];
     atomic_store(&_cancelled, true);
     atomic_store(&_paused, false);
+    [_audioClockLock lock];
+    _audioNodeActive = NO;
+    [_audioClockLock unlock];
     if (_audioDecodeQueue != NULL) {
         dispatch_async(_audioDecodeQueue, ^{
-            [_audioPlayer stop];
+            [self stopAudioNodesAndClearQueue:NO];
         });
     }
     [_packetQueueCondition lock];
@@ -1855,8 +1929,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             _segmentEndReached = NO;
             _segmentFinishNotified = NO;
             _currentTime = seekSeconds;
+            _displayClockFloorSeconds = seekSeconds;
             _isPausedInsideLoop = NO;
-            _pauseStartedHostSeconds = 0;
+            _frozenClockMediaSeconds = NAN;
         }
         return YES;
     }
@@ -1903,46 +1978,57 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         atomic_store(&_pauseAfterFirstFrame, false);
         atomic_store(&_didPauseAfterFirstFrame, true);
     }
+
+    double now = CACurrentMediaTime();
+    double snapshotBeforePause = (paused && !atomic_load(&_paused)) ? self.currentTime : NAN;
+
     BOOL wasPaused = atomic_exchange(&_paused, paused);
     atomic_store(&_playing, !paused);
 
     if (wasPaused != paused) {
-        double now = CACurrentMediaTime();
         @synchronized (self) {
             if (paused) {
+                double frozen = isfinite(snapshotBeforePause) ? fmax(0.0, snapshotBeforePause) : _currentTime;
                 _isPausedInsideLoop = YES;
-                _pauseStartedHostSeconds = now;
-            } else if (_isPausedInsideLoop) {
-                double pauseDuration = fmax(0, now - _pauseStartedHostSeconds);
-                if (_audioClockInitialized) {
-                    _audioStartHostSeconds += pauseDuration;
-                }
-                if (_videoClockInitialized) {
-                    _videoStartHostSeconds += pauseDuration;
-                }
+                _frozenClockMediaSeconds = frozen;
+                _fallbackClockMediaSeconds = frozen;
+                _fallbackClockHostSeconds = now;
+                _currentTime = frozen;
+            } else {
+                double resumed = isfinite(_frozenClockMediaSeconds) ? _frozenClockMediaSeconds : _currentTime;
                 _isPausedInsideLoop = NO;
-                _pauseStartedHostSeconds = 0;
+                _frozenClockMediaSeconds = NAN;
+                if (_playbackClockInitialized && isfinite(resumed)) {
+                    _fallbackClockMediaSeconds = resumed;
+                    _fallbackClockHostSeconds = now;
+                }
             }
+        }
+        if (!paused) {
+            [_audioClockLock lock];
+            _lastObservedAudioPlayerSampleTime = -1;
+            _lastObservedAudioSampleChangeHostSeconds = now;
+            [_audioClockLock unlock];
         }
     }
 
     dispatch_async(_audioDecodeQueue, ^{
         if (paused) {
             if (atomic_load(&_paused)) {
-                [_audioPlayer pause];
+                [self setAudioPlayerRunning:NO];
             }
             return;
         }
 
         BOOL shouldPlayAudio = NO;
         @synchronized (self) {
-            shouldPlayAudio = _audioPlayerStarted && !_isRebuffering;
+            shouldPlayAudio = atomic_load(&_audioPlayerStarted) && !_isRebuffering;
         }
         if (shouldPlayAudio
             && !atomic_load(&_paused)
             && !atomic_load(&_cancelled)
             && !atomic_load(&_segmentEnding)) {
-            [_audioPlayer play];
+            [self setAudioPlayerRunning:YES];
         }
     });
 
@@ -1985,61 +2071,209 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 - (void)setVolume:(float)volume {
     _volume = volume;
     dispatch_async(_audioDecodeQueue, ^{
-        _audioPlayer.volume = volume;
-        if (_audioEngine != nil) {
-            if (SFXIsRunningInUnitTestProcess()) {
-                _audioEngine.mainMixerNode.outputVolume = 0.0f;
+        [_audioClockLock lock];
+        if (_audioNodeActive) {
+            _audioPlayer.volume = volume;
+            if (_audioEngine != nil) {
+                if (SFXIsRunningInUnitTestProcess()) {
+                    _audioEngine.mainMixerNode.outputVolume = 0.0f;
+                }
+                atomic_store(&_audioMainMixerOutputVolume, _audioEngine.mainMixerNode.outputVolume);
             }
-            atomic_store(&_audioMainMixerOutputVolume, _audioEngine.mainMixerNode.outputVolume);
         }
+        [_audioClockLock unlock];
     });
 }
 
 - (void)setPlaybackRate:(float)playbackRate {
     float clampedRate = SFXClampedPlaybackRate(playbackRate);
     double hostSeconds = CACurrentMediaTime();
+    double currentMedia = [self masterClockMediaSecondsAtHostSeconds:hostSeconds
+                                                       timelineEpoch:NULL
+                                                       fromLiveAudio:NULL];
 
     @synchronized (self) {
-        [self rebasePlaybackClocksLockedAtHostSeconds:hostSeconds];
-        atomic_store(&_playbackRate, clampedRate);
-        if (_isPausedInsideLoop) {
-            _pauseStartedHostSeconds = hostSeconds;
+        if (_playbackClockInitialized
+            && !atomic_load(&_paused)
+            && !_isPausedInsideLoop
+            && !_isRebuffering
+            && isfinite(currentMedia)) {
+            _fallbackClockMediaSeconds = currentMedia;
+            _fallbackClockHostSeconds = hostSeconds;
         }
+        atomic_store(&_playbackRate, clampedRate);
     }
 
     dispatch_async(_audioDecodeQueue, ^{
-        _audioTimePitch.rate = clampedRate;
-        _audioTimePitch.bypass = fabsf(clampedRate - 1.0f) < 0.0005f;
+        [_audioClockLock lock];
+        if (_audioNodeActive && _audioTimePitch != nil) {
+            _audioTimePitch.rate = clampedRate;
+            _audioTimePitch.bypass = fabsf(clampedRate - 1.0f) < 0.0005f;
+        }
+        [_audioClockLock unlock];
     });
     [self signalPacingCondition];
     [self requestAudioDrain];
 }
 
-- (void)rebasePlaybackClocksLockedAtHostSeconds:(double)hostSeconds {
-    if (_audioClockInitialized) {
-        _audioFirstMediaSeconds = [self mediaSecondsForClockLockedWithFirstMediaSeconds:_audioFirstMediaSeconds
-                                                                      startHostSeconds:_audioStartHostSeconds
-                                                                            hostSeconds:hostSeconds];
-        _audioStartHostSeconds = hostSeconds;
+- (void)setAudioPlayerRunning:(BOOL)running {
+    [_audioClockLock lock];
+    if (_audioNodeActive) {
+        if (running) {
+            _lastObservedAudioPlayerSampleTime = -1;
+            _lastObservedAudioSampleChangeHostSeconds = CACurrentMediaTime();
+            [_audioPlayer play];
+        } else {
+            [_audioPlayer pause];
+        }
     }
-
-    if (_videoClockInitialized) {
-        _videoFirstMediaSeconds = [self mediaSecondsForClockLockedWithFirstMediaSeconds:_videoFirstMediaSeconds
-                                                                      startHostSeconds:_videoStartHostSeconds
-                                                                            hostSeconds:hostSeconds];
-        _videoStartHostSeconds = hostSeconds;
-    }
+    [_audioClockLock unlock];
 }
 
-- (double)mediaSecondsForClockLockedWithFirstMediaSeconds:(double)firstMediaSeconds
-                                         startHostSeconds:(double)startHostSeconds
-                                              hostSeconds:(double)hostSeconds {
-    if (atomic_load(&_paused) || _isPausedInsideLoop) {
-        return _currentTime;
+- (void)clearScheduledAudioSegmentsLocked {
+    SFXAudioScheduledSegment *node = _audioScheduledSegmentHead;
+    while (node != NULL) {
+        SFXAudioScheduledSegment *next = node->next;
+        free(node);
+        node = next;
+    }
+    _audioScheduledSegmentHead = NULL;
+    _audioScheduledSegmentTail = NULL;
+}
+
+- (BOOL)hasScheduledAudioSegmentAtOrAfterEpoch:(uint64_t)timelineEpoch {
+    [_audioClockLock lock];
+    BOOL found = _audioScheduledSegmentTail != NULL && _audioScheduledSegmentTail->timelineEpoch >= timelineEpoch;
+    [_audioClockLock unlock];
+    return found;
+}
+
+- (double)masterClockMediaSecondsAtHostSeconds:(double)hostSeconds
+                                 timelineEpoch:(uint64_t *)timelineEpochOut
+                                 fromLiveAudio:(BOOL *)fromLiveAudioOut {
+    if (fromLiveAudioOut != NULL) *fromLiveAudioOut = NO;
+    BOOL pausedOrRebuffering = atomic_load(&_paused);
+    double frozen = NAN, fallbackMedia = NAN, fallbackHost = 0.0, storedTime = 0.0;
+    BOOL clockInit = NO;
+    @synchronized (self) {
+        pausedOrRebuffering = pausedOrRebuffering || _isPausedInsideLoop || _isRebuffering;
+        frozen = _frozenClockMediaSeconds;
+        clockInit = _playbackClockInitialized;
+        fallbackMedia = _fallbackClockMediaSeconds;
+        fallbackHost = _fallbackClockHostSeconds;
+        storedTime = _currentTime;
+        if (timelineEpochOut != NULL) *timelineEpochOut = _videoTimelineEpoch;
+    }
+    if (pausedOrRebuffering) {
+        return isfinite(frozen) ? frozen : storedTime;
     }
 
-    double elapsedHostSeconds = fmax(0, hostSeconds - startHostSeconds);
-    return firstMediaSeconds + (elapsedHostSeconds * atomic_load(&_playbackRate));
+    double rate = fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate);
+    double liveMedia = NAN;
+    uint64_t liveEpoch = 0;
+
+    if (_audioCodecContext != NULL) {
+        [_audioClockLock lock];
+        AVAudioTime *lastRender = (_audioNodeActive && _audioPlayer != nil && _audioEngine != nil
+            && _audioEngine.isRunning && _audioPlayer.isPlaying && _audioScheduledSegmentHead != NULL)
+            ? _audioPlayer.lastRenderTime : nil;
+        AVAudioTime *playerTime = (lastRender != nil && lastRender.sampleTimeValid)
+            ? [_audioPlayer playerTimeForNodeTime:lastRender] : nil;
+
+        if (playerTime != nil && playerTime.sampleTimeValid
+            && isfinite(playerTime.sampleRate) && playerTime.sampleRate > 0.0 && playerTime.sampleTime >= 0) {
+            AVAudioFramePosition sampleTime = playerTime.sampleTime;
+            BOOL renderAdvancing = YES;
+            if (_lastObservedAudioPlayerSampleTime < 0 || sampleTime != _lastObservedAudioPlayerSampleTime) {
+                _lastObservedAudioPlayerSampleTime = sampleTime;
+                _lastObservedAudioSampleChangeHostSeconds = hostSeconds;
+            } else if ((hostSeconds - _lastObservedAudioSampleChangeHostSeconds) > 0.20) {
+                renderAdvancing = NO;
+            }
+
+            if (renderAdvancing) {
+                double sampleRate = playerTime.sampleRate;
+                double pLat = _audioPlayer.outputPresentationLatency;
+                double oLat = _audioEngine.outputNode.presentationLatency;
+                double tLat = (_audioTimePitch != nil && !_audioTimePitch.bypass) ? _audioTimePitch.latency : 0.0;
+                double wallLatency = fmin(fmax(
+                    (isfinite(pLat) && pLat > 0.0) ? pLat : 0.0,
+                    ((isfinite(oLat) && oLat > 0.0) ? oLat : 0.0) + ((isfinite(tLat) && tLat > 0.0) ? tLat : 0.0)
+                ), 2.0);
+                double quantumDelta = 0.0;
+                if (lastRender.hostTimeValid) {
+                    double renderHost = [AVAudioTime secondsForHostTime:lastRender.hostTime];
+                    if (isfinite(renderHost)) {
+                        quantumDelta = fmax(-0.05, fmin(hostSeconds - renderHost, 0.05));
+                    }
+                }
+                // playerTime.sampleTime is already in source samples; convert wall latency & quantum delta via rate * sampleRate.
+                double effSample = (double)sampleTime + ((quantumDelta - wallLatency) * rate * sampleRate);
+
+                while (_audioScheduledSegmentHead->next != NULL
+                       && (double)(_audioScheduledSegmentHead->startNodeSample + _audioScheduledSegmentHead->frameCount) <= effSample - sampleRate * 0.5) {
+                    SFXAudioScheduledSegment *expired = _audioScheduledSegmentHead;
+                    _audioScheduledSegmentHead = expired->next;
+                    free(expired);
+                }
+                SFXAudioScheduledSegment *seg = _audioScheduledSegmentHead;
+                while (seg->next != NULL && effSample >= (double)(seg->startNodeSample + seg->frameCount)) {
+                    seg = seg->next;
+                }
+
+                double segStart = (double)seg->startNodeSample;
+                double segEnd = (double)(seg->startNodeSample + seg->frameCount);
+                double segRate = seg->sampleRate > 0.0 ? seg->sampleRate : sampleRate;
+                liveEpoch = seg->timelineEpoch;
+                if (effSample >= segEnd && seg->next == NULL) {
+                    if (!atomic_load(&_audioInputEnded)) {
+                        liveMedia = seg->endMediaSeconds;
+                    }
+                } else if (effSample < segStart) {
+                    liveMedia = seg->startMediaSeconds + ((effSample - segStart) / segRate);
+                } else if (seg->frameCount > 0 && isfinite(seg->startMediaSeconds) && isfinite(seg->endMediaSeconds)) {
+                    liveMedia = seg->startMediaSeconds + ((effSample - segStart) / (double)seg->frameCount) * (seg->endMediaSeconds - seg->startMediaSeconds);
+                } else if (isfinite(seg->startMediaSeconds)) {
+                    liveMedia = seg->startMediaSeconds + ((effSample - segStart) / segRate);
+                }
+            }
+        }
+        [_audioClockLock unlock];
+    }
+
+    if (isfinite(liveMedia)) {
+        @synchronized (self) {
+            if (!atomic_load(&_paused) && !_isPausedInsideLoop && !_isRebuffering) {
+                _playbackClockInitialized = YES;
+                _fallbackClockMediaSeconds = liveMedia;
+                _fallbackClockHostSeconds = hostSeconds;
+            }
+        }
+        if (timelineEpochOut != NULL) *timelineEpochOut = liveEpoch;
+        if (fromLiveAudioOut != NULL) *fromLiveAudioOut = YES;
+        return liveMedia;
+    }
+
+    if (clockInit && isfinite(fallbackMedia)) {
+        return fallbackMedia + (fmax(0.0, hostSeconds - fallbackHost) * rate);
+    }
+    return storedTime;
+}
+
+- (double)clampedDisplayMediaSeconds:(double)clockMediaSeconds {
+    if (!isfinite(clockMediaSeconds)) {
+        @synchronized (self) { return _currentTime; }
+    }
+    @synchronized (self) {
+        if (isfinite(_displayClockFloorSeconds)) {
+            if (clockMediaSeconds >= _displayClockFloorSeconds) {
+                _displayClockFloorSeconds = NAN;
+            } else {
+                return fmax(0.0, _displayClockFloorSeconds);
+            }
+        }
+    }
+    return fmax(0.0, clockMediaSeconds);
 }
 
 - (void)startPacketReadAhead {
@@ -2123,20 +2357,21 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         return 0;
     }
     if (tail != NULL
-        && isfinite(head->mediaSeconds) && head->mediaSeconds >= 0
-        && isfinite(tail->mediaSeconds) && tail->mediaSeconds >= head->mediaSeconds
+        && isfinite(head->mediaSeconds)
+        && isfinite(tail->mediaSeconds)
+        && tail->mediaSeconds >= head->mediaSeconds
         && (tail->mediaSeconds - head->mediaSeconds) <= 10.0) {
         return tail->mediaSeconds - head->mediaSeconds;
     }
 
     double accumulatedSeconds = 0.0;
-    double previousSeconds = -1.0;
+    double previousSeconds = NAN;
 
     for (SFXQueuedPacket *node = head; node != NULL; node = node->next) {
-        if (!isfinite(node->mediaSeconds) || node->mediaSeconds < 0) {
+        if (!isfinite(node->mediaSeconds)) {
             continue;
         }
-        if (previousSeconds >= 0) {
+        if (isfinite(previousSeconds)) {
             double delta = node->mediaSeconds - previousSeconds;
             if (delta > 0.0 && delta <= 2.0) {
                 accumulatedSeconds += delta;
@@ -2242,7 +2477,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     [_packetQueueCondition lock];
     BOOL shouldSchedule = !_audioDrainScheduled
         && !_audioResetInProgress
-        && !_audioInputEnded
+        && !atomic_load(&_audioInputEnded)
         && !_readAheadSuspended
         && (_firstVideoFrameDecodedForSeek || _videoCodecContext == NULL)
         && !atomic_load(&_segmentAudioBoundaryReached)
@@ -2272,7 +2507,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         }
         BOOL shouldRequestAgain = generation == _playbackGeneration
             && !_audioResetInProgress
-            && !_audioInputEnded
+            && !atomic_load(&_audioInputEnded)
             && !_readAheadSuspended
             && (_firstVideoFrameDecodedForSeek || _videoCodecContext == NULL)
             && !atomic_load(&_segmentAudioBoundaryReached)
@@ -2295,7 +2530,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         BOOL shouldStop = generation != _playbackGeneration
             || _audioResetInProgress
             || _readAheadSuspended
-            || _audioInputEnded
+            || atomic_load(&_audioInputEnded)
             || atomic_load(&_segmentAudioBoundaryReached)
             || atomic_load(&_cancelled)
             || atomic_load(&_segmentEnding)
@@ -2330,7 +2565,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             [_packetQueueCondition unlock];
             return;
         }
-        _audioInputEnded = YES;
+        atomic_store(&_audioInputEnded, true);
         _audioPrimed = YES;
         BOOL hasOutstandingAudio = _outstandingAudioBufferCount > 0;
         BOOL hasPendingCompletionRecords = _pendingAudioCompletionRecordCount > 0;
@@ -2721,16 +2956,15 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     }
     _audioDrainScheduled = NO;
     _audioPrimed = _audioCodecContext == NULL;
-    _audioInputEnded = NO;
+    atomic_store(&_audioInputEnded, false);
     _audioOutputDrained = _audioCodecContext == NULL;
-    _audioFirstScheduledMediaSeconds = -1;
+    _audioFirstScheduledMediaSeconds = NAN;
     _queuedAudioMediaSeconds = 0;
     _outstandingAudioBufferCount = 0;
     _pendingAudioCompletionRecordCount = 0;
     _seenVideoKeyframePacketSinceFlush = NO;
     _skippedNonKeyframePacketsSinceFlush = 0;
     _firstVideoFrameDecodedForSeek = (_videoCodecContext == NULL);
-    _firstAudioFrameDecodedForSeek = (_audioCodecContext == NULL);
     [_packetQueueCondition broadcast];
     [_packetQueueCondition unlock];
     [self signalPacingCondition];
@@ -2740,12 +2974,25 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     if (_audioDecodeQueue != NULL) {
         dispatch_sync(_audioDecodeQueue, ^{
             _pendingCoalescedAudioBuffer = nil;
-            _pendingCoalescedAudioStartMediaSeconds = -1;
+            _pendingCoalescedAudioStartMediaSeconds = NAN;
+            _pendingCoalescedAudioEndMediaSeconds = NAN;
+            _audioLastFrameEndSeconds = NAN;
+            _audioScheduleTimelineEpoch = 0;
+            _audioSeekFilterClearedForDiscontinuity = NO;
             if (rebuildsAudioOutput) {
                 [self teardownAudioOutput];
                 audioOutputReady = [self prepareAudioOutputWithError:&audioOutputError];
             } else {
-                [_audioPlayer stop];
+                [self stopAudioNodesAndClearQueue:NO];
+                float rate = atomic_load(&_playbackRate);
+                [_audioClockLock lock];
+                if (_audioPlayer != nil && _audioTimePitch != nil && _audioEngine != nil
+                    && _audioEngine.isRunning && !atomic_load(&_cancelled)) {
+                    _audioTimePitch.rate = rate;
+                    _audioTimePitch.bypass = fabsf(rate - 1.0f) < 0.0005f;
+                    _audioNodeActive = YES;
+                }
+                [_audioClockLock unlock];
             }
             if (_audioCodecContext != NULL) {
                 avcodec_flush_buffers(_audioCodecContext);
@@ -2785,16 +3032,21 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             _segmentEndReached = NO;
             _segmentFinishNotified = NO;
             _currentTime = seekSeconds;
+            _displayClockFloorSeconds = seekSeconds;
         }
-        _audioClockInitialized = NO;
-        _audioPlayerStarted = NO;
+        _lastScheduledAudioStartMilliseconds = -1;
+        _lastScheduledAudioEndMilliseconds = -1;
+        _playbackClockInitialized = NO;
+        atomic_store(&_audioPlayerStarted, false);
         _audioStartRequested = NO;
-        _videoClockInitialized = NO;
-        _lastPacedVideoMediaSeconds = -1;
+        _fallbackClockMediaSeconds = NAN;
+        _fallbackClockHostSeconds = 0.0;
+        _frozenClockMediaSeconds = NAN;
+        _videoTimelineEpoch = 0;
+        _lastPacedVideoMediaSeconds = NAN;
         _isRebuffering = NO;
         _isPausedInsideLoop = NO;
         _rebufferStartedHostSeconds = 0;
-        _pauseStartedHostSeconds = 0;
         _lastVideoOutputHostSeconds = now;
         _lastDelegateUpdateHostSeconds = 0;
     }

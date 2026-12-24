@@ -205,12 +205,15 @@
         [self disarmStarvationWatchdog];
         return;
     }
+    double rebufferFrozenMedia = [self masterClockMediaSecondsAtHostSeconds:now
+                                                              timelineEpoch:NULL
+                                                              fromLiveAudio:NULL];
     BOOL shouldPauseAudio = NO;
     double starvationSeconds = 0;
     @synchronized (self) {
         if (_isRebuffering
-            || !_audioPlayerStarted
-            || !_audioClockInitialized
+            || !atomic_load(&_audioPlayerStarted)
+            || !_playbackClockInitialized
             || _lastVideoOutputHostSeconds <= 0) {
             return;
         }
@@ -222,6 +225,7 @@
 
         _isRebuffering = YES;
         _rebufferStartedHostSeconds = now;
+        _frozenClockMediaSeconds = isfinite(rebufferFrozenMedia) ? rebufferFrozenMedia : _currentTime;
         _rebufferCount += 1;
         _lastRebufferStartedWhileWaitingForPacket = waitingForPacket;
         shouldPauseAudio = YES;
@@ -229,9 +233,7 @@
 
     if (shouldPauseAudio) {
         [self disarmStarvationWatchdog];
-        dispatch_async(_audioDecodeQueue, ^{
-            [_audioPlayer pause];
-        });
+        dispatch_async(_audioDecodeQueue, ^{ [self setAudioPlayerRunning:NO]; });
         printf(
             "Native playback rebuffer: state=start starvation=%.3fs threshold=%.3fs waiting_for_packet=%s\n",
             starvationSeconds,
@@ -250,17 +252,19 @@
         }
 
         rebufferDuration = fmax(0, hostSeconds - _rebufferStartedHostSeconds);
-        if (_audioClockInitialized) {
-            _audioStartHostSeconds += rebufferDuration;
-        }
-        if (_videoClockInitialized) {
-            _videoStartHostSeconds += rebufferDuration;
-        }
+        double resumeMedia = isfinite(_frozenClockMediaSeconds) ? _frozenClockMediaSeconds : _currentTime;
         _isRebuffering = NO;
         _rebufferStartedHostSeconds = 0;
+        if (!atomic_load(&_paused) && !_isPausedInsideLoop) {
+            _frozenClockMediaSeconds = NAN;
+            if (_playbackClockInitialized && isfinite(resumeMedia)) {
+                _fallbackClockMediaSeconds = resumeMedia;
+                _fallbackClockHostSeconds = hostSeconds;
+            }
+        }
         _lastVideoOutputHostSeconds = hostSeconds;
         _lastRebufferDurationMilliseconds = (NSInteger)llround(rebufferDuration * 1000.0);
-        shouldResumeAudio = _audioPlayerStarted && !atomic_load(&_paused);
+        shouldResumeAudio = atomic_load(&_audioPlayerStarted) && !atomic_load(&_paused);
     }
     [self signalPacingCondition];
 
@@ -270,7 +274,7 @@
                 && !atomic_load(&_cancelled)
                 && !atomic_load(&_segmentEnding)
                 && !atomic_load(&_finishingForAutomaticRecycle)) {
-                [_audioPlayer play];
+                [self setAudioPlayerRunning:YES];
             }
         });
     }
@@ -679,14 +683,14 @@
     }
 
     double mediaSeconds = SFXFramePlaybackSeconds(frame, videoStream, _timelineOriginSeconds);
-    double progressSeconds = mediaSeconds;
+    double progressSeconds = isfinite(mediaSeconds) ? fmax(0.0, mediaSeconds) : NAN;
     if (isEOFFallback) {
         double targetSeconds = 0;
         @synchronized (self) {
             targetSeconds = _seekSeconds;
         }
-        progressSeconds = (isfinite(mediaSeconds) && mediaSeconds >= 0)
-            ? fmax(mediaSeconds, targetSeconds)
+        progressSeconds = isfinite(mediaSeconds)
+            ? fmax(fmax(0.0, mediaSeconds), targetSeconds)
             : targetSeconds;
     }
     if (!_firstVideoFrameDecodedForSeek) {
@@ -696,6 +700,7 @@
                     && mediaSeconds > _seekSeconds + 0.25
                     && (![self hasActiveSegmentEnd] || mediaSeconds < _segmentEndSeconds)) {
                     _seekSeconds = mediaSeconds;
+                    _displayClockFloorSeconds = mediaSeconds;
                     _alignPreTargetSeekFrames = NO;
                 }
             }
@@ -711,9 +716,9 @@
     }
     if (!isEOFFallback) {
         @synchronized (self) {
-            if (_alignPreTargetSeekFrames && isfinite(mediaSeconds) && mediaSeconds >= 0) {
-                double alignedSeconds = SFXResolvedPlaybackSecondsForSeekTarget(mediaSeconds, _seekSeconds);
-                if (alignedSeconds > mediaSeconds) {
+            if (_alignPreTargetSeekFrames && isfinite(progressSeconds)) {
+                double alignedSeconds = SFXResolvedPlaybackSecondsForSeekTarget(progressSeconds, _seekSeconds);
+                if (alignedSeconds > progressSeconds) {
                     progressSeconds = alignedSeconds;
                 } else {
                     _alignPreTargetSeekFrames = NO;
@@ -732,8 +737,8 @@
     CMTime presentationTime = isEOFFallback
         ? CMTimeMakeWithSeconds(fmax(0, progressSeconds), 1000000)
         : SFXFramePresentationTime(frame, videoStream, _timelineOriginSeconds);
-    NSInteger frameMilliseconds = progressSeconds >= 0
-        ? (NSInteger)llround(progressSeconds * 1000.0)
+    NSInteger frameMilliseconds = isfinite(progressSeconds)
+        ? MAX(0, (NSInteger)llround(progressSeconds * 1000.0))
         : -1;
     AVRational frameSAR = SFXVideoSampleAspectRatio(_formatContext, videoStream, _videoCodecContext, frame);
     SFXVideoOrientation frameOrientation = SFXResolveVideoOrientation(videoStream, frame);
@@ -826,7 +831,7 @@
         CVPixelBufferRelease(pixelBuffer);
     }
 
-    if (submittedVideoFrame && progressSeconds >= 0) {
+    if (submittedVideoFrame && isfinite(progressSeconds)) {
         [_packetQueueCondition lock];
         BOOL canAdvanceCurrentTime = !_seekRequestPending
             && !_seekRequestInProgress
@@ -860,38 +865,62 @@
     [_packetQueueCondition lock];
     BOOL generationIsCurrent = generation == _playbackGeneration && !_audioResetInProgress;
     [_packetQueueCondition unlock];
-    if (!generationIsCurrent) {
+    if (!generationIsCurrent || avcodec_send_packet(_audioCodecContext, packet) < 0) {
         return;
     }
 
-    int result = avcodec_send_packet(_audioCodecContext, packet);
-    if (result < 0) {
-        return;
-    }
-
+    double seekTargetSeconds = 0.0;
+    @synchronized (self) { seekTargetSeconds = _seekSeconds; }
     AVStream *audioStream = _formatContext->streams[_audioStreamIndex];
-    while ((result = avcodec_receive_frame(_audioCodecContext, _audioFrame)) >= 0) {
-        if (!_firstAudioFrameDecodedForSeek
-            && SFXFrameBeforeSeekTarget(_audioFrame, audioStream, _seekSeconds, _timelineOriginSeconds)) {
+    while (avcodec_receive_frame(_audioCodecContext, _audioFrame) >= 0) {
+        SFXEnsureValidChannelLayout(&_audioFrame->ch_layout, _audioCodecContext->ch_layout.nb_channels);
+        double mediaSeconds = SFXFramePlaybackSeconds(_audioFrame, audioStream, _timelineOriginSeconds);
+        int inputRate = [self audioFrameSampleRate:_audioFrame];
+        double frameDuration = (inputRate > 0 && _audioFrame->nb_samples > 0)
+            ? ((double)_audioFrame->nb_samples / (double)inputRate) : 0.0;
+
+        if (isfinite(mediaSeconds) && isfinite(_audioLastFrameEndSeconds)
+            && mediaSeconds < _audioLastFrameEndSeconds - 1.0) {
+            _audioSeekFilterClearedForDiscontinuity = YES;
+        }
+        if (!isfinite(mediaSeconds)) {
+            if (isfinite(_audioLastFrameEndSeconds)) {
+                mediaSeconds = _audioLastFrameEndSeconds;
+            } else if (!_audioSeekFilterClearedForDiscontinuity && seekTargetSeconds > 0.001) {
+                av_frame_unref(_audioFrame);
+                continue;
+            } else {
+                mediaSeconds = seekTargetSeconds;
+            }
+        }
+        if (!_audioSeekFilterClearedForDiscontinuity
+            && mediaSeconds + frameDuration <= seekTargetSeconds + SFXSegmentBoundaryEpsilonSeconds) {
             av_frame_unref(_audioFrame);
             continue;
         }
-        _firstAudioFrameDecodedForSeek = YES;
-        SFXEnsureValidChannelLayout(&_audioFrame->ch_layout, _audioCodecContext->ch_layout.nb_channels);
 
-	        double mediaSeconds = SFXFramePlaybackSeconds(_audioFrame, audioStream, _timelineOriginSeconds);
-	        const AVFrame *outputFrame = [self outputAudioFrameForFrame:_audioFrame];
-	        if (outputFrame != NULL) {
-	            SFXAudioScheduleResult scheduleResult = [self scheduleAudioFrame:outputFrame
-	                                                               mediaSeconds:mediaSeconds
-	                                                                 generation:generation];
-	            if (scheduleResult == SFXAudioScheduleResultScheduledFinalSegmentBuffer
-	                || scheduleResult == SFXAudioScheduleResultSegmentBoundaryReached) {
-	                av_frame_unref(_audioFrame);
-	                break;
-	            }
-	        }
-
+        const AVFrame *outputFrame = [self outputAudioFrameForFrame:_audioFrame];
+        if (outputFrame != NULL && outputFrame->nb_samples > 0) {
+            int outRate = [self audioFrameSampleRate:outputFrame];
+            int sampleOffset = 0;
+            if (!_audioSeekFilterClearedForDiscontinuity && mediaSeconds < seekTargetSeconds && outRate > 0) {
+                sampleOffset = MAX(0, (int)llround((seekTargetSeconds - mediaSeconds) * (double)outRate));
+                if (sampleOffset >= outputFrame->nb_samples) {
+                    av_frame_unref(_audioFrame);
+                    continue;
+                }
+                mediaSeconds += (double)sampleOffset / (double)outRate;
+            }
+            SFXAudioScheduleResult scheduleResult = [self scheduleAudioFrame:outputFrame
+                                                                sampleOffset:sampleOffset
+                                                                mediaSeconds:mediaSeconds
+                                                                  generation:generation];
+            if (scheduleResult == SFXAudioScheduleResultScheduledFinalSegmentBuffer
+                || scheduleResult == SFXAudioScheduleResultSegmentBoundaryReached) {
+                av_frame_unref(_audioFrame);
+                break;
+            }
+        }
         av_frame_unref(_audioFrame);
     }
 }
@@ -947,14 +976,14 @@
     BOOL audioReady = generation == _playbackGeneration
         && _audioPrimed
         && !_audioResetInProgress
-        && _audioFirstScheduledMediaSeconds >= 0;
+        && isfinite(_audioFirstScheduledMediaSeconds);
     [_packetQueueCondition unlock];
     if (!audioReady) {
         return;
     }
 
     @synchronized (self) {
-        if (_audioPlayerStarted || _audioStartRequested || !_audioClockInitialized) {
+        if (atomic_load(&_audioPlayerStarted) || _audioStartRequested || !_playbackClockInitialized) {
             return;
         }
         _audioStartRequested = YES;
@@ -969,23 +998,23 @@
         [_packetQueueCondition unlock];
 
         BOOL shouldPlay = generationIsCurrent
-            && firstAudioMediaSeconds >= 0
+            && isfinite(firstAudioMediaSeconds)
             && !atomic_load(&_paused)
             && !atomic_load(&_cancelled)
             && !atomic_load(&_segmentEnding)
             && !atomic_load(&_finishingForAutomaticRecycle);
         double targetHostSeconds = 0;
         @synchronized (self) {
-            if (_audioPlayerStarted
-                || !_audioClockInitialized
+            if (atomic_load(&_audioPlayerStarted)
+                || !_playbackClockInitialized
                 || (atomic_load(&_pauseAfterFirstFrame) && !atomic_load(&_didPauseAfterFirstFrame))
                 || _isRebuffering) {
                 shouldPlay = NO;
             }
-            if (shouldPlay) {
-                double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-                targetHostSeconds = _audioStartHostSeconds
-                    + ((firstAudioMediaSeconds - _audioFirstMediaSeconds) / rate);
+            if (shouldPlay && isfinite(_fallbackClockMediaSeconds)) {
+                double rate = fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate);
+                targetHostSeconds = _fallbackClockHostSeconds
+                    + ((firstAudioMediaSeconds - _fallbackClockMediaSeconds) / rate);
             }
             _audioStartRequested = NO;
         }
@@ -995,21 +1024,28 @@
         }
 
         double now = CACurrentMediaTime();
-        if (targetHostSeconds > now + 0.001 && targetHostSeconds <= now + 5.0) {
-            uint64_t hostTime = [AVAudioTime hostTimeForSeconds:targetHostSeconds];
-            AVAudioTime *startTime = [[AVAudioTime alloc] initWithHostTime:hostTime];
-            [_audioPlayer playAtTime:startTime];
-        } else {
-            [_audioPlayer play];
+        BOOL startedOnNode = NO;
+        [_audioClockLock lock];
+        if (_audioNodeActive && _audioPlayer != nil) {
+            _lastObservedAudioPlayerSampleTime = -1;
+            _lastObservedAudioSampleChangeHostSeconds = now;
+            if (targetHostSeconds > now + 0.001 && targetHostSeconds <= now + 5.0) {
+                [_audioPlayer playAtTime:[[AVAudioTime alloc] initWithHostTime:[AVAudioTime hostTimeForSeconds:targetHostSeconds]]];
+            } else {
+                [_audioPlayer play];
+            }
+            startedOnNode = YES;
+        }
+        [_audioClockLock unlock];
+        if (!startedOnNode) {
+            return;
         }
 
         [_packetQueueCondition lock];
         if (generation == _playbackGeneration
             && !_audioResetInProgress
             && !atomic_load(&_cancelled)) {
-            @synchronized (self) {
-                _audioPlayerStarted = YES;
-            }
+            atomic_store(&_audioPlayerStarted, true);
         }
         [_packetQueueCondition unlock];
     });
@@ -1017,7 +1053,7 @@
 
 - (BOOL)paceVideoFrame:(AVFrame *)frame stream:(AVStream *)stream {
     double mediaSeconds = SFXFramePlaybackSeconds(frame, stream, _timelineOriginSeconds);
-    if (mediaSeconds < 0) {
+    if (!isfinite(mediaSeconds)) {
         return YES;
     }
 
@@ -1055,46 +1091,26 @@
     double now = CACurrentMediaTime();
     [self resumeFromRebufferIfNeededAtHostSeconds:now];
 
-    double targetHostSeconds = 0;
     BOOL initializedPlaybackClock = NO;
-    BOOL recalibratedClockForDiscontinuity = NO;
+    BOOL videoCrossedDiscontinuity = NO;
+    uint64_t videoEpoch = 0;
     @synchronized (self) {
-        double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-        if (!_videoClockInitialized) {
+        if (!_playbackClockInitialized) {
             _perfAudioPrimeWaitMs = audioPrimeWaitMs;
-            double anchorMediaSeconds = _seekSeconds;
-            _videoClockInitialized = YES;
-            _videoFirstMediaSeconds = anchorMediaSeconds;
-            _videoStartHostSeconds = now;
-            if (_audioCodecContext != NULL) {
-                _audioClockInitialized = YES;
-                _audioFirstMediaSeconds = anchorMediaSeconds;
-                _audioStartHostSeconds = now;
-            }
+            _playbackClockInitialized = YES;
+            _fallbackClockMediaSeconds = _seekSeconds;
+            _fallbackClockHostSeconds = now;
+            _videoTimelineEpoch = 0;
             initializedPlaybackClock = YES;
-        } else if (_lastPacedVideoMediaSeconds >= 0) {
+        } else if (isfinite(_lastPacedVideoMediaSeconds)) {
             double mediaDelta = mediaSeconds - _lastPacedVideoMediaSeconds;
             if (mediaDelta < -1.0 || mediaDelta > 10.0) {
-                _videoFirstMediaSeconds = mediaSeconds;
-                _videoStartHostSeconds = now;
-                if (_audioClockInitialized) {
-                    _audioFirstMediaSeconds = mediaSeconds;
-                    _audioStartHostSeconds = now;
-                }
-                _currentTime = mediaSeconds;
-                recalibratedClockForDiscontinuity = YES;
+                _videoTimelineEpoch += 1;
+                videoCrossedDiscontinuity = YES;
             }
         }
         _lastPacedVideoMediaSeconds = mediaSeconds;
-        if (_audioClockInitialized) {
-            targetHostSeconds = _audioStartHostSeconds + ((mediaSeconds - _audioFirstMediaSeconds) / rate);
-        } else {
-            targetHostSeconds = _videoStartHostSeconds + ((mediaSeconds - _videoFirstMediaSeconds) / rate);
-        }
-    }
-
-    if (recalibratedClockForDiscontinuity) {
-        [self notifyTimeIfNeeded:YES];
+        videoEpoch = _videoTimelineEpoch;
     }
 
     if (initializedPlaybackClock
@@ -1102,7 +1118,60 @@
         [self requestAudioPlaybackStartIfReadyForGeneration:generation];
     }
 
-    while (targetHostSeconds > CACurrentMediaTime() || atomic_load(&_paused)) {
+    double discontinuityWaitStartedHost = 0.0;
+    while (YES) {
+        double waitSeconds = 0.0;
+        if (!atomic_load(&_paused)) {
+            if (self.pausesAtSegmentEnd
+                && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
+                && [self handleLiveAutoPauseAtMediaClock]) {
+                return NO;
+            }
+            double loopNow = CACurrentMediaTime();
+            uint64_t clockEpoch = 0;
+            BOOL fromLiveAudio = NO;
+            double clockMedia = [self masterClockMediaSecondsAtHostSeconds:loopNow
+                                                             timelineEpoch:&clockEpoch
+                                                             fromLiveAudio:&fromLiveAudio];
+            if (videoCrossedDiscontinuity && !fromLiveAudio) {
+                @synchronized (self) {
+                    _fallbackClockMediaSeconds = mediaSeconds;
+                    _fallbackClockHostSeconds = loopNow;
+                    _currentTime = fmax(0.0, mediaSeconds);
+                    _displayClockFloorSeconds = NAN;
+                }
+                [self notifyTimeIfNeeded:YES];
+                break;
+            }
+            if (fromLiveAudio && videoEpoch != clockEpoch) {
+                if (videoEpoch < clockEpoch) {
+                    break;
+                }
+                if (![self hasScheduledAudioSegmentAtOrAfterEpoch:videoEpoch]) {
+                    if (discontinuityWaitStartedHost <= 0.0) discontinuityWaitStartedHost = loopNow;
+                    if ((loopNow - discontinuityWaitStartedHost) >= 0.5) {
+                        @synchronized (self) { _videoTimelineEpoch = clockEpoch; }
+                        break;
+                    }
+                }
+                waitSeconds = 0.02;
+            } else {
+                if (videoCrossedDiscontinuity) {
+                    @synchronized (self) {
+                        _currentTime = fmax(0.0, mediaSeconds);
+                        _displayClockFloorSeconds = NAN;
+                    }
+                    [self notifyTimeIfNeeded:YES];
+                    videoCrossedDiscontinuity = NO;
+                }
+                double remaining = mediaSeconds - clockMedia;
+                if (!isfinite(remaining) || remaining <= 0.001) {
+                    break;
+                }
+                waitSeconds = fmin(0.05, remaining / fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate));
+            }
+        }
+
         [_pacingCondition lock];
         BOOL waitedForPause = atomic_load(&_paused);
         while (atomic_load(&_paused)
@@ -1118,30 +1187,12 @@
             || atomic_load(&_cancelled)
             || atomic_load(&_segmentEnding)
             || atomic_load(&_finishingForAutomaticRecycle);
-        if (!shouldAbort && !waitedForPause) {
-            double waitSeconds = fmin(0.25, targetHostSeconds - CACurrentMediaTime());
-            if (waitSeconds > 0) {
-                [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
-            }
+        if (!shouldAbort && !waitedForPause && waitSeconds > 0.0) {
+            [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
         }
         [_pacingCondition unlock];
         if (shouldAbort) {
             return NO;
-        }
-        if (self.pausesAtSegmentEnd
-            && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
-            && [self handleLiveAutoPauseAtMediaClock]) {
-            return NO;
-        }
-        @synchronized (self) {
-            double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-            if (_audioClockInitialized) {
-                targetHostSeconds = _audioStartHostSeconds
-                    + ((mediaSeconds - _audioFirstMediaSeconds) / rate);
-            } else {
-                targetHostSeconds = _videoStartHostSeconds
-                    + ((mediaSeconds - _videoFirstMediaSeconds) / rate);
-            }
         }
     }
 
@@ -1440,6 +1491,11 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                     double resolvedPresentedSeconds = _alignPreTargetSeekFrames
                         ? SFXResolvedPlaybackSecondsForSeekTarget(presentedSeconds, _seekSeconds)
                         : presentedSeconds;
+                    if (firstFrameForPresentation) {
+                        _displayClockFloorSeconds = isfinite(_displayClockFloorSeconds)
+                            ? fmax(_displayClockFloorSeconds, resolvedPresentedSeconds)
+                            : resolvedPresentedSeconds;
+                    }
                     _currentTime = resolvedPresentedSeconds;
                     _lastSubmittedVideoFrameMilliseconds = (NSInteger)floor(resolvedPresentedSeconds * 1000.0 + 1e-6);
                 } else if (frameMilliseconds >= 0) {
@@ -1526,6 +1582,16 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
         double avDriftMs = 0.0;
         BOOL shouldLogSlowFrame = NO;
         double totalFrameWorkMs = 0.0;
+        BOOL fromLiveAudio = NO;
+        double audioNowMedia = [self masterClockMediaSecondsAtHostSeconds:nowHost
+                                                            timelineEpoch:NULL
+                                                            fromLiveAudio:&fromLiveAudio];
+        if (fromLiveAudio && CMTIME_IS_NUMERIC(presentationTime)) {
+            double videoMedia = CMTimeGetSeconds(presentationTime);
+            if (isfinite(audioNowMedia) && isfinite(videoMedia)) {
+                avDriftMs = (videoMedia - audioNowMedia) * 1000.0;
+            }
+        }
         @synchronized (self) {
             decodeMs = _lastFrameDecodeDurationMs;
             if (_telemetryLastHeartbeatHostSeconds <= 0) {
@@ -1539,14 +1605,6 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
             _telemetryWindowRenderSumMs += renderMs;
             if (renderMs > _telemetryWindowRenderMaxMs) {
                 _telemetryWindowRenderMaxMs = renderMs;
-            }
-            if (_audioClockInitialized && CMTIME_IS_NUMERIC(presentationTime)) {
-                double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-                double audioNowMedia = _audioFirstMediaSeconds + ((nowHost - _audioStartHostSeconds) * rate);
-                double videoMedia = CMTimeGetSeconds(presentationTime);
-                if (isfinite(audioNowMedia) && isfinite(videoMedia)) {
-                    avDriftMs = (videoMedia - audioNowMedia) * 1000.0;
-                }
             }
             totalFrameWorkMs = decodeMs + renderMs;
             if ((totalFrameWorkMs > 28.0 || fabs(avDriftMs) > 65.0)
@@ -1674,23 +1732,21 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                 double resolvedPresentedSeconds = _alignPreTargetSeekFrames
                     ? SFXResolvedPlaybackSecondsForSeekTarget(presentedSeconds, _seekSeconds)
                     : presentedSeconds;
+                _displayClockFloorSeconds = isfinite(_displayClockFloorSeconds)
+                    ? fmax(_displayClockFloorSeconds, resolvedPresentedSeconds)
+                    : resolvedPresentedSeconds;
                 _currentTime = resolvedPresentedSeconds;
                 _lastSubmittedVideoFrameMilliseconds = (NSInteger)floor(resolvedPresentedSeconds * 1000.0 + 1e-6);
             } else if (frameMilliseconds >= 0) {
                 _lastSubmittedVideoFrameMilliseconds = frameMilliseconds;
             }
-            if (!_videoClockInitialized) {
-                double anchorMediaSeconds = _seekSeconds;
-                _videoClockInitialized = YES;
-                _videoFirstMediaSeconds = anchorMediaSeconds;
-                _videoStartHostSeconds = commitNow;
-                if (_audioCodecContext != NULL) {
-                    _audioClockInitialized = YES;
-                    _audioFirstMediaSeconds = anchorMediaSeconds;
-                    _audioStartHostSeconds = commitNow;
-                }
+            if (!_playbackClockInitialized) {
+                _playbackClockInitialized = YES;
+                _fallbackClockMediaSeconds = _seekSeconds;
+                _fallbackClockHostSeconds = commitNow;
+                _videoTimelineEpoch = 0;
                 if (_isPausedInsideLoop) {
-                    _pauseStartedHostSeconds = commitNow;
+                    _frozenClockMediaSeconds = _currentTime;
                 }
                 shouldStartAudio = YES;
             }
@@ -1788,7 +1844,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
 
     _automaticSoftwareRecycleRequested = YES;
     atomic_store(&_finishingForAutomaticRecycle, true);
-    double recycleSeconds = isfinite(mediaSeconds) && mediaSeconds >= 0 ? mediaSeconds : _seekSeconds;
+    double recycleSeconds = isfinite(mediaSeconds) ? fmax(0.0, mediaSeconds) : _seekSeconds;
     return (NSInteger)llround(recycleSeconds * 1000.0);
 }
 
@@ -1920,13 +1976,13 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     }
     _queuedAudioMediaSeconds = fmax(0, _queuedAudioMediaSeconds - mediaDuration);
     BOOL reachedZero = _outstandingAudioBufferCount == 0;
-    BOOL inputEnded = _audioInputEnded;
+    BOOL inputEnded = atomic_load(&_audioInputEnded);
     BOOL segmentDrainWaiting = NO;
     BOOL shouldCountUnexpectedDrain = NO;
     @synchronized (self) {
         _audioPlayedBackBufferCount += 1;
         segmentDrainWaiting = _segmentWaitingForAudioCompletion;
-        BOOL continuousPlayback = _audioPlayerStarted
+        BOOL continuousPlayback = atomic_load(&_audioPlayerStarted)
             && !_isRebuffering
             && !atomic_load(&_segmentAudioBoundaryReached);
         shouldCountUnexpectedDrain = !_audioResetInProgress
@@ -1967,7 +2023,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                 if (_pendingAudioCompletionRecordCount > 0) {
                     _pendingAudioCompletionRecordCount -= 1;
                 }
-                if (_audioInputEnded
+                if (atomic_load(&_audioInputEnded)
                     && _outstandingAudioBufferCount == 0
                     && _pendingAudioCompletionRecordCount == 0) {
                     _audioOutputDrained = YES;
@@ -1989,7 +2045,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                 if (_pendingAudioCompletionRecordCount > 0) {
                     _pendingAudioCompletionRecordCount -= 1;
                 }
-                if (_audioInputEnded
+                if (atomic_load(&_audioInputEnded)
                     && _outstandingAudioBufferCount == 0
                     && _pendingAudioCompletionRecordCount == 0) {
                     _audioOutputDrained = YES;
@@ -2013,8 +2069,8 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     AVAudioPCMBuffer *buffer = _pendingCoalescedAudioBuffer;
     if (buffer == nil || buffer.frameLength == 0) {
         _pendingCoalescedAudioBuffer = nil;
-        _pendingCoalescedAudioStartMediaSeconds = -1;
-        _pendingCoalescedAudioEndMediaSeconds = -1;
+        _pendingCoalescedAudioStartMediaSeconds = NAN;
+        _pendingCoalescedAudioEndMediaSeconds = NAN;
         return YES;
     }
 
@@ -2022,32 +2078,27 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     double endMediaSeconds = _pendingCoalescedAudioEndMediaSeconds;
     int sampleRate = _pendingCoalescedAudioSampleRate > 0 ? _pendingCoalescedAudioSampleRate : _audioOutputSampleRate;
     NSUInteger bufferGeneration = _pendingCoalescedAudioGeneration;
+    uint64_t bufferTimelineEpoch = _audioScheduleTimelineEpoch;
     _pendingCoalescedAudioBuffer = nil;
-    _pendingCoalescedAudioStartMediaSeconds = -1;
-    _pendingCoalescedAudioEndMediaSeconds = -1;
+    _pendingCoalescedAudioStartMediaSeconds = NAN;
+    _pendingCoalescedAudioEndMediaSeconds = NAN;
 
     if (bufferGeneration != generation || sampleRate <= 0) {
         return NO;
     }
 
     double scheduledDurationSeconds = (double)buffer.frameLength / (double)sampleRate;
-    if (startMediaSeconds >= 0) {
-        double scheduledEndSeconds = endMediaSeconds >= startMediaSeconds
-            ? endMediaSeconds
-            : (startMediaSeconds + scheduledDurationSeconds);
-        @synchronized (self) {
-            _lastScheduledAudioStartMilliseconds = (NSInteger)llround(startMediaSeconds * 1000.0);
-            _lastScheduledAudioEndMilliseconds = (NSInteger)llround(scheduledEndSeconds * 1000.0);
-        }
-    }
+    double scheduledEndSeconds = (isfinite(startMediaSeconds) && isfinite(endMediaSeconds) && endMediaSeconds >= startMediaSeconds)
+        ? endMediaSeconds : (isfinite(startMediaSeconds) ? (startMediaSeconds + scheduledDurationSeconds) : NAN);
 
     [_packetQueueCondition lock];
     BOOL canSchedule = generation == _playbackGeneration
         && !_audioResetInProgress
         && !atomic_load(&_cancelled)
         && !atomic_load(&_finishingForAutomaticRecycle);
+    BOOL becamePrimed = NO;
     if (canSchedule) {
-        if (_audioFirstScheduledMediaSeconds < 0 && startMediaSeconds >= 0) {
+        if (!isfinite(_audioFirstScheduledMediaSeconds) && isfinite(startMediaSeconds)) {
             _audioFirstScheduledMediaSeconds = startMediaSeconds;
         }
         _queuedAudioMediaSeconds += scheduledDurationSeconds;
@@ -2056,60 +2107,101 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
         if ([self queuedAudioWallSecondsLocked] >= SFXAudioPrimeWallSeconds || isFinalSegmentBuffer) {
             _audioPrimed = YES;
         }
-        BOOL becamePrimed = !wasPrimed && _audioPrimed;
-        if (becamePrimed || isFinalSegmentBuffer) {
-            [_packetQueueCondition broadcast];
-        }
-        if (becamePrimed) {
-            dispatch_async(_audioDecodeQueue, ^{
-                [self requestAudioPlaybackStartIfReadyForGeneration:generation];
-            });
-        }
+        becamePrimed = !wasPrimed && _audioPrimed;
     }
     [_packetQueueCondition unlock];
     if (!canSchedule) {
         return NO;
     }
 
+    __weak typeof(self) weakSelf = self;
+    BOOL didScheduleOnPlayer = NO;
+    [_audioClockLock lock];
+    if (_audioNodeActive && _audioPlayer != nil && _audioFormat != nil) {
+        AVAudioTime *scheduleWhen = nil;
+        int64_t startNodeSample = _audioNextScheduleNodeSample;
+        if (_audioPlayer.isPlaying) {
+            AVAudioTime *lastRender = _audioPlayer.lastRenderTime;
+            AVAudioTime *playerTime = (lastRender != nil && lastRender.sampleTimeValid)
+                ? [_audioPlayer playerTimeForNodeTime:lastRender] : nil;
+            if (playerTime != nil && playerTime.sampleTimeValid && playerTime.sampleTime >= startNodeSample) {
+                double rate = fmax((double)atomic_load(&_playbackRate), (double)SFXMinimumPlaybackRate);
+                startNodeSample = playerTime.sampleTime + MAX((int64_t)256, (int64_t)llround(0.02 * rate * (double)sampleRate));
+                scheduleWhen = [AVAudioTime timeWithSampleTime:startNodeSample atRate:(double)sampleRate];
+            }
+        }
+        if (isfinite(startMediaSeconds)) {
+            SFXAudioScheduledSegment *seg = (SFXAudioScheduledSegment *)calloc(1, sizeof(SFXAudioScheduledSegment));
+            if (seg != NULL) {
+                *seg = (SFXAudioScheduledSegment){ startNodeSample, (int64_t)buffer.frameLength, (double)sampleRate,
+                                                   startMediaSeconds, scheduledEndSeconds, bufferTimelineEpoch, NULL };
+                if (_audioScheduledSegmentTail != NULL) _audioScheduledSegmentTail->next = seg;
+                else _audioScheduledSegmentHead = seg;
+                _audioScheduledSegmentTail = seg;
+            }
+        }
+        _audioNextScheduleNodeSample = startNodeSample + (int64_t)buffer.frameLength;
+        [_audioPlayer scheduleBuffer:buffer
+                              atTime:scheduleWhen
+                             options:0
+              completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack
+                   completionHandler:^(AVAudioPlayerNodeCompletionCallbackType callbackType) {
+            (void)callbackType;
+            [weakSelf audioBufferDidPlayForGeneration:generation
+                                        mediaDuration:scheduledDurationSeconds
+                                   finalSegmentBuffer:isFinalSegmentBuffer];
+        }];
+        didScheduleOnPlayer = YES;
+    }
+    [_audioClockLock unlock];
+
+    if (!didScheduleOnPlayer) {
+        [_packetQueueCondition lock];
+        if (generation == _playbackGeneration) {
+            if (_outstandingAudioBufferCount > 0) _outstandingAudioBufferCount -= 1;
+            _queuedAudioMediaSeconds = fmax(0, _queuedAudioMediaSeconds - scheduledDurationSeconds);
+            if (becamePrimed) _audioPrimed = NO;
+        }
+        [_packetQueueCondition unlock];
+        return NO;
+    }
+    if (isfinite(startMediaSeconds)) {
+        @synchronized (self) {
+            _lastScheduledAudioStartMilliseconds = (NSInteger)llround(startMediaSeconds * 1000.0);
+            _lastScheduledAudioEndMilliseconds = (NSInteger)llround(scheduledEndSeconds * 1000.0);
+        }
+    }
+    if (becamePrimed || isFinalSegmentBuffer) {
+        [_packetQueueCondition lock];
+        [_packetQueueCondition broadcast];
+        [_packetQueueCondition unlock];
+    }
+    if (becamePrimed) {
+        dispatch_async(_audioDecodeQueue, ^{ [self requestAudioPlaybackStartIfReadyForGeneration:generation]; });
+    }
     if (isFinalSegmentBuffer) {
         [self markSegmentAudioBoundaryReached];
     }
-
-    __weak typeof(self) weakSelf = self;
-    [_audioPlayer scheduleBuffer:buffer
-           completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack
-                 completionHandler:^(AVAudioPlayerNodeCompletionCallbackType callbackType) {
-        (void)callbackType;
-        typeof(self) strongSelf = weakSelf;
-        if (strongSelf == nil) {
-            return;
-        }
-        [strongSelf audioBufferDidPlayForGeneration:generation
-                                     mediaDuration:scheduledDurationSeconds
-                                finalSegmentBuffer:isFinalSegmentBuffer];
-    }];
-
     return YES;
 }
 
 - (SFXAudioScheduleResult)scheduleAudioFrame:(const AVFrame *)frame
+                                sampleOffset:(int)sampleOffset
                                 mediaSeconds:(double)mediaSeconds
                                   generation:(NSUInteger)generation {
-    if (_audioPlayer == nil || _audioFormat == nil || frame->format != AV_SAMPLE_FMT_FLTP) {
-        return SFXAudioScheduleResultNotScheduled;
-    }
-
+    AVAudioFormat *audioFormat = nil;
+    [_audioClockLock lock];
+    if (_audioNodeActive && _audioPlayer != nil) audioFormat = _audioFormat;
+    [_audioClockLock unlock];
+    int availableSamples = frame->nb_samples - MAX(0, sampleOffset);
     int channels = frame->ch_layout.nb_channels;
-    if (channels <= 0 || channels > (int)_audioFormat.channelCount) {
-        return SFXAudioScheduleResultNotScheduled;
-    }
-
     int sampleRate = [self audioFrameSampleRate:frame];
-    if (sampleRate <= 0) {
+    if (audioFormat == nil || frame->format != AV_SAMPLE_FMT_FLTP
+        || channels <= 0 || channels > (int)audioFormat.channelCount || sampleRate <= 0 || availableSamples <= 0) {
         return SFXAudioScheduleResultNotScheduled;
     }
 
-    int scheduledSampleCount = frame->nb_samples;
+    int scheduledSampleCount = availableSamples;
     BOOL isFinalSegmentBuffer = NO;
     BOOL hasHardSegmentEnd = [self hasActiveSegmentEnd] && !self.pausesAtSegmentEnd;
     if (hasHardSegmentEnd && [self segmentAudioBoundaryReached]) {
@@ -2117,7 +2209,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
         return SFXAudioScheduleResultSegmentBoundaryReached;
     }
 
-    if (hasHardSegmentEnd && mediaSeconds >= 0) {
+    if (hasHardSegmentEnd && isfinite(mediaSeconds)) {
         double segmentEndSeconds = -1.0;
         BOOL hardSegmentActive = NO;
         @synchronized (self) {
@@ -2128,7 +2220,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
         }
         if (hardSegmentActive) {
             double remainingSeconds = segmentEndSeconds - mediaSeconds;
-            double frameDuration = sampleRate > 0 ? (double)frame->nb_samples / (double)sampleRate : 0;
+            double frameDuration = (double)availableSamples / (double)sampleRate;
             if (remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds) {
                 [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
                 [self markSegmentAudioBoundaryReached];
@@ -2142,69 +2234,70 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
                     [self markSegmentAudioBoundaryReached];
                     return SFXAudioScheduleResultSegmentBoundaryReached;
                 }
-                scheduledSampleCount = MIN(frame->nb_samples, segmentSampleCount);
+                scheduledSampleCount = MIN(availableSamples, segmentSampleCount);
                 isFinalSegmentBuffer = YES;
             }
         }
     }
 
-    AVAudioFrameCount targetCapacity = _audioPrimed
-        ? SFXAudioCoalesceSteadySamples
-        : SFXAudioCoalesceStartupSamples;
+    BOOL isEpochJump = isfinite(_audioLastFrameEndSeconds) && isfinite(mediaSeconds)
+        && ((mediaSeconds - _audioLastFrameEndSeconds) < -1.0 || (mediaSeconds - _audioLastFrameEndSeconds) > 10.0);
+    BOOL coalesceDiscontinuity = _pendingCoalescedAudioBuffer != nil
+        && isfinite(_pendingCoalescedAudioEndMediaSeconds) && isfinite(mediaSeconds)
+        && fabs(mediaSeconds - _pendingCoalescedAudioEndMediaSeconds) > 0.05;
+
+    AVAudioFrameCount targetCapacity = _audioPrimed ? SFXAudioCoalesceSteadySamples : SFXAudioCoalesceStartupSamples;
     if (_pendingCoalescedAudioBuffer != nil
-        && (_pendingCoalescedAudioGeneration != generation
+        && (isEpochJump || coalesceDiscontinuity
+            || _pendingCoalescedAudioGeneration != generation
             || _pendingCoalescedAudioSampleRate != sampleRate
             || _pendingCoalescedAudioBuffer.frameLength + (AVAudioFrameCount)scheduledSampleCount > _pendingCoalescedAudioBuffer.frameCapacity)) {
-        if (![self flushPendingCoalescedAudioForGeneration:_pendingCoalescedAudioGeneration
-                                        finalSegmentBuffer:NO]) {
+        if (![self flushPendingCoalescedAudioForGeneration:_pendingCoalescedAudioGeneration finalSegmentBuffer:NO]) {
             return SFXAudioScheduleResultNotScheduled;
         }
+    }
+    if (isEpochJump) {
+        _audioScheduleTimelineEpoch += 1;
     }
 
     if (_pendingCoalescedAudioBuffer == nil) {
         AVAudioFrameCount capacity = MAX(targetCapacity, (AVAudioFrameCount)scheduledSampleCount);
-        _pendingCoalescedAudioBuffer = [[AVAudioPCMBuffer alloc]
-            initWithPCMFormat:_audioFormat
-            frameCapacity:capacity
-        ];
+        _pendingCoalescedAudioBuffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:audioFormat frameCapacity:capacity];
         if (_pendingCoalescedAudioBuffer == nil || _pendingCoalescedAudioBuffer.floatChannelData == NULL) {
             _pendingCoalescedAudioBuffer = nil;
             return SFXAudioScheduleResultNotScheduled;
         }
         _pendingCoalescedAudioBuffer.frameLength = 0;
         _pendingCoalescedAudioStartMediaSeconds = mediaSeconds;
-        _pendingCoalescedAudioEndMediaSeconds = -1;
+        _pendingCoalescedAudioEndMediaSeconds = NAN;
         _pendingCoalescedAudioSampleRate = sampleRate;
         _pendingCoalescedAudioGeneration = generation;
     }
 
     AVAudioFrameCount dstOffset = _pendingCoalescedAudioBuffer.frameLength;
+    int safeSampleOffset = MAX(0, sampleOffset);
     for (int channel = 0; channel < channels; channel++) {
         memcpy(
             _pendingCoalescedAudioBuffer.floatChannelData[channel] + dstOffset,
-            frame->extended_data[channel],
+            ((const float *)frame->extended_data[channel]) + safeSampleOffset,
             sizeof(float) * (size_t)scheduledSampleCount
         );
     }
     _pendingCoalescedAudioBuffer.frameLength = dstOffset + (AVAudioFrameCount)scheduledSampleCount;
-    if (_pendingCoalescedAudioStartMediaSeconds < 0 && mediaSeconds >= 0) {
+    if (!isfinite(_pendingCoalescedAudioStartMediaSeconds) && isfinite(mediaSeconds)) {
         _pendingCoalescedAudioStartMediaSeconds = mediaSeconds;
     }
-    if (mediaSeconds >= 0) {
-        _pendingCoalescedAudioEndMediaSeconds = mediaSeconds
-            + ((double)scheduledSampleCount / (double)sampleRate);
+    if (isfinite(mediaSeconds)) {
+        _pendingCoalescedAudioEndMediaSeconds = mediaSeconds + ((double)scheduledSampleCount / (double)sampleRate);
+        _audioLastFrameEndSeconds = _pendingCoalescedAudioEndMediaSeconds;
     }
 
     if (isFinalSegmentBuffer || _pendingCoalescedAudioBuffer.frameLength >= targetCapacity) {
-        if (![self flushPendingCoalescedAudioForGeneration:generation
-                                        finalSegmentBuffer:isFinalSegmentBuffer]) {
+        if (![self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:isFinalSegmentBuffer]) {
             return SFXAudioScheduleResultNotScheduled;
         }
     }
-
-    return isFinalSegmentBuffer
-        ? SFXAudioScheduleResultScheduledFinalSegmentBuffer
-        : SFXAudioScheduleResultScheduled;
+    return isFinalSegmentBuffer ? SFXAudioScheduleResultScheduledFinalSegmentBuffer : SFXAudioScheduleResultScheduled;
 }
 
 - (void)notifyTimeIfNeeded:(BOOL)force {
@@ -2333,6 +2426,12 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     double packetWaitMaxMs = 0.0;
     NSUInteger droppedFrames = 0;
     double avDriftMs = 0.0;
+    BOOL fromLiveAudio = NO;
+    double audioNowMedia = !atomic_load(&_paused)
+        ? [self masterClockMediaSecondsAtHostSeconds:nowHost
+                                       timelineEpoch:NULL
+                                       fromLiveAudio:&fromLiveAudio]
+        : NAN;
     @synchronized (self) {
         frameCount = _telemetryWindowFrameCount;
         if (_telemetryLastHeartbeatHostSeconds > 0 && nowHost > _telemetryLastHeartbeatHostSeconds) {
@@ -2347,9 +2446,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
             packetWaitMaxMs = _telemetryWindowPacketWaitMaxMs;
         }
         droppedFrames = _telemetryWindowDroppedFrames;
-        if (_audioClockInitialized && _lastPacedVideoMediaSeconds >= 0 && !atomic_load(&_paused)) {
-            double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
-            double audioNowMedia = _audioFirstMediaSeconds + ((nowHost - _audioStartHostSeconds) * rate);
+        if (fromLiveAudio && isfinite(audioNowMedia) && isfinite(_lastPacedVideoMediaSeconds) && !atomic_load(&_paused)) {
             avDriftMs = (_lastPacedVideoMediaSeconds - audioNowMedia) * 1000.0;
         }
         _telemetryLastHeartbeatHostSeconds = nowHost;
@@ -2426,7 +2523,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     _queuedAudioMediaSeconds = 0;
     _outstandingAudioBufferCount = 0;
     _pendingAudioCompletionRecordCount = 0;
-    _audioInputEnded = YES;
+    atomic_store(&_audioInputEnded, true);
     _audioOutputDrained = YES;
     [_packetQueueCondition broadcast];
     [_packetQueueCondition unlock];

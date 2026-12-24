@@ -2335,6 +2335,246 @@ func nativePlaybackHEVCAutoPauseResumeAndInSessionSeekDoNotRewindOrEmitStaleFram
     }
 }
 
+@Test
+@MainActor
+func nativePlaybackAlignsFirstGOPSeekAudioAndVideoForNegativePreRollOpusMatroska() async throws {
+    guard let ffmpegURL = executableURL(named: "ffmpeg") else {
+        print("Skipping Opus negative pre-roll seek alignment test because ffmpeg is unavailable.")
+        return
+    }
+    guard ffmpegSupportsEncoder(ffmpegURL, named: "libopus") else {
+        print("Skipping Opus negative pre-roll seek alignment test because ffmpeg lacks libopus.")
+        return
+    }
+
+    let directory = temporaryMediaTimelineTestDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    // Long single first GOP (-g 240 at 24fps = 10s > 6s duration) + Opus in MKV:
+    // container start_time == 0 while the first Opus audio packet has negative pre-roll PTS (~-0.007s).
+    let mediaURL = directory.appendingPathComponent("opus-negative-preroll-single-gop.mkv")
+    try runProcess(
+        ffmpegURL,
+        arguments: [
+            "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=duration=6:size=160x90:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+            "-c:v", "libx264", "-preset", "ultrafast",
+            "-g", "240", "-keyint_min", "240", "-sc_threshold", "0",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "libopus", "-b:a", "64k",
+            "-shortest", "-y", mediaURL.path
+        ]
+    )
+
+    // Verify fixture actually reproduces start_time == 0 with negative first audio packet PTS.
+    if let ffprobeURL = executableURL(named: "ffprobe") {
+        let probe = Process()
+        probe.executableURL = ffprobeURL
+        probe.arguments = [
+            "-v", "error",
+            "-select_streams", "a:0",
+            "-read_intervals", "%+#3",
+            "-show_entries", "format=start_time:packet=pts_time",
+            "-of", "default=noprint_wrappers=1",
+            mediaURL.path
+        ]
+        let outPipe = Pipe()
+        probe.standardOutput = outPipe
+        probe.standardError = Pipe()
+        try probe.run()
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        let probeText = String(data: outData, encoding: .utf8) ?? ""
+        let firstAudioPTS = probeText
+            .split(separator: "\n")
+            .first(where: { $0.hasPrefix("pts_time=") })
+            .flatMap { Double($0.dropFirst("pts_time=".count)) }
+        #expect((firstAudioPTS ?? 0.0) < 0.0)
+    }
+
+    let player = SFXNativePlaybackPlayer()
+    player.volume = 0
+    player.decodeMode = .software
+    let delegate = NativeHEVCRewindProbeDelegate()
+    player.delegate = delegate
+    defer {
+        player.stop()
+    }
+
+    try player.openPath(mediaURL.path, startMilliseconds: 0)
+    try player.setPaused(false)
+    let openGeneration = player.nativePresentationGeneration
+    let opened = await waitUntil(timeoutSeconds: 4.0) {
+        !delegate.presentedFirstFrames(for: openGeneration).isEmpty
+    }
+    #expect(opened)
+    let openCountAfterStart = player.nativeSessionOpenCount
+
+    // 1. Sample-accurate first scheduled audio buffer alignment inside first GOP:
+    //    short 80ms window (< startup coalesce buffer) ensures exactly one flushed buffer starting at 2_500ms.
+    try player.seek(toMilliseconds: 2_500, endMilliseconds: 2_580, pauseAfterFirstFrame: true)
+    let trimmedSeekGen = player.nativePresentationGeneration
+    let trimmedSeekReady = await waitUntil(timeoutSeconds: 4.0) {
+        !delegate.presentedFirstFrames(for: trimmedSeekGen).isEmpty
+            && player.nativeLastScheduledAudioStartMilliseconds >= 0
+    }
+    #expect(trimmedSeekReady)
+    #expect(player.nativeSessionOpenCount == openCountAfterStart)
+    #expect(player.nativeLastScheduledAudioStartMilliseconds >= 2_495)
+    #expect(player.nativeLastScheduledAudioStartMilliseconds <= 2_505)
+    #expect(player.nativeLastScheduledAudioEndMilliseconds >= 2_570)
+    #expect(player.nativeLastScheduledAudioEndMilliseconds <= 2_590)
+    #expect(player.nativeLastSubmittedVideoFrameMilliseconds >= 2_498)
+    #expect(player.nativeLastSubmittedVideoFrameMilliseconds <= 2_560)
+
+    // 2. Repeated continuous seeks inside the first GOP at 1.0x and 1.5x must align both audio and video
+    //    to the target millisecond without mixing in 0s head audio.
+    let seekCases: [(rate: Float, targetMs: Int)] = [
+        (1.0, 1_500),
+        (1.0, 3_500),
+        (1.5, 2_200)
+    ]
+    for testCase in seekCases {
+        player.playbackRate = testCase.rate
+        let playedBefore = player.nativeAudioPlayedBackBufferCount
+        try player.seek(toMilliseconds: testCase.targetMs, pauseAfterFirstFrame: false)
+        let seekGen = player.nativePresentationGeneration
+        let alignedAndPlaying = await waitUntil(timeoutSeconds: 4.0) {
+            !delegate.presentedFirstFrames(for: seekGen).isEmpty
+                && player.nativeAudioPlayedBackBufferCount > playedBefore
+                && player.nativeLastScheduledAudioStartMilliseconds >= testCase.targetMs - 5
+        }
+        #expect(alignedAndPlaying)
+        #expect(player.nativeSessionOpenCount == openCountAfterStart)
+        #expect(player.nativeLastScheduledAudioStartMilliseconds >= testCase.targetMs - 5)
+        #expect(player.nativeLastSubmittedVideoFrameMilliseconds >= testCase.targetMs - 5)
+        #expect(player.currentTime >= Double(testCase.targetMs) / 1_000.0 - 0.05)
+        #expect(!delegate.hasFailures)
+    }
+}
+
+@Test
+@MainActor
+func nativePlaybackMaintainsClosedLoopAVAlignmentAcrossNonUnitRateSeeksAndPauseResume() async throws {
+    guard let ffmpegURL = executableURL(named: "ffmpeg") else {
+        print("Skipping non-1x closed-loop sync test because ffmpeg is unavailable.")
+        return
+    }
+
+    let directory = temporaryMediaTimelineTestDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    let mediaURL = directory.appendingPathComponent("rate-15x-closed-loop-sync.mkv")
+    try runProcess(
+        ffmpegURL,
+        arguments: [
+            "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=duration=8:size=160x90:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=8",
+            "-c:v", "libx264", "-preset", "ultrafast",
+            "-g", "24", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k",
+            "-shortest", "-y", mediaURL.path
+        ]
+    )
+
+    let player = SFXNativePlaybackPlayer()
+    player.volume = 0
+    player.decodeMode = .software
+    player.playbackRate = 1.5
+    let delegate = NativeHEVCRewindProbeDelegate()
+    player.delegate = delegate
+    defer {
+        player.stop()
+    }
+
+    try player.openPath(mediaURL.path, startMilliseconds: 0)
+    try player.setPaused(false)
+    let openGen = player.nativePresentationGeneration
+    let started = await waitUntil(timeoutSeconds: 4.0) {
+        !delegate.presentedFirstFrames(for: openGen).isEmpty
+            && player.nativeAudioPlayedBackBufferCount > 0
+            && player.currentTime >= 0.15
+    }
+    #expect(started)
+    let openCount = player.nativeSessionOpenCount
+
+    // 1. Measure real playback speed at 1.5x to ensure sampleTime/sampleRate is not double-multiplied.
+    let rateMeasureStartWall = CACurrentMediaTime()
+    let rateMeasureStartMedia = player.currentTime
+    try await Task.sleep(nanoseconds: 500_000_000)
+    let elapsedWall = CACurrentMediaTime() - rateMeasureStartWall
+    let elapsedMedia = player.currentTime - rateMeasureStartMedia
+    let observedRate = elapsedMedia / max(0.001, elapsedWall)
+    #expect(observedRate > 1.15 && observedRate < 1.85)
+    #expect(abs(Double(player.nativeLastSubmittedVideoFrameMilliseconds) / 1_000.0 - player.currentTime) < 0.25)
+
+    // 2. Repeated pause/resume at 1.5x keeps clock frozen while paused and resumes in sync.
+    for _ in 0..<3 {
+        try player.setPaused(true)
+        let pausedTime = player.currentTime
+        try await Task.sleep(nanoseconds: 160_000_000)
+        let heldPausedTime = player.currentTime
+        #expect(abs(heldPausedTime - pausedTime) < 0.05)
+
+        try player.setPaused(false)
+        let resumed = await waitUntil(timeoutSeconds: 3.0) {
+            player.currentTime >= pausedTime + 0.25
+        }
+        #expect(resumed)
+        #expect(abs(Double(player.nativeLastSubmittedVideoFrameMilliseconds) / 1_000.0 - player.currentTime) < 0.25)
+    }
+
+    // 3. Multiple in-session seeks at 1.5x stay aligned without reopening session or drifting.
+    for targetMs in [4_200, 1_800, 5_000] {
+        let playedBefore = player.nativeAudioPlayedBackBufferCount
+        try player.seek(toMilliseconds: targetMs, pauseAfterFirstFrame: false)
+        let seekGen = player.nativePresentationGeneration
+        let seekStarted = await waitUntil(timeoutSeconds: 4.0) {
+            !delegate.presentedFirstFrames(for: seekGen).isEmpty
+                && player.nativeAudioPlayedBackBufferCount > playedBefore
+        }
+        #expect(seekStarted)
+
+        let postSeekWallStart = CACurrentMediaTime()
+        let postSeekMediaStart = player.currentTime
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let postSeekElapsedWall = CACurrentMediaTime() - postSeekWallStart
+        let postSeekClock = player.currentTime
+        let postSeekRate = (postSeekClock - postSeekMediaStart) / max(0.001, postSeekElapsedWall)
+        let postSeekVideoSeconds = Double(player.nativeLastSubmittedVideoFrameMilliseconds) / 1_000.0
+
+        #expect(player.nativeSessionOpenCount == openCount)
+        #expect(player.nativeLastScheduledAudioStartMilliseconds >= targetMs - 10)
+        #expect(postSeekClock >= Double(targetMs) / 1_000.0 + 0.25)
+        #expect(postSeekRate > 1.15 && postSeekRate < 1.85)
+        #expect(abs(postSeekVideoSeconds - postSeekClock) < 0.25)
+    }
+
+    // 4. Live speed change 1.5x -> 1.0x plus pause/resume keeps closed-loop alignment.
+    player.playbackRate = 1.0
+    try await Task.sleep(nanoseconds: 250_000_000)
+    try player.setPaused(true)
+    let pausedAt1x = player.currentTime
+    try await Task.sleep(nanoseconds: 120_000_000)
+    #expect(abs(player.currentTime - pausedAt1x) < 0.05)
+    try player.setPaused(false)
+    let resumedAt1x = await waitUntil(timeoutSeconds: 3.0) {
+        player.currentTime >= pausedAt1x + 0.20
+    }
+    #expect(resumedAt1x)
+    #expect(abs(Double(player.nativeLastSubmittedVideoFrameMilliseconds) / 1_000.0 - player.currentTime) < 0.25)
+    #expect(!delegate.hasFailures)
+}
+
+
 
 
 

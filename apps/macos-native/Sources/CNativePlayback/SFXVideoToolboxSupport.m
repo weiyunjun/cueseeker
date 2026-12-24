@@ -866,18 +866,23 @@ double SFXResolveMediaDurationSeconds(
 }
 
 double SFXFramePlaybackSeconds(const AVFrame *frame, AVStream *stream, double timelineOriginSeconds) {
-    if (frame->best_effort_timestamp == AV_NOPTS_VALUE) {
-        return -1;
+    if (frame == NULL || stream == NULL || frame->best_effort_timestamp == AV_NOPTS_VALUE) {
+        return NAN;
     }
-    return av_q2d(stream->time_base) * frame->best_effort_timestamp - timelineOriginSeconds;
+    double seconds = av_q2d(stream->time_base) * frame->best_effort_timestamp - timelineOriginSeconds;
+    return isfinite(seconds) ? seconds : NAN;
 }
 
 double SFXPacketPlaybackSeconds(const AVPacket *packet, AVStream *stream, double timelineOriginSeconds) {
+    if (packet == NULL || stream == NULL) {
+        return NAN;
+    }
     int64_t timestamp = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
     if (timestamp == AV_NOPTS_VALUE) {
-        return -1;
+        return NAN;
     }
-    return av_q2d(stream->time_base) * timestamp - timelineOriginSeconds;
+    double seconds = av_q2d(stream->time_base) * timestamp - timelineOriginSeconds;
+    return isfinite(seconds) ? seconds : NAN;
 }
 
 int64_t SFXSeekTimestamp(double seconds, AVStream *stream, double timelineOriginSeconds) {
@@ -943,7 +948,7 @@ BOOL SFXFrameBeforeSeekTarget(
     double timelineOriginSeconds
 ) {
     double frameSeconds = SFXFramePlaybackSeconds(frame, stream, timelineOriginSeconds);
-    if (frameSeconds < 0) {
+    if (!isfinite(frameSeconds)) {
         return NO;
     }
     return frameSeconds + SFXSeekFrameAlignmentToleranceSeconds < seekSeconds;
