@@ -940,8 +940,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
                 PlaybackCommandPanelPresentation(
                     page: .recentExcerpts,
                     query: "",
-                    selectedOrdinal: 0,
-                    resumesPlaybackOnDismiss: false
+                    selectedOrdinal: 0
                 )
             )
             #expect(app.openPlaybackCommandPanelRecentExcerpt(at: 0))

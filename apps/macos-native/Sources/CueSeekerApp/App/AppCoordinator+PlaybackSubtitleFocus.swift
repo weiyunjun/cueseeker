@@ -49,11 +49,17 @@ extension AppCoordinator {
             .completeLibraryFolderDetailsByPath[folderPath]?
             .videos
             .first { $0.videoPath == source.videoPath }
-        let wasPlaying = consumePlaybackHoldFreezeForModalPresentation()
+        _ = playback.performControlEvent(
+            .openModalLayer(
+                .playbackOverlay,
+                context: playback.currentPlaybackControlContext()
+            )
+        )
+        flushPendingLibraryPlaybackHistoryPresentations()
         let openSnapshot = PlaybackSubtitleFocusOpenSnapshot(
             source: source,
             timestampMilliseconds: timestampMilliseconds,
-            wasPlaying: wasPlaying,
+            wasPlaying: playback.resumesPlaybackOnOverlayDismiss,
             videoDuration: playbackViewModel.duration,
             videoPresentation: cachedVideoPresentation ?? (
                 try? library.libraryDatabase?
@@ -84,18 +90,17 @@ extension AppCoordinator {
             libraryStore: libraryStore
         ) else {
             libraryStore?.invalidate()
+            _ = playback.performControlEvent(
+                .dismissModalLayer(
+                    .playbackOverlay,
+                    settlesPlayback: true,
+                    context: playback.currentPlaybackControlContext()
+                )
+            )
             return false
         }
         excerpt.loadListOverviewIfNeeded()
         playback.clearError(on: .notInLibrary)
-
-        guard suspendPlaybackForModalPresentation(
-            wasPlaying: openSnapshot.wasPlaying
-        ) else {
-            _ = session.failOpening(token: session.token)
-            playback.releaseSubtitleFocusSession(session)
-            return false
-        }
 
         guard isPlaybackSubtitleInLibrary(source) else {
             session.showSubtitleLeftLibrary()
@@ -257,6 +262,13 @@ extension AppCoordinator {
             playback.cancelPlaybackSubtitleFocusCueLoadTasks()
             _ = session.closeAfterPlay(execution)
             playback.releaseSubtitleFocusSession(session)
+            _ = playback.performControlEvent(
+                .dismissModalLayer(
+                    .playbackOverlay,
+                    settlesPlayback: false,
+                    context: playback.currentPlaybackControlContext()
+                )
+            )
             switch execution.target {
             case .current:
                 currentPlaybackItemLeftLibrary = true
@@ -274,10 +286,21 @@ extension AppCoordinator {
                 return false
             }
             playback.releaseSubtitleFocusSession(session)
+            _ = playback.performControlEvent(
+                .dismissModalLayer(
+                    .playbackOverlay,
+                    settlesPlayback: false,
+                    context: playback.currentPlaybackControlContext()
+                )
+            )
             guard playCurrentCue(context) else {
                 return true
             }
-            playback.playbackStatus = .playing
+            if playback.playbackStatus != .playing {
+                _ = playback.performControlEvent(
+                    .resumeExplicit(context: playback.currentPlaybackControlContext())
+                )
+            }
         case .playlist(let item):
             playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
             openPlaybackPlaylistItem(item)

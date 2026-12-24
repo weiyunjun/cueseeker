@@ -549,8 +549,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
 
         // 1. Mid-video hold-freeze -> Command Panel preserves resume intent and resumes on dismiss.
         setPlaybackTime(30.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
         #expect(app.playback.isHoldFreezeActive)
         #expect(!viewModel.isPlaying)
@@ -560,7 +559,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
         #expect(!app.playback.isHoldFreezeActive)
         #expect(!viewModel.isFeedbackAutoHideSuspended)
         #expect(!viewModel.isPlaying)
-        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == true)
+        #expect(app.playback.resumesPlaybackOnDismiss == true)
 
         app.playback.player = nil
         #expect(app.playback.dismissPlaybackCommandPanelFromUser())
@@ -572,13 +571,12 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
         app.activePlaybackSource = .library(videoPath: video2.videoPath)
         app.settings.autoPlayNextVideoEnabled = true
         setPlaybackTime(120.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
 
         #expect(app.presentPlaybackCommandPanel())
         #expect(!app.playback.isHoldFreezeActive)
-        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == false)
+        #expect(app.playback.resumesPlaybackOnDismiss == false)
 
         app.playback.player = nil
         #expect(app.playback.dismissPlaybackCommandPanelFromUser())
@@ -590,12 +588,11 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
         app.library.selectedLibraryVideo = video1
         app.activePlaybackSource = .library(videoPath: video1.videoPath)
         setPlaybackTime(120.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
 
         #expect(app.presentPlaybackCommandPanel())
-        #expect(app.playback.commandPanelPresentation?.resumesPlaybackOnDismiss == true)
+        #expect(app.playback.resumesPlaybackOnDismiss == true)
         #expect(app.library.selectedLibraryVideo?.videoPath == video1.videoPath)
 
         #expect(app.playback.dismissPlaybackCommandPanelFromUser())
@@ -610,8 +607,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
         app.activePlaybackSource = .library(videoPath: video1.videoPath)
         viewModel.duration = 120.0
         setPlaybackTime(40.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
 
         #expect(app.openPlaybackSubtitleFocusFromUser())
@@ -625,8 +621,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
 
         // Paused before A/D switch -> switched item still records wasPlaying == true for Playback Overlay.
         app.playback.player = initializedPlayer
-        viewModel.isPlaying = false
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
         app.playback.markHoldFreezeSwitchedItem()
         #expect(app.openPlaybackSubtitleFocusFromUser())
@@ -637,8 +632,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
 
         // 5. Task Panel (non-pausing) -> settles hold-freeze immediately upon opening.
         setPlaybackTime(45.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
         #expect(!viewModel.isPlaying)
         #expect(app.playback.playbackStatus == .paused)
@@ -653,8 +647,7 @@ func playbackHoldFreezeSettlementAcrossCommandPanelOverlayTaskPanelAndToggle() t
 
         // 6. Anti-regression: togglePlaybackFromUser() during hold-freeze toggles from frozen paused state to playing with Play HUD.
         setPlaybackTime(50.0)
-        viewModel.isPlaying = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.beginOrContinuePlaybackHoldFreeze(controllerInput: nil)
         #expect(!viewModel.isPlaying)
 

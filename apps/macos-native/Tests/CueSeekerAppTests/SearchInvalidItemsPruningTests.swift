@@ -399,8 +399,7 @@ struct SearchInvalidItemsPruningTests {
                 PlaybackCommandPanelPresentation(
                     page: .searchResults,
                     query: "placeholder",
-                    selectedOrdinal: 0,
-                    resumesPlaybackOnDismiss: false
+                    selectedOrdinal: 0
                 )
             )
             app.synchronizePlaybackCommandPanelSearchResults()

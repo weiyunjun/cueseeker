@@ -139,8 +139,7 @@ func aPlaylistShownThroughADatabaseChangeDropsWhatLeftOnlyOnceTheOverlayCloses()
             PlaybackCommandPanelPresentation(
                 page: .root,
                 query: "",
-                selectedOrdinal: nil,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: nil
             )
         )
 
@@ -301,7 +300,7 @@ func theOverlayOpensOnASubtitleTheLibraryDroppedAndStillOffersThePlaylist() asyn
     try await withLibraryChangeApp { app, database in
         app.playback.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
 
         // A leaves the library with its subtitle; B stays.
         app.holdPlaybackBeforeIndexedContentChange()
@@ -477,7 +476,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
         let video = detail.videos[0].libraryVideo
         app.openLibraryVideo(video)
         app.activePlaybackSource = .library(videoPath: video.videoPath)
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
 
         app.holdPlaybackBeforeIndexedContentChange()
         _ = try database.publishLibraryIndex(
@@ -523,8 +522,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
             PlaybackCommandPanelPresentation(
                 page: .recentVideos,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
 
@@ -565,8 +563,7 @@ func anOpenCommandPanelPageKeepsWhatItListedAndUnfreezesNoFolderOnboardingAfterD
             PlaybackCommandPanelPresentation(
                 page: .recentExcerpts,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
         app.holdPlaybackBeforeIndexedContentChange()
@@ -604,8 +601,7 @@ func anOpenCommandPanelPageKeepsWhatItListedAndUnfreezesNoFolderOnboardingAfterD
             PlaybackCommandPanelPresentation(
                 page: .recentExcerpts,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
         #expect(app.playback.commandPanelHeldPage == nil)
@@ -628,8 +624,7 @@ func anOpenCommandPanelPageKeepsWhatItListedAndUnfreezesNoFolderOnboardingAfterD
             PlaybackCommandPanelPresentation(
                 page: .recentExcerpts,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
         app.holdPlaybackBeforeIndexedContentChange()
@@ -647,8 +642,7 @@ func anOpenCommandPanelPageKeepsWhatItListedAndUnfreezesNoFolderOnboardingAfterD
             PlaybackCommandPanelPresentation(
                 page: .recentExcerpts,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
         #expect(app.deleteExcerptList(id: list4.id))
@@ -789,8 +783,7 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
             PlaybackCommandPanelPresentation(
                 page: .recentExcerpts,
                 query: "",
-                selectedOrdinal: 0,
-                resumesPlaybackOnDismiss: false
+                selectedOrdinal: 0
             )
         )
 

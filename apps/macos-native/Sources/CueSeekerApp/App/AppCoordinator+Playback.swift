@@ -15,48 +15,17 @@ extension AppCoordinator {
 
     @discardableResult
     func pausePlayback() -> Bool {
-        playback.cancelHoldFreezeSession()
         // A video that failed to load has nothing to pause.
         guard playback.playbackStatus != .loadFailed else {
+            playback.cancelHoldFreezeSession()
             return true
         }
-        guard let player = playback.player else {
+        guard playback.player != nil else {
+            playback.cancelHoldFreezeSession()
             playback.showPlaybackError(PlaybackError.playbackPlayerUnavailable)
             return false
         }
-        guard player.currentVideoURL != nil else {
-            playback.cancelAutoSwitchCueSequenceTask()
-            playback.clearCueSubtitlePresentationHold()
-            if hasPlaybackSelection {
-                playback.playbackStatus = .paused
-            }
-            return true
-        }
-
-        do {
-            playback.cancelAutoSwitchCueSequenceTask()
-            playback.clearCueSubtitlePresentationHold()
-            try player.setPaused(true)
-            if hasPlaybackSelection {
-                playback.playbackStatus = .paused
-            }
-            saveCurrentLibraryPlaybackHistory()
-            return true
-        } catch {
-            playback.showPlaybackError(error)
-            return false
-        }
-    }
-
-    func suspendPlaybackForModalPresentation(wasPlaying: Bool) -> Bool {
-        if wasPlaying {
-            guard pausePlayback() else {
-                return false
-            }
-        } else {
-            playback.cancelAutoSwitchCueSequenceTask()
-        }
-        flushPendingLibraryPlaybackHistoryPresentations()
+        _ = playback.performControlEvent(.pauseExplicit)
         return true
     }
 
@@ -69,108 +38,59 @@ extension AppCoordinator {
 
     @discardableResult
     func resumePlayback() -> PlaybackResumeOutcome {
-        playback.cancelHoldFreezeSession()
-        guard playback.playbackStatus != .loadFailed else {
+        guard playback.playbackStatus != .loadFailed,
+              playback.playbackStatus != .idle
+        else {
+            playback.cancelHoldFreezeSession()
             return .ignored
         }
-        do {
-            playback.cancelAutoSwitchCueSequenceTask()
-            playback.clearCueSubtitlePresentationHold()
-            if playback.cueAutoPauseState == .reached {
-                playback.cueAutoPauseState = .inactive
-            }
-            switch resolvedPlaybackResumeAction() {
-            case .remainPausedAtEnd:
-                if hasPlaybackSelection {
-                    playback.playbackStatus = .paused
-                }
-                if playback.playbackViewModel?.isPlaying == true {
-                    playback.playbackViewModel?.isPlaying = false
-                }
-                return .stayedPausedAtEnd
-            case .playNextVideo:
-                if currentPlaybackItemLeftLibrary {
-                    openFirstAvailablePlaybackItem(direction: .next)
-                    return .switchedToNextVideo
-                }
-                if case .library(let videoPath) = activePlaybackSource {
-                    persistNaturallyCompletedLibraryPlayback(videoPath: videoPath)
-                }
-                if let nextVideo = libraryAdjacentVideo(offset: 1) {
-                    openLibraryVideo(
-                        nextVideo,
-                        savesCurrentPlaybackHistory: false
-                    )
-                    return .switchedToNextVideo
-                }
-                if hasPlaybackSelection {
-                    playback.playbackStatus = .paused
-                }
-                return .stayedPausedAtEnd
-            case .restartFromBeginning:
-                playback.playbackViewModel?.restartPlaybackFromBeginning()
-                if hasPlaybackSelection {
-                    playback.playbackStatus = .playing
-                }
-                return .resumed
-            case .resumeNormalPlayback:
-                try playback.player?.setPaused(false)
-                if hasPlaybackSelection {
-                    playback.playbackStatus = .playing
-                }
-                return .resumed
-            }
-        } catch {
-            playback.showPlaybackError(error)
-            return .ignored
+        let effects = playback.performControlEvent(
+            .resumeExplicit(context: playback.currentPlaybackControlContext())
+        )
+        if effects.contains(.advanceToNextVideo) {
+            return .switchedToNextVideo
         }
+        if effects.contains(.restartFromBeginning) || effects.contains(.setEnginePaused(false)) {
+            return .resumed
+        }
+        return playback.controlState.mediaPhase == .atEnd ? .stayedPausedAtEnd : .resumed
     }
 
     func togglePlayback() {
-        switch playback.playbackStatus {
-        case .playing, .paused:
-            if playback.playbackViewModel?.isPlaying == true {
-                pausePlayback()
-            } else {
-                resumePlayback()
-            }
-        case .idle:
-            if let selectedSearchResult = search.selectedSearchResult {
-                play(selectedSearchResult)
-            } else if let selectedLibraryVideo = library.selectedLibraryVideo {
-                play(selectedLibraryVideo)
-            } else if let selectedExcerpt = excerpt.selectedExcerpt {
-                play(selectedExcerpt)
-            }
-        case .opening, .loadFailed:
-            break
-        }
+        _ = playback.performControlEvent(
+            .togglePlayPause(
+                context: playback.currentPlaybackControlContext(),
+                showsFeedback: false
+            )
+        )
     }
 
     func togglePlaybackFromUser() {
-        // Nothing plays or pauses, so nothing is reported either.
-        guard playback.playbackStatus != .loadFailed,
-              playback.playbackStatus != .opening,
-              playback.playbackViewModel?.isOpeningNewVideo != true
-        else {
-            return
+        _ = playback.performControlEvent(
+            .togglePlayPause(
+                context: playback.currentPlaybackControlContext(),
+                showsFeedback: true
+            )
+        )
+    }
+
+    func openSelectedWorkbenchItemFromIdle() {
+        if let selectedSearchResult = search.selectedSearchResult {
+            play(selectedSearchResult)
+        } else if let selectedLibraryVideo = library.selectedLibraryVideo {
+            play(selectedLibraryVideo)
+        } else if let selectedExcerpt = excerpt.selectedExcerpt {
+            play(selectedExcerpt)
         }
-        playback.cancelHoldFreezeSession()
-        switch playback.playbackStatus {
-        case .playing, .paused:
-            if playback.playbackViewModel?.isPlaying == true {
-                if pausePlayback() {
-                    playback.playbackViewModel?.showPlayPauseFeedback(isPlaying: false)
-                }
-            } else {
-                if resumePlayback() == .resumed {
-                    playback.playbackViewModel?.showPlayPauseFeedback(isPlaying: true)
-                }
-            }
-        case .idle:
-            togglePlayback()
-            playback.playbackViewModel?.showPlayPauseFeedback(isPlaying: true)
-        case .opening, .loadFailed:
+    }
+
+    func advanceToNextCueFromAutoSwitch() {
+        switch activePlaybackSource {
+        case .search:
+            openAdjacentSearchResult(.next, isAutoSwitch: true)
+        case .excerpt:
+            openNextExcerpt(isAutoSwitch: true)
+        case .library, .none:
             break
         }
     }
@@ -185,9 +105,6 @@ extension AppCoordinator {
         playback.ensurePlayerInitialized()
         playback.clearCueAutoStopPlayback()
         playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
-        if playback.playbackStatus != .opening {
-            playback.playbackStatus = .opening
-        }
         preparePlaybackKeyboardFocus(
             wasPlaybackPageVisible: forcesKeyboardFocusClear ? false : wasPlaybackPageVisible
         )
@@ -201,9 +118,8 @@ extension AppCoordinator {
     func stopPlaybackForItemNotInLibrary() {
         playback.cancelPendingPlaybackOpenTask()
         playback.clearPlaylistPosition()
-        playback.playbackStatus = .loadFailed
         try? playback.player?.stop()
-        playback.playbackViewModel?.resetPresentationForStoppedPlayback()
+        _ = playback.performControlEvent(.loadFailed)
         showPlaybackItemNotInLibrary()
     }
 
@@ -415,9 +331,6 @@ extension AppCoordinator {
         stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = source
         playback.playbackSubtitle = nil
-        if playback.playbackStatus != .opening {
-            playback.playbackStatus = .opening
-        }
         playback.clearError(on: .video)
         playback.clearError(on: .notInLibrary)
         if !didPrepareTransition {
@@ -527,7 +440,6 @@ extension AppCoordinator {
     }
 
     func stopPlayback() {
-        playback.cancelHoldFreezeSession()
         let startedAt = DebugInteractionLatencyProbe.now()
         let wasPlayingOrExpanded = activePlaybackSource != .none || playback.isPlaybackSurfaceExpanded
         let stoppedVideoName = currentPlaybackVideoPath.map { URL.fromMediaPath($0).lastPathComponent }
@@ -542,9 +454,8 @@ extension AppCoordinator {
             saveCurrentLibraryPlaybackHistoryForPlaybackClose()
             stopLibraryPlaybackHistoryTracking()
             playback.playbackFullscreenManager.exitFullscreen()
-            playback.playbackViewModel?.cancelPendingPresentation()
             try playback.player?.stop()
-            playback.playbackViewModel?.resetPresentationForStoppedPlayback()
+            _ = playback.performControlEvent(.stopPlayback)
             activePlaybackSource = .none
             currentPlaybackItemLeftLibrary = false
             search.selectResult(nil)
@@ -552,7 +463,6 @@ extension AppCoordinator {
             excerpt.selectedExcerpt = nil
             clearPlaybackChromeSnapshot()
             playback.isPlaybackSurfaceExpanded = false
-            playback.playbackStatus = .idle
             if wasPlayingOrExpanded {
                 AppLogger.shared.info(
                     .playback,

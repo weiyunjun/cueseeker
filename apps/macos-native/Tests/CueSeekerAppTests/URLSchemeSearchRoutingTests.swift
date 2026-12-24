@@ -64,7 +64,7 @@ func urlSchemeSearchOpensOrUpdatesCommandPanelResultsForActivePlayback() throws 
     fixture.app.search.selectResult(playingResult)
     fixture.app.activePlaybackSource = .search
     fixture.app.playback.isPlaybackSurfaceExpanded = true
-    fixture.app.playback.playbackStatus = .paused
+    fixture.app.playback.setTestPlaybackReady(playing: false)
 
     let oldSearchTask = Task<Void, Never> {
         try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -279,7 +279,7 @@ func urlSchemeSearchPreservesMenusOnRejectOrBlockAndDismissesBeforeRouting() thr
     app.search.selectResult(playingResult)
     app.activePlaybackSource = .search
     app.playback.isPlaybackSurfaceExpanded = true
-    app.playback.playbackStatus = .paused
+    app.playback.setTestPlaybackReady(playing: false)
     #expect(app.presentPlaybackCommandPanelSearch(query: "initial", startsSearch: false))
     var commandPanelDismissCount = 0
     let commandPanelSession = openMenu(owner: .commandPanel, kind: .excerptDestinationMenu) {

@@ -19,7 +19,7 @@ func playbackInVideoTransitionImmediatelyUpdatesProgressToTargetAndHoldsSubtitle
         [presentationCue(text: "old", startMilliseconds: 1_000)],
         currentTimeMilliseconds: 1_000
     )
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     viewModel.player(player, didUpdateVideoAspectRatio: 16.0 / 9.0)
     await Task.yield()
 
@@ -81,7 +81,7 @@ func playbackNewVideoOpeningResetsProgressToZeroAndIgnoresPlayPauseUntilCommit()
         [presentationCue(text: "previous video cue", startMilliseconds: 42_000)],
         currentTimeMilliseconds: 42_000
     )
-    viewModel.isPlaying = false
+    viewModel.setTestPlaybackReady(playing: false)
     viewModel.player(player, didUpdateVideoAspectRatio: 16.0 / 9.0)
     await Task.yield()
 
@@ -200,7 +200,7 @@ func playbackPresentationRejectsSupersededGenerationAndCommitsOnlyLatestTarget()
         [presentationCue(text: "old", startMilliseconds: 1_000)],
         currentTimeMilliseconds: 1_000
     )
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     let initialAspectRatio = 16.0 / 9.0
 
     viewModel.preparePresentationTransition(
@@ -239,6 +239,10 @@ func playbackPresentationRejectsSupersededGenerationAndCommitsOnlyLatestTarget()
     await Task.yield()
     #expect(viewModel.currentTime == 11)
     #expect(viewModel.activeSubtitleText == "old")
+
+    // Flipping play/pause intent during in-video seek commits paused even if engine reports playing.
+    viewModel.togglePlayPause()
+    #expect(!viewModel.isPlaying)
 
     viewModel.player(
         player,
@@ -431,23 +435,23 @@ func playbackHoldFreezeKeepsPausedFirstFrameSuspendsFeedbackAndHandlesEndEvents(
 
     // 3. Paused EOF does NOT fire natural completion, while playing EOF does.
     viewModel.duration = 120.0
-    viewModel.isPlaying = false
+    viewModel.setTestPlaybackReady(playing: false)
     viewModel.playerDidFinishPlayback(player)
     await Task.yield()
     #expect(naturalFinishCalls == 0)
 
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     viewModel.playerDidFinishPlayback(player)
     await Task.yield()
     #expect(naturalFinishCalls == 1)
 
     // 4. Scrubbing release at end invokes onTimelineScrubEndedAtVideoEnd only when previously playing.
-    viewModel.isPlaying = false
+    viewModel.setTestPlaybackReady(playing: false)
     viewModel.endTimelineScrubbing(to: 120.0)
     #expect(scrubEndCalls == 0)
     #expect(!viewModel.isPlaying)
 
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     viewModel.endTimelineScrubbing(to: 120.0)
     #expect(scrubEndCalls == 1)
     #expect(!viewModel.isPlaying)

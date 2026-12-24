@@ -6,13 +6,6 @@ import CueSeekerPlayback
 import Foundation
 import SwiftUI
 
-struct PlaybackHoldFreezeSession: Equatable {
-    let wasPlaying: Bool
-    var hasSwitchedItem = false
-    var heldControllerInputs: Set<ControllerInput> = []
-    var includesKeyboard = false
-}
-
 enum PlaybackCommandPanelPage: Equatable {
     case root
     case searchResults
@@ -52,7 +45,6 @@ struct PlaybackCommandPanelPresentation: Equatable {
     var page: PlaybackCommandPanelPage
     var query: String
     var selectedOrdinal: Int?
-    let resumesPlaybackOnDismiss: Bool
     var currentCueText: String? = nil
 
     var hasSearchQuery: Bool {
@@ -253,31 +245,8 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     }
 }
 
-enum CueAutoPauseState: Equatable {
-    case inactive
-    case beforeBoundaryDisarmed
-    case armed
-    case reached
-}
-
-enum CueAutoSwitchGapState: Equatable {
-    case nonGap
-    case inGap(lockedGapMilliseconds: Int)
-
-    var isInGap: Bool {
-        if case .inGap = self {
-            return true
-        }
-        return false
-    }
-
-    var lockedGapMilliseconds: Int? {
-        if case .inGap(let milliseconds) = self {
-            return milliseconds
-        }
-        return nil
-    }
-}
+typealias CueAutoPauseState = PlaybackCueAutoPauseState
+typealias CueAutoSwitchGapState = PlaybackAutoSwitchGapState
 
 typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
     _ subtitleFileID: Int64,
@@ -360,24 +329,78 @@ final class PlaybackStore: ObservableObject {
     var cachedVideoPlaybackMetadataByMediaPath: [String: CachedVideoPlaybackMetadata] = [:]
     var cachedVideoPlaybackMetadataRevision: UInt64 = 0
     var cuePlaybackGeneration = 0
-    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary?
-    var cueAutoPauseState: CueAutoPauseState = .inactive
     var activePlaylistCuePosition: PlaybackPlaylistPosition?
-    var autoSwitchGapState: CueAutoSwitchGapState = .nonGap
     var autoSwitchCueSequenceTask: Task<Void, Never>?
     var autoSwitchCueSequenceGeneration = 0
-    var holdFreezeSession: PlaybackHoldFreezeSession?
-    var isHoldFreezeActive: Bool { holdFreezeSession != nil }
-    var pausesOpeningAfterFirstFrame: Bool {
-        isHoldFreezeActive || commandPanelPresentation != nil || subtitleFocusSession != nil
+
+    @Published private(set) var controlState = PlaybackControlState()
+
+    @discardableResult
+    func dispatchControlEvent(_ event: PlaybackControlEvent) -> [PlaybackControlEffect] {
+        var nextState = controlState
+        let effects = nextState.handle(event)
+        if nextState != controlState {
+            let viewModelNeedsNotify =
+                nextState.displayedIsPlaying != controlState.displayedIsPlaying
+                || nextState.isOpeningNewVideo != controlState.isOpeningNewVideo
+                || nextState.isPlayerEmpty != controlState.isPlayerEmpty
+            controlState = nextState
+            if viewModelNeedsNotify {
+                playbackViewModel?.notifyControlStateDidChange()
+            }
+        }
+        return effects
     }
 
-    func markHoldFreezeSwitchedItem() { holdFreezeSession?.hasSwitchedItem = true }
+    var playbackStatus: PlaybackStatus {
+        switch controlState.mediaPhase {
+        case .idle:
+            return .idle
+        case .openingNewVideo:
+            return .opening
+        case .seekingInVideo, .ready:
+            return controlState.displayedIsPlaying ? .playing : .paused
+        case .atEnd:
+            return .paused
+        case .loadFailed:
+            return .loadFailed
+        }
+    }
+
+    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary? {
+        controlState.cueAutoPauseBoundary
+    }
+
+    var cueAutoPauseState: CueAutoPauseState {
+        controlState.cueAutoPauseState
+    }
+
+    var autoSwitchGapState: CueAutoSwitchGapState {
+        controlState.autoSwitchGapState
+    }
+
+    var isHoldFreezeActive: Bool {
+        controlState.isHoldFreezeActive
+    }
+
+    var pausesOpeningAfterFirstFrame: Bool {
+        controlState.shouldPauseAfterFirstFrame
+    }
+
+    var resumesPlaybackOnDismiss: Bool {
+        controlState.resumesPlaybackOnCommandPanelDismiss
+    }
+
+    var resumesPlaybackOnOverlayDismiss: Bool {
+        controlState.resumesPlaybackOnOverlayDismiss
+    }
+
+    func markHoldFreezeSwitchedItem() {
+        _ = performControlEvent(.holdFreezeSwitchedItem)
+    }
 
     func cancelHoldFreezeSession() {
-        guard holdFreezeSession != nil else { return }
-        holdFreezeSession = nil
-        playbackViewModel?.setFeedbackAutoHideSuspended(false)
+        _ = performControlEvent(.cancelHoldFreeze)
     }
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {
@@ -440,7 +463,6 @@ final class PlaybackStore: ObservableObject {
     @Published private(set) var playlistSource: PlaybackPlaylistSource?
     private(set) var playbackSearchPlaylistOrdinal: Int?
     private(set) var playlistPosition: PlaybackPlaylistPosition?
-    @Published var playbackStatus: PlaybackStatus = .idle
     @Published var isPlaybackSurfaceExpanded = false {
         didSet {
             routeVisibility.updateIsPlaybackSurfaceExpanded(isPlaybackSurfaceExpanded)
@@ -449,6 +471,7 @@ final class PlaybackStore: ObservableObject {
     @Published var isPlaybackSidePanelVisible = false
     @Published var playbackViewModel: PlaybackViewModel? {
         didSet {
+            playbackViewModel?.controlStateOwner = self
             routeVisibility.updatePlaybackViewModel(playbackViewModel)
         }
     }

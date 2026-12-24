@@ -1575,7 +1575,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
             videoSize: videoSize
         )
         delegate?.player(self, didUpdateDuration: nativePlayer.duration)
-        delegate?.player(self, didUpdatePaused: !playing)
+        delegate?.player(self, didUpdatePaused: !nativePlayer.isPlaying)
         delegate?.player(
             self,
             didUpdateTimePosition: Double(safeMilliseconds) / 1_000
@@ -1757,6 +1757,7 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
         cancelPendingPresentation()
         currentRequest = nil
         currentVideoURL = nil
+        committedPresentationGeneration = nil
         delegate?.playerDidFinishPlayback(self)
     }
 

@@ -848,6 +848,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     }
 
     NSInteger endMilliseconds = SFXNoSegmentEndMilliseconds;
+    double endSeconds = 0.0;
+    double duration = 0.0;
     BOOL pausesAtSegmentEnd = NO;
     NSUInteger presentationGeneration = 0;
     @synchronized (self) {
@@ -856,6 +858,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         }
         _segmentFinishNotified = YES;
         _currentTime = _segmentEndSeconds;
+        endSeconds = _segmentEndSeconds;
+        duration = _duration;
         endMilliseconds = [self segmentEndMilliseconds];
         pausesAtSegmentEnd = _pausesAtSegmentEnd;
         presentationGeneration = _presentationGeneration;
@@ -869,7 +873,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     [_packetQueueCondition broadcast];
     [_packetQueueCondition unlock];
     [self signalPacingCondition];
-    [self notifyTimeIfNeeded:YES];
 
     id<SFXNativePlaybackPlayerDelegate> delegate = _delegate;
     SFXNativePlaybackPlayer *owner = _owner;
@@ -889,6 +892,22 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
                    && [delegate respondsToSelector:@selector(nativePlaybackPlayer:didFinishSegmentAtMilliseconds:)]) {
             [delegate nativePlaybackPlayer:owner didFinishSegmentAtMilliseconds:endMilliseconds];
         }
+        if (![owner isCurrentPresentationForSession:self
+                             presentationGeneration:presentationGeneration]) {
+            return;
+        }
+        if ([delegate respondsToSelector:@selector(nativePlaybackPlayer:didUpdateTime:duration:playing:presentationGeneration:)]) {
+            [delegate nativePlaybackPlayer:owner
+                             didUpdateTime:endSeconds
+                                  duration:duration
+                                   playing:NO
+                    presentationGeneration:presentationGeneration];
+        } else {
+            [delegate nativePlaybackPlayer:owner
+                             didUpdateTime:endSeconds
+                                  duration:duration
+                                   playing:NO];
+        }
     });
 }
 
@@ -900,6 +919,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         return;
     }
 
+    double finalTime = 0.0;
+    double duration = 0.0;
+    NSUInteger presentationGeneration = 0;
     @synchronized (self) {
         if (_playbackFinishNotified) {
             return;
@@ -908,13 +930,14 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         if (isfinite(_duration) && _duration > 0) {
             _currentTime = fmax(_currentTime, _duration);
         }
+        finalTime = _currentTime;
+        duration = _duration;
+        presentationGeneration = _presentationGeneration;
     }
-    [self notifyTimeIfNeeded:YES];
     atomic_store(&_playing, false);
 
     id<SFXNativePlaybackPlayerDelegate> delegate = _delegate;
     SFXNativePlaybackPlayer *owner = _owner;
-    NSUInteger presentationGeneration = _presentationGeneration;
     if (delegate == nil || owner == nil) {
         return;
     }
@@ -926,6 +949,22 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         }
         if ([delegate respondsToSelector:@selector(nativePlaybackPlayerDidFinishPlayback:)]) {
             [delegate nativePlaybackPlayerDidFinishPlayback:owner];
+        }
+        if (![owner isCurrentPresentationForSession:self
+                             presentationGeneration:presentationGeneration]) {
+            return;
+        }
+        if ([delegate respondsToSelector:@selector(nativePlaybackPlayer:didUpdateTime:duration:playing:presentationGeneration:)]) {
+            [delegate nativePlaybackPlayer:owner
+                             didUpdateTime:finalTime
+                                  duration:duration
+                                   playing:NO
+                    presentationGeneration:presentationGeneration];
+        } else {
+            [delegate nativePlaybackPlayer:owner
+                             didUpdateTime:finalTime
+                                  duration:duration
+                                   playing:NO];
         }
     });
 }

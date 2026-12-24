@@ -401,7 +401,7 @@ private func configurePlaybackLibrarySource(_ app: AppCoordinator) {
         cueLines: ["source"]
     ))
     app.playback.playbackViewModel = PlaybackViewModel(player: PlaybackPlayer())
-    app.playback.playbackStatus = .paused
+    app.playback.setTestPlaybackReady(playing: false)
 }
 
 private func playbackLibraryOpenSnapshot() -> PlaybackSubtitleFocusOpenSnapshot {

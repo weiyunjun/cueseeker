@@ -131,7 +131,7 @@ func urlSchemeCueBlockedWhileCommandPanelIsOpen() throws {
     fixture.app.search.selectResult(existingResult)
     fixture.app.activePlaybackSource = .search
     fixture.app.playback.isPlaybackSurfaceExpanded = true
-    fixture.app.playback.playbackStatus = .paused
+    fixture.app.playback.setTestPlaybackReady(playing: false)
     #expect(fixture.app.presentPlaybackCommandPanel())
 
     let runningSearchTask = Task<Void, Never> {

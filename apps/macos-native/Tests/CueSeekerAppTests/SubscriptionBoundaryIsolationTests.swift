@@ -41,7 +41,7 @@ struct SubscriptionBoundaryIsolationTests {
             playback.closeSpeedMenu()
             playback.showError("Temporary error", on: .notInLibrary)
             playback.clearError(on: .notInLibrary)
-            playback.playbackStatus = .playing
+            playback.setTestPlaybackReady(playing: true)
             #expect(playbackInvalidations > 0)
             #expect(visibilityInvalidations == 0)
             #expect(!visibility.isPlaybackPageVisible)
@@ -74,8 +74,7 @@ struct SubscriptionBoundaryIsolationTests {
                 PlaybackCommandPanelPresentation(
                     page: .root,
                     query: "",
-                    selectedOrdinal: 0,
-                    resumesPlaybackOnDismiss: false
+                    selectedOrdinal: 0
                 )
             )
             #expect(visibility.isCommandPanelPresented)
@@ -85,8 +84,7 @@ struct SubscriptionBoundaryIsolationTests {
                 PlaybackCommandPanelPresentation(
                     page: .recentVideos,
                     query: "",
-                    selectedOrdinal: 0,
-                    resumesPlaybackOnDismiss: false
+                    selectedOrdinal: 0
                 )
             )
             #expect(visibilityInvalidations == 3)

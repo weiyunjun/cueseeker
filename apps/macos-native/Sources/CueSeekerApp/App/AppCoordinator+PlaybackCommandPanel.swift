@@ -625,19 +625,17 @@ extension AppCoordinator {
         if playback.commandPanelPresentation != nil {
             return true
         }
-        let wasPlaying = consumePlaybackHoldFreezeForModalPresentation()
-        guard suspendPlaybackForModalPresentation(
-            wasPlaying: wasPlaying
-        ) else {
-            return false
-        }
+        _ = playback.performControlEvent(
+            .openModalLayer(
+                .commandPanel,
+                context: playback.currentPlaybackControlContext()
+            )
+        )
         playback.presentCommandPanel(
             PlaybackCommandPanelPresentation(
                 page: .root,
                 query: SearchInputNormalizer.searchQuery(search.searchQuery),
                 selectedOrdinal: 0,
-                resumesPlaybackOnDismiss:
-                    playback.subtitleFocusSession == nil && wasPlaying,
                 currentCueText: playback.resolveCurrentCueTextForCommandPanel()
             )
         )

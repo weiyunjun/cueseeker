@@ -766,7 +766,7 @@ func playbackCommandPanelDatabaseSearchOpensCompletePlaylistOverlay() async thro
             resultListGeneration: app.search.resultListGeneration
         )
 
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
         #expect(app.handlePlaybackKeyDown(
             keyCode: 36,
             modifierFlagsRawValue: 0
@@ -1294,7 +1294,7 @@ private func withKeyboardActionApp(
         cueLines: ["selected cue"]
     ))
     app.playback.playbackViewModel = PlaybackViewModel(player: PlaybackPlayer())
-    app.playback.playbackStatus = .paused
+    app.playback.setTestPlaybackReady(playing: false)
     try await body(app, database)
 }
 

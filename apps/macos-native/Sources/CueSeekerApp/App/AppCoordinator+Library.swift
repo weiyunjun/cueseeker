@@ -390,7 +390,6 @@ extension AppCoordinator {
         stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = .library(videoPath: video.videoPath)
         playback.playbackSubtitle = resolvedSubtitle ?? playback.defaultPlaybackSubtitle(forVideoPath: video.videoPath)
-        playback.playbackStatus = .opening
         playback.clearError(on: .video)
         playback.clearError(on: .notInLibrary)
         let startMilliseconds = resolvedStartMilliseconds ?? library.libraryResumePositionMilliseconds(for: video)
@@ -599,85 +598,55 @@ extension AppCoordinator {
             .first { $0.isFinite && $0 > 0 }
     }
 
-    func isCurrentPlaybackAtVideoEnd() -> Bool {
-        guard let viewModel = playback.playbackViewModel else { return false }
-        return LibraryPlaybackIntentResolver.isAtVideoEnd(
-            currentTime: viewModel.effectivePlaybackTime,
-            duration: resolvedCurrentPlaybackDuration()
-        )
-    }
-
-    func resolvedPlaybackResumeAction() -> PlaybackResumeAtEndAction {
-        guard let playbackViewModel = playback.playbackViewModel else {
-            return .resumeNormalPlayback
-        }
-        let isVideoPlaylist: Bool
-        let hasNextVideo: Bool
-        if case .library(let videoPath) = activePlaybackSource,
-           let selectedLibraryVideo = library.selectedLibraryVideo,
-           selectedLibraryVideo.videoPath == videoPath {
-            isVideoPlaylist = true
-            hasNextVideo = currentPlaybackItemLeftLibrary
-                ? hasAvailablePlaybackItem
-                : (libraryAdjacentVideo(offset: 1) != nil)
-        } else {
-            isVideoPlaylist = false
-            hasNextVideo = false
-        }
-
-        return LibraryPlaybackIntentResolver.resumeAction(
-            isVideoPlaylist: isVideoPlaylist,
-            hasNextVideo: hasNextVideo,
-            autoPlayNextVideoEnabled: settings.autoPlayNextVideoEnabled,
-            currentTime: playbackViewModel.effectivePlaybackTime,
-            duration: resolvedCurrentPlaybackDuration()
-        )
-    }
-
-    @discardableResult
-    func handlePlaybackFinishedNaturally(
+    func persistCurrentLibraryNaturalCompletionIfApplicable(
         preservesPendingPresentation: Bool = false
-    ) -> Bool {
-        if hasPlaybackSelection {
-            playback.playbackStatus = .paused
-        }
+    ) {
         guard case .library(let videoPath) = activePlaybackSource,
-              library.selectedLibraryVideo?.videoPath == videoPath
+              library.selectedLibraryVideo?.videoPath == videoPath,
+              !currentPlaybackItemLeftLibrary
         else {
-            return false
-        }
-
-        if currentPlaybackItemLeftLibrary {
-            guard settings.autoPlayNextVideoEnabled else {
-                return false
-            }
-            let willSwitch = hasAvailablePlaybackItem
-            if willSwitch {
-                playback.playbackViewModel?.clearFeedback()
-            }
-            openFirstAvailablePlaybackItem(direction: .next)
-            return willSwitch
+            return
         }
         persistNaturallyCompletedLibraryPlayback(
             videoPath: videoPath,
             preservesPendingPresentation: preservesPendingPresentation
         )
+    }
 
-        let nextVideo = libraryAdjacentVideo(offset: 1)
-        let action = LibraryPlaybackIntentResolver.completionAction(
-            hasNextVideo: nextVideo != nil,
-            autoPlayNextVideoEnabled: settings.autoPlayNextVideoEnabled
-        )
-        guard action == .playNextVideo, let nextVideo else {
+    @discardableResult
+    func advanceToNextLibraryVideoAfterCompletion() -> Bool {
+        guard case .library(let videoPath) = activePlaybackSource,
+              library.selectedLibraryVideo?.videoPath == videoPath
+        else {
             return false
         }
-
-        playback.playbackViewModel?.clearFeedback()
+        if currentPlaybackItemLeftLibrary {
+            guard settings.autoPlayNextVideoEnabled else {
+                return false
+            }
+            let willSwitch = hasAvailablePlaybackItem
+            openFirstAvailablePlaybackItem(direction: .next)
+            return willSwitch
+        }
+        guard let nextVideo = libraryAdjacentVideo(offset: 1) else {
+            return false
+        }
         openLibraryVideo(
             nextVideo,
             savesCurrentPlaybackHistory: false
         )
         return true
+    }
+
+    @discardableResult
+    func handlePlaybackFinishedNaturally() -> Bool {
+        playback.playbackViewModel?.settleNaturalPlaybackEndPresentation(
+            fallbackDuration: resolvedCurrentPlaybackDuration()
+        )
+        let effects = playback.performControlEvent(
+            .naturalPlaybackFinished(context: playback.currentPlaybackControlContext())
+        )
+        return effects.contains(.advanceToNextVideo)
     }
 
     func persistNaturallyCompletedLibraryPlayback(
@@ -687,7 +656,7 @@ extension AppCoordinator {
         let playbackViewModel = playback.playbackViewModel
         let resolvedDuration = resolvedCurrentPlaybackDuration()
         if !preservesPendingPresentation {
-            playbackViewModel?.completeNaturalPlaybackAtEnd(
+            playbackViewModel?.settleNaturalPlaybackEndPresentation(
                 fallbackDuration: resolvedDuration
             )
         }

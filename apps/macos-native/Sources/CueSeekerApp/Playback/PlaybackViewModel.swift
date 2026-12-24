@@ -10,7 +10,6 @@ private struct PlaybackScreenshotRenderWorkItem: @unchecked Sendable {
 @MainActor
 public final class PlaybackViewModel: ObservableObject {
     private struct PendingPresentation {
-        var generation: UInt?
         var targetTime: Double
         let heldActiveSubtitleText: String?
         var stagedSubtitleTrack: PlaybackSubtitleTrack?
@@ -21,15 +20,30 @@ public final class PlaybackViewModel: ObservableObject {
     static let speedPresets = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0]
     private static let speedComparisonEpsilon = 0.005
     private static let displayedCurrentTimePublishInterval: TimeInterval = 0.5
-    private static let seekTimeProtectionDuration: TimeInterval = 1.5
-    private static let seekTimeProtectionBaseTolerance = 0.75
     private static let defaultVolume = 100.0
     private static let defaultPlaybackSpeed = 1.0
 
     public let player: PlaybackPlayer
     var timelineThumbnailStore: PlaybackTimelineThumbnailStore
+    weak var controlStateOwner: PlaybackStore?
+    private var standaloneControlState = PlaybackControlState()
 
-    @Published public var isPlaying: Bool = false
+    var controlState: PlaybackControlState {
+        controlStateOwner?.controlState ?? standaloneControlState
+    }
+
+    public var isPlaying: Bool {
+        controlState.displayedIsPlaying
+    }
+
+    var isOpeningNewVideo: Bool {
+        controlState.isOpeningNewVideo
+    }
+
+    var isPlayerEmpty: Bool {
+        controlState.isPlayerEmpty
+    }
+
     public private(set) var currentTime: Double = 0
     @Published public private(set) var displayedCurrentTime: Double = 0
     @Published public var duration: Double = 0 {
@@ -47,7 +61,6 @@ public final class PlaybackViewModel: ObservableObject {
     @Published public private(set) var activeSubtitleText: String?
     @Published var feedback: PlaybackFeedback?
     @Published private(set) var isLoadingFeedbackVisible = false
-    @Published private(set) var isOpeningNewVideo = false
 
     var effectiveFeedback: PlaybackFeedback? {
         feedback ?? (isLoadingFeedbackVisible ? .loading : nil)
@@ -82,10 +95,6 @@ public final class PlaybackViewModel: ObservableObject {
     private var subtitleTrack = PlaybackSubtitleTrack.empty
     private var subtitlePresentationHoldMilliseconds: Int?
     private var lastDisplayedCurrentTimePublishTimestamp: TimeInterval = 0
-    private var timelineScrubbingWasPlaying: Bool?
-    private var protectedSeekTargetTime: Double?
-    private var protectedSeekStartedAt: TimeInterval = 0
-    private var protectedSeekUntil: TimeInterval = 0
     private let onVolumeChanged: (Double) -> Void
     private let onLastNonzeroVolumeChanged: (Double) -> Void
     private let onPlaybackSpeedChanged: (Double) -> Void
@@ -168,21 +177,108 @@ public final class PlaybackViewModel: ObservableObject {
         applyInitialPlaybackPreferences()
     }
 
-    public func togglePlayPause() {
-        guard !isOpeningNewVideo else {
-            return
-        }
-        let willPlay = !isPlaying
-
-        do {
-            try player.setPaused(isPlaying) // if isPlaying is true, set pause to yes
-            isPlaying = willPlay
-            showPlayPauseFeedback(isPlaying: willPlay)
-        } catch {
-            print("Failed to toggle pause: \(error)")
-        }
+    func notifyControlStateDidChange() {
+        objectWillChange.send()
     }
-    
+
+    func publishDisplayedCurrentTimeImmediately() {
+        publishDisplayedCurrentTimeIfNeeded(force: true)
+    }
+
+    private func currentControlContext(
+        overrideCurrentTimeSeconds: Double? = nil
+    ) -> PlaybackControlContext {
+        if let controlStateOwner {
+            return controlStateOwner.currentPlaybackControlContext(
+                overrideCurrentTimeSeconds: overrideCurrentTimeSeconds
+            )
+        }
+        return PlaybackControlContext(
+            mode: .none,
+            settings: PlaybackControlSettings(),
+            currentTimeSeconds: overrideCurrentTimeSeconds ?? effectivePlaybackTime,
+            durationSeconds: duration.isFinite && duration > 0 ? duration : nil
+        )
+    }
+
+    @discardableResult
+    func dispatchControlEvent(_ event: PlaybackControlEvent) -> [PlaybackControlEffect] {
+        if let controlStateOwner {
+            return controlStateOwner.dispatchControlEvent(event)
+        }
+        var nextState = standaloneControlState
+        let effects = nextState.handle(event)
+        if nextState != standaloneControlState {
+            let needsNotify =
+                nextState.displayedIsPlaying != standaloneControlState.displayedIsPlaying
+                || nextState.isOpeningNewVideo != standaloneControlState.isOpeningNewVideo
+                || nextState.isPlayerEmpty != standaloneControlState.isPlayerEmpty
+            standaloneControlState = nextState
+            if needsNotify {
+                objectWillChange.send()
+            }
+        }
+        return effects
+    }
+
+    @discardableResult
+    func performControlEvent(_ event: PlaybackControlEvent) -> [PlaybackControlEffect] {
+        if let controlStateOwner {
+            return controlStateOwner.performControlEvent(event)
+        }
+        let effects = dispatchControlEvent(event)
+        _ = executeStandaloneControlEffects(effects)
+        return effects
+    }
+
+    @discardableResult
+    private func executeStandaloneControlEffects(_ effects: [PlaybackControlEffect]) -> Bool {
+        var handledScrubEndNavigation = false
+        for effect in effects {
+            switch effect {
+            case .setEnginePaused(let isPaused):
+                if player.currentVideoURL != nil {
+                    try? player.setPaused(isPaused)
+                }
+                publishDisplayedCurrentTimeIfNeeded(force: true)
+            case .persistNaturalVideoCompletion(let preservesPendingPresentation):
+                if preservesPendingPresentation {
+                    handledScrubEndNavigation = onTimelineScrubEndedAtVideoEnd() || handledScrubEndNavigation
+                } else {
+                    onPlaybackFinished()
+                }
+            case .restartFromBeginning:
+                restartPlaybackFromBeginning()
+            case .showPlayPauseFeedback(let isPlaying):
+                showPlayPauseFeedback(isPlaying: isPlaying)
+            case .setFeedbackAutoHideSuspended(let suspended):
+                setFeedbackAutoHideSuspended(suspended)
+            case .clearFeedback:
+                clearFeedback()
+            case .clearCueSubtitlePresentationHold:
+                clearSubtitlePresentationHold()
+            case .cancelPendingPresentation:
+                cancelPendingPresentationStateOnly()
+            case .resetPresentationForStoppedPlayback:
+                resetPresentationUIForStoppedPlayback()
+            case .flushPlaybackHistory, .advanceToNextVideo, .openSelectedItemFromIdle,
+                 .holdCueSubtitlePresentation, .updateEngineAutoPauseBoundary,
+                 .scheduleAutoSwitchTimer, .cancelAutoSwitchTimer, .advanceToNextCueAutoSwitch:
+                break
+            }
+        }
+        return handledScrubEndNavigation
+    }
+
+    public func togglePlayPause() {
+        _ = performControlEvent(
+            .togglePlayPause(
+                context: currentControlContext(),
+                showsFeedback: true
+            )
+        )
+    }
+
     public func seek(to seconds: Double) {
         performSeek(to: seconds, resetsAccumulatedFeedback: true)
     }
@@ -191,8 +287,7 @@ public final class PlaybackViewModel: ObservableObject {
         guard !isPlayerEmpty else {
             return
         }
-        isPlaying = true
-        performSeek(to: 0, resetsAccumulatedFeedback: true)
+        performSeek(to: 0, resetsAccumulatedFeedback: true, targetIntent: .playing)
     }
 
     var effectivePlaybackTime: Double {
@@ -210,24 +305,18 @@ public final class PlaybackViewModel: ObservableObject {
             ?? activeSubtitleText
         let stagedSubtitleTrack = subtitleCues.map { PlaybackSubtitleTrack(cues: $0) }
             ?? pendingPresentation?.stagedSubtitleTrack
-        if !isOpeningNewVideo {
-            isOpeningNewVideo = true
-        }
+        _ = performControlEvent(
+            .beginOpenNewVideo(expectsPausedFirstFrame: expectsPausedFirstFrame)
+        )
         pendingPresentation = PendingPresentation(
-            generation: nil,
             targetTime: targetTime,
             heldActiveSubtitleText: heldActiveSubtitleText,
             stagedSubtitleTrack: stagedSubtitleTrack
         )
-        clearProtectedSeekTarget()
         clearTimelineThumbnailPreview()
         activeSeekFeedbackRound = nil
         if duration != 0 {
             duration = 0
-        }
-        let expectedPlaying = !expectsPausedFirstFrame
-        if isPlaying != expectedPlaying {
-            isPlaying = expectedPlaying
         }
         updatePlaybackTime(0, publishesControlsImmediately: true)
         scheduleLoadingFeedback(reset: resetsLoadingTimer)
@@ -237,47 +326,53 @@ public final class PlaybackViewModel: ObservableObject {
         to seconds: Double,
         subtitleCues: [PlaybackSubtitleCue]? = nil,
         resetsLoadingTimer: Bool = true,
-        expectsPausedFirstFrame: Bool = false
+        expectsPausedFirstFrame: Bool = false,
+        targetIntent: PlaybackBaseIntent? = nil
     ) {
         let targetTime = clampedPlaybackTime(seconds)
         let heldActiveSubtitleText = pendingPresentation?.heldActiveSubtitleText
             ?? activeSubtitleText
         let stagedSubtitleTrack = subtitleCues.map { PlaybackSubtitleTrack(cues: $0) }
             ?? pendingPresentation?.stagedSubtitleTrack
-        if isOpeningNewVideo {
-            isOpeningNewVideo = false
-        }
-        if expectsPausedFirstFrame, isPlaying {
-            isPlaying = false
-        }
+        let resolvedIntent: PlaybackBaseIntent? = targetIntent
+            ?? ((expectsPausedFirstFrame && controlState.activeSuppressions.isEmpty) ? .paused : nil)
+        _ = performControlEvent(.beginSeekInVideo(targetIntent: resolvedIntent))
+        stagePendingPresentationUI(
+            targetTime: targetTime,
+            heldActiveSubtitleText: heldActiveSubtitleText,
+            stagedSubtitleTrack: stagedSubtitleTrack,
+            resetsLoadingTimer: resetsLoadingTimer
+        )
+    }
+
+    private func stagePendingPresentationUI(
+        targetTime: Double,
+        heldActiveSubtitleText: String?,
+        stagedSubtitleTrack: PlaybackSubtitleTrack?,
+        resetsLoadingTimer: Bool
+    ) {
         pendingPresentation = PendingPresentation(
-            generation: nil,
             targetTime: targetTime,
             heldActiveSubtitleText: heldActiveSubtitleText,
             stagedSubtitleTrack: stagedSubtitleTrack
         )
-        protectSeekTarget(targetTime)
         updatePlaybackTime(targetTime, publishesControlsImmediately: true)
         scheduleLoadingFeedback(reset: resetsLoadingTimer)
     }
 
     func bindPendingPresentation(to generation: UInt) {
-        // A video opened, so the player holds one again.
-        isPlayerEmpty = false
-        guard pendingPresentation != nil else {
-            return
-        }
-        pendingPresentation?.generation = generation
+        _ = dispatchControlEvent(.bindPresentationGeneration(generation))
+    }
+
+    func cancelPendingPresentationStateOnly() {
+        pendingPresentation = nil
+        cancelLoadingFeedback()
+        player.cancelPendingPresentation()
     }
 
     func cancelPendingPresentation() {
-        pendingPresentation = nil
-        if isOpeningNewVideo {
-            isOpeningNewVideo = false
-        }
-        cancelLoadingFeedback()
-        clearProtectedSeekTarget()
-        player.cancelPendingPresentation()
+        cancelPendingPresentationStateOnly()
+        _ = dispatchControlEvent(.cancelPendingPresentation)
     }
 
     func scheduleLoadingFeedback(reset: Bool = true) {
@@ -319,30 +414,22 @@ public final class PlaybackViewModel: ObservableObject {
         }
     }
 
-    /// A video that failed to load leaves the player empty until another one
-    /// opens. Its controls stay usable but have nothing to act on, so they
-    /// neither move the picture nor show Playback Feedback. See
-    /// `docs/human/requirements/20260921-Bug-Missing Files Treated As Missing
-    /// Database Records.md`.
-    private(set) var isPlayerEmpty = false
-
     /// Returns the chrome to an empty player after a video that failed to load
-    /// stopped the one before it: no time, no duration, nothing playing. The
-    /// native player reports nothing once it is stopped, so the last video's
-    /// numbers would otherwise stay on screen.
-    func resetPresentationForStoppedPlayback() {
-        cancelPendingPresentation()
+    /// or stopped: no time, no duration, nothing playing.
+    func resetPresentationUIForStoppedPlayback() {
+        cancelPendingPresentationStateOnly()
         clearTimelineThumbnailPreview()
         clearSubtitleCues()
         activeSeekFeedbackRound = nil
         if duration != 0 {
             duration = 0
         }
-        if isPlaying {
-            isPlaying = false
-        }
         updatePlaybackTime(0, publishesControlsImmediately: true)
-        isPlayerEmpty = true
+    }
+
+    func resetPresentationForStoppedPlayback() {
+        resetPresentationUIForStoppedPlayback()
+        _ = dispatchControlEvent(.loadFailed)
     }
 
     func updateTimelineHoverPreview(
@@ -412,11 +499,9 @@ public final class PlaybackViewModel: ObservableObject {
         }
         let targetTime = clampedPlaybackTime(seconds)
         onSeekInteractionBegan()
-        if !isPlaying {
-            isPlaying = true
-        }
         preparePresentationTransition(
-            to: targetTime
+            to: targetTime,
+            targetIntent: .playing
         )
         activeSeekFeedbackRound = nil
 
@@ -428,7 +513,7 @@ public final class PlaybackViewModel: ObservableObject {
             } else {
                 generation = try player.seek(
                     toMilliseconds: targetMilliseconds,
-                    pauseAfterFirstFrame: false
+                    pauseAfterFirstFrame: controlState.shouldPauseAfterFirstFrame
                 )
             }
             onSeekCommitted(targetMilliseconds)
@@ -446,7 +531,7 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     public func beginTimelineScrubbing() {
-        guard timelineScrubbingWasPlaying == nil else {
+        guard !controlState.isTimelineScrubbing else {
             return
         }
 
@@ -454,17 +539,12 @@ public final class PlaybackViewModel: ObservableObject {
         clearSubtitlePresentationHold()
         onSeekInteractionBegan()
         activeSeekFeedbackRound = nil
-        timelineScrubbingWasPlaying = isPlaying
-        clearProtectedSeekTarget()
 
         do {
             try player.beginTimelineScrubbing()
-            if isPlaying {
-                isPlaying = false
-                publishDisplayedCurrentTimeIfNeeded(force: true)
-            }
+            _ = dispatchControlEvent(.beginTimelineScrubbing)
+            publishDisplayedCurrentTimeIfNeeded(force: true)
         } catch {
-            timelineScrubbingWasPlaying = nil
             AppLogger.shared.error(
                 .playback,
                 "Failed to begin timeline scrubbing",
@@ -474,7 +554,7 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     public func updateTimelineScrubbing(to seconds: Double) {
-        guard timelineScrubbingWasPlaying != nil else {
+        guard controlState.isTimelineScrubbing else {
             return
         }
 
@@ -483,42 +563,54 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     public func endTimelineScrubbing(to seconds: Double) {
-        let wasPlaying = timelineScrubbingWasPlaying ?? isPlaying
-        timelineScrubbingWasPlaying = nil
-
         let targetTime = clampedPlaybackTime(seconds)
-        let isAtVideoEnd = LibraryPlaybackIntentResolver.isAtVideoEnd(
+        let targetIsAtVideoEnd = LibraryPlaybackIntentResolver.isAtVideoEnd(
             currentTime: targetTime,
             duration: duration
         )
-        let shouldResumePlayback = wasPlaying && !isAtVideoEnd
-        if isPlaying != shouldResumePlayback {
-            isPlaying = shouldResumePlayback
-        }
         activeSeekFeedbackRound = nil
 
-        if wasPlaying && isAtVideoEnd {
-            updatePlaybackTime(targetTime, publishesControlsImmediately: true)
-            if onTimelineScrubEndedAtVideoEnd() {
-                try? player.endTimelineScrubbing()
-                return
+        let effects = dispatchControlEvent(
+            .endTimelineScrubbing(
+                targetIsAtVideoEnd: targetIsAtVideoEnd,
+                context: currentControlContext(overrideCurrentTimeSeconds: targetTime)
+            )
+        )
+        let advancesToNextVideo: Bool
+        if let controlStateOwner {
+            if effects.contains(.advanceToNextVideo) {
+                updatePlaybackTime(targetTime, publishesControlsImmediately: true)
             }
+            controlStateOwner.executeControlEffects(effects)
+            advancesToNextVideo = effects.contains(.advanceToNextVideo)
+        } else {
+            if effects.contains(.persistNaturalVideoCompletion(preservesPendingPresentation: true)) {
+                updatePlaybackTime(targetTime, publishesControlsImmediately: true)
+            }
+            advancesToNextVideo = executeStandaloneControlEffects(effects)
+        }
+        if advancesToNextVideo {
+            try? player.endTimelineScrubbing()
+            return
         }
 
-        preparePresentationTransition(
-            to: targetTime,
-            expectsPausedFirstFrame: !shouldResumePlayback
+        let pauseAfterFirstFrame = controlState.shouldPauseAfterFirstFrame
+        stagePendingPresentationUI(
+            targetTime: targetTime,
+            heldActiveSubtitleText: pendingPresentation?.heldActiveSubtitleText ?? activeSubtitleText,
+            stagedSubtitleTrack: pendingPresentation?.stagedSubtitleTrack,
+            resetsLoadingTimer: true
         )
 
         let targetMilliseconds = max(0, Int((targetTime * 1_000).rounded()))
         do {
             let generation = try player.seek(
                 toMilliseconds: targetMilliseconds,
-                pauseAfterFirstFrame: !shouldResumePlayback
+                pauseAfterFirstFrame: pauseAfterFirstFrame
             )
             onSeekCommitted(targetMilliseconds)
             bindPendingPresentation(to: generation)
-            if shouldResumePlayback {
+            if !pauseAfterFirstFrame {
                 try player.setPaused(false)
             }
         } catch {
@@ -533,17 +625,12 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     public func cancelTimelineScrubbing() {
-        guard let wasPlaying = timelineScrubbingWasPlaying else {
+        guard controlState.isTimelineScrubbing else {
             return
         }
 
-        timelineScrubbingWasPlaying = nil
-        clearProtectedSeekTarget()
-
         do {
             try player.endTimelineScrubbing()
-            try player.setPaused(!wasPlaying)
-            isPlaying = wasPlaying
         } catch {
             AppLogger.shared.error(
                 .playback,
@@ -551,31 +638,39 @@ public final class PlaybackViewModel: ObservableObject {
                 fields: [("error", error.localizedDescription)]
             )
         }
+        _ = performControlEvent(
+            .cancelTimelineScrubbing(context: currentControlContext())
+        )
     }
 
-    private func performSeek(to seconds: Double, resetsAccumulatedFeedback: Bool) {
+    private func performSeek(
+        to seconds: Double,
+        resetsAccumulatedFeedback: Bool,
+        targetIntent: PlaybackBaseIntent? = nil
+    ) {
         guard !isPlayerEmpty else {
             return
         }
         let targetTime = clampedPlaybackTime(seconds)
         onSeekInteractionBegan()
-        let shouldResumePlayback = isPlaying
         preparePresentationTransition(
-            to: targetTime
+            to: targetTime,
+            targetIntent: targetIntent
         )
         if resetsAccumulatedFeedback {
             activeSeekFeedbackRound = nil
         }
 
+        let pauseAfterFirstFrame = controlState.shouldPauseAfterFirstFrame
         let targetMilliseconds = max(0, Int((targetTime * 1_000).rounded()))
         do {
             let generation = try player.seek(
                 toMilliseconds: targetMilliseconds,
-                pauseAfterFirstFrame: !shouldResumePlayback
+                pauseAfterFirstFrame: pauseAfterFirstFrame
             )
             onSeekCommitted(targetMilliseconds)
             bindPendingPresentation(to: generation)
-            if shouldResumePlayback {
+            if !pauseAfterFirstFrame {
                 try player.setPaused(false)
             }
         } catch {
@@ -586,36 +681,6 @@ public final class PlaybackViewModel: ObservableObject {
                 fields: [("error", error.localizedDescription)]
             )
         }
-    }
-
-    private func protectSeekTarget(_ targetTime: Double) {
-        let now = Date.timeIntervalSinceReferenceDate
-        protectedSeekTargetTime = targetTime
-        protectedSeekStartedAt = now
-        protectedSeekUntil = now + Self.seekTimeProtectionDuration
-    }
-
-    private func clearProtectedSeekTarget() {
-        protectedSeekTargetTime = nil
-        protectedSeekStartedAt = 0
-        protectedSeekUntil = 0
-    }
-
-    private func shouldAcceptNativePlaybackTime(_ time: Double) -> Bool {
-        guard let protectedSeekTargetTime else {
-            return true
-        }
-
-        let now = Date.timeIntervalSinceReferenceDate
-        guard now < protectedSeekUntil else {
-            clearProtectedSeekTarget()
-            return true
-        }
-
-        let elapsed = max(0, now - protectedSeekStartedAt)
-        let tolerance = Self.seekTimeProtectionBaseTolerance
-            + elapsed * max(playbackSpeed, 1.0)
-        return abs(time - protectedSeekTargetTime) <= tolerance
     }
 
     private func clampedPlaybackTime(_ seconds: Double) -> Double {
@@ -848,7 +913,7 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     func copyCurrentFrameScreenshot() {
-        guard timelineScrubbingWasPlaying == nil,
+        guard !controlState.isTimelineScrubbing,
               let presentation = player.captureScreenshotPresentation()
         else {
             return
@@ -1042,10 +1107,10 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdateTimePosition seconds: Double) {
         runOnMainActor {
-            guard self.pendingPresentation == nil,
-                  self.timelineScrubbingWasPlaying == nil,
-                  !self.isFeedbackAutoHideSuspended,
-                  self.shouldAcceptNativePlaybackTime(seconds)
+            guard !self.controlState.isPendingPresentation,
+                  !self.controlState.isTimelineScrubbing,
+                  !self.controlState.isHoldFreezeActive,
+                  self.controlState.mediaPhase != .atEnd
             else {
                 return
             }
@@ -1055,7 +1120,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdateDuration seconds: Double) {
         runOnMainActor {
-            guard self.pendingPresentation == nil else {
+            guard !self.controlState.isPendingPresentation else {
                 return
             }
             if self.duration != seconds {
@@ -1071,7 +1136,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdateVideoAspectRatio aspectRatio: Double) {
         Task { @MainActor in
-            guard self.pendingPresentation == nil,
+            guard !self.controlState.isPendingPresentation,
                     aspectRatio.isFinite,
                     aspectRatio > 0,
                     self.videoAspectRatio != aspectRatio
@@ -1084,17 +1149,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdatePaused isPaused: Bool) {
         runOnMainActor {
-            guard self.pendingPresentation == nil,
-                  self.timelineScrubbingWasPlaying == nil,
-                  !self.isFeedbackAutoHideSuspended
-            else {
-                return
-            }
-            let nextIsPlaying = !isPaused
-            if self.isPlaying != nextIsPlaying {
-                self.isPlaying = nextIsPlaying
-                self.publishDisplayedCurrentTimeIfNeeded(force: true)
-            }
+            _ = self.dispatchControlEvent(.enginePausedStateObserved(isPaused: isPaused))
         }
     }
 
@@ -1138,19 +1193,14 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         }
     }
 
-    func completeNaturalPlaybackAtEnd(fallbackDuration: Double? = nil) {
+    func settleNaturalPlaybackEndPresentation(fallbackDuration: Double? = nil) {
         if let stagedSubtitleTrack = pendingPresentation?.stagedSubtitleTrack {
             subtitleTrack = stagedSubtitleTrack
         }
         pendingPresentation = nil
-        if isOpeningNewVideo {
-            isOpeningNewVideo = false
-        }
         cancelLoadingFeedback()
         needsTimelineThumbnailRefreshAfterReset = true
         clearTimelineThumbnailPreview()
-        clearProtectedSeekTarget()
-        isPlaying = false
         let resolvedDuration = [duration, fallbackDuration]
             .compactMap { $0 }
             .first { $0.isFinite && $0 > 0 }
@@ -1167,13 +1217,19 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         }
     }
 
+    func completeNaturalPlaybackAtEnd(fallbackDuration: Double? = nil) {
+        settleNaturalPlaybackEndPresentation(fallbackDuration: fallbackDuration)
+        _ = dispatchControlEvent(
+            .naturalPlaybackFinished(context: currentControlContext())
+        )
+    }
+
     nonisolated public func playerDidFinishPlayback(_ player: PlaybackPlayer) {
         runOnMainActor {
-            let wasPlayingBeforeFinish = self.isPlaying
-            self.completeNaturalPlaybackAtEnd()
-            if wasPlayingBeforeFinish && !self.isFeedbackAutoHideSuspended {
-                self.onPlaybackFinished()
-            }
+            self.settleNaturalPlaybackEndPresentation()
+            _ = self.performControlEvent(
+                .naturalPlaybackFinished(context: self.currentControlContext())
+            )
         }
     }
 
@@ -1188,9 +1244,11 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         _ player: PlaybackPlayer,
         didReachAutoStopBoundaryAtMilliseconds endMilliseconds: Int
     ) {
-        Task { @MainActor in
-            self.isPlaying = false
-            self.publishDisplayedCurrentTimeIfNeeded(force: true)
+        runOnMainActor {
+            if self.controlStateOwner == nil {
+                _ = self.dispatchControlEvent(.pauseExplicit)
+                self.publishDisplayedCurrentTimeIfNeeded(force: true)
+            }
             self.onAutoStopBoundaryReached(endMilliseconds)
         }
     }
@@ -1202,18 +1260,14 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         playing: Bool,
         videoSize: CGSize?
     ) {
-        guard let pendingPresentation,
-              pendingPresentation.generation == generation
-        else {
+        guard controlState.pendingGeneration == generation else {
             return
         }
 
-        self.pendingPresentation = nil
-        if isOpeningNewVideo {
-            isOpeningNewVideo = false
-        }
+        let committedPending = pendingPresentation
+        pendingPresentation = nil
         cancelLoadingFeedback()
-        if let stagedSubtitleTrack = pendingPresentation.stagedSubtitleTrack {
+        if let stagedSubtitleTrack = committedPending?.stagedSubtitleTrack {
             subtitleTrack = stagedSubtitleTrack
         }
         if let videoSize,
@@ -1226,10 +1280,6 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
             }
         }
         subtitlePresentationHoldMilliseconds = nil
-        clearProtectedSeekTarget()
-        if isPlaying != playing {
-            isPlaying = playing
-        }
         let committedDuration = player.duration()
         if duration != committedDuration {
             duration = committedDuration
@@ -1237,15 +1287,27 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         needsTimelineThumbnailRefreshAfterReset = false
         timelineThumbnailContextRevision &+= 1
         refreshActiveTimelineThumbnailPreviewIfNeeded()
-        let targetMilliseconds = max(0, Int((pendingPresentation.targetTime * 1_000).rounded()))
+        let targetMilliseconds = max(0, Int(((committedPending?.targetTime ?? currentTime) * 1_000).rounded()))
         let committedMilliseconds = PlaybackSeekTimestampAlignment.alignedPlaybackMilliseconds(
             presentedMilliseconds: milliseconds,
             targetMilliseconds: targetMilliseconds
         )
+        let committedSeconds = Double(committedMilliseconds) / 1_000
+        let isAtVideoEnd = LibraryPlaybackIntentResolver.isAtVideoEnd(
+            currentTime: committedSeconds,
+            duration: committedDuration > 0 ? committedDuration : nil
+        )
+        _ = performControlEvent(
+            .presentationCommitted(
+                generation: generation,
+                enginePlaying: playing,
+                isAtVideoEnd: isAtVideoEnd
+            )
+        )
         updatePlaybackTime(
-            Double(committedMilliseconds) / 1_000,
+            committedSeconds,
             publishesControlsImmediately: true
         )
-        onPresentationCommitted(playing)
+        onPresentationCommitted(isPlaying)
     }
 }

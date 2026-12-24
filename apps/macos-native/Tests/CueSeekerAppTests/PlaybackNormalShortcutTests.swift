@@ -294,7 +294,7 @@ private func withNormalPlaybackApp(
         cueLines: ["normal playback cue"]
     ))
     app.playback.playbackViewModel = PlaybackViewModel(player: PlaybackPlayer())
-    app.playback.playbackStatus = .paused
+    app.playback.setTestPlaybackReady(playing: false)
     try body(app, database)
 }
 
@@ -519,7 +519,7 @@ func quickSaveToExcerptInSearchExcerptAndDeepLinkQueuePlaybackFollowsSortSeekAnd
         )
         app.playback.cancelPendingPlaybackOpenTask()
         app.playback.playbackViewModel?.setVolume(0, showsFeedback: false)
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
 
         // Pressing S saves cue1 to Beta List (first in latestEdited order despite search draft).
         #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
@@ -558,7 +558,7 @@ func quickSaveToExcerptInSearchExcerptAndDeepLinkQueuePlaybackFollowsSortSeekAnd
         // Advancing queue to cue2 updates the target cue, and works even in missing-file black-screen (.loadFailed) state.
         app.goNext()
         app.playback.cancelPendingPlaybackOpenTask()
-        app.playback.playbackStatus = .loadFailed
+        app.playback.setTestPlaybackLoadFailed()
         #expect(app.search.selectedSearchResult?.entryID == cue2.entryID)
         #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
         await app.excerpt.mutationTask?.value
@@ -577,7 +577,7 @@ func quickSaveToExcerptInSearchExcerptAndDeepLinkQueuePlaybackFollowsSortSeekAnd
             playlistSelectedOrdinal: 1
         )
         app.playback.cancelPendingPlaybackOpenTask()
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
         #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
         await app.excerpt.mutationTask?.value
         #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listB.name))
@@ -593,7 +593,7 @@ func quickSaveToExcerptInSearchExcerptAndDeepLinkQueuePlaybackFollowsSortSeekAnd
             playlistSourceOverride: app.makeCueDeepLinkPlaybackPlaylistSource(result: cue2)
         )
         app.playback.cancelPendingPlaybackOpenTask()
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
         #expect(app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
         await app.excerpt.mutationTask?.value
         #expect(app.toast.visibleItems.last?.request == ExcerptToastRequest.saveSucceeded(listName: listC.name))
@@ -627,7 +627,7 @@ func quickSaveToExcerptRejectsNonQueuePlaybackUpperLayersAndHandlesEmptyListsOrM
         app.openLibraryVideo(libraryVideo)
         app.playback.cancelPendingPlaybackOpenTask()
         app.playback.playbackViewModel?.setVolume(0, showsFeedback: false)
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
         #expect(!app.isCueQueuePlaybackActive)
         #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0))
         #expect(!app.handlePlaybackKeyDown(keyCode: UInt16(kVK_ANSI_S), modifierFlagsRawValue: 0, isRepeat: true))
@@ -640,7 +640,7 @@ func quickSaveToExcerptRejectsNonQueuePlaybackUpperLayersAndHandlesEmptyListsOrM
             playlistSourceOverride: app.makeCueDeepLinkPlaybackPlaylistSource(result: cue1)
         )
         app.playback.cancelPendingPlaybackOpenTask()
-        app.playback.playbackStatus = .paused
+        app.playback.setTestPlaybackReady(playing: false)
 
         // 2. Timeline scrubbing consumes without saving.
         app.playback.isTimelineScrubbing = true

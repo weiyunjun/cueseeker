@@ -17,7 +17,7 @@ func playbackViewModelForwardsAutoStopBoundary() async {
         }
     )
 
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     viewModel.player(player, didReachAutoStopBoundaryAtMilliseconds: 2_500)
     await Task.yield()
 
@@ -42,7 +42,7 @@ func playbackViewModelForwardsNaturalPlaybackCompletion() async throws {
         try? player.stop()
     }
 
-    viewModel.isPlaying = true
+    viewModel.setTestPlaybackReady(playing: true)
     viewModel.player(player, didUpdateDuration: 100.0)
     viewModel.player(player, didUpdateTimePosition: 99.96)
     viewModel.player(player, didUpdatePaused: false)
@@ -161,7 +161,7 @@ func appCoordinatorMarksSearchCueAutoPauseAsPaused() async throws {
     try await withTemporarySegmentCompletionApp { app, _ in
         app.playback.ensurePlayerInitialized()
         app.activePlaybackSource = .search
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.search.selectResult(SubtitleSearchResult(
             entryID: 1,
             subtitlePath: "/Media/Segment.srt",
@@ -326,7 +326,7 @@ func preTarget2msFrameCommitAndIEEE754RoundtripNeverRollbackRepeatOrOverlaySelec
         app.playback.isPlaybackSurfaceExpanded = true
         app.activePlaybackSource = .search
         app.search.selectResult(targetResult)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
 
         let player = try #require(app.playback.player)
         let viewModel = try #require(app.playback.playbackViewModel)
@@ -415,7 +415,7 @@ func preTarget2msFrameCommitAndIEEE754RoundtripNeverRollbackRepeatOrOverlaySelec
 @Test
 func appCoordinatorConsumesCueAutoPauseBoundaryOnlyOncePerArming() async throws {
     try await withTemporarySegmentCompletionApp { app, _ in
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -426,8 +426,7 @@ func appCoordinatorConsumesCueAutoPauseBoundaryOnlyOncePerArming() async throws 
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_500)
         #expect(app.playback.cueAutoPauseState == .reached)
 
-        app.playback.playbackStatus = .playing
-        app.playback.cueAutoPauseState = .inactive
+        app.resumePlayback()
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
 
         #expect(app.playback.playbackStatus == .playing)
@@ -442,7 +441,7 @@ func cueAutoPauseSeekRearmsOnlyBeforeCurrentItemBoundary() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -458,7 +457,7 @@ func cueAutoPauseSeekRearmsOnlyBeforeCurrentItemBoundary() async throws {
         #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
 
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
         #expect(app.playback.playbackStatus == .playing)
 
@@ -481,7 +480,7 @@ func enteringOverlayCancelsPendingAutoSwitchWithoutClearingAutoPause() async thr
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (result, _) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: result.startMilliseconds,
@@ -511,7 +510,7 @@ func enteringCommandPanelCancelsPendingAutoSwitchDuringGap() async throws {
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (result, _) = selectSegmentCompletionSearchQueue(app)
         app.playback.isPlaybackSurfaceExpanded = true
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: result.startMilliseconds,
@@ -575,7 +574,7 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
         app.activePlaybackSource = .search
         app.playback.setPlaylistSource(source, playbackSearchSelectedOrdinal: 0)
         app.search.selectResult(first)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -590,7 +589,7 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
         #expect(app.playback.cueAutoPauseState == .armed)
 
         #expect(app.playback.setPlaylistPosition(at: 1))
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: first.endMilliseconds)
         #expect(app.playback.playbackStatus == .playing)
         #expect(app.playback.activePlaylistCuePosition?.ordinal == 0)
@@ -624,7 +623,7 @@ func stoppingPlaybackClearsPlaylistCueRuntimeState() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -649,7 +648,7 @@ func stoppingPlaybackClearsPlaylistCueRuntimeState() async throws {
 func clearedCueAutoPauseRejectsLateCompletionDuringContinuousPlayback() async throws {
     try await withTemporarySegmentCompletionApp { app, _ in
         app.activePlaybackSource = .search
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
@@ -686,7 +685,7 @@ func invalidatedPlaylistPositionClearsCueRuntimeBeforeLateCompletion() async thr
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.playback.setPlaylistSource(source, playbackSearchSelectedOrdinal: 0)
         app.activePlaybackSource = .search
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -722,7 +721,7 @@ func gapDurationLocksDuringGapWhileDisablingAutoPauseImmediatelyExitsGapAndPrese
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (result, _) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let boundary = app.playback.configureCueAutoStopBoundary(
             startMilliseconds: result.startMilliseconds,
@@ -787,7 +786,7 @@ func autoPauseHoldsCurrentCueAtAdjacentBoundaryWhenSelectionDiffers() async thro
             cueLines: ["hello"]
         )
         app.activePlaybackSource = .search
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.search.selectResult(segmentCompletionSearchResult(entryID: 99))
         app.playback.beginCueAutoStopPlayback()
         let boundary = app.playback.configureCueAutoStopBoundary(
@@ -842,7 +841,7 @@ func appCoordinatorKeepsStoppedExcerptSubtitleWithoutAutoSwitch() async throws {
             createdAt: "2026-07-18T00:00:00Z"
         )
         app.activePlaybackSource = .excerpt
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.excerpt.selectedExcerpt = selectedExcerpt
         app.playback.beginCueAutoStopPlayback()
         let boundary = app.playback.configureCueAutoStopBoundary(
@@ -885,7 +884,7 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
             app.settings.autoPauseAfterCueFinishesEnabled = combination.autoPause
             app.settings.autoSwitchToNextCuesInPlaylistEnabled = combination.autoSwitch
             app.playback.beginCueAutoStopPlayback()
-            app.playback.playbackStatus = .playing
+            app.playback.setTestPlaybackReady(playing: true)
 
             let boundary = app.playback.configureCueAutoStopBoundary(
                 startMilliseconds: 1_000,
@@ -931,7 +930,7 @@ func zeroGapAutoSwitchConsumesOnlyTheCompletedAutoStopEvent() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
         let (_, second) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -958,7 +957,7 @@ func manualResumeCancelsPendingCueAutoSwitch() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -983,7 +982,7 @@ func replacingCuePlaybackInvalidatesPendingCueAutoSwitch() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(20)
         let (original, _) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -1043,7 +1042,7 @@ func liveAutoPauseToggleArmsBeforeBoundaryDisarmsOnOffAndDoesNotPauseAfterNatura
         app.playback.ensurePlayerInitialized()
         app.settings.autoPauseAfterCueFinishesEnabled = false
         selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         #expect(
             app.playback.configureCueAutoStopBoundary(
@@ -1065,7 +1064,7 @@ func liveAutoPauseToggleArmsBeforeBoundaryDisarmsOnOffAndDoesNotPauseAfterNatura
 
         // 2. Seeking back before endMs-1 re-arms; turning Auto Pause OFF before endMs-1 disarms immediately.
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 1_200)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         #expect(app.playback.cueAutoPauseState == .armed)
 
         app.settings.autoPauseAfterCueFinishesEnabled = false
@@ -1105,7 +1104,7 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (first, second) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let boundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -1135,7 +1134,7 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
 
         // Repeating / seeking before boundary and finishing again immediately uses the enabled Auto Switch.
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: first.startMilliseconds)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
         #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 0)
         for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
@@ -1156,7 +1155,7 @@ func liveGapEditAppliesImmediatelyInNonGapAndDefersUntilExitDuringInGap() async 
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = false
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (first, second) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let boundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -1209,7 +1208,7 @@ func liveGapEditAppliesImmediatelyInNonGapAndDefersUntilExitDuringInGap() async 
         app.currentPlaybackItemLeftLibrary = false
         app.playback.setPlaylistSource(source, playbackSearchSelectedOrdinal: 1)
         app.search.selectResult(second)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let secondBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: second.startMilliseconds,
@@ -1232,7 +1231,7 @@ func zeroGapEntersLogicalTransientGapStateAndHonorsSynchronousCancellation() asy
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
         let (first, second) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let boundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -1254,7 +1253,7 @@ func zeroGapEntersLogicalTransientGapStateAndHonorsSynchronousCancellation() asy
         // Repeating with Auto Switch ON transitions .nonGap -> .inGap(0) -> switch -> .nonGap.
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: first.startMilliseconds)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
         #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 0)
 
@@ -1276,7 +1275,7 @@ func manualPausePreventsStaleAutoStopCallbackFromEnteringGap() async throws {
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
         let (first, _) = selectSegmentCompletionSearchQueue(app)
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let boundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: first.startMilliseconds,
@@ -1557,6 +1556,7 @@ func naturalLibraryPlaybackCompletionOpensNextVideoAndPersistsCompletion() async
 
         let playbackViewModel = try #require(app.playback.playbackViewModel)
         let player = try #require(app.playback.player)
+        app.playback.setTestPlaybackReady(playing: true)
         playbackViewModel.player(player, didUpdateDuration: 100)
         await Task.yield()
 
@@ -1600,6 +1600,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
 
         let playbackViewModel = try #require(app.playback.playbackViewModel)
         let player = try #require(app.playback.player)
+        app.playback.setTestPlaybackReady(playing: true)
         playbackViewModel.player(player, didUpdateDuration: 100.0)
         playbackViewModel.player(player, didUpdateTimePosition: 99.96)
         await Task.yield()
@@ -1807,7 +1808,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         )
         app.playback.cancelPendingPlaybackOpenTask()
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "2/2")
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let lastSearchBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: results[1].startMilliseconds,
@@ -1831,7 +1832,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         app.openSearchResult(results[0], playlistSourceOverride: deepLinkSource)
         app.playback.cancelPendingPlaybackOpenTask()
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let deepLinkBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: results[0].startMilliseconds,
@@ -1862,7 +1863,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         )
         app.playback.cancelPendingPlaybackOpenTask()
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/2")
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let staleCurrentBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: results[0].startMilliseconds,
@@ -1891,9 +1892,9 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.search.selectedSearchResult?.entryID == results[1].entryID)
         #expect(!app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
-        #expect(app.playback.playbackViewModel?.feedback?.text == "Next Cue")
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Switch")
 
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let emptyQueueBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: results[1].startMilliseconds,
@@ -1990,7 +1991,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "2/2")
 
         // Excerpt last item (2/2) Auto Switch stays silent.
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let excerptLastBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: excerpts[1].startMilliseconds,
@@ -2007,7 +2008,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Cue")
 
         // Excerpt all items removed (-/0) Auto Switch stays silent while manual Next shows No Available Cues.
-        app.playback.playbackStatus = .playing
+        app.playback.setTestPlaybackReady(playing: true)
         app.playback.beginCueAutoStopPlayback()
         let excerptEmptyBoundary = try #require(app.playback.configureCueAutoStopBoundary(
             startMilliseconds: excerpts[1].startMilliseconds,
@@ -2241,6 +2242,10 @@ private func withTemporarySegmentCompletionApp(
     }
 
     _ = NSApplication.shared
+    userDefaults.set(
+        AppLanguage.english.rawValue,
+        forKey: AppLocalization.appLanguageDefaultsKey
+    )
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let database = try #require(app.indexingDatabase)
     try await body(app, database)

@@ -6,6 +6,32 @@ import Testing
 @testable import CueSeekerApp
 
 @MainActor
+extension PlaybackStore {
+    func setTestPlaybackReady(playing: Bool) {
+        _ = dispatchControlEvent(.beginOpenNewVideo(expectsPausedFirstFrame: !playing))
+        _ = dispatchControlEvent(.bindPresentationGeneration(1))
+        _ = dispatchControlEvent(
+            .presentationCommitted(generation: 1, enginePlaying: playing, isAtVideoEnd: false)
+        )
+    }
+
+    func setTestPlaybackLoadFailed() {
+        _ = dispatchControlEvent(.loadFailed)
+    }
+}
+
+@MainActor
+extension PlaybackViewModel {
+    func setTestPlaybackReady(playing: Bool) {
+        _ = dispatchControlEvent(.beginOpenNewVideo(expectsPausedFirstFrame: !playing))
+        _ = dispatchControlEvent(.bindPresentationGeneration(1))
+        _ = dispatchControlEvent(
+            .presentationCommitted(generation: 1, enginePlaying: playing, isAtVideoEnd: false)
+        )
+    }
+}
+
+@MainActor
 @Test
 func timelineInteractionStateDoesNotInvalidatePlaybackStore() {
     withTemporaryUserDefaults { userDefaults in
@@ -350,7 +376,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     player.setVolume(0)
     let viewModel = PlaybackViewModel(player: player)
     app.playback.playbackViewModel = viewModel
-    app.playback.playbackStatus = .paused
+    app.playback.setTestPlaybackReady(playing: false)
     app.playback.playbackSubtitle = sub1
     app.search.selectResult(SubtitleSearchResult(
         entryID: 1,

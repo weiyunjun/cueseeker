@@ -1,3 +1,4 @@
+import CueSeekerCore
 import Foundation
 
 enum ControllerButton: Hashable, Sendable {
@@ -42,6 +43,18 @@ enum ControllerInput: Hashable, Sendable {
         case .direction(.right, let source, _): .direction(.right, source: source, isRepeat: false)
         case .button(.leftTrigger, _): .button(.leftTrigger, isRepeat: false)
         case .button(.rightTrigger, _): .button(.rightTrigger, isRepeat: false)
+        default: nil
+        }
+    }
+
+    var playbackHoldControllerInput: PlaybackHoldControllerInput? {
+        switch self {
+        case .direction(.left, .directionalPad, _): .directionalPadLeft
+        case .direction(.right, .directionalPad, _): .directionalPadRight
+        case .direction(.left, .leftThumbstick, _): .leftThumbstickLeft
+        case .direction(.right, .leftThumbstick, _): .leftThumbstickRight
+        case .button(.leftTrigger, _): .leftTrigger
+        case .button(.rightTrigger, _): .rightTrigger
         default: nil
         }
     }
